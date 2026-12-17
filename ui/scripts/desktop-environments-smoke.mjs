@@ -83,6 +83,8 @@ const { browser, page, state, errors } = await createWorkbench({
       }
       return reply(view);
     }
+    if (path === "/client/notifications") return reply({});
+    assert.ok(body, `unexpected client read: ${path}`);
     assert.equal(body.connection_id, view.connection_id, "stale client intent");
     actions.push([path, body]);
     if (path === "/client/candidate") {
@@ -136,9 +138,11 @@ try {
   assert.equal(view.mode, "local");
   assert.equal(state.requests.some(r => r.path === "/start"), false);
   await click("SSH 主机");
-  // The working surface survives opening the sidebar and a failed candidate.
+  // The main navigation remains available while SSH occupies the work pane.
+  await page.getByRole("heading", { name: "SSH 主机", exact: true }).waitFor();
+  await page.getByRole("navigation", { name: "主导航" }).waitFor();
+  await click("返回工作台");
   await page.getByRole("heading", { name: "先启动 CCBox 环境" }).waitFor();
-  await click("返回工作台侧栏");
   await page.getByRole("navigation", { name: "主导航" }).waitFor();
   await click("SSH 主机");
   await click("连接此主机");

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { FolderOpen } from "lucide-react";
 import { api, native, nativeAvailable } from "./api";
 import { translate as tr } from "./message-catalog.mjs";
+import { storageDefault } from "./control-center.mjs";
 
 export function InitializationStorage({ value, onChange, disabled }) {
   const [error, setError] = useState("");
@@ -10,7 +11,7 @@ export function InitializationStorage({ value, onChange, disabled }) {
     if (value) return;
     let live = true;
     api("/environment/storage").then(location => {
-      if (live) onChange({ location, directory: location.suggested_directory || location.directory });
+      if (live) onChange({ location, directory: storageDefault(location) });
     }).catch(error => { if (live) setError(error.message); });
     return () => { live = false; };
   }, [Boolean(value), onChange, attempt]);
@@ -23,8 +24,7 @@ export function InitializationStorage({ value, onChange, disabled }) {
   }
   return <section className="initialization-storage" aria-label={tr("环境存储目录")}>
     <label htmlFor="initialization-directory">{tr("存储目录")}</label>
-    <p>{tr("系统镜像、下载缓存和虚拟磁盘保存在这里。已填入默认目录，也可以选择其他本地磁盘上的专用空文件夹。")}</p>
-    <p>{tr("这是 CCBox 的环境数据目录。更新、重装或卸载应用会保留这里的数据；请勿手动删除。")}</p>
+    <p>{tr("系统镜像和虚拟磁盘保存在这里。建议沿用默认目录，或选择本地磁盘上的专用空文件夹。")}</p>
     <div className="initialization-directory-control">
       <input id="initialization-directory" value={value?.directory || ""} disabled={locked} spellCheck={false} placeholder={tr(value ? "请输入存储目录的完整路径" : "正在读取默认目录…")} onChange={event => onChange({ ...value, directory: event.target.value })} />
       {nativeAvailable() && <button type="button" disabled={locked} onClick={choose}><FolderOpen size={16} />{tr("选择文件夹")}</button>}

@@ -30,7 +30,7 @@ try {
   assert.equal(await page.getByText(/Cage 禁止使用大陆出口/).count(), 0);
   await recovery.getByRole("button", { name: "更换 CCBox 代理节点", exact: true }).click();
   assert.equal(starts, 0);
-  await page.getByRole("heading", { name: "连接你的网络代理", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "选择你的线路", exact: true }).waitFor();
   await page.getByRole("button", { name: "开始安装", exact: true }).click();
   await page.getByText("正在继续原安装", { exact: true }).waitFor();
   assert.equal(starts, 1, "The pending installation must resume from the proxy step.");

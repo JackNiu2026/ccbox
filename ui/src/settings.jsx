@@ -4,7 +4,7 @@ import { KeyRound } from "lucide-react";
 import { InlineSelect } from "./inline-select";
 import { clientKeyboard, isRemoteClient, saveClientKeyboard } from "./client-context.mjs";
 import { shortcut, usesControl } from "./platform.mjs";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
   Globe2,
   Clock3,
@@ -62,6 +62,15 @@ const sectionGroups = [
   ["网络", ["network"]],
   ["系统", ["region", "project", "about"]],
 ];
+export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, disabled }) {
+  return <header className="management-header">
+    {expandSidebar}
+    <h1 id={headingId} tabIndex={-1}>{tr(title)}</h1>
+    <button id={backId} className="back-to-workspace" onClick={onBack} disabled={disabled}>
+      <ArrowLeft size={16} />{tr("返回工作台")}</button>
+  </header>;
+}
+
 export function SettingsPanel({
   current,
   status,
@@ -70,13 +79,16 @@ export function SettingsPanel({
   onConfirm,
   onQuit,
   initialSection = "keyboard",
+  beforeLeaveRef,
+  expandSidebar,
 }) {
+  const lines = initialSection === "lines";
   const [localKeyboard, setLocalKeyboard] = useState(() => clientKeyboard(current.keyboard));
   const [accountDirty, setAccountDirty] = useState(false);
   const [proxyDirty, setProxyDirty] = useState(false);
   const [resourceDirty, setResourceDirty] = useState(false);
   const [draft, setDraft] = useState({ ...current }),
-    [section, setSection] = useState(initialSection),
+    [section, setSection] = useState(lines ? "network" : initialSection),
     [sectionQuery, setSectionQuery] = useState(""),
     [probe, setProbe] = useState(null),
     [probing, setProbing] = useState(false),
@@ -128,13 +140,13 @@ export function SettingsPanel({
     body: "未保存的修改将丢失。",
     confirm: "放弃修改",
   });
+  const canLeave = () => !submitting && (
+    (status.job?.running && Boolean(jobId)) || confirmDiscard()
+  );
+  // Sidebar navigation and the back button must honor the same pending edits.
+  useImperativeHandle(beforeLeaveRef, () => canLeave);
   const close = async () => {
-    if (submitting) return;
-    if (status.job?.running && jobId) {
-      onClose();
-      return;
-    }
-    if (await confirmDiscard()) onClose();
+    if (await canLeave()) onClose();
   };
   const quit = async () => {
     if (!(await confirmDiscard())) return;
@@ -232,19 +244,14 @@ export function SettingsPanel({
     return () => {
       document.removeEventListener("keydown", dismiss);
       document.removeEventListener("cage-close-modal", dismiss);
-      previous?.focus?.();
+      if (document.activeElement === document.body) previous?.focus?.();
     };
   }, []);
   return (
-    <section className="settings-page" aria-label={tr("设置")}>
-      <aside className="settings-sidebar">
-        <button
-          id="settings-back"
-          className="back-to-workspace"
-          onClick={close}
-        >
-          <ArrowLeft size={17} />{tr("返回工作台")}</button>
-        <h2>{tr("设置")}</h2>
+    <section className={lines ? "settings-page cc-lines" : "settings-page"} aria-label={tr(lines ? "线路管理" : "设置")}>
+      <PanelHeader title={lines ? "线路管理" : "设置"} backId="settings-back"
+        expandSidebar={expandSidebar} onBack={close} disabled={submitting} />
+      {!lines && <aside className="settings-sidebar">
         <label className="settings-search">
           <Search size={15} aria-hidden="true" />
           <input type="search" placeholder={tr("搜索设置")} aria-label={tr("搜索设置")} value={sectionQuery} onChange={event => setSectionQuery(event.target.value)} />
@@ -278,7 +285,7 @@ export function SettingsPanel({
           <button className="settings-quit" onClick={quit} disabled={submitting}>
             <Power size={17} />{tr("退出 CCBox")}</button>
         </div>
-      </aside>
+      </aside>}
       <div className="settings-main">
         <div className={section === "archived-sessions" ? "settings-content settings-content--archives" : "settings-content"} ref={contentRef}>
           {section === "appearance" && <AppearanceSettings />}
@@ -291,6 +298,7 @@ export function SettingsPanel({
             {section === "network" && (
               <>
                 <ProxySettings
+                  standalone={lines}
                   onDirty={setProxyDirty}
                   status={status}
                   onConfirm={onConfirm}
@@ -304,6 +312,9 @@ export function SettingsPanel({
                     await onSaved();
                   }}
                 />
+                <details className="cc-network-options" open={lines ? undefined : true}>
+                  <summary>{tr("DNS 与出口变化规则")}</summary>
+                  <div className="cc-options-body">
                 <label>{tr("加密 DNS")}<input
                     value={draft.dns_url}
                     onChange={(e) => update("dns_url", e.target.value)}
@@ -372,6 +383,8 @@ export function SettingsPanel({
                     finally { setSubmitting(false); }
                   }}>绑定检测到的固定出口 {exitCandidate}</button>}
                 </section>
+                  </div>
+                </details>
               </>
             )}
             {section === "region" && (
@@ -704,14 +717,14 @@ export function SettingsPanel({
             </div>
           )}
         </div>
-        {(changed || proxyDirty || status.job?.running) && (
+        {(changed || (!lines && proxyDirty) || status.job?.running) && (
           <footer className="settings-footer">
             {" "}
             <>
               <span className="save-note">
                 {status.job?.running
                   ? status.job.message
-                  : proxyDirty
+                  : !lines && proxyDirty
                     ? "代理修改待应用，请点击「应用代理」"
                     : changed
                     ? environmentChanged && status.vm_running

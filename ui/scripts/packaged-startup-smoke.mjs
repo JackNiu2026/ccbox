@@ -43,7 +43,7 @@ try {
   await page.getByRole("button",{name:"创建本地账户",exact:true}).click();
   const status = await (await statusResponse).json();
   assert.equal(status.vm_running, false);
-  await page.getByRole("heading", { name: "为 CCBox 准备独立环境", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "快速设置 CCBox", exact: true }).waitFor();
   const nav = page.getByRole("navigation", {name:"主导航"});
   assert.equal(await nav.count(), 0, "fresh profile must not mount workbench navigation");
   await page.getByRole("button",{name:"只连接 SSH 主机",exact:true}).click();
@@ -51,10 +51,10 @@ try {
   if (evidence) await page.screenshot({ path:path.join(evidence,"local-ssh-sidebar.png") });
   await page.getByRole("button",{name:"返回工作台侧栏"}).click();
   assert.equal(new URL(page.url()).hash, "", "launch ticket was not removed");
-  await page.getByRole("button", { name: "下一步：配置代理", exact: true }).click();
-  await page.getByRole("heading",{name:"连接你的网络代理",exact:true}).waitFor();
+  await page.getByRole("button", { name: "下一步：选择线路", exact: true }).click();
+  await page.getByRole("heading",{name:"选择你的线路",exact:true}).waitFor();
   assert.ok(await page.getByRole("button",{name:"开始安装",exact:true}).isDisabled(), "proxy must be applied before installation");
-  await page.getByText("添加来源", { exact: true }).first().waitFor();
+  await page.getByRole("region", { name: "导入节点", exact: true }).getByLabel("订阅链接", { exact: true }).waitFor();
   if(evidence) await page.screenshot({ path:path.join(evidence,"initialization-proxy.png") });
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ checks: ["standalone initialization after account setup", "VM stopped throughout", "no workbench navigation before initialization", "SSH-only alternative", "proxy required before installation", packaged ? "packaged helper bootstrap" : "development helper bootstrap", "real session and APIs", "embedded production UI loaded", "private profile onboarding", "launch ticket removed"], version: entry.controller.version }));

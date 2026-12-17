@@ -1,4 +1,5 @@
 import { translate as tr } from "./message-catalog.mjs";
+import { suggestRoute } from "./control-center.mjs";
 import { InlineSelect } from "./inline-select";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -45,6 +46,13 @@ function usageLabel(raw) {
     .filter(Boolean)
     .join(" · ");
 }
+function sourceDetails(source) {
+  const updated = Date.parse(source.updated_at);
+  const timestamp = updated > 0 ? `${tr("更新于")} ${new Date(updated).toLocaleString()}` : "";
+  const label = [timestamp, usageLabel(source.usage)].filter(Boolean).join(" · ");
+  return label && <small>{label}</small>;
+}
+
 const emptyForm = {
   name: "",
   url: "",
@@ -99,10 +107,10 @@ function useSourceForm() {
   return { formDraft, setForm, mode, setMode, manual, setManual, readingFile, setReadingFile, formError, setFormError, resetForm };
 }
 
-export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializing = false }) {
+export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializing = false, standalone = false }) {
   const windowVisible = useWindowVisibility();
   const [proxy, setProxy] = useState(null),
-    [tab, setTab] = useState("nodes"),
+    [tab, setTab] = useState(standalone ? "sources" : "nodes"),
     [search, setSearch] = useState(""),
     [source, setSource] = useState(""),
     [region, setRegion] = useState(""),
@@ -123,25 +131,27 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
   const [helpOpen, setHelpOpen] = useState(false);
   const [localSources, setLocalSources] = useState(null);
   const hasNodes = Boolean(proxy?.sources.some((item) => item.nodes.length));
+  const showNodes = standalone || tab === "nodes";
   const showInlineImport = tab === "nodes" && (!hasNodes || Boolean(formDraft));
   const form = showInlineImport ? formDraft ?? emptyForm : tab === "sources" ? formDraft : null;
   const importHeading = useRef(null);
   const nodeHeading = useRef(null);
   const pendingFocus = useRef("");
+  const showImport = Boolean(form);
   useEffect(() => {
-    if (tab !== "nodes" || pendingFocus.current !== (showInlineImport ? "import" : "nodes")) return;
-    const heading = showInlineImport ? importHeading.current : nodeHeading.current;
+    if (!showNodes || pendingFocus.current !== (showImport ? "import" : "nodes")) return;
+    const heading = showImport ? importHeading.current : nodeHeading.current;
     if (heading) {
       heading.focus();
       pendingFocus.current = "";
     }
-  }, [tab, showInlineImport]);
+  }, [showNodes, showImport]);
   const openImport = () => {
     pendingFocus.current = "import";
     resetForm({ ...emptyForm });
   };
   const closeImport = () => {
-    if (tab === "nodes") pendingFocus.current = "nodes";
+    if (showNodes) pendingFocus.current = "nodes";
     resetForm();
     setLocalSources(null);
   };
@@ -154,6 +164,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
     const value = await api("/proxy");
     if (alive.current) {
       setProxy(value);
+      setSource(previous => value.sources.some(item => item.id === previous) ? previous : "");
       if (!portDirty.current) setPort(String(value.port));
     }
     return value;
@@ -250,6 +261,10 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
             : action === "refresh"
               ? updated.sources.find((source) => source.id === input.id)
               : null;
+        if ((initializing || standalone) && action === "import") {
+          const suggested = suggestRoute(updated, routeDraft);
+          if (suggested) setRouteDraft(suggested);
+        }
         setNotice(
           importedSource
             ? `已导入 ${importedSource.nodes.length} 个节点，跳过 ${importedSource.skipped?.length || 0} 个${!initializing && importedSource.skipped?.length ? "；可在来源下查看跳过原因" : ""}`
@@ -368,9 +383,9 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
   );
   const hasFormDraft = Boolean(nodeImport.formDraft || sourceEditor.formDraft);
   useEffect(() => {
-    onDirty?.(routeChanged || initializing && hasFormDraft);
+    onDirty?.(routeChanged || (initializing || standalone) && hasFormDraft);
     return () => onDirty?.(false);
-  }, [onDirty, routeChanged, initializing, hasFormDraft]);
+  }, [onDirty, routeChanged, initializing, standalone, hasFormDraft]);
   if (!proxy)
     return <div className="proxy-loading" role={error ? "alert" : "status"}>{error || "正在读取代理配置…"}</div>;
   const allNodes = proxy.sources.flatMap((s) =>
@@ -412,11 +427,12 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
   const nodes = (selectedRegion?.nodes ?? sourceNodes).filter((node) =>
     `${node.name} ${node.source} ${node.type}`.toLowerCase().includes(query),
   );
-  return (
-    <div className={initializing ? "proxy-manager proxy-initializing" : "proxy-manager"}>
+  const sourcesPanel = (
+    <>
       {!initializing && <div className="section-title">
         <div className="proxy-heading">
-          <h3>{tr("内置代理")}</h3>
+          <h3 id="proxy-source-title">{tr(standalone ? "订阅" : "内置代理")}</h3>
+          {standalone && <span className="cc-line-count">{proxy.sources.length} 个来源</span>}
           <button
             type="button"
             className="icon-button proxy-help-toggle"
@@ -429,7 +445,11 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
             <CircleHelp size={17} aria-hidden="true" />
           </button>
         </div>
-        <p>为 CCBox 导入代理来源，选择要使用的节点。</p>
+        {standalone ? (
+          <button type="button" disabled={busy || Boolean(form)} onClick={openImport}>
+            <Plus size={15} />{tr("添加来源")}
+          </button>
+        ) : <p>{tr("为 CCBox 导入代理来源，选择要使用的节点。")}</p>}
       </div>}
       {!initializing && helpOpen && (
         <section
@@ -459,7 +479,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
             <li>
               <strong>{tr("选择节点并启用")}</strong>
               <p>
-                导入后选择最终出口，直接点击「应用代理」。住宅代理无法从国内连接时，选择「链式代理」，在它前面添加可连接的中转节点；节点可以来自不同订阅。首次启用时若环境正在运行，需要重启；后续切换只重建网络连接。
+                导入后选择最终出口，直接点击「应用代理」。住宅代理无法从国内连接时，{standalone ? "点击「添加中转」" : "选择「链式代理」"}，在它前面添加可连接的中转节点；节点可以来自不同订阅。首次启用时若环境正在运行，需要重启；后续切换只重建网络连接。
               </p>
             </li>
             <li>
@@ -475,11 +495,11 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
             <p>
               订阅地址填写在订阅链接栏。单条分享链接或 Base64 节点列表请粘贴到本地 YAML 的配置栏。
             </p>
-            <p>{tr("订阅下载失败时，可检查主机是否能访问订阅地址，或改用本地 YAML。节点不可用时，换一个节点并查看「诊断」；更换节点后仍需通过出口 IP 和地区检查。")}</p>
+            <p>{tr("订阅下载失败时，可检查主机是否能访问订阅地址，或改用本地 YAML。节点不可用时，可尝试其他节点。更换后仍需通过出口 IP 和地区检查。")}</p>
           </div>
         </section>
       )}
-      {!initializing && (
+      {!initializing && !standalone && (
         <div className="proxy-summary">
           <Server size={22} />
           <div>
@@ -505,7 +525,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
           </span>
         </div>
       )}
-      {proxy.active && status.location && (
+      {!standalone && proxy.active && status.location && (
         <p className="field-help">
           最近检测出口：{status.location.ip} · {status.location.country}{" "}
           {status.location.city}。联网是否放行以工作台检查状态为准。
@@ -514,7 +534,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
       {!proxy.core_available && (
         <div role="alert" className="error-message">{tr("安装包缺少随附代理核心，请重新构建或安装完整 CCBox 应用。")}</div>
       )}
-      {!initializing && <>
+      {!initializing && !standalone && <>
       <p className="field-help">{tr("仅允许经节点转发的 IPv4 TCP 和 DNS；公网 UDP、IPv6、ICMP 持续阻断。切换会关闭旧网络连接并重新检查出口。")}</p>
       <div role="tablist" aria-label={tr("代理管理")} className="proxy-tabs">
         {[
@@ -536,23 +556,21 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
       </>}
       {tab === "sources" && (
         <>
-          <label className="check-line">
-            <input
-              type="checkbox"
-              checked={hostRefresh}
-              onChange={(e) => setHostRefresh(e.target.checked)}
-            />{tr("手动更新订阅时通过主机网络下载")}</label>
-          <p className="field-help">{tr("自动更新始终使用当前配置的代理，不会切换到主机下载。")}</p>
-          <div className="proxy-toolbar">
-            <span>
-              {proxy.sources.length} 个来源 · {allNodes.length} 个节点
-            </span>
-            <button
-              disabled={busy}
-              onClick={() => resetForm({ ...emptyForm })}
-            >
-              <Plus size={14} />{tr("添加来源")}</button>
-          </div>
+          {standalone && !proxy.sources.length && !form && (
+            <p className="field-help">添加订阅链接、本地 YAML 或手动节点后，即可选择出口。</p>
+          )}
+          {!standalone && (
+            <div className="proxy-toolbar">
+              <span>
+                {proxy.sources.length} 个来源 · {allNodes.length} 个节点
+              </span>
+              <button
+                disabled={busy}
+                onClick={() => resetForm({ ...emptyForm })}
+              >
+                <Plus size={14} />{tr("添加来源")}</button>
+            </div>
+          )}
           {proxy.sources.map((s) => (
             <div className="proxy-source" key={s.id}>
               <div>
@@ -563,9 +581,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
                     ? `每 ${s.interval_hours} 小时更新`
                     : "手动更新"}
                 </small>
-                <small>{tr("更新于") + " "}{new Date(s.updated_at).toLocaleString()}
-                  {usageLabel(s.usage) && ` · ${usageLabel(s.usage)}`}
-                </small>
+                {sourceDetails(s)}
                 {s.error && (
                   <span className="proxy-source-error">{s.error}</span>
                 )}
@@ -602,20 +618,23 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
                   </button>
                 )}
                 <button
-                  disabled={busy}
+                  disabled={busy || (standalone && Boolean(form))}
                   aria-label={`编辑 ${s.name}`}
-                  onClick={() => resetForm({
-                    ...emptyForm,
-                    id: s.id,
-                    name: s.name,
-                    interval_hours: s.interval_hours,
-                    remote: s.remote,
-                  })}
+                  onClick={() => {
+                    if (standalone) pendingFocus.current = "import";
+                    resetForm({
+                      ...emptyForm,
+                      id: s.id,
+                      name: s.name,
+                      interval_hours: s.interval_hours,
+                      remote: s.remote,
+                    });
+                  }}
                 >
                   <Pencil size={14} />
                 </button>
                 <button
-                  disabled={busy}
+                  disabled={busy || (standalone && Boolean(form))}
                   aria-label={`删除 ${s.name}`}
                   onClick={async () => {
                     if (
@@ -635,6 +654,17 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
               </div>
             </div>
           ))}
+          {(!standalone || proxy.sources.some(item => item.remote)) && (
+            <div className="proxy-refresh-options">
+              <label className="check-line">
+                <input
+                  type="checkbox"
+                  checked={hostRefresh}
+                  onChange={(e) => setHostRefresh(e.target.checked)}
+                />{tr("手动更新订阅时通过主机网络下载")}</label>
+              <p className="field-help">{tr("自动更新始终使用当前配置的代理，不会切换到主机下载。")}</p>
+            </div>
+          )}
         </>
       )}
       {(form || initializing) && (
@@ -646,7 +676,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
               <Plus size={14} />{tr("继续导入")}
             </button>}
           </div> :
-          <h4 id="proxy-import-title" ref={tab === "nodes" ? importHeading : undefined} tabIndex={-1}>
+          <h4 id="proxy-import-title" ref={showNodes ? importHeading : undefined} tabIndex={-1}>
             {tr(tab === "nodes" ? "导入来源" : form.id ? "编辑来源" : "添加节点来源")}
           </h4>}
           {form && <>
@@ -903,13 +933,26 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
           </>}
         </section>
       )}
-      {tab === "nodes" && (hasNodes || initializing) && (
+    </>
+  );
+  return (
+    <div className={initializing ? "proxy-manager proxy-initializing" : "proxy-manager"}>
+      {standalone ? (
+        <section className="cc-subscriptions" aria-labelledby="proxy-source-title">
+          {sourcesPanel}
+        </section>
+      ) : sourcesPanel}
+      {showNodes && (hasNodes || initializing || standalone) && (
         <section className="proxy-node-section" aria-labelledby="proxy-node-select-title">
           <div className="proxy-node-heading">
             <h4 id="proxy-node-select-title" ref={nodeHeading} tabIndex={-1}>
-              {initializing ? <><span aria-hidden="true">2</span>{tr("配置代理")}</> : tr("选择节点")}
+              {initializing ? <><span aria-hidden="true">2</span>{tr("配置代理")}</> : tr(standalone ? "节点" : "选择节点")}
             </h4>
-            {!initializing && !showInlineImport && (
+            {standalone && <>
+              <span className="cc-line-count">{allNodes.length} 个节点</span>
+              <span className={`proxy-badge ${proxy.network_open ? "online" : ""}`}>{proxy.state_label}</span>
+            </>}
+            {!initializing && !standalone && !showInlineImport && (
               <button type="button" disabled={busy} onClick={openImport}>
                 <Plus size={14} />{tr("添加来源")}</button>
             )}
@@ -918,34 +961,37 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
           {hasNodes && (
           <section
             className="proxy-route"
-            aria-labelledby={initializing ? undefined : "proxy-route-title"}
+            aria-labelledby={initializing ? "proxy-node-select-title" : standalone ? undefined : "proxy-route-title"}
+            aria-label={standalone ? tr("选择出口") : undefined}
           >
-            <div className="proxy-route-heading">
-              {!initializing && <div>
-                <h4 id="proxy-route-title">{tr("配置连接方式")}</h4>
-                <p>{tr("直接使用一个出口，或经中转连接住宅代理。")}</p>
-              </div>}
-              <div
-                className="proxy-route-mode"
-                role="group"
-                aria-label={tr("连接方式")}
-              >
-                <button
-                  type="button"
-                  aria-pressed={route.length === 1}
-                  disabled={busy}
-                  onClick={() => setRouteDraft([route.at(-1)])}
-                >{tr("单节点")}</button>
-                <button
-                  type="button"
-                  aria-pressed={route.length > 1}
-                  disabled={busy}
-                  onClick={() => {
-                    if (route.length === 1) setRouteDraft(["", route[0]]);
-                  }}
-                >{tr("链式代理")}</button>
+            {!initializing && !standalone && (
+              <div className="proxy-route-heading">
+                <div>
+                  <h4 id="proxy-route-title">{tr("配置连接方式")}</h4>
+                  <p>{tr("直接使用一个出口，或经中转连接住宅代理。")}</p>
+                </div>
+                <div
+                  className="proxy-route-mode"
+                  role="group"
+                  aria-label={tr("连接方式")}
+                >
+                  <button
+                    type="button"
+                    aria-pressed={route.length === 1}
+                    disabled={busy}
+                    onClick={() => setRouteDraft([route.at(-1)])}
+                  >{tr("单节点")}</button>
+                  <button
+                    type="button"
+                    aria-pressed={route.length > 1}
+                    disabled={busy}
+                    onClick={() => {
+                      if (route.length === 1) setRouteDraft(["", route[0]]);
+                    }}
+                  >{tr("链式代理")}</button>
+                </div>
               </div>
-            </div>
+            )}
             <ol className="proxy-route-hops">
               {route.map((id, index) => {
                 const final = index === route.length - 1;
@@ -992,7 +1038,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
                           </optgroup>
                         ))}
                       </InlineSelect>
-                      {final && <small>{tr("目标网站看到此节点的出口 IP")}</small>}
+                      {final && !standalone && <small>{tr("目标网站看到此节点的出口 IP")}</small>}
                     </div>
                     {!final && (
                       <button
@@ -1012,7 +1058,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
                 );
               })}
             </ol>
-            {route.length > 1 && route.length < allNodes.length && (
+            {(initializing || standalone || route.length > 1) && route.length < allNodes.length && (
               <button
                 type="button"
                 className="proxy-route-add"
@@ -1023,7 +1069,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
               >
                 <Plus size={14} />{tr("添加中转")}</button>
             )}
-            {(!initializing || route.length > 1) && routePreview}
+            {((!initializing && !standalone) || route.length > 1) && routePreview}
             <div className="proxy-route-actions">
               <span aria-live="polite">
                 {tr(routeChanged ? "有未应用的代理修改" : proxy.active ? "当前配置已应用" : "选择完成后应用代理")}
@@ -1055,8 +1101,8 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
             )}
           </section>
           )}
-          {!initializing && <>
-          <h4>{tr("可用节点")}</h4>
+          {!initializing && hasNodes && <>
+          {!standalone && <h4>{tr("可用节点")}</h4>}
           <div className="proxy-toolbar">
             <label className="proxy-search">
               <Search size={15} />
@@ -1237,7 +1283,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
             : status.job?.message || "正在处理…"}
         </p>
       )}
-      {error && !(tab === "nodes" && allNodes.length > 0) && (
+      {error && !(showNodes && hasNodes) && (
         <div role="alert" className="error-message">
           <SafetyMessage message={error} />
         </div>

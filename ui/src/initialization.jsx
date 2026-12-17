@@ -27,7 +27,7 @@ import "./initialization.css";
 
 import { InterfaceLanguageControl } from "./interface-language-control";
 
-const steps = [["system", "系统与存储"], ["proxy", "网络代理"], ["install", "安装与检查"]];
+const steps = [["system", "确认环境"], ["proxy", "选择线路"], ["install", "安装与检查"]];
 
 function InitializationFrame({ children }) {
   return <main className="initialization"><header className="initialization-brand"><img src={logo} alt="" /><strong>CCBox</strong><span>{tr("首次设置")}</span><InterfaceLanguageControl /></header>{children}</main>;
@@ -276,12 +276,12 @@ function Initialization({ initial, onComplete, onLicenseRequired }) {
     [job.error, error, status?.safety?.error, status?.network_error].some(isRejectedProxyExit);
   const networkPending = Boolean(status?.ready && status.vm_running && network.mode !== "open");
   const progress = !rejectedExit && !status?.ready && job.setup_progress ? { ...job, setup_progress: job.setup_progress } : null;
-  const title = step === "system" ? "为 CCBox 准备独立环境" : step === "proxy" ? "连接你的网络代理" : ready ? "CCBox 已准备就绪" : !busy && networkPending ? "环境已启动，等待联网检查" : failed || rejectedExit ? "继续完成环境安装" : busy ? "正在准备你的环境" : "安装并检查客机环境";
+  const title = step === "system" ? "快速设置 CCBox" : step === "proxy" ? "选择你的线路" : ready ? "CCBox 已准备就绪" : !busy && networkPending ? "环境已启动，等待联网检查" : failed || rejectedExit ? "继续完成环境安装" : busy ? "正在准备你的环境" : "安装并检查客机环境";
   const index = steps.findIndex(([key]) => key === step);
   return <InitializationFrame>
     <section className="initialization-content">
       <ol className="initialization-steps" aria-label={tr("初始化步骤")}>{steps.map(([key, label], position) => <li key={key} aria-current={step === key ? "step" : undefined}><span>{position < index ? <Check size={14} /> : position + 1}</span>{tr(label)}</li>)}</ol>
-      <div className="initialization-title"><h1>{tr(title)}</h1><p>{tr(step === "system" ? "请确认客机的存储位置。" : step === "proxy" ? "客机内的浏览器和开发工具共用此代理。" : ready ? "系统、开发组件和网络检查均已完成，可以进入工作台开始使用。" : "下载、安装、必要授权和检查都在这里完成。中断后可以继续原任务。")}</p></div>
+      <div className="initialization-title"><h1>{tr(title)}</h1><p>{tr(step === "system" ? "已选好推荐配置，确认存储位置后即可继续。" : step === "proxy" ? "导入自己的订阅或节点，浏览器和开发工具将共用这条线路。" : ready ? "系统、开发组件和网络检查均已完成，可以进入工作台开始使用。" : "下载、安装、必要授权和检查都在这里完成。中断后可以继续原任务。")}</p></div>
       {connectionError && <div className="initialization-notice" role="alert"><SafetyMessage message={connectionError} /><button onClick={() => pollNow.current?.()}>{tr("重新连接")}</button></div>}
       {!status ? <p role="status"><LoaderCircle size={18} className="spin" />{tr("正在读取安装状态…")}</p> : <>
         <div className="initialization-stage" key={step}>
@@ -346,7 +346,7 @@ function Initialization({ initial, onComplete, onLicenseRequired }) {
         {submitting && <p role="status" className="initialization-action-status"><LoaderCircle size={16} className="spin" />{tr(submitting)}</p>}
         <footer className="initialization-actions">
           {step === "system" ? <span /> : <button className="text-button" disabled={busy} onClick={back}><ChevronLeft size={16} />{tr("上一步")}</button>}
-          {step === "system" && <button className="primary" disabled={busy || !storage?.directory.trim() || choice === undefined || (!choice?.clone && !validGuestChoice(choice)) || choice?.clone && choice.guest_system === "windows-11" && !choice.editor_terms || Boolean(connectionError)} onClick={nextFromSystem}>{tr("下一步：配置代理")}</button>}
+          {step === "system" && <button className="primary" disabled={busy || !storage?.directory.trim() || choice === undefined || (!choice?.clone && !validGuestChoice(choice)) || choice?.clone && choice.guest_system === "windows-11" && !choice.editor_terms || Boolean(connectionError)} onClick={nextFromSystem}>{tr("下一步：选择线路")}</button>}
           {step === "proxy" && <button className="primary" disabled={busy || proxyDirty || !account?.guest_system && !pending && !validGuestChoice(choice) || needsProxySetup(null, status, proxy) || Boolean(connectionError)} onClick={install}>{tr("开始安装")}</button>}
           {step === "install" && ready && <button className="primary" disabled={Boolean(connectionError)} onClick={enter}>{tr("进入工作台")}</button>}
         </footer>

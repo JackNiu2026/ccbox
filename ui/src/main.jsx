@@ -6,7 +6,6 @@ import {
   Clock3,
   FileCode2,
   FolderOpen,
-  Globe2,
   LoaderCircle,
   MapPin,
   MoreHorizontal,
@@ -20,7 +19,7 @@ import { api, normalizeURL, native, nativeAvailable } from "./api";
 import { clientKeyboard, clientStorageKey, getClientContext, isRemoteClient, runtimeURL, runtimeSocketURL } from "./client-context.mjs";
 import { shareClipboard } from "./shared-clipboard.mjs";
 import { RemoteView, TerminalView, Modal } from "./views";
-import { SettingsPanel } from "./settings";
+import { PanelHeader, SettingsPanel } from "./settings";
 import { SetupProgress } from "./setup-progress";
 import { GuestSystemPicker, validGuestChoice } from "./guest-system-picker";
 import { AppearanceProvider } from "./appearance";
@@ -67,6 +66,10 @@ import { stopAndExit } from "./quit";
 import { guestCapability } from "./guest-capabilities.mjs";
 // Loaded last: the visual refresh layers over every component stylesheet.
 import "./refresh.css";
+import { ControlCenter } from "./control-center.jsx";
+import { connectionView } from "./control-center.mjs";
+import { useSSHNavigation } from "./remote-hosts";
+import "./control-center.css";
 
 function App() {
   const { account } = useAccount();
@@ -77,7 +80,15 @@ function App() {
     return () => window.removeEventListener("cage-client-preferences", refresh);
   }, []);
   const claudeProfiles = useClaudeAccounts();
-  const [managementPage, setManagementPage] = useState("");
+  const ssh = useSSHNavigation();
+  const [panel, setPanel] = useState("");
+  const managementPage = ssh?.page ? "ssh" : panel;
+  const setManagementPage = page => {
+    if (ssh?.page && page !== "ssh") ssh.close();
+    if (page === "ssh") ssh.openPage();
+    setPanel(page === "ssh" ? "" : page);
+  };
+  const beforeLeaveSettings = useRef(null);
   const [tailnetLogin, setTailnetLogin] = useState(null);
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [desktopInstance, setDesktopInstance] = useState("");
@@ -283,23 +294,6 @@ function App() {
   const network = connectionError
     ? { mode: "unknown", label: "外网状态待确认" }
     : networkState(status);
-  const runtimeLabel = connectionError
-    ? "连接中断"
-    : busy
-      ? network.mode === "checking" || status?.job?.kind === "safety"
-        ? "检查中"
-        : status?.job?.kind === "stop"
-          ? "停止中"
-          : running
-            ? "应用中"
-            : "启动中"
-      : status?.ready
-        ? network.mode === "open"
-          ? "运行中"
-          : "离线可用"
-        : running
-          ? status?.environment_update_required ? "环境待更新" : "浏览器待恢复"
-          : "已停止";
   const notify = (text) => setToast(text);
   // A Linux environment keeps what it learned about project files for a while.
   const projectFilesCached = settings?.project_file_cache === true &&
@@ -340,10 +334,22 @@ function App() {
   };
   const confirm = (options) =>
     new Promise((resolve) => setDialog({ ...options, resolve }));
-  const openSettings = (section = "keyboard") => {
+  const openSettings = async (section = "keyboard") => {
+    if (ssh?.page && ssh.busy) return;
+    if (settingsOpen && (section === settingsSection || !await beforeLeaveSettings.current?.())) return;
+    setManagementPage("");
     setSafetyOpen(false);
     setSettingsSection(section);
     setSettingsOpen(true);
+  };
+  // Keep the sidebar interactive while a settings form occupies the right pane.
+  const fromSidebar = callback => async (...args) => {
+    if (ssh?.page && ssh.busy) return;
+    if (settingsOpen) {
+      if (!await beforeLeaveSettings.current?.()) return;
+      setSettingsOpen(false);
+    }
+    return callback(...args);
   };
   const select = async (id, focusContent = true) => {
     setTailnetLogin(null);
@@ -694,6 +700,47 @@ function App() {
       notify(error.message);
     }
   };
+  const switchNetwork = async (action) => {
+    if (action === "lines") return openSettings("lines");
+    if (action === "activate") {
+      await api("/environment/guest-systems/activate", {});
+      return native("reconnect");
+    }
+    if (action === "start") {
+      if (!guestSystem) return startEnvironment();
+      const { guest_system, media, sha256, clone_key, editor_terms, clone } = guestSystem;
+      return startEnvironment(guest_system === "debian-13" && !clone ? { guest_system }
+        : { guest_system, media, sha256, clone_key, editor_terms });
+    }
+    if (action === "restart") {
+      if (await confirm({ title: "重启环境并检查外网？",
+        body: "当前终端会话将结束。请先保存文件，浏览器登录与项目文件会保留。", confirm: "重启并检查" }))
+        await startEnvironment();
+      return;
+    }
+    if (action !== "pause" && action !== "check") return;
+    await api(action === "pause" ? "/safety/close" : "/safety/check", {});
+    await refreshStatus.current?.();
+  };
+  const [openingCode, setOpeningCode] = useState(false);
+  const openClaudeCode = async () => {
+    if (openingCode) return;
+    if (!contentWorkspace && system !== "windows-remote") {
+      setProjectDialog({ path: "" });
+      return;
+    }
+    setOpeningCode(true);
+    try { await createTerminal(contentWorkspace || "", "claude"); }
+    catch (error) { notify(error.message); }
+    finally { setOpeningCode(false); }
+  };
+  const openClaudeDesktop = () => { setManagementPage(""); setHome(false); setDesktopOpen(true); };
+  const enterWorkspace = () => {
+    if (current) return select(current.id);
+    if (browserAvailable) return openBrowser();
+    return newTerminal(workspace);
+  };
+  const dashboard = showHome && !managementPage && !storageRecovery && !setupProgress;
   const stop = async () => {
     if (
       await confirm({
@@ -735,11 +782,13 @@ function App() {
       if (!live || polling) return;
       clearTimeout(timer);
       polling = true;
+      let checking = false;
       let jobRunning = false;
       try {
         const next = await api("/status");
         if (!live) return;
         jobRunning = next.job.running;
+        checking = next.safety?.gate?.mode === "checking";
         setStatus(next);
         setStartRequest(pending => pending?.id && pending.id === next.job.id ? null : pending);
         setConnectionError("");
@@ -831,7 +880,7 @@ function App() {
         if (live)
           timer = setTimeout(
             poll,
-            jobRunning ? 1200 : windowVisibleRef.current ? 3000 : 15000,
+            checking && windowVisibleRef.current ? 400 : jobRunning ? 1200 : windowVisibleRef.current ? 3000 : 15000,
           );
       }
     };
@@ -892,7 +941,6 @@ function App() {
       if (b.desktopFocus === true) {
         setDesktopOpen(true);
         setHome(false);
-        setSettingsOpen(false);
       }
       const previousPair = browserSnapshot.current.split;
       const local = layoutRef.current;
@@ -974,12 +1022,15 @@ function App() {
   useEffect(() => {
     if (!managementPage) return;
     document.getElementById(managementPage + "-title")?.focus();
+  }, [managementPage]);
+  useEffect(() => {
+    if (!managementPage) return;
     const close = () => {
-      if (!document.querySelector('[role="dialog"], .settings-page')) setManagementPage("");
+      if (!ssh?.busy && !document.querySelector('[role="dialog"], .settings-page')) setManagementPage("");
     };
     document.addEventListener("cage-close-modal", close);
     return () => document.removeEventListener("cage-close-modal", close);
-  }, [managementPage]);
+  }, [managementPage, ssh?.busy]);
   useEffect(() => {
     const key = (event) => {
       // Workbench shortcuts can stop the event before remote input sees it.
@@ -1198,6 +1249,7 @@ function App() {
   }, [
     status,
     settingsOpen,
+    settingsSection,
     managementPage,
     safetyOpen,
     details,
@@ -1470,19 +1522,31 @@ function App() {
         {dialogs}
       </>
     );
+  const connectionOptions = { setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };
+  const connection = connectionView(status, connectionOptions);
+  const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
+  const titles = { tailscale: "Tailscale", "claude-accounts": "Claude 账号管理", ssh: "SSH 主机" };
+  const safetyProps = {
+    status: connectionError ? {
+      ...status, safety: { ...status.safety, gate: null, error: "控制服务连接中断，无法确认当前外网状态" },
+    } : status,
+    onConfirm: confirm,
+    onChanged: () => refreshStatus.current?.(),
+  };
   return (
     <SafetyChecklistContext.Provider value={() => setSafetyOpen(true)}>
     <div className={`app ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
       {!settingsOpen && !quitting && <AppUpdateNotice updates={appUpdates} />}
-      <div
-        className="workbench-shell"
-        inert={settingsOpen || undefined}
-      >
+      <div className="workbench-shell cc-shell">
         {!sidebarCollapsed && (
           <WorkspaceSidebar
-            onClaudeAccounts={() => setManagementPage("claude-accounts")}
-            claudeAccountsOpen={managementPage === "claude-accounts"}
-            tailscaleOpen={managementPage === "tailscale"}
+            page={page}
+            hasSSH={Boolean(ssh)}
+            onPage={id => {
+              if (id === page) return;
+              if (id === "lines") return openSettings("lines");
+              return fromSidebar(setManagementPage)(id);
+            }}
             updateAction={<AppUpdateButton updates={appUpdates} />}
             workspace={selectedProject || status.workspace}
             guestSystem={account?.guest_system || status.guest_system || guestSystem?.guest_system || "debian-13"}
@@ -1496,29 +1560,27 @@ function App() {
             onSessionRefresh={cliSessions.refresh}
             onProjectRefresh={projectFilesCached ? refreshProjectFiles : undefined}
             projectRefreshing={projectRefreshing}
-            onSessionOpen={openSessionTerminal}
+            onSessionOpen={fromSidebar(openSessionTerminal)}
             openingSession={openingSession}
             sessionOpenError={sessionOpenError}
             onSessionArchive={archiveSession}
             onSessionPin={pinSession}
             onSessionRename={session => setRename({id:session.id, title:session.title, session:true})}
             saved={metadata}
-            active={managementPage ? "" : active}
-            home={!managementPage && showHome}
+            active={active}
+            home={!page && showHome}
             busy={busy || storageRecovery}
             ready={status.ready}
             running={running}
-            runtimeLabel={runtimeLabel}
-            network={network}
-            onHome={() => { setManagementPage(""); setDesktopOpen(false); setHome(true); }}
+            onHome={fromSidebar(() => { setManagementPage(""); setDesktopOpen(false); setHome(true); })}
             browserAvailable={browserAvailable}
             editorAvailable={editorAvailable}
             projectsAvailable={projectsAvailable}
-            onOpenProject={(path = "") => setProjectDialog({ path })}
-            onEditProject={path => setProjectDialog({ path, editOnly: true })}
+            onOpenProject={fromSidebar((path = "") => setProjectDialog({ path }))}
+            onEditProject={fromSidebar(path => setProjectDialog({ path, editOnly: true }))}
             onProjectRename={(path, title) => setRename({ projectWorkspace: path, title })}
             onProjectPin={(path, pinned) => updateProjectMetadata(path, { pinned }).catch(error => notify(error.message))}
-            onSelect={select}
+            onSelect={fromSidebar(select)}
             onClose={closeTab}
             onRename={renameTab}
             onPin={pinTab}
@@ -1527,27 +1589,22 @@ function App() {
             onSessionReorder={(path, order) => changeTabMetadata({ ...metadata,
               sessionOrder: { ...metadata.sessionOrder, [path]: order } })}
             onProjectSelect={setSelectedProject}
-            onNewTerminal={newTerminal}
+            onNewTerminal={fromSidebar(newTerminal)}
             terminalMenuAt={terminalMenuAt}
-            onBrowser={openBrowser}
-            onTailscale={() => {
-              setManagementPage("tailscale");
-              if (window.matchMedia("(max-width: 520px)").matches) setSidebarCollapsed(true);
-            }}
-            desktopOpen={!managementPage && desktopOpen}
-            onClaudeWeb={() => openBrowserPage("https://claude.ai/")}
-            onClaudeDesktop={() => { setManagementPage(""); setHome(false); setDesktopOpen(true); }}
-            onEditor={openEditor}
+            onBrowser={fromSidebar(openBrowser)}
+            desktopOpen={!page && desktopOpen}
+            onClaudeWeb={fromSidebar(() => openBrowserPage("https://claude.ai/"))}
+            onClaudeDesktop={fromSidebar(openClaudeDesktop)}
+            onEditor={fromSidebar(openEditor)}
             onSettings={openSettings}
             onAccountStatus={notify}
-            onSafety={() => setSafetyOpen(true)}
             onCollapse={() =>
               persist("cage-sidebar-collapsed", true, setSidebarCollapsed)
             }
           />
         )}
         <div className="workbench-main">
-          {!managementPage && showHome && terminalHeader(null)}
+          {!page && showHome && !dashboard && terminalHeader(null)}
           {!managementPage && status.ready && status.guest_system === "windows-remote" && !status.workload_ready && !connectionError && <div className="remote-capability-banner" role="status">
             <span>{browserAvailable
               ? `Windows 云端：隔离 PowerShell 和浏览器已接通，外网${guestCapability(status, "network") ? "已开放" : "尚未开放"}；桌面和外部项目仍在适配。`
@@ -1567,14 +1624,21 @@ function App() {
               >{tr("重新连接工作台")}</button>
             </div>
           )}
+          {settingsOpen && (
+            <SettingsPanel key={settingsSection} current={settings} status={status}
+              beforeLeaveRef={beforeLeaveSettings} expandSidebar={sidebarButton()}
+              initialSection={settingsSection} onClose={() => setSettingsOpen(false)}
+              onSaved={refreshSettings} onConfirm={confirm}
+              onQuit={() => window.cageWorkbenchAction?.("quit")} />
+          )}
           {managementPage && (
             <main className="management-page" aria-labelledby={managementPage + "-title"}>
-              <header className="chrome management-header">
-                {sidebarButton()}
-                <h1 id={managementPage + "-title"} tabIndex={-1}>{managementPage === "tailscale" ? "Tailscale" : "Claude 账号管理"}</h1>
-              </header>
+              <PanelHeader title={titles[managementPage]} headingId={managementPage + "-title"}
+                expandSidebar={sidebarButton()} onBack={() => setManagementPage("")}
+                disabled={managementPage === "ssh" && ssh.busy} />
               <div className="management-content">
-                {managementPage === "tailscale" ? <TailscalePanel status={status}
+                {managementPage === "ssh" && ssh.page}
+                {managementPage === "tailscale" && <TailscalePanel status={status}
                   onOpenBrowser={async url => Boolean(await openBrowserPage(url, false))}
                   onOpenLogin={async (value) => {
                     const tab = await openBrowserPage(value.auth_url, false);
@@ -1585,13 +1649,14 @@ function App() {
                     const nativeGuest = ["macos", "windows-11"].includes(status.guest_system);
                     if (nativeGuest && !await confirm({ title: "更新环境组件？", body: "更新会重新连接浏览器和显示组件，请先保存工作。设备身份、公钥和个人数据保留。", confirm: "更新组件" })) return;
                     await action(nativeGuest ? "/environment/update" : "/tailscale/install", {});
-                  }} /> : <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
+                  }} />}
+                {managementPage === "claude-accounts" && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
                   login={(id) => createTerminal(workspace, "claude-login", id)} />}
               </div>
             </main>
           )}
-          <main className={`workspace ${split ? "workspace-split" : ""}`} ref={workspaceBox} hidden={Boolean(managementPage)}
+          <main className={`workspace ${split ? "workspace-split" : ""}`} ref={workspaceBox} hidden={Boolean(page)}
             style={{ "--split-left": `${100 * (dualBrowser && nativeSplit?.fraction || 0.5)}%` }}>
             {dropSide && <div aria-hidden="true" className={`split-drop split-${dropSide}`}>{dropSide === "left" ? "放到左侧" : "放到右侧"}</div>}
             {!storageRecovery && desktopOpen && macGuest && <MacOSAppWindow key="claude-desktop" uploads={desktopFiles.uploads} keyboard={status.keyboard} remoteRef={remote}
@@ -1618,7 +1683,7 @@ function App() {
               <>
                 {macGuest && !desktopOpen && !showHome && webPanes.length > 0 && (
                   <section className={`pane-lane browser-lane split-${paneSide(webPanes[0].id)}`}>
-                    {status.ready && <MacOSAppWindow key="chrome" browser onOpenPage={openBrowserPage} visible={!settingsOpen} uploads={desktopFiles.uploads}
+                    {status.ready && <MacOSAppWindow key="chrome" browser onOpenPage={openBrowserPage} visible={!page} uploads={desktopFiles.uploads}
                       keyboard={status.keyboard} remoteRef={remote} onStatus={notify}
                       sidebarCollapsed={sidebarCollapsed} onExpand={() => persist("cage-sidebar-collapsed", false, setSidebarCollapsed)}
                       onFallback={(text, message) => setTransfer({ text, message })} />}
@@ -1686,10 +1751,10 @@ function App() {
                 })}
               </>
             )}
-            {showHome && (
-              <div className="welcome">
-                <div className="welcome-content">
-                  <img className="welcome-logo" src={logo} alt="CCBox" />
+            {showHome && !page && (
+              <div className={dashboard ? "cc-scroll" : "welcome"}>
+                <div className={dashboard ? "cc-content" : "welcome-content"}>
+                  {!dashboard && <img className="welcome-logo" src={logo} alt="CCBox" />}
                   {storageRecovery ? <>
                     <h1>{tr("环境存储需要恢复")}</h1>
                     <p className="welcome-subtitle"><SafetyMessage message={status.storage_recovery.error} /></p>
@@ -1699,164 +1764,32 @@ function App() {
                     <h1>{status.job.error ? "环境安装未完成" : "正在安装 CCBox 环境"}</h1>
                     <SetupProgress job={status.job} onDetails={() => setDetails(true)}
                       onStop={stop} onRetry={() => startEnvironment(status.job.kind === "guest-install" ? { guest_system: status.job.setup_progress.system } : {})} disconnected={Boolean(connectionError)} />
-                  </> : <>
-                  <h1>
-                    {tr(busy
-                      ? status.job.kind === "stop"
-                        ? "正在停止 CCBox 环境"
-                        : status.job.kind === "storage"
-                          ? "正在调整环境存储"
-                        : status.job.kind === "project"
-                          ? "正在打开项目"
-                          : "正在准备 CCBox 环境"
-                      : running
-                        ? !status.ready
-                          ? "CCBox 环境正在连接"
-                          : "CCBox 环境已就绪"
-                        : setupProxy
-                          ? "为 Claude 准备独立工作区"
-                          : "先启动 CCBox 环境")}
-                  </h1>
-                  <p className="welcome-subtitle">
-                    <SafetyMessage message={busy
-                      ? status.job.message
-                      : running
-                        ? !status.ready
-                          ? status.environment_update_error || "浏览器连接尚未就绪，可以恢复连接或继续使用终端。"
-                          : network.mode === "open"
-                            ? status.guest_system === "windows-remote" ? "环境已连接，网络检查通过。可以浏览网页或使用隔离 PowerShell。" : "环境已连接，网络检查通过。可以浏览网页或打开本地项目。"
-                            : `${network.label}。终端与${status.guest_system === "windows-remote" ? "隔离工作目录" : "本地文件"}仍可使用。`
-                        : setupProxy
-                          ? "先连接你的代理，再启动浏览器、终端和编辑器。无需安装额外的代理软件。"
-                          : "准备独立的浏览器和终端，完成网络检查后开始工作。"} />
-                  </p>
-                  {!running && !nativeGuestLabel && (
-                    <ol className="onboarding-steps" aria-label={tr("开始使用 CCBox")}>
-                      {["配置代理", "启动环境", "开始工作"].map(
-                        (label, index) => (
-                          <li
-                            key={label}
-                            aria-current={
-                              index === (setupProxy ? 0 : 1)
-                                ? "step"
-                                : undefined
-                            }
-                          >
-                            <span>{index + 1}</span>
-                            {tr(label)}
-                          </li>
-                        ),
-                      )}
-                    </ol>
-                  )}
-                  <div className="start-project-box">
-                    <div className="environment-summary">
-                      <EnvironmentShield
-                        healthy={status.ready && network.mode === "open"}
-                        size={24}
-                      />
-                      <span>
-                        <strong>{tr("CCBox 隔离环境")}</strong>
-                        <small>
-                          {running
-                            ? runtimeLabel
-                            : setupProxy
-                              ? "自备代理订阅、YAML 配置或节点"
-                              : nativeGuestLabel ? `${nativeGuestLabel} 客机已安装` : "代理已配置，首次启动会下载开发环境"}
-                        </small>
-                      </span>
-                    </div>
-                    {!busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() && <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} />}
-                    {!running && !nativeGuestLabel && status.local_vm_storage && !isRemoteClient() && <button className="storage-entry text-button" disabled={busy} onClick={() => openSettings("project")}>{tr("选择环境存储位置")}</button>}
-                    <div className="start-project-footer">
-                      <span>
-                        <i className={`status-dot ${network.mode}`} />
-                        {busy
-                          ? runtimeLabel
-                          : running
-                            ? network.label
-                            : setupProxy
-                              ? "等待配置代理"
-                              : "环境已停止"}
-                      </span>
-                      <button
-                        className="primary"
-                        data-terminal-location="start"
-                        disabled={busy || Boolean(connectionError) || (!running && !setupProxy &&
-                          ((!account?.guest_system && status.local_vm_storage && !isRemoteClient() && guestSystem === undefined) || !validGuestChoice(guestSystem)))}
-                        onClick={(event) => {
-                          if (!running && guestSystem?.activate) {
-                            api("/environment/guest-systems/activate", {}).then(() => native("reconnect")).catch((e) => setToast(e.message));
-                          } else if (!running && setupProxy) openSettings("network");
-                          else if (!running || !status.ready)
-                            startEnvironment(!running && guestSystem?.guest_system === "debian-13" && !guestSystem.clone ? { guest_system: "debian-13" } : !running && guestSystem ? {
-                              guest_system: guestSystem.guest_system, media: guestSystem.media, sha256: guestSystem.sha256,
-                              clone_key: guestSystem.clone_key,
-                              editor_terms: guestSystem.editor_terms,
-                            } : {});
-                          else if (!workspace && projectsAvailable)
-                            setProjectDialog({ path: "" });
-                          else newTerminal(workspace, event.currentTarget);
-                        }}
-                      >
-                        {busy ? (
-                          <LoaderCircle size={16} className="spin" />
-                        ) : !running && setupProxy ? (
-                          <Globe2 size={16} />
-                        ) : !running ? (
-                          <Power size={16} />
-                        ) : !status.ready ? (
-                          <RefreshCw size={16} />
-                        ) : !workspace && projectsAvailable ? (
-                          <FolderOpen size={16} />
-                        ) : (
-                          <TerminalSquare size={16} />
-                        )}
-                        {tr(busy
-                          ? "正在处理…"
-                          : !running
-                            ? setupProxy
-                              ? "配置网络与代理"
-                              : guestSystem?.activate ? "打开工作台" : guestSystem?.pending ? "继续安装" :
-                                guestSystem && guestSystem.guest_system !== "debian-13" ? "安装客户机" : "启动 CCBox 环境"
-                            : !status.ready
-                              ? "恢复浏览器"
-                              : !workspace && projectsAvailable
-                                ? "打开项目"
-                                : "新建终端")}
-                      </button>
-                    </div>
-                    {terminalMenuAt("start")}
-                  </div>
-                  {running && (
-                    <div className="welcome-shortcuts">
+                  </> : <ControlCenter status={status} proxy={proxy} settings={settings}
+                    guest={guestSystem} view={connection} options={connectionOptions}
+                    startDisabled={(!account?.guest_system && status.local_vm_storage && !isRemoteClient() && guestSystem === undefined) || !validGuestChoice(guestSystem)}
+                    onSwitch={switchNetwork} onSafety={() => setSafetyOpen(true)}
+                    onLines={() => openSettings("lines")}
+                    browserAvailable={browserAvailable} codeAvailable={!openingCode && guestCapability(status, "claude-cli")}
+                    desktopAvailable={system !== "windows-remote"}
+                    onBrowser={() => openBrowserPage("https://claude.ai/", false)}
+                    onDesktop={openClaudeDesktop} onCode={openClaudeCode}
+                    onWorkspace={enterWorkspace} workspaceLabel={current ? "继续工作" : "进入工作台"}
+                    expandSidebar={sidebarButton()}>
+                    {!busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
+                      <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} />}
+                    {running && <div className="cc-tools">
                       {macGuest && <MacOSLogin disabled={!status.ready || busy} />}
-                      <button onClick={newTerminalHere} data-terminal-location="shortcuts" aria-haspopup="menu" disabled={busy}>
-                        <TerminalSquare size={16} />{tr("新建终端")}</button>
-                      <button
-                        onClick={() => openEditor(contentWorkspace)}
-                        disabled={!status.ready || busy || !editorAvailable}
-                        title={editorAvailable ? undefined : "当前环境尚未接通文件编辑器，可使用 PowerShell 管理隔离工作目录中的文件"}
-                      >
-                        <FileCode2 size={16} />{tr("浏览文件")}</button>
-                    </div>
-                  )}
-                  {terminalMenuAt("shortcuts")}
-                  {!running && !nativeGuestLabel && (
-                    <p className="welcome-hint">
-                      {setupProxy
-                        ? "CCBox 不提供代理或 Claude 账户。连接后，在 CCBox 内完成 Claude 登录。"
-                        : "首次安装时可在操作详情中查看下载和配置进度；中断后可以继续安装。"}
-                    </p>
-                  )}
-                  {running && status.ready && (
-                    <p className="welcome-hint">
-                      {status.guest_system === "windows-remote" ? "PowerShell 和浏览器无需 Claude 登录。只有使用 Claude 时才需要登录账户。" : <>{tr("打开项目后，在终端输入") + " "}<code>claude</code>{tr("，按提示登录你的账户。")}</>}
-                      <br />
-                      {status.guest_system === "windows-remote" ? "文件保存在云端隔离工作目录中，不会挂载你的本地文件夹。" : isRemoteClient() ? "打开的项目位于云端，编辑和删除会直接影响云端文件。" : "打开的项目与本机共享，编辑和删除文件会同步。"}
-                    </p>
-                  )}
-                  </>}
+                      <button onClick={newTerminalHere} ref={terminalTrigger} data-terminal-location="shortcuts" aria-haspopup="menu" disabled={busy}>
+                        <TerminalSquare size={15}/>{tr("新建终端")}</button>
+                      <button onClick={() => openEditor(contentWorkspace)} disabled={!status.ready || busy || !editorAvailable}>
+                        <FileCode2 size={15}/>{tr("浏览文件")}</button>
+                      {projectsAvailable && <button onClick={() => setProjectDialog({ path: "" })} disabled={!status.ready || busy}>
+                        <FolderOpen size={15}/>{tr("打开项目")}</button>}
+                      {terminalMenuAt("shortcuts")}
+                    </div>}
+                    {!running && !nativeGuestLabel && status.local_vm_storage && !isRemoteClient() &&
+                      <button disabled={busy} className="cc-storage" onClick={() => openSettings("project")}>{tr("选择环境存储位置")}</button>}
+                  </ControlCenter>}
                   {status.project_error && (
                     <div className="start-error" role="alert">
                       <strong>{tr("部分项目文件夹尚未连接")}</strong>
@@ -1900,13 +1833,19 @@ function App() {
           </main>
           <footer className="status-bar">
             {sidebarCollapsed && <AppUpdateButton updates={appUpdates} />}
-            <button onClick={() => setSafetyOpen(true)} title={tr("网络与隔离检查")}>
-              <EnvironmentShield
-                size={14}
-                healthy={status.ready && network.mode === "open"}
-              />
-              <span>{running ? network.label : "网络检查"}</span>
-            </button>
+            {dashboard ? <span className="cc-network-state">
+              <EnvironmentShield size={14} healthy={connection.ready} />
+              {running ? network.label : tr("网络检查")}
+            </span> : (
+              <button onClick={() => setSafetyOpen(true)} title={tr("网络与隔离检查")}>
+                <EnvironmentShield
+                  size={14}
+                  healthy={connection.ready}
+                />
+                <span>{running ? network.label : "网络检查"}</span>
+              </button>
+            )}
+            {!dashboard && !page && <>
             <span className="status-divider" />
             <button onClick={() => openSettings("network")}>
               <MapPin size={12} />
@@ -1935,6 +1874,7 @@ function App() {
               revision={proxy?.revision}
               selected={proxy?.selected}
             />
+            </>}
             <span className="status-spacer" />
             <AudioControls audio={audio} />
             <MicrophoneControl connection={clipboardConnection}
@@ -1969,17 +1909,6 @@ function App() {
         </div>
       </div>
       <BrowserUploads requests={status.ready ? browser.uploads : []} onStatus={notify} />
-      {settingsOpen && (
-        <SettingsPanel
-          current={settings}
-          status={status}
-          initialSection={settingsSection}
-          onClose={() => setSettingsOpen(false)}
-          onSaved={refreshSettings}
-          onConfirm={confirm}
-          onQuit={() => window.cageWorkbenchAction?.("quit")}
-        />
-      )}
       {projectDialog && (
         <ProjectDialog
           current={settings}
@@ -2116,25 +2045,7 @@ function App() {
           </div>
         </Modal>
       )}
-      {safetyOpen && (
-        <SafetyPanel
-          status={
-            connectionError
-              ? {
-                  ...status,
-                  safety: {
-                    ...status.safety,
-                    gate: null,
-                    error: "控制服务连接中断，无法确认当前外网状态",
-                  },
-                }
-              : status
-          }
-          onClose={() => setSafetyOpen(false)}
-          onConfirm={confirm}
-          onChanged={() => refreshStatus.current?.()}
-        />
-      )}
+      {safetyOpen && <SafetyPanel {...safetyProps} onClose={() => setSafetyOpen(false)} />}
       {dialogs}
     </div>
     </SafetyChecklistContext.Provider>

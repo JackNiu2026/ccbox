@@ -11,6 +11,8 @@ for (const platform of ["darwin", "windows", "linux"]) {
     initialization:{required:true,tracked:true,started:false},
     clientContext:{mode:"local",desktop_gateway:true,connection_id:"local",client_platform:platform,server_platform:platform,connection:{state:"connected"}},
     async beforeNavigate(page,state) {
+      await page.route("**/api/desktop-license", route => route.fulfill({ json: { state: "active" } }));
+      await page.route("**/api/environment/virtualization", route => route.fulfill({ json: { ready: true } }));
       Object.assign(state.account,{exists:false,unlocked:false,username:"",macos_account_host:platform === "darwin"});
       await page.route("**/api/environment/storage",route => route.fulfill({json:{directory:"/preview/shared-account-state",has_environment:false}}));
       await page.route("**/api/environment/guest-systems",route => route.fulfill({json:{fresh:true,available:true,system:platform === "darwin" ? "macos" : platform === "windows" ? "windows-11" : "ubuntu-22.04",linux_systems:["debian","ubuntu-22.04"]}}));
@@ -44,10 +46,10 @@ for (const platform of ["darwin", "windows", "linux"]) {
     await page.getByLabel("确认密码",{exact:true}).fill("Shared test-'\"\\$! 2026");
     if (evidence) await page.screenshot({path:`${evidence}/${platform}-register.png`});
     await page.getByRole("button",{name:"创建本地账户",exact:true}).click();
-    await page.getByRole("heading",{name:"为 CCBox 准备独立环境",exact:true}).waitFor();
+    await page.getByRole("heading",{name:"快速设置 CCBox",exact:true}).waitFor();
     assert.equal(creates,1); assert.equal(installs,0);
     await page.reload();
-    await page.getByRole("heading",{name:"为 CCBox 准备独立环境",exact:true}).waitFor();
+    await page.getByRole("heading",{name:"快速设置 CCBox",exact:true}).waitFor();
     assert.equal(state.account.username,"shared_qa"); assert.equal(creates,1);
     assert.deepEqual(errors,[]);
     console.log(`${platform}: registration precedes initialization; confirmation and reload passed`);
@@ -60,6 +62,7 @@ const legacy = await createWorkbench({
   waitForReady:false,
   async beforeNavigate(page,state) {
     Object.assign(state.account,{exists:true,unlocked:true,trusted_local:true,username:"本机用户",guest_system:"macos",initial_mac_setup:true,macos_guest_user:"cage",macos_account_host:true});
+    await page.route("**/api/desktop-license", route => route.fulfill({ json: { state: "active" } }));
     await page.route("**/api/account/prepare-macos",route => {
       const input = route.request().postDataJSON();
       assert.equal(input.username,"cage"); assert.equal(input.password,input.confirm_password);
@@ -76,7 +79,7 @@ try {
   await page.getByLabel("设置密码",{exact:true}).fill("Shared-test-2026");
   await page.getByLabel("确认密码",{exact:true}).fill("Shared-test-2026");
   await page.getByRole("button",{name:"保存账密并继续",exact:true}).click();
-  await page.getByRole("button",{name:/^账户菜单，cage/}).waitFor();
+  await page.getByRole("complementary", { name: "项目与终端" }).getByText("cage", { exact: true }).waitFor();
   assert.deepEqual(errors,[]);
   console.log("legacy: shared credentials preserve the existing guest username and resume the workspace");
 } finally { await legacy.browser.close(); }

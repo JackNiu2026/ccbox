@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
-import { createWorkbench as createFixture, chooseInline } from "./workbench-fixture.mjs";
+import { createWorkbench as createFixture } from "./workbench-fixture.mjs";
 
 function createWorkbench({ beforeNavigate, ...options }) {
   return createFixture({
@@ -185,7 +185,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     const storage = page.getByRole("region", { name: "环境存储目录" });
     await storage.getByLabel("存储目录", { exact: true }).waitFor();
     assert.equal(await storage.getByLabel("存储目录", { exact: true }).inputValue(), initialDirectory);
-    await storage.getByText("这是 CCBox 的环境数据目录。更新、重装或卸载应用会保留这里的数据；请勿手动删除。").waitFor();
+    await storage.getByText("系统镜像和虚拟磁盘保存在这里。建议沿用默认目录，或选择本地磁盘上的专用空文件夹。").waitFor();
     assert.equal(await storage.getByText("当前环境目录", { exact: true }).count(), 0);
     assert.equal(await storage.getByText("新存储位置", { exact: true }).count(), 0);
     await page.locator(".initialization-content").evaluate(async element => {
@@ -197,11 +197,11 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     assert.equal(await guest.getByRole("combobox", { name: "客户机系统" }).count(), 0);
     await page.getByText(/系统镜像通过主机网络下载.*系统代理或 TUN/).waitFor();
     if (evidence) await page.screenshot({ path: `${evidence}/${platform}-system.png`, fullPage: true });
-    await page.getByRole("button", { name: "下一步：配置代理" }).click();
-    await page.getByRole("heading", { name: "连接你的网络代理" }).waitFor();
+    await page.getByRole("button", { name: "下一步：选择线路" }).click();
+    await page.getByRole("heading", { name: "选择你的线路" }).waitFor();
     await page.getByRole("button", { name: "上一步", exact: true }).click();
     await guest.getByText("Debian 13", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "下一步：配置代理" }).click();
+    await page.getByRole("button", { name: "下一步：选择线路" }).click();
     await page.getByRole("button", { name: "开始安装", exact: true }).click();
     const progress = page.getByRole("region", { name: "环境安装进度" });
     await progress.getByText("25 MiB / 100 MiB", { exact: true }).waitFor();
@@ -248,7 +248,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     await page.evaluate(() => window.cageNativeAction("quit"));
     const quitDialog = page.getByRole("dialog", { name: "退出 CCBox", exact: true });
     await quitDialog.getByRole("button", { name: "取消", exact: true }).click();
-    assert.equal(await page.getByRole("heading", { name: "为 CCBox 准备独立环境" }).count(), 0);
+    assert.equal(await page.getByRole("heading", { name: "快速设置 CCBox" }).count(), 0);
     assert.deepEqual(errors, []);
     console.log(`PASS ${platform}: fixed Debian 13, back navigation, progress, refresh, retry and completion gate`);
   } finally { await browser.close(); }
@@ -276,13 +276,13 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     assert.equal(await input.inputValue(), "/preview/default-state");
     await input.fill("/preview/chosen-state");
     assert.equal(writes, 0, "editing must not save before Next");
-    await f.page.getByRole("button", { name: "下一步：配置代理" }).click();
+    await f.page.getByRole("button", { name: "下一步：选择线路" }).click();
     await f.page.getByRole("alert").filter({ hasText: "请选择专用空文件夹" }).waitFor();
     assert.equal(await input.inputValue(), "/preview/chosen-state");
-    assert.equal(await f.page.getByRole("heading", { name: "连接你的网络代理" }).count(), 0);
+    assert.equal(await f.page.getByRole("heading", { name: "选择你的线路" }).count(), 0);
     fail = false;
-    await f.page.getByRole("button", { name: "下一步：配置代理" }).click();
-    await f.page.getByRole("heading", { name: "连接你的网络代理" }).waitFor();
+    await f.page.getByRole("button", { name: "下一步：选择线路" }).click();
+    await f.page.getByRole("heading", { name: "选择你的线路" }).waitFor();
     assert.equal(location.directory, "/preview/chosen-state");
     assert.equal(writes, 2);
     await f.page.getByRole("button", { name: "上一步", exact: true }).click();
@@ -316,7 +316,7 @@ for (const mode of ["manual", "subscription", "yaml"]) {
   } });
   try {
     const { page } = f;
-    await page.getByRole("button", { name: "下一步：配置代理" }).click();
+    await page.getByRole("button", { name: "下一步：选择线路" }).click();
     const importer = page.getByRole("region", { name: "导入节点", exact: true });
     const config = page.getByRole("region", { name: "配置代理", exact: true });
     await importer.waitFor();
@@ -345,7 +345,7 @@ for (const mode of ["manual", "subscription", "yaml"]) {
     await page.getByRole("button", { name: "导入并验证", exact: true }).click();
     await importer.getByRole("button", { name: "继续导入", exact: true }).waitFor();
     assert.ok(await start.isDisabled(), "import alone must not enable guest installation");
-    await chooseInline(config.getByRole("combobox", { name: "最终出口", exact: true }), "node");
+    assert.match(await config.getByRole("combobox", { name: "最终出口", exact: true }).innerText(), /本机测试代理/);
     if (evidence && mode === "yaml") await page.screenshot({ path: `${evidence}/windows-proxy-config-narrow.png`, fullPage: true });
     await config.getByRole("button", { name: "应用代理", exact: true }).click();
     await page.getByText("已完成", { exact: true }).waitFor();

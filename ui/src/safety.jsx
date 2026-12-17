@@ -11,6 +11,7 @@ import {
 import { api } from "./api";
 import { Modal } from "./modal";
 import { networkStartAction, networkState } from "./safety-state.mjs";
+import { DiagnosticSettings } from "./diagnostics.jsx";
 
 export async function bindDetectedMacOSExit(ip, onConfirm) {
   if (!(await onConfirm({ title: "绑定固定出口？", body: `客机终端、浏览器和代理均测得 ${ip}。保存后请重启客机并重新检测。`, confirm: "绑定固定出口" }))) return null;
@@ -25,6 +26,7 @@ export function SafetyPanel({
 }) {
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const requestInFlight = useRef(false);
   const network = networkState(status),
     safety = status.safety || {},
@@ -32,10 +34,11 @@ export function SafetyPanel({
   const jobRunning = Boolean(status.job?.running),
     busy = pending || jobRunning,
     online = network.mode === "open";
-  const passed =
-    report?.checks?.filter((c) => c.critical && c.state === "passed").length ||
-    0;
-  const total = report?.checks?.filter((c) => c.critical).length || 0;
+  const checks = (report?.checks || []).filter(check => check.critical);
+  const attention = checks.filter(check => check.state !== "passed");
+  const passed = checks.length - attention.length;
+  const total = checks.length;
+  const firstIssue = attention.find(check => check.state === "failed") || attention[0];
   const submit = async (path, confirmRestart = false) => {
     if (requestInFlight.current) return;
     requestInFlight.current = true;
@@ -60,29 +63,24 @@ export function SafetyPanel({
     const { path, confirmRestart } = networkStartAction(status);
     return submit(path, confirmRestart);
   };
-  return (
-    <Modal
-      title="网络与隔离检查"
-      wide
-      onClose={onClose}
-      footer={
-        <>
-          <span className="save-note" role="status">
-            {jobRunning ? status.job.message : pending ? "正在提交请求…" : "外网关闭时，离线终端和文件仍可使用"}
-          </span>
-          <button disabled={!status.vm_running || pending} onClick={() => submit("/safety/close")}>关闭外网</button>
-          <button className="primary" disabled={busy} onClick={run}>
-            {busy ? (
-              <LoaderCircle size={15} className="spin" />
-            ) : (
-              <ShieldCheck size={15} />
-            )}
-            检测并启动
-          </button>
-        </>
-      }
-    >
-      <div className="modal-body safety-body">
+  const actions = (
+    <>
+      <span className="save-note" role="status">
+        {jobRunning ? status.job.message : pending ? "正在提交请求…" : "外网关闭时，离线终端和文件仍可使用"}
+      </span>
+      <button disabled={!status.vm_running || pending} onClick={() => submit("/safety/close")}>关闭外网</button>
+      <button className="primary" disabled={busy} onClick={run}>
+        {busy ? (
+          <LoaderCircle size={15} className="spin" />
+        ) : (
+          <ShieldCheck size={15} />
+        )}
+        {online ? "重新检测" : "检测并启动"}
+      </button>
+    </>
+  );
+  const content = (
+    <div className="modal-body safety-body">
         <div className={`safety-summary ${network.mode}`}>
           {online ? (
             <ShieldCheck size={27} />
@@ -96,11 +94,10 @@ export function SafetyPanel({
             <p>
               {jobRunning
                 ? status.job.message
-                : online
-                  ? status.network_error || "关键检查已通过，后台继续核对出口规则与环境配置。"
-                  : status.network_error || safety.error ||
-                    safety.gate?.reason ||
-                    "完成关键检查后，才允许连接外部网站。"}
+                : status.network_error || safety.error || (!online && safety.gate?.reason) ||
+                  (firstIssue ? `请检查「${firstIssue.title}」` :
+                    online ? "外网已放行，后台继续核对出口规则与环境配置。" :
+                      "完成关键检查后，才允许连接外部网站。")}
             </p>
           </div>
         </div>
@@ -111,15 +108,14 @@ export function SafetyPanel({
           <h4>关键检查</h4>
           <span>{total ? `${passed} / ${total} 通过` : "尚无检测记录"}</span>
         </div>
-        {report ? (
+        {total > 0 ? (
           <>
             <p className="safety-timestamp">
-              检测于 {new Date(report.created_at).toLocaleString("zh-CN")} ·{" "}
+              {report.created_at && <>上次检测 {new Date(report.created_at).toLocaleString()} · </>}
               {online ? "当前运行实例" : "报告不代表当前已放行"}
             </p>
             <div className="safety-checks">
-              {report.checks
-                .filter((check) => check.critical)
+              {[...attention, ...checks.filter(check => check.state === "passed")]
                 .map((check) => {
                   const Icon =
                     check.state === "passed"
@@ -177,6 +173,10 @@ export function SafetyPanel({
               ))}
           </div>
         )}
+        <details className="safety-scope cc-diagnostics" onToggle={event => setShowDiagnostics(event.currentTarget.open)}>
+          <summary>日志与诊断</summary>
+          {showDiagnostics && <DiagnosticSettings status={status} />}
+        </details>
         <details className="safety-scope">
           <summary>检查范围</summary>
           <p>
@@ -189,7 +189,7 @@ export function SafetyPanel({
             24 小时；控制服务失联后，联网授权最多保留 90 秒。
           </p>
         </details>
-      </div>
-    </Modal>
+    </div>
   );
+  return <Modal title="网络与隔离检查" wide onClose={onClose} footer={actions}>{content}</Modal>;
 }
