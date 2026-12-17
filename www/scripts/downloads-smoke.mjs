@@ -14,10 +14,16 @@ const expected = {
   Android: release.androidDownloadURL || release.androidPreview?.downloadURL || '/docs/mobile/',
   iOS: '/docs/mobile/',
 };
+if (release.macosIntelDownloadURL || release.macosIntelPreview) {
+  expected['macOS Intel'] = release.macosIntelDownloadURL || release.macosIntelPreview.downloadURL;
+}
+for (const [platform, filename] of Object.entries(release.hosted ?? {})) {
+  expected[platform] = `https://ccbox.org/downloads/${release.version}/${filename}`;
+}
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CAGE_TEST_BROWSER_PATH });
 try {
-  for (const { route, width, height } of [{ route: '', width: 1280, height: 900 }, { route: '', width: 390, height: 844 }, { route: 'fr/', width: 1280, height: 900 }, { route: 'ar/', width: 390, height: 844 }]) {
+  for (const { route, width, height } of [{ route: '', width: 1280, height: 900 }, { route: '', width: 390, height: 844 }, { route: 'en/', width: 1280, height: 900 }, { route: 'zh-TW/', width: 390, height: 844 }]) {
     const page = await browser.newPage({ viewport: { width, height } });
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
@@ -54,5 +60,5 @@ try {
   const page = await context.newPage(); await page.goto(origin);
   for (const url of new Set(Object.values(expected))) await page.locator(`noscript a[href="${url}"]`).first().waitFor({ state: 'visible' });
   await context.close();
-  console.log('PASS: configured packages or local installation guides, desktop/mobile/RTL layout, modal open/close, deep link and no-JavaScript downloads');
+  console.log('PASS: configured packages or local installation guides, desktop/mobile/localized layout, modal open/close, deep link and no-JavaScript downloads');
 } finally { await browser.close(); }

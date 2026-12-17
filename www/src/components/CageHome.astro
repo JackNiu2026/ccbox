@@ -1,7 +1,7 @@
 ---
 import GoogleAnalytics from './GoogleAnalytics.astro';
-import SiteFooter from './SiteFooter.astro';
-import SiteHeader from './SiteHeader.astro';
+import '@fontsource-variable/inter';
+import Icon from './Icon.astro';
 import SiteIcons from './SiteIcons.astro';
 import LanguagePicker from './home/LanguagePicker.astro';
 import HomeHero from './home/HomeHero.astro';
@@ -20,7 +20,7 @@ import { docHref, homeContext, pathFor } from '../lib/home';
 interface Props { locale: CageLocale }
 const { locale } = Astro.props;
 const ctx = homeContext(locale);
-const { base, copy: c, hero, guideLabel, published } = ctx;
+const { base, copy: c, hero, ui, published } = ctx;
 const titleSeparator = c.lang.startsWith('zh-') ? '' : ' ';
 const pageTitle = `CCBox — ${hero.lead}${titleSeparator}${hero.emphasis}`;
 const site = Astro.site;
@@ -38,10 +38,15 @@ const structuredData = JSON.stringify({
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <script is:inline>document.documentElement.classList.replace('no-js', 'js');</script>
+  <script is:inline>
+    document.documentElement.classList.replace('no-js', 'js');
+    try {
+      if (localStorage.getItem('ccbox-theme') === 'dark') document.documentElement.dataset.theme = 'dark';
+    } catch {}
+  </script>
   <GoogleAnalytics />
   <meta name="description" content={hero.description} />
-  <meta name="theme-color" content="#0f1316" />
+  <meta name="theme-color" content="#ffffff" />
   <title>{pageTitle}</title>
   {canonical && <link rel="canonical" href={canonical} />}
   {site && languages.map(l => <link rel="alternate" hreflang={l.lang} href={new URL(pathFor(l.code), site)} />)}
@@ -55,26 +60,39 @@ const structuredData = JSON.stringify({
   <script type="application/ld+json" set:html={structuredData} />
 </head>
 <body class="home">
-  <SiteHeader homeHref={pathFor(locale)} homeLabel={c.home}>
-    <Fragment slot="links">
-      <a class="nav-secondary" href="#features">{c.featureTitle}</a>
-      <a class="nav-secondary" href="#how">{c.start}</a>
-      <a class="nav-secondary" href={docHref('index')}>{guideLabel}</a>
-      <a class="nav-download" href="#download" data-download-open aria-haspopup="dialog">{c.downloadLabel} <span aria-hidden="true">↓</span></a>
-    </Fragment>
-    <LanguagePicker locale={locale} label={c.languageLabel} />
-  </SiteHeader>
+  <header class="site-header">
+    <div class="wrap nav-inner">
+      <a class="brand" href={pathFor(locale)}><img src={base + 'ccbox-icon.svg'} width="40" height="40" alt="" />CCBox</a>
+      <div id="navigation">
+        <nav>{['#features', docHref('index'), '#boundaries'].map((url, i) => <a href={url}>{ui.nav[i]}</a>)}</nav>
+        <button id="theme" aria-label={ui.theme} aria-pressed="false">
+          <Icon name="moon" class="moon" /><Icon name="sun" class="sun" /><span>{ui.theme}</span>
+        </button>
+        <LanguagePicker locale={locale} label={c.languageLabel} />
+      </div>
+      <a class="button" href="#download" data-download-open aria-haspopup="dialog">{ui.download}</a>
+      <button id="menu" aria-label={ui.menu} aria-controls="navigation" aria-expanded="false"><Icon name="menu" /></button>
+    </div>
+  </header>
   <main id="main">
-    <HomeHero ctx={ctx} titleSeparator={titleSeparator} />
+    <HomeHero ctx={ctx} />
     <HomePrinciples ctx={ctx} />
+    <HomeQuickStart ctx={ctx} />
     <HomeFeatures ctx={ctx} />
     <HomeEvidence ctx={ctx} />
-    <HomeQuickStart ctx={ctx} />
     <HomeBoundaries ctx={ctx} />
-    <HomeDownload ctx={ctx} />
     <HomeDocs ctx={ctx} />
+    <HomeDownload ctx={ctx} />
   </main>
-  <SiteFooter homeHref={pathFor(locale)} guideLabel={guideLabel} privacyLabel={locale === 'zh' || locale === 'zh-TW' ? '统计与隐私' : 'Privacy'} note={c.independent} />
+  <footer class="wrap">
+    <div class="foot-links">
+      <a class="brand" href={pathFor(locale)}><img src={base + 'ccbox-icon.svg'} width="36" height="36" alt="" />CCBox</a>
+      <div><strong>CCBox</strong><a href="#features">{ui.nav[0]}</a><a href="#how">{c.start}</a><a href="#download">{ui.download}</a></div>
+      <div><strong>{ui.nav[1]}</strong><a href={docHref('index')}>{c.docsTitle}</a><a href={docHref('installation')}>{c.installGuideLabel}</a><a href={docHref('troubleshooting')}>{ui.help}</a></div>
+      <div><strong>{ui.nav[2]}</strong><a href="#boundaries">{c.boundary}</a><a href={base + 'privacy/'}>{ui.privacy}</a></div>
+    </div>
+    <small>© 2026 CCBox <span>{c.independent}</span></small>
+  </footer>
   <DownloadDialog ctx={ctx} />
   <script>import '../scripts/home';</script>
 </body>

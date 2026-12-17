@@ -148,24 +148,32 @@ for (const code of codes) {
   const downloadSection = html.match(/<section\b[^>]*id="download"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(downloadSection?.includes(`CCBox · v${published.version}`), `${code}: download release label must follow published metadata`);
   assert.ok(!downloadSection?.includes('CLAUDE CAGE · ALPHA'), `${code}: stale release channel label`);
-  assert.equal([...html.matchAll(/<a\b[^>]*\bdata-download-open(?:\s|>)/g)].length, 3, `${code}: all download entries must open the platform chooser`);
+  assert.equal([...html.matchAll(/<a\b[^>]*\bdata-download-open(?:=|\s|>)/g)].length, 5, `${code}: all download entries must open the platform chooser`);
   assert.ok(html.includes('aria-labelledby="platform-title"'), `${code}: platform dialog has no accessible title`);
   for (const platform of ['macOS', 'Windows', 'Linux', 'Android', 'iOS']) {
     assert.ok(html.includes(`data-platform="${platform}"`), `${code}: missing ${platform} choice`);
   }
   const platformURLs = [
     ['macOS', published.downloadURL || published.macosPreview?.downloadURL],
+    ['macOS Intel', published.macosIntelDownloadURL || published.macosIntelPreview?.downloadURL],
     ['Windows', published.windowsDownloadURL || published.windowsPreview?.downloadURL],
     ['Linux', published.linuxDownloadURL || published.linuxPreview?.downloadURL],
     ['Android', published.androidDownloadURL || published.androidPreview?.downloadURL],
   ];
+  for (const [platform, name] of Object.entries(published.hosted ?? {})) {
+    assert.ok(Object.values(downloadNames).includes(name), `Unexpected hosted package: ${name}`);
+    platformURLs.push([platform, `https://ccbox.org/downloads/${version}/${name}`]);
+  }
+  for (const platform of ["macOS", "Windows", "Linux"]) {
+    assert.ok(html.includes(`data-download-open="${platform}"`), `${code}: missing ${platform} shortcut`);
+  }
   const installerLinks = [...html.matchAll(/href="([^"]+\.(?:dmg|exe|deb|apk))"/g)].map(match => match[1]);
   for (const [platform, url] of platformURLs) {
     if (!url) continue;
     assert.equal(installerLinks.filter(link => link === url).length, 2, `${code}: ${platform} installer must appear in its platform card and fallback`);
   }
   assert.equal(installerLinks.length, 2 * platformURLs.filter(([, url]) => url).length, `${code}: unexpected installer link`);
-  for (const [platform, field] of [['macOS', 'macosPreview'], ['Windows', 'windowsPreview'], ['Linux', 'linuxPreview'], ['Android', 'androidPreview']]) {
+  for (const [platform, field] of [['macOS', 'macosPreview'], ['macOS Intel', 'macosIntelPreview'], ['Windows', 'windowsPreview'], ['Linux', 'linuxPreview'], ['Android', 'androidPreview']]) {
     if (!published[field]) continue;
     const card = html.match(new RegExp(`<article\\b[^>]*data-platform="${platform}"[^>]*>([\\s\\S]*?)<\\/article>`))?.[1];
     assert.ok(card?.includes('data-preview'), `${code}: ${platform} preview status is missing`);

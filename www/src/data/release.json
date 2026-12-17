@@ -1,3 +1,9 @@
 {
-  "version": "0.1.8"
+  "version": "1.2.1",
+  "hosted": {
+    "macOS": "CCBox-1.2.1-macos-arm64.dmg",
+    "macOS Intel": "CCBox-1.2.1-macos-amd64.dmg",
+    "Windows": "CCBox-1.2.1-windows-amd64-setup.exe",
+    "Linux": "CCBox-1.2.1-linux-amd64.deb"
+  }
 }

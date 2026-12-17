@@ -1,20 +1,18 @@
 ---
 import Icon from '../Icon.astro';
-import SectionHeading from './SectionHeading.astro';
-import { principleIcons } from '../../lib/icons';
-import type { HomeContext } from '../../lib/home';
+import { docHref, type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { copy: c, ui } = Astro.props.ctx;
+const { ui } = Astro.props.ctx;
+const icons = ['window', 'code', 'network'] as const;
 ---
-<section class="why section" aria-labelledby="why-title">
-  <div class="wrap">
-    <SectionHeading index="01" id="why-title" title={c.why} lede={c.whyText} />
-    <ul class="principles" role="list">
-      {c.keyFeatures.map((text, i) => <li data-reveal style={`--delay:${i * 70}ms`}>
-        <span class="icon-tile" aria-hidden="true"><Icon name={principleIcons[i] ?? 'shield'} /></span>
-        <h3>{ui.principles[i]}</h3>
-        <p>{text}</p>
-      </li>)}
-    </ul>
+<section id="features" class="wrap section center">
+  <h2 data-reveal>{ui.why[0]}<br />{ui.why[1]}</h2>
+  <p class="lead">{ui.whyText}</p>
+  <div class="grid">
+    {ui.tools.map(([title,body,label],i) => <article data-reveal>
+      <h3><Icon name={icons[i]} />{title}</h3>
+      <p>{body}</p>
+      <a class="link" href={docHref(['accounts','workbench','browser'][i])}>{label} <Icon name="arrow" /></a>
+    </article>)}
   </div>
 </section>

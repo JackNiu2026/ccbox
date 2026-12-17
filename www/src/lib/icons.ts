@@ -1,5 +1,8 @@
 // Stroke icons drawn on a 24×24 grid; each entry is a list of path data.
 export const icons = {
+  moon: ['M20 14.500A8 8 0 0 1 9.500 4a8 8 0 1 0 10.500 10.500z'],
+  sun: ['M12 16a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600l1.400 1.400M17 17l1.400 1.400M5.600 18.400L7 17M17 7l1.400-1.400'],
+  menu: ['M4 8h16', 'M4 16h16'],
   network: ['M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z', 'M3.6 9h16.8', 'M3.6 15h16.8', 'M12 3a14 14 0 0 1 0 18', 'M12 3a14 14 0 0 0 0 18'],
   fingerprint: ['M12 11v3a8 8 0 0 1-1.5 4.7', 'M8.5 15.5A12 12 0 0 0 9 11a3 3 0 0 1 6 0v1', 'M5.6 17.4A11 11 0 0 0 6 11a6 6 0 0 1 10-4.5', 'M18 12c0 3-.5 5.6-1.3 7.6', 'M14.6 19.9c.5-1.3.9-2.8 1.1-4.4'],
   link: ['M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1', 'M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1'],
@@ -23,7 +26,7 @@ export const icons = {
 
 export type IconName = keyof typeof icons;
 
-// The README lists four principles, nine uses and three steps in a fixed order.
+// The README lists four principles, eight uses and three steps in a fixed order.
 export const principleIcons: IconName[] = ['network', 'fingerprint', 'link', 'shield'];
-export const featureIcons: IconName[] = ['window', 'monitor', 'folder', 'pulse', 'disk', 'users', 'phone', 'server', 'mesh'];
+export const featureIcons: IconName[] = ['window', 'monitor', 'folder', 'pulse', 'disk', 'users', 'server', 'mesh'];
 export const stepIcons: IconName[] = ['pulse', 'monitor', 'window'];

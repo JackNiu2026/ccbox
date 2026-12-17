@@ -41,12 +41,28 @@ export function platformsFor(locale: CageLocale, unsignedLabel: string, base: st
   const install = `${base}docs/installation/`;
   const mobile = `${base}docs/mobile/`;
   const intel = platformRelease(published.macosIntelDownloadURL, published.macosIntelPreview, notarized);
-  return [
+  const platforms: Platform[] = [
     { name: 'macOS', icon: 'apple', requirements: 'Apple Silicon · macOS 14+', format: '.dmg', ...platformRelease(published.downloadURL, published.macosPreview, notarized), guideURL: install },
-    ...(intel.url ? [{ name: 'macOS Intel', icon: 'apple', requirements: 'Intel · macOS 14+', format: '.dmg', ...intel, guideURL: install }] : []),
+    { name: 'macOS Intel', icon: 'apple', requirements: 'Intel · macOS 14+', format: '.dmg', ...intel, guideURL: install },
     { name: 'Windows', icon: 'windows', requirements: 'Windows 10 22H2 / 11 · x64', format: '.exe', ...platformRelease(published.windowsDownloadURL, published.windowsPreview, unsignedLabel), guideURL: install },
     { name: 'Linux', icon: 'linux', requirements: 'Debian 12 / Ubuntu 22.04 / 24.04 · x86_64', format: '.deb', ...platformRelease(published.linuxDownloadURL, published.linuxPreview, preview), guideURL: install },
     { name: 'Android', icon: 'android', requirements: 'Android 8.0+ · arm64', format: '.apk', ...platformRelease(published.androidDownloadURL, published.androidPreview, debug), guideURL: mobile },
     { name: 'iOS', icon: 'apple', requirements: 'iOS 17+ · Secure Enclave', localBuild: true, guideURL: mobile },
   ];
+  // A standalone website build links to the existing official packages.
+  // Staged releases always own their full list, even when a platform is missing.
+  if (published === releaseData) {
+    const hosted: Record<string, string> = releaseData.hosted;
+    const prefix = `https://ccbox.org/downloads/${published.version}/`;
+    for (const platform of platforms) {
+      const filename = hosted[platform.name];
+      if (!filename) continue;
+      platform.url = prefix + filename;
+      platform.version = published.version;
+      platform.notes = prefix + 'release-notes.txt';
+      if (platform.icon === 'apple') platform.preview = notarized;
+      if (platform.icon === 'windows') platform.preview = unsignedLabel;
+    }
+  }
+  return platforms.filter(platform => platform.name !== 'macOS Intel' || platform.url);
 }

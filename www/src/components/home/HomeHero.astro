@@ -1,36 +1,46 @@
 ---
 import Icon from '../Icon.astro';
 import { docHref, type HomeContext } from '../../lib/home';
-interface Props { ctx: HomeContext; titleSeparator: string }
-const { ctx: { base, copy: c, hero, guideLabel, published, platforms }, titleSeparator } = Astro.props;
+import claude from '../../../../ui/src/claude-logo.svg?url&no-inline';
+import checks from '../../../../assets/network-checks.png';
+import browser from '../../../../assets/browser-checks.png';
+interface Props { ctx: HomeContext }
+const { base, copy: c, hero, ui, published, locale } = Astro.props.ctx;
+const [brand, ...headline] = hero.lead.split(' ');
+const slides = [
+  [base + 'workbench-preview.jpg', c.uiPreviewLabel],
+  [base + 'first-launch-preview.jpg', c.firstLookLabel],
+  [checks.src, c.checksLabel], [browser.src, c.browserCheckLabel],
+];
 ---
-<section class="hero" aria-labelledby="hero-title">
-  <div class="hero-glow" aria-hidden="true"></div>
-  <div class="hero-grid wrap">
-    <div class="hero-copy">
-      <p class="hero-pill" dir="ltr"><span class="pill-dot" aria-hidden="true"></span>CCBox v{published.version}<span class="pill-platforms"><span class="pill-sep" aria-hidden="true">·</span>macOS · Windows · Linux · Android</span></p>
-      <h1 id="hero-title">{hero.lead}{titleSeparator}<em>{hero.emphasis}</em></h1>
-      <p class="hero-intro">{hero.description}</p>
-      <div class="hero-actions">
-        <a class="button button-lg" href="#download" data-download-open aria-haspopup="dialog">{c.downloadLabel} <span aria-hidden="true">↓</span></a>
-        <a class="button button-ghost button-lg" href={docHref('index')}>{guideLabel} <Icon name="arrow" class="flip-rtl" /></a>
-      </div>
-      <ul class="hero-checks" role="list">
-        <li><Icon name="check" />{c.checksLabel}</li>
-        <li><Icon name="check" />{c.browserCheckLabel}</li>
-      </ul>
-    </div>
-    <figure class="hero-shot">
-      <div class="window-frame">
-        <div class="window-bar" aria-hidden="true"><i></i><i></i><i></i><span dir="ltr">CCBox</span></div>
-        <img src={`${base}workbench-preview.jpg`} width="1440" height="900" alt={`CCBox · ${c.uiPreviewLabel}`} fetchpriority="high" />
-      </div>
-      <figcaption>CCBox · {c.uiPreviewLabel}</figcaption>
-    </figure>
+<section class="hero wrap" aria-labelledby="hero-title">
+  <a class="badge" href={docHref('installation')}><b>{ui.badge}</b>{ui.badgeLink}<Icon name="arrow" /></a>
+  <h1 id="hero-title"><img src={claude} alt="" />{brand} <span>{headline.join(' ')}</span><br />{hero.emphasis}</h1>
+  <p class="lead">{hero.lines.map(line => <span>{locale === 'en' ? line : line.split(/(?<=，)/).map(part => <span>{part}</span>)}</span>)}</p>
+  <ul class="points">{hero.checks.map(check => <li><Icon name="check" />{check}</li>)}</ul>
+  <div class="actions">
+    <a class="button large" href="#download" data-download-open="macOS" aria-haspopup="dialog">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12" stroke-width="2" /></svg>{ui.mac}
+    </a>
+    <a class="button large" href="#download" data-download-open="Windows" aria-haspopup="dialog">
+      <img src={base + 'platforms/windows.svg'} width="14" height="14" alt="" />{ui.windows}
+    </a>
+    <a class="button large outline" href="#preview" data-tour aria-haspopup="dialog">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L7.9 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none" /></svg>{ui.tour}
+    </a>
   </div>
-  <div class="wrap">
-    <ul class="platform-strip" dir="ltr" role="list">
-      {platforms.map(({ name, icon, requirements }) => <li><img src={`${base}platforms/${icon}.svg`} width="20" height="20" alt="" /><span><strong>{name}</strong><small>{requirements}</small></span></li>)}
-    </ul>
-  </div>
+  <p class="note">{ui.note} <a class="link" href="#how">{c.start} <Icon name="arrow" /></a></p>
+  <a class="badge other" href="#download" data-download-open="Linux" aria-haspopup="dialog"><Icon name="monitor" />{ui.more}<Icon name="arrow" /></a>
+  <figure id="preview">
+    <a href={slides[0][0]} data-tour aria-haspopup="dialog"><img src={slides[0][0]} width="1440" height="900" alt={c.uiPreviewLabel} /></a>
+    <figcaption>CCBox · {c.uiPreviewLabel}</figcaption>
+  </figure>
 </section>
+<a class="float peek" href="#preview" data-tour aria-haspopup="dialog"><img src={base + 'ccbox-icon.svg'} width="24" height="24" alt="" />CCBox <strong>v{published.version}</strong></a>
+<a class="float help" href={docHref('troubleshooting')} aria-label={ui.help}><Icon name="book" /><span>{ui.help}</span></a>
+<dialog class="tour" aria-label={ui.tour}>
+  <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
+  {slides.map(([src,label],i) => <figure hidden={i !== 0}><img src={src} alt={label} loading="lazy" /><figcaption>{i+1} / {slides.length} · {label}</figcaption></figure>)}
+  <button data-slide="-1" aria-label={ui.prev}><Icon name="arrow" /></button>
+  <button data-slide="1" aria-label={ui.next}><Icon name="arrow" /></button>
+</dialog>

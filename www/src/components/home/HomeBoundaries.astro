@@ -1,18 +1,17 @@
 ---
-import Icon from '../Icon.astro';
-import SectionHeading from './SectionHeading.astro';
-import type { HomeContext } from '../../lib/home';
+import { docHref, type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { copy: c } = Astro.props.ctx;
+const { copy: c, ui, base } = Astro.props.ctx;
 ---
-<section id="boundaries" class="boundaries section" aria-labelledby="boundary-title">
-  <div class="wrap">
-    <SectionHeading index="05" id="boundary-title" title={c.boundaryTitle} />
-    <ul class="boundary-list" role="list">
-      {c.boundaries.map(([title, text], i) => <li data-reveal style={`--delay:${(i % 2) * 70}ms`}>
-        <span class="icon-tile warn" aria-hidden="true"><Icon name="alert" /></span>
-        <p>{title && <strong>{title} </strong>}{text}</p>
-      </li>)}
-    </ul>
+<section id="boundaries" class="wrap section">
+  <div class="panel dark">
+    <h2 data-reveal>{ui.limits[0]}<br />{ui.limits[1]}</h2>
+    <p class="lead">{c.whyNote}</p>
+    <div class="grid">
+      {c.boundaries.slice(0,3).map(([title, text],i) =>
+        <article data-reveal><h3>{title || [ui.feature[2],ui.feature[1],ui.group[0]][i]}</h3><p>{text}</p></article>)}
+    </div>
+    <a class="link" href={base + 'privacy/'}>{ui.privacy}</a>
+    <a class="link" href={docHref('network')}>{c.checksLabel}</a>
   </div>
 </section>

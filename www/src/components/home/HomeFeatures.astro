@@ -1,23 +1,23 @@
 ---
 import Icon from '../Icon.astro';
-import SectionHeading from './SectionHeading.astro';
 import { featureIcons } from '../../lib/icons';
 import { docHref, type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { copy: c, guideLabel } = Astro.props.ctx;
+const { ui, copy: c } = Astro.props.ctx;
 ---
-<section id="features" class="features section" aria-labelledby="tools-title">
-  <div class="wrap">
-    <SectionHeading index="02" id="tools-title" title={c.featureTitle} link={{ href: docHref('index'), label: guideLabel }} />
-    <div class="feature-grid">
-      {c.features.map(({ title, text, guide }, i) =>
-        <article class="feature-card" data-reveal style={`--delay:${(i % 3) * 70}ms`}>
-          <span class="icon-tile" aria-hidden="true"><Icon name={featureIcons[i] ?? 'window'} /></span>
-          <h3>{title}</h3>
+{[[1,2,3],[4,5,6,7]].map((items,group) =>
+  <section class="wrap section">
+    <h2 data-reveal>{ui.group[group]}</h2>
+    <p class="lead">{ui.groupText[group]}</p>
+    <div class="grid">
+      {items.map(i => {
+        const { text, guide } = c.features[i];
+        return <article data-reveal>
+          <h3><Icon name={featureIcons[i]} />{ui.feature[i]}</h3>
           <p>{text}</p>
-          {guide && <a class="card-link" href={docHref(guide.slug)}>{guide.label} <span aria-hidden="true">↗</span></a>}
-        </article>
-      )}
+          {guide && <a class="link" href={docHref(guide.slug)}>{guide.label} <Icon name="arrow" /></a>}
+        </article>;
+      })}
     </div>
-  </div>
-</section>
+  </section>
+)}
