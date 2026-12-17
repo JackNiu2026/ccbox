@@ -5,6 +5,17 @@ group: 日常工作
 order: 3
 keywords: 项目 Claude Code 编辑器 code-server Git 提交 推送 文件 复制 粘贴 快捷键 分屏 标签 localhost
 ---
+## 从工作台启动
+
+配置好线路后，打开右上角的开关。首页会显示当前线路、出口和延迟，下方逐项显示 11 项环境检测。点击「检查详情」查看结果。环境就绪后，可直接打开 Claude 网页版、Claude Desktop 或 Claude Code。
+
+<figure class="guide-shot">
+  <a href="../../www/public/workbench-preview.jpg" target="_blank" rel="noopener"><img src="../../www/public/workbench-preview.jpg" alt="CCBox 工作台首页，图中为示例数据。" width="1440" height="900" loading="lazy" decoding="async" /></a>
+  <figcaption>CCBox 工作台首页，图中为示例数据。</figcaption>
+</figure>
+
+在左侧栏打开「线路」或「Claude 账号管理」，右侧切换到对应页面。使用右上角的开关可暂停联网，再次打开会重新检测。需要彻底停止环境时，点击窗口底部的「停止环境」。
+
 ## 打开项目与编辑文件
 
 终端和工具运行在你选择的客机系统里。macOS 使用 Mac 工具链，Windows 使用 PowerShell 与 Windows 工具，Debian 使用 Linux 工具；浏览器、编辑器和 Claude Desktop 都从同一个工作台进入。系统组合与安装方式见[选择客机系统](guest-systems.md)。
@@ -27,10 +38,6 @@ Linux 环境默认缓存项目文件的名称与属性，减少每次读取都�
 
 共享文件在环境内显示为当前用户所有，Git 可正常读取已打开项目的状态与历史。文件内容仍属于原来的主机目录，Git 元数据与项目一起共享，环境中的 Git 操作会直接更新主机仓库。授权目录内的隐藏文件、工具配置、Git 配置和钩子均按普通项目文件共享。CCBox 不按文件名额外隐藏文件或禁止写入；云端共享的整目录只读授权仍然生效。
 
-<figure class="guide-shot">
-  <a href="../../www/public/first-launch-preview.jpg" target="_blank" rel="noopener"><img src="../../www/public/first-launch-preview.jpg" alt="CCBox 工作台启动界面" width="1440" height="900" loading="lazy" decoding="async" /></a>
-  <figcaption>CCBox 工作台启动界面预览。</figcaption>
-</figure>
 
 ## Git 远端与认证
 

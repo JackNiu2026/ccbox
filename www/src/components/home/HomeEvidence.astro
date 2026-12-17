@@ -1,21 +1,21 @@
 ---
-import Icon from '../Icon.astro';
 import SectionHeading from './SectionHeading.astro';
 import { docHref, type HomeContext } from '../../lib/home';
-import checks from '../../../../assets/network-checks.png';
-import browserChecks from '../../../../assets/browser-checks.png';
 interface Props { ctx: HomeContext }
-const { copy: c, guideLabel } = Astro.props.ctx;
-const shots = [{ image: checks, label: c.checksLabel }, { image: browserChecks, label: c.browserCheckLabel }];
+const { base, copy: c, ui, guideLabel } = Astro.props.ctx;
+const shots = [
+  { src: base + 'lines-preview.jpg', label: c.linesLabel, text: ui.linesText },
+  { src: base + 'checks-preview.jpg', label: c.checksLabel, text: ui.checksText },
+];
 ---
 <section id="checks" class="evidence section center" aria-labelledby="checks-title">
   <div class="wrap">
-    <SectionHeading id="checks-title" title={c.checksLabel} link={{ href: docHref('network'), label: guideLabel }} />
+    <SectionHeading id="checks-title" title={ui.evidenceTitle} link={{ href: docHref('network'), label: guideLabel }} />
     <div class="evidence-grid">
-      {shots.map(({ image, label }, i) =>
+      {shots.map(({ src, label, text }, i) =>
         <figure data-reveal style={`--delay:${i * 90}ms`}>
-          <a href={image.src} class="evidence-shot"><img src={image.src} width={image.width} height={image.height} alt={label} loading="lazy" /></a>
-          <figcaption><Icon name="shield" />{label} · {c.uiPreviewLabel}</figcaption>
+          <a href={src} class="evidence-shot"><img src={src} width="1440" height="900" alt={label} loading="lazy" /></a>
+          <figcaption><strong>{label}</strong><span>{text}</span></figcaption>
         </figure>
       )}
     </div>

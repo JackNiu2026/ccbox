@@ -12,15 +12,15 @@ CCBox 把终端、浏览器、编辑器和官方 Claude Desktop 放进同一个�
 本手册描述当前开发构建的功能。公开安装包是否包含相应入口，以及各平台的验收范围，以对应发行说明为准。首次创建可选择“自动匹配本机系统版本”，匹配官方材料建立干净的客机；详细条件与当前验证范围见[选择客机系统](guest-systems.md)。
 
 <figure class="guide-shot">
-  <a href="../../www/public/first-launch-preview.jpg" target="_blank" rel="noopener"><img src="../../www/public/first-launch-preview.jpg" alt="CCBox 工作台启动界面" width="1440" height="900" loading="lazy" decoding="async" /></a>
-  <figcaption>CCBox 工作台启动界面预览。</figcaption>
+  <a href="../../www/public/first-launch-preview.jpg" target="_blank" rel="noopener"><img src="../../www/public/first-launch-preview.jpg" alt="CCBox 快速设置界面" width="1440" height="900" loading="lazy" decoding="async" /></a>
+  <figcaption>CCBox 快速设置界面预览。</figcaption>
 </figure>
 
 ## 第一次使用
 
-1. 阅读[安装与首次启动](installation.md)，安装适合电脑的 CCBox；按[选择客机系统](guest-systems.md)准备 macOS、Windows 或 Debian 环境。
-2. 在[网络与代理](network.md)中导入自己的节点，应用代理后启动环境，等待关键检查通过。
-3. 按[项目、终端与文件](workbench.md)打开一个项目，在 CCBox 内完成 Claude Code 授权，发出第一条消息。
+1. 在[安装与首次启动](installation.md)中找到适合电脑的版本，完成账户设置，确认推荐的客机系统与存储目录。
+2. 在「选择线路」中[导入并应用代理](network.md)，点击「开始安装」。安装与检查完成后，点击「进入工作台」。
+3. 在[工作台](workbench.md)打开 Claude 网页版、Claude Desktop 或 Claude Code。下次打开时，使用右上角开关启动已有环境。
 4. 有多个 Claude 订阅时，继续配置[多账号与额度](accounts.md)。
 
 ## 按你想做的事查找

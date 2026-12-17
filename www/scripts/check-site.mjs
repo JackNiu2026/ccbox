@@ -153,6 +153,9 @@ for (const code of codes) {
   assert.ok(downloadSection?.includes(`CCBox · v${published.version}`), `${code}: download release label must follow published metadata`);
   assert.ok(!downloadSection?.includes('CLAUDE CAGE · ALPHA'), `${code}: stale release channel label`);
   assert.equal([...html.matchAll(/<a\b[^>]*\bdata-download-open(?:=|\s|>)/g)].length, 5, `${code}: all download entries must open the platform chooser`);
+  const heroActions = html.match(/<div class="actions">([\s\S]*?)<\/div>/)?.[1] ?? '';
+  assert.deepEqual([...heroActions.matchAll(/data-download-open="([^"]+)"/g)].map(m => m[1]), ['macOS', 'Windows', 'Linux']);
+  assert.doesNotMatch(heroActions, /data-tour|<video|观看介绍|觀看介紹|Take a tour/);
   assert.ok(html.includes('aria-labelledby="platform-title"'), `${code}: platform dialog has no accessible title`);
   for (const platform of ['macOS', 'Windows', 'Linux', 'Android', 'iOS']) {
     assert.ok(html.includes(`data-platform="${platform}"`), `${code}: missing ${platform} choice`);
@@ -245,14 +248,20 @@ for (const name of ["install.sh", "cage-install.sh", "agent-bootstrap.mjs", "fir
 }
 assert.ok(fs.readFileSync(path.join(dist, "docs/agent/index.html"), "utf8").includes("JSON 结果和异步任务"), "Rendered Agent guide missing");
 const home = fs.readFileSync(path.join(dist, "index.html"), "utf8");
-for (const name of ["workbench-preview.jpg", "first-launch-preview.jpg"]) {
+for (const name of ["workbench-preview.jpg", "first-launch-preview.jpg", "lines-preview.jpg", "checks-preview.jpg"]) {
   assert.ok(fs.existsSync(path.join(dist, name)), name + ": preview missing");
   assert.ok(home.includes(`src="/${name}"`), name + ": homepage preview missing");
 }
 assert.ok(home.includes('class="first-look"') && home.includes('class="evidence-grid"'), "Homepage preview sections missing");
-assert.match(home, /src="[^"]*browser-checks[^"]*"/, "CCBox browser-check preview missing");
+assert.doesNotMatch(home, /(?:browser|network)-checks\.[\w-]+\.png/, "Obsolete client screenshots");
 assert.doesNotMatch(home, /community-browser-check|FuckClaude/i, "Upstream browser-check material remains");
-for (const file of ["docs/index.html", "docs/workbench/index.html"]) {
-  assert.ok(fs.readFileSync(path.join(dist, file), "utf8").includes('src="/first-launch-preview.jpg"'), file + ": startup preview missing");
+for (const [file, shots] of Object.entries({
+  "docs/index.html": ["first-launch"],
+  "docs/installation/index.html": ["first-launch"],
+  "docs/workbench/index.html": ["workbench"],
+  "docs/network/index.html": ["lines", "checks"],
+})) {
+  const html = fs.readFileSync(path.join(dist, file), "utf8");
+  for (const shot of shots) assert.ok(html.includes(`src="/${shot}-preview.jpg"`), `${file}: missing ${shot} preview`);
 }
 console.log("Verified homepage preview sections, Agent guides, and absence of upstream routes.");

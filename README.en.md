@@ -30,9 +30,9 @@ CCBox lets you work with Claude in a system you know: a macOS virtual machine on
 ## What you can do with it
 
 - **Work in one window.** Run Claude Code in the terminal, review changes in the editor, and use the CCBox browser to preview services and sign in.
-- **Develop on a familiar system.** Choose a macOS, Windows or Linux guest and use that platform's tools; or match your host's system version automatically, download the official image and create an independent environment. [Choose a guest system](docs/guide/guest-systems.md)
+- **Quick setup.** Confirm the recommended guest and storage folder, then choose your route. Existing environments keep their virtual disks. [Choose a guest system](docs/guide/guest-systems.md)
 - **Control what you share.** Only the default workspace and project folders you explicitly open are shared; the host's Claude sign-in, browser profiles and SSH keys are never imported automatically.
-- **See your network status.** Built-in proxy management imports subscriptions, selects nodes and checks the exit IP. The environment stays offline until critical checks pass, and there is no direct-connection fallback when the proxy is unavailable.
+- **One-click startup.** Use the switch in the top right to start the environment and follow all 11 checks. Failed critical checks keep the environment offline. CCBox never falls back to a direct connection.
 - **Pick up where you left off.** Tools, files and sign-in state persist on the virtual disk, and background tasks can keep running after you close the window.
 - **Manage several Claude Code subscriptions.** Check quotas, assign accounts to new sessions, and with explicit permission switch accounts while keeping history. [Claude Code](docs/guide/accounts.md)
 - **Put the environment on your own server.** Deploy to or connect a Linux VPS over SSH; tools, tasks and data stay on the server, no KVM required. [Cloud and SSH](docs/guide/cloud.md)
@@ -68,17 +68,17 @@ CCBox is updated manually with a new installer. Save and stop your tasks before 
 
 ## Get started in three steps
 
-### 1. Choose a proxy
+### 1. Confirm your environment and storage
 
-Import a Clash/Mihomo YAML subscription or local configuration, select a node and click "Apply proxy"; configure a proxy chain when you need a relay. [Network and proxy](docs/guide/network.md)
+Install the version for your computer. Set up your account, then confirm the guest system and storage folder. [Installation](docs/guide/installation.md)
 
-### 2. Start the environment
+### 2. Choose a route and apply the proxy
 
-The first time, choose a guest system or "match my host's system version", then a storage location. Click "Install guest" or "Start CCBox environment" and follow the installation and authorization prompts; progress and errors are shown under "Operation details". Later launches reuse the same environment.
+Import a subscription or local configuration, or add a node manually. Choose your exit and apply the proxy. Use Routes in the sidebar to refresh subscriptions and test latency. [Network and proxy](docs/guide/network.md)
 
-### 3. Open a project and run Claude
+### 3. Start the environment and open Claude
 
-Click "Open project" to choose a folder on your computer, open a new terminal, type `claude`, and authorize your own account in the CCBox browser. You can also start in the default workspace without preparing a project. See [Getting started](docs/getting-started.md) for the full steps.
+Complete the installation and wait for the checks to pass. On later visits, use the switch at the top right. Open Claude on the web, Claude Desktop or Claude Code from the dashboard. [Workspace guide](docs/guide/workbench.md)
 
 ## Know these limits before you start
 

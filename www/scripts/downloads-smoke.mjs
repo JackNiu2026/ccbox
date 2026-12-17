@@ -28,9 +28,13 @@ try {
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(new URL(route, origin).href);
-    await page.locator('[data-download-open]').first().click();
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(await page.locator('.actions [data-tour]').count(), 0);
+    await page.screenshot({ path: `${output}/hero-${route.replaceAll('/', '') || 'zh'}-${width}.png`, animations: 'disabled' });
+    await page.locator('.actions [data-download-open="Linux"]').click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor({ state: 'visible' });
+    assert.equal(await dialog.locator('[data-platform]').first().getAttribute('data-platform'), 'Linux');
     for (const [platform, target] of Object.entries(expected)) {
       const option = dialog.locator(`[data-platform="${platform}"]`);
       await option.getByRole('heading', { name: platform, exact: true }).waitFor();
@@ -49,10 +53,29 @@ try {
     await page.screenshot({ path: `${output}/${route.replaceAll('/', '') || 'zh'}-${width}.png` });
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+    for (const platform of ['macOS', 'Windows']) {
+      await page.locator(`.actions [data-download-open="${platform}"]`).click();
+      await dialog.waitFor({ state: 'visible' });
+      assert.equal(await dialog.locator('[data-platform]').first().getAttribute('data-platform'), platform);
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state: 'hidden' });
+    }
     await page.goto(new URL(`${route}#download`, origin).href);
     await dialog.waitFor({ state: 'visible' });
     await dialog.getByRole('button').click();
     await dialog.waitFor({ state: 'hidden' });
+    await page.waitForURL(new URL(route, origin).href);
+    await page.locator('#preview [data-tour]').click();
+    const gallery = page.locator('dialog.tour');
+    await gallery.waitFor({ state: 'visible' });
+    for (const name of ['workbench', 'first-launch', 'lines', 'checks']) {
+      const photo = gallery.locator('figure:not([hidden]) img');
+      assert.equal(await photo.getAttribute('src'), `/${name}-preview.jpg`);
+      await photo.evaluate(img => img.decode());
+      await page.keyboard.press('ArrowRight');
+    }
+    await page.keyboard.press('Escape');
+    await gallery.waitFor({ state: 'hidden' });
     assert.deepEqual(errors, []);
     await page.close();
   }

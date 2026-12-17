@@ -2,15 +2,14 @@
 import Icon from '../Icon.astro';
 import { docHref, type HomeContext } from '../../lib/home';
 import claude from '../../../../ui/src/claude-logo.svg?url&no-inline';
-import checks from '../../../../assets/network-checks.png';
-import browser from '../../../../assets/browser-checks.png';
 interface Props { ctx: HomeContext }
 const { base, copy: c, hero, ui, published, locale } = Astro.props.ctx;
 const [brand, ...headline] = hero.lead.split(' ');
 const slides = [
   [base + 'workbench-preview.jpg', c.uiPreviewLabel],
   [base + 'first-launch-preview.jpg', c.firstLookLabel],
-  [checks.src, c.checksLabel], [browser.src, c.browserCheckLabel],
+  [base + 'lines-preview.jpg', c.linesLabel],
+  [base + 'checks-preview.jpg', c.checksLabel],
 ];
 ---
 <section class="hero wrap" aria-labelledby="hero-title">
@@ -20,25 +19,24 @@ const slides = [
   <ul class="points">{hero.checks.map(check => <li><Icon name="check" />{check}</li>)}</ul>
   <div class="actions">
     <a class="button large" href="#download" data-download-open="macOS" aria-haspopup="dialog">
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 3v10m0 0l-4-4m4 4l4-4M4 16h12" stroke-width="2" /></svg>{ui.mac}
+      <img src={base + 'platforms/apple.svg'} width="18" height="18" alt="" />{ui.mac}
     </a>
     <a class="button large" href="#download" data-download-open="Windows" aria-haspopup="dialog">
-      <img src={base + 'platforms/windows.svg'} width="14" height="14" alt="" />{ui.windows}
+      <img src={base + 'platforms/windows.svg'} width="16" height="16" alt="" />{ui.windows}
     </a>
-    <a class="button large outline" href="#preview" data-tour aria-haspopup="dialog">
-      <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L7.9 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none" /></svg>{ui.tour}
+    <a class="button large" href="#download" data-download-open="Linux" aria-haspopup="dialog">
+      <img src={base + 'platforms/linux.svg'} width="18" height="18" alt="" />{ui.linux}
     </a>
   </div>
   <p class="note">{ui.note} <a class="link" href="#features">{ui.accountLink} <Icon name="arrow" /></a></p>
-  <a class="badge other" href="#download" data-download-open="Linux" aria-haspopup="dialog"><Icon name="monitor" />{ui.more}<Icon name="arrow" /></a>
   <figure id="preview">
     <a href={slides[0][0]} data-tour aria-haspopup="dialog"><img src={slides[0][0]} width="1440" height="900" alt={c.uiPreviewLabel} /></a>
-    <figcaption>CCBox · {c.uiPreviewLabel}</figcaption>
+    <figcaption>CCBox v{published.version} · {ui.dashboard}</figcaption>
   </figure>
 </section>
-<a class="float peek" href="#preview" data-tour aria-haspopup="dialog"><img src={base + 'ccbox-icon.svg'} width="24" height="24" alt="" />CCBox <strong>v{published.version}</strong></a>
+<a class="float peek" href="#preview"><img src={base + 'ccbox-icon.svg'} width="24" height="24" alt="" />CCBox <strong>v{published.version}</strong></a>
 <a class="float help" href={docHref('troubleshooting')} aria-label={ui.help}><Icon name="book" /><span>{ui.help}</span></a>
-<dialog class="tour" aria-label={ui.tour}>
+<dialog class="tour" aria-label={c.uiPreviewLabel}>
   <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
   {slides.map(([src,label],i) => <figure hidden={i !== 0}><img src={src} alt={label} loading="lazy" /><figcaption>{i+1} / {slides.length} · {label}</figcaption></figure>)}
   <button data-slide="-1" aria-label={ui.prev}><Icon name="arrow" /></button>

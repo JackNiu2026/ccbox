@@ -62,12 +62,18 @@ document.querySelectorAll<HTMLAnchorElement>('[data-download-open]').forEach(lin
     choosePlatform(link.dataset.downloadOpen);
   });
 });
+let openedFromHash = false;
 const openDownloadHash = () => {
-  if (location.hash === '#download' && !downloads.open) choosePlatform();
+  if (location.hash !== '#download' || downloads.open) return;
+  openedFromHash = true;
+  choosePlatform();
 };
 window.addEventListener('hashchange', openDownloadHash);
 openDownloadHash();
 downloads.addEventListener('close', () => {
+  // A delayed close from a platform button must not clear a new deep link.
+  if (downloads.open || !openedFromHash) return;
+  openedFromHash = false;
   if (location.hash === '#download') history.replaceState(null, '', location.pathname + location.search);
 });
 
