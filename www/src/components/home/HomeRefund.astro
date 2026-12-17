@@ -1,0 +1,82 @@
+---
+import type { CageLocale } from '../../i18n/languages';
+interface Props { locale: CageLocale }
+const { locale } = Astro.props;
+const copy = {
+  zh: {
+    title: ['账号被封，', '服务费退你'],
+    body: '如果你的 Claude 账号被封，我们按未使用的天数退还 CCBox 服务费。退的是你付给 CCBox 的费用，不包括 Claude 订阅费和第三方代理费。',
+    example: '举个例子', price: '假设 30 天服务费为 150 元', used: '已用天数', days: '天',
+    back: '退回', unit: '元', remaining: '剩余', rate: '每天 5 元', note: '仅为计算示例，实际退款按你的订单计算。',
+    steps: [
+      ['确认服务期', '查看订单的服务总天数和实际支付的 CCBox 服务费。'],
+      ['算出剩余天数', '服务总天数减去已使用天数，就是未使用天数。'],
+      ['按天退款', '实付服务费 ÷ 服务总天数 × 未使用天数。'],
+    ],
+  },
+  'zh-TW': {
+    title: ['帳號被封，', '服務費退你'],
+    body: '如果你的 Claude 帳號被封，我們按未使用的天數退還 CCBox 服務費。退款僅涵蓋你支付給 CCBox 的費用，不包含 Claude 訂閱費和第三方代理費。',
+    example: '舉個例子', price: '假設 30 天服務費為 150 元人民幣', used: '已用天數', days: '天',
+    back: '退回', unit: '元', remaining: '剩餘', rate: '每天 5 元', note: '僅為計算範例，實際退款按你的訂單計算。',
+    steps: [
+      ['確認服務期', '查看訂單的服務總天數和實際支付的 CCBox 服務費。'],
+      ['算出剩餘天數', '服務總天數減去已使用天數，就是未使用天數。'],
+      ['按天退款', '實付服務費 ÷ 服務總天數 × 未使用天數。'],
+    ],
+  },
+  en: {
+    title: ['Account banned?', 'Get a refund.'],
+    body: 'If your Claude account is banned, we’ll refund the unused days of your CCBox service. This covers fees paid to CCBox only. Claude subscriptions and third-party proxy charges are separate.',
+    example: 'Example', price: 'Suppose 30 days cost ¥150', used: 'Days used', days: 'days',
+    back: 'Refund', unit: 'CNY', remaining: 'Days left', rate: '¥5 per day', note: 'Illustration only. Your refund depends on your order.',
+    steps: [
+      ['Check your order', 'Find your service period and the amount paid to CCBox.'],
+      ['Count unused days', 'Subtract the days used from the total days in your service period.'],
+      ['Calculate the refund', 'Divide the fee by the total days and multiply by the unused days.'],
+    ],
+  },
+}[locale];
+const period = 30;
+const paid = 150;
+const used = 10;
+const daily = paid / period;
+---
+<section id="insurance" class="wrap section" aria-labelledby="refund-title">
+  <div class="panel refund" data-reveal>
+    <div>
+      <h2 id="refund-title">{copy.title[0]}<br />{copy.title[1]}</h2>
+      <p class="lead">{copy.body}</p>
+    </div>
+    <div>
+      <div class="refund-example">
+        <small>{copy.example}</small>
+        <h3>{copy.price}</h3>
+        <div class="refund-slider">
+          <label for="days-used">{copy.used} <span data-used>{used}</span></label>
+          <input id="days-used" type="range" min="0" max={period} value={used} data-daily={daily} />
+        </div>
+        <output for="days-used">
+          {copy.back} <strong data-amount>{(period - used) * daily}</strong> {copy.unit}
+          <small>{copy.remaining} <span data-left>{period - used}</span> {copy.days} · {copy.rate}</small>
+        </output>
+        <small>{copy.note}</small>
+      </div>
+      <ol>{copy.steps.map(([title,text]) => <li><strong>{title}</strong><p>{text}</p></li>)}</ol>
+    </div>
+  </div>
+</section>
+<script>
+  const days = document.querySelector<HTMLInputElement>('#days-used')!;
+  const usedLabel = document.querySelector('[data-used]')!;
+  const leftLabel = document.querySelector('[data-left]')!;
+  const amount = document.querySelector('[data-amount]')!;
+  function updateRefund() {
+    const left = Number(days.max) - days.valueAsNumber;
+    usedLabel.textContent = days.value;
+    leftLabel.textContent = String(left);
+    amount.textContent = String(left * Number(days.dataset.daily));
+  }
+  days.addEventListener('input', updateRefund);
+  updateRefund();
+</script>

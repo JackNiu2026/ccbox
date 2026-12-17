@@ -145,6 +145,10 @@ for (const code of codes) {
   }
   assert.ok(!html.includes('/Users/'), `${code}: local developer path leaked`);
   if (published.downloadURL) assert.ok(html.includes(`href="${published.downloadURL}"`), code + ": macOS download is missing");
+  assert.equal([...html.matchAll(/href="#insurance"/g)].length, 2, `${code}: missing hero or footer refund link`);
+  assert.ok(html.includes('id="insurance"') && html.includes('id="days-used"'), `${code}: missing refund example`);
+  const refundScope = { zh: '按未使用的天数退还 CCBox 服务费', 'zh-TW': '按未使用的天數退還 CCBox 服務費', en: 'refund the unused days of your CCBox service' };
+  assert.ok(html.includes(refundScope[code]), `${code}: incorrect refund scope`);
   const downloadSection = html.match(/<section\b[^>]*id="download"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(downloadSection?.includes(`CCBox · v${published.version}`), `${code}: download release label must follow published metadata`);
   assert.ok(!downloadSection?.includes('CLAUDE CAGE · ALPHA'), `${code}: stale release channel label`);

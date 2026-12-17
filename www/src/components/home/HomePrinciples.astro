@@ -3,7 +3,7 @@ import Icon from '../Icon.astro';
 import { docHref, type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
 const { ui } = Astro.props.ctx;
-const icons = ['window', 'code', 'network'] as const;
+const icons = ['users', 'pulse', 'shield'] as const;
 ---
 <section id="features" class="wrap section center">
   <h2 data-reveal>{ui.why[0]}<br />{ui.why[1]}</h2>
@@ -12,7 +12,7 @@ const icons = ['window', 'code', 'network'] as const;
     {ui.tools.map(([title,body,label],i) => <article data-reveal>
       <h3><Icon name={icons[i]} />{title}</h3>
       <p>{body}</p>
-      <a class="link" href={docHref(['accounts','workbench','browser'][i])}>{label} <Icon name="arrow" /></a>
+      <a class="link" href={docHref(['browser','accounts','network'][i])}>{label} <Icon name="arrow" /></a>
     </article>)}
   </div>
 </section>

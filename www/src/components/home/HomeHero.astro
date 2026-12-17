@@ -14,7 +14,7 @@ const slides = [
 ];
 ---
 <section class="hero wrap" aria-labelledby="hero-title">
-  <a class="badge" href={docHref('installation')}><b>{ui.badge}</b>{ui.badgeLink}<Icon name="arrow" /></a>
+  <a class="badge" href="#insurance"><b>{ui.badge}</b>{ui.badgeLink}<Icon name="arrow" /></a>
   <h1 id="hero-title"><img src={claude} alt="" />{brand} <span>{headline.join(' ')}</span><br />{hero.emphasis}</h1>
   <p class="lead">{hero.lines.map(line => <span>{locale === 'en' ? line : line.split(/(?<=，)/).map(part => <span>{part}</span>)}</span>)}</p>
   <ul class="points">{hero.checks.map(check => <li><Icon name="check" />{check}</li>)}</ul>
@@ -29,7 +29,7 @@ const slides = [
       <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 5.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L7.9 4.7a.6.6 0 0 0-.9.5z" fill="currentColor" stroke="none" /></svg>{ui.tour}
     </a>
   </div>
-  <p class="note">{ui.note} <a class="link" href="#how">{c.start} <Icon name="arrow" /></a></p>
+  <p class="note">{ui.note} <a class="link" href="#features">{ui.accountLink} <Icon name="arrow" /></a></p>
   <a class="badge other" href="#download" data-download-open="Linux" aria-haspopup="dialog"><Icon name="monitor" />{ui.more}<Icon name="arrow" /></a>
   <figure id="preview">
     <a href={slides[0][0]} data-tour aria-haspopup="dialog"><img src={slides[0][0]} width="1440" height="900" alt={c.uiPreviewLabel} /></a>
