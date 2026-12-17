@@ -31,7 +31,7 @@ jobs:
   checks:
     # Both builders compile natively. Hosted runners cannot boot nested VMs.
     runs-on: ${{ inputs.architecture == 'amd64' && 'macos-15-intel' || 'macos-15' }}
-    timeout-minutes: 90
+    timeout-minutes: ${{ inputs.architecture == 'amd64' && 180 || 90 }}
     env:
       CCBOX_MACOS_ARCH: ${{ inputs.architecture }}
     defaults:
@@ -78,6 +78,16 @@ jobs:
         env:
           CAGE_SIGNING_IDENTITY: '-'
         run: bash scripts/build-app.sh
+      - name: Verify and expose the bundled Intel QEMU for Lima tests
+        if: inputs.architecture == 'amd64'
+        run: |
+          bin="$PWD/_output/ccBox.app/Contents/Resources/intel-macos/runtime/bin"
+          for executable in qemu-system-x86_64 qemu-img; do
+            [[ "$(lipo -archs "$bin/$executable")" == x86_64 ]]
+            "$bin/$executable" --version
+          done
+          "$bin/qemu-system-x86_64" -accel help | grep -Fx hvf
+          echo "$bin" >> "$GITHUB_PATH"
       - name: Workbench checks
         run: |
           npm run --prefix ui lint
@@ -91,6 +101,11 @@ jobs:
           uv run --no-project scripts/guest-os/tests/macos-release-downloads.py
       - name: Go tests and vet
         run: |
+          if [[ "$CCBOX_MACOS_ARCH" == amd64 ]]; then
+            # Limit competing packages on hosted Intel runners. Tests inside
+            # each package retain their normal concurrency and timeouts.
+            export GOFLAGS="${GOFLAGS:-} -p=2"
+          fi
           make test-go
           go test -race ./internal/cage ./internal/managedproxy ./internal/workbench
           go vet ./cmd/cage ./internal/cage ./internal/managedproxy ./internal/workbench
@@ -111,14 +126,6 @@ jobs:
           _output/ccBox.app/Contents/Resources/mihomo -v
           case "$CCBOX_MACOS_ARCH" in arm64) machine=arm64 ;; amd64) machine=x86_64 ;; esac
           [[ "$(lipo -archs _output/ccBox.app/Contents/MacOS/Cage)" == "$machine" ]]
-          if [[ "$CCBOX_MACOS_ARCH" == amd64 ]]; then
-            runtime=_output/ccBox.app/Contents/Resources/intel-macos/runtime
-            for executable in qemu-system-x86_64 qemu-img; do
-              [[ "$(lipo -archs "$runtime/bin/$executable")" == x86_64 ]]
-              "$runtime/bin/$executable" --version
-            done
-            "$runtime/bin/qemu-system-x86_64" -accel help | grep -Fx hvf
-          fi
       - name: Archive a complete development App with executable permissions
         if: ${{ !inputs.release }}
         run: |
@@ -149,7 +156,7 @@ jobs:
     needs: checks
     runs-on: ${{ inputs.architecture == 'amd64' && 'macos-15-intel' || 'macos-15' }}
     environment: cage-release
-    timeout-minutes: 90
+    timeout-minutes: ${{ inputs.architecture == 'amd64' && 180 || 90 }}
     env:
       CCBOX_MACOS_ARCH: ${{ inputs.architecture }}
     defaults:
