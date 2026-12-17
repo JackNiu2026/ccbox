@@ -8,7 +8,7 @@
 
 [MIT](LICENSE)
 
-**[Project home](./docs/guide/installation.md) · [Download](#download-and-install) · [User guide (Chinese)](./docs/guide/index.md) · [FAQ (Chinese)](./docs/guide/troubleshooting.md)**
+**[Project home](https://ccbox.org/en/) · [Download](https://ccbox.org/en/#download) · [User guide (Chinese)](./docs/guide/index.md) · [FAQ (Chinese)](./docs/guide/troubleshooting.md)**
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md)
 
@@ -52,19 +52,26 @@ All you need is a reliable proxy node. This project does not promote any proxy p
 
 ## Download and install
 
-CCBox supports macOS, Windows and Linux: Apple Silicon Macs on macOS 14+, Windows 10 22H2 / 11 x64, and Debian 12 / Ubuntu 22.04 / 24.04 x86_64. A Windows 11 guest needs a Windows 11 Pro, Enterprise or Education host with Hyper-V; other supported Windows hosts can use Debian or Ubuntu 22.04. Intel Macs, Windows ARM64 and Linux ARM64 are not supported yet. [macOS](docs/getting-started.md) · [Windows](docs/windows.md) · [Linux](docs/linux.md).
+**CCBox 1.2.5** · [Official downloads](https://ccbox.org/en/#download) · [Release notes](https://ccbox.org/downloads/1.2.5/release-notes.txt) · [SHA-256 checksums](https://ccbox.org/downloads/1.2.5/SHA256SUMS)
 
-1. Get the installer for your platform from your CCBox distributor, or build from source following the platform guide.
-2. macOS: open the disk image, drag **CCBox** into **Applications** and launch it from there. Windows: [installation](docs/windows.md#安装并开始工作) · Linux: [installation](docs/linux.md#安装并开始工作).
-3. Follow the in-app guide to configure your own proxy, start the environment and open a project.
+| Host | 1.2.5 installer | Requirements |
+| --- | --- | --- |
+| Windows x64 | [Download EXE](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-windows-amd64-setup.exe) | Windows 10 22H2 or Windows 11. Unsigned preview. |
+| Mac · Apple Silicon | [Download DMG](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-macos-arm64.dmg) | macOS 14 or later. Preview without Apple notarization. |
+| Mac · Intel | [Download DMG](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-macos-amd64.dmg) | macOS 14 or later with VT-x. Preview without Apple notarization. |
+| Linux x86_64 | [Download DEB](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-linux-amd64.deb) | Debian 12, Ubuntu 22.04 or 24.04. Local VMs require KVM. |
+
+For a first install, [follow the installation guide](docs/guide/installation.md) to verify the SHA-256 checksum, install CCBox and set up your route. Windows ARM64 and Linux ARM64 are unsupported. A Windows 11 guest requires a Windows 11 Pro, Enterprise or Education host with Hyper-V.
 
 The installer includes the workbench and the proxy core; you do not need Go, Node.js, Docker or Clash first. When you create the environment for the first time, choose the guest system and storage location, then CCBox prepares the official system image and development tools. macOS and Windows are used under their own licenses; CCBox does not provide system licenses, proxy services or Claude accounts.
 
-Verify the SHA-256 provided by your distributor before installing. Guest choices, image sources and data retention are described in the [guest system guide](docs/guide/guest-systems.md).
+### Upgrading to 1.2.5
 
-Features depend on the build you use; the capabilities and verification scope of public installers are stated in the release notes.
+1. Older desktop clients that use the official CCBox update feed show a notice when they check for updates. Download the installer from the notice or choose to be reminded tomorrow. If no notice appears, use the table above.
+2. Verify the SHA-256 checksum, save your work, stop the environment and quit CCBox.
+3. Upgrade manually in place. On Windows, keep the existing installation folder. On Mac, replace CCBox in Applications. On Linux, run `sudo apt install ./CCBox-1.2.5-linux-amd64.deb` in your download directory.
 
-CCBox is updated manually with a new installer. Save and stop your tasks before updating. [Upgrade and uninstall](docs/guide/maintenance.md)
+This update replaces only the host application. Keep the existing profile, virtual disk and data directories, including `BoxData`, legacy `CageData` and custom paths. If first-time setup appears unexpectedly, check the original drive and paths before proceeding. Avoid creating a new environment. [Upgrade and uninstall](docs/guide/maintenance.md)
 
 ## Get started in three steps
 

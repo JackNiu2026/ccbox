@@ -8,7 +8,7 @@
 
 [MIT](LICENSE)
 
-**[專案主頁](./docs/guide/installation.md) · [下載應用程式](docs/guide/installation.md) · [開始使用](docs/getting-started.md) · [常見問題](docs/troubleshooting.md) · [使用文件（簡體中文）](./docs/guide/index.md)**
+**[專案主頁](https://ccbox.org/zh-TW/) · [下載應用程式](https://ccbox.org/zh-TW/#download) · [使用文件（簡體中文）](./docs/guide/index.md) · [常見問題](./docs/guide/troubleshooting.md)**
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md)
 
@@ -48,19 +48,26 @@ CCBox 讓你在熟悉的系統裡與 Claude 一起工作：Mac 上使用 macOS �
 
 ## 下載與安裝
 
-CCBox 支援 macOS、Windows 和 Linux：macOS 14+ 的 Apple Silicon Mac、Windows 10 22H2 / 11 x64，以及 Debian 12 / Ubuntu 22.04 / 24.04 x86_64。 Intel Mac、Windows ARM64 和 Linux ARM64 尚不受支援。 [macOS](docs/getting-started.md) · [Windows](docs/windows.md) · [Linux](docs/linux.md)。
+**CCBox 1.2.5** · [官網下載](https://ccbox.org/zh-TW/#download) · [版本說明](https://ccbox.org/downloads/1.2.5/release-notes.txt) · [SHA-256 校驗清單](https://ccbox.org/downloads/1.2.5/SHA256SUMS)
 
-1. 開啟[專案主頁](docs/guide/installation.md)，點選「下載應用程式」並選擇平台。
-2. macOS：開啟安裝包，將 **CCBox** 拖入 **Applications（應用程式）**，再從“應用程式”啟動。Windows：[安裝說明](docs/windows.md#安装并开始工作) · Linux：[安裝說明](docs/linux.md#安装并开始工作)。
-3. 按應用內引導配置自己的代理，啟動環境後開啟專案。
+| 主機平台 | 1.2.5 安裝檔 | 系統需求 |
+| --- | --- | --- |
+| Windows x64 | [下載 EXE](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-windows-amd64-setup.exe) | Windows 10 22H2 或 Windows 11，預覽版未簽章 |
+| Mac · Apple Silicon | [下載 DMG](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-macos-arm64.dmg) | macOS 14 以上，預覽版未經 Apple 公證 |
+| Mac · Intel | [下載 DMG](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-macos-amd64.dmg) | macOS 14 以上，需 VT-x，預覽版未經 Apple 公證 |
+| Linux x86_64 | [下載 DEB](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-linux-amd64.deb) | Debian 12、Ubuntu 22.04 或 24.04，本機虛擬機需要 KVM |
+
+首次使用請依[安裝指南](docs/guide/installation.md)核對 SHA-256、安裝應用程式並設定線路。暫不支援 Windows ARM64 與 Linux ARM64。執行 Windows 11 客機需要支援 Hyper-V 的 Windows 11 專業版、企業版或教育版主機。
 
 安裝包隨附工作臺和代理核心，無需先安裝 Go、Node.js、Docker 或 Clash。首次建立環境時選擇客機系統與儲存位置，再準備對應的官方系統映像和開發工具。CCBox 不提供作業系統授權、代理服務或 Claude 帳戶。
 
-原始碼與安裝包公開，版本說明和校驗檔案見 [Releases](docs/guide/installation.md)。
+### 從舊版升級至 1.2.5
 
-功能以所用建置為準，公開安裝包的能力與驗證範圍以發行說明為準。
+1. 支援官網更新通道的舊版桌面程式會在檢查更新時顯示通知。點選「下載安裝包」或「明天提醒」。若未看到通知，可從上表下載。
+2. 核對安裝檔的 SHA-256，儲存工作，停止環境並退出 CCBox。
+3. 手動在原位置升級。Windows 沿用原安裝目錄，Mac 在「應用程式」中替換 CCBox，Linux 在下載目錄執行 `sudo apt install ./CCBox-1.2.5-linux-amd64.deb`。
 
-macOS 和已簽章 Windows 版本支援透過所選代理更新；Windows 未簽章預覽版與 Linux 使用安裝包手動更新。更新前儲存並停止工作，個人資料繼續保留。 [升級與解除安裝](docs/guide/maintenance.md)
+這次更新只替換主機應用程式。請保留原有設定、虛擬磁碟和資料目錄（包括 `BoxData`、舊版 `CageData` 及自訂目錄）。若意外出現首次設定，請先檢查原資料磁碟和路徑，避免重新建立環境。[升級與解除安裝](docs/guide/maintenance.md)
 
 ## 三步開始
 
