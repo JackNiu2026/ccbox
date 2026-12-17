@@ -20,10 +20,16 @@ func Applied(profile, endpoint, revision string) (Store, error) {
 // The core configuration is outside the store bytes, so this is never cached.
 func retiredRouteCheck(profile string) error {
 	_, err := BoundInterface(filepath.Join(Dir(profile), "config.yaml"))
+	if err == nil || os.IsNotExist(err) {
+		// A new profile may not have started the proxy core yet.
+		return nil
+	}
 	if errors.Is(err, ErrLocalProxyNode) || errors.Is(err, errInvalidNodeEndpoints) {
 		return err
 	}
-	return nil
+	// A malformed runtime file cannot prove that all retired routes are safe.
+	// Keep parser details and private node data out of user-facing errors.
+	return errors.New("无法核验代理运行配置，请检查并重新应用节点；外网保持关闭")
 }
 
 func (p Store) checkApplied(profile, endpoint, revision string) error {

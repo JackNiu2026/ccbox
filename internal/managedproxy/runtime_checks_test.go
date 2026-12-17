@@ -7,6 +7,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -168,6 +169,35 @@ func TestWireGuardPeerRoutesAndAmbiguousOptions(t *testing.T) {
 		if err := retiredRouteCheck(profile); err == nil {
 			t.Errorf("ambiguous endpoint in active config: %s", item)
 		}
+	}
+}
+
+func TestRetiredRouteRejectsUnreadableRuntimeConfig(t *testing.T) {
+	profile := t.TempDir()
+	if err := os.MkdirAll(Dir(profile), 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(Dir(profile), "config.yaml")
+	if err := retiredRouteCheck(profile); err != nil {
+		t.Fatalf("first use without runtime config: %v", err)
+	}
+	for _, cfg := range []string{
+		"proxies: [{server: remote.qa, server: localhost}]",
+		"proxies: [{server: private-example.invalid, type: http",
+		"proxies: [{type: wireguard, peers: [{server: localhost}]}, {server: [invalid]}]",
+	} {
+		if err := os.WriteFile(path, []byte(cfg), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := retiredRouteCheck(profile); err == nil || strings.Contains(err.Error(), "private-example") {
+			t.Errorf("malformed config not safely rejected: %v", err)
+		}
+	}
+	if err := os.WriteFile(path, []byte("proxies: [{server: remote.qa}]"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := retiredRouteCheck(profile); err != nil {
+		t.Errorf("repaired config blocked: %v", err)
 	}
 }
 
