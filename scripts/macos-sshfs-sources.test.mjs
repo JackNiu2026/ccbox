@@ -34,7 +34,7 @@ test('same-version Homebrew formula changes cannot silently substitute another b
   const root = mkdtempSync(join(tmpdir(), 'cage-sshfs-formula-test-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, '.brew'));
-  writeFileSync(join(root, 'INSTALL_RECEIPT.json'), JSON.stringify({ source: { spec: 'stable', versions: { stable: '2.90.1' } } }));
+  writeFileSync(join(root, 'INSTALL_RECEIPT.json'), JSON.stringify({ source: { spec: 'stable', versions: { stable: '2.90.2' } } }));
   writeFileSync(join(root, '.brew/glib.rb'), 'same version, unreviewed upstream patch');
   assert.throws(() => inspectDependency('glib', root), /installed formula\/version differs/);
 });

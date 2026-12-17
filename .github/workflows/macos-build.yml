@@ -76,7 +76,8 @@ jobs:
         run: |
           brew install glib gettext pcre2
           if [[ "$CCBOX_MACOS_ARCH" == amd64 ]]; then brew install libffi pixman pkgconf meson ninja; fi
-          brew upgrade glib gettext pcre2
+          # Intel builds its own pinned GLib and PCRE2 from source.
+          if [[ "$CCBOX_MACOS_ARCH" != amd64 ]]; then brew upgrade glib gettext pcre2; fi
       - name: Build the macOS application without release credentials
         env:
           CAGE_SIGNING_IDENTITY: '-'

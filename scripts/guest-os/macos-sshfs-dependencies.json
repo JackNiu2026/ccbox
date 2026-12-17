@@ -6,10 +6,10 @@
     "sha256": "9be20256ac841c6e5b4cd8aefbf57c325f93e9ff01f7c7691edfe9f02700338b"
   },
   "glib": {
-    "version": "2.90.1",
-    "formulaSha256": "7352a67a6a1a15554d996d38886812e858bebbbcbf3985901724cab444ee3b3b",
-    "url": "https://download.gnome.org/sources/glib/2.90/glib-2.90.1.tar.xz",
-    "sha256": "93c941aa17d5eb1d53fe838365f29a8b4e539c222a256d974ec8f30fc413e396",
+    "version": "2.90.2",
+    "formulaSha256": "a3f0dd2461f07b56abfd00d166974b9fc656c0b201045c30c9a6d2dba2045baf",
+    "url": "https://download.gnome.org/sources/glib/2.90/glib-2.90.2.tar.xz",
+    "sha256": "edf473b4f5ee70a31d2410622ee605dc4a2c8c46dbc0ec53c9abbaf3960232fd",
     "resources": [
       {
         "name": "gobject-introspection",
@@ -30,7 +30,8 @@
     "formulaSha256": "dd8d1b5914bb96c9c59140dd8cf76ad1d270f65a88111a395f79fe22106367c6",
     "additionalFormulaSha256": [
       "74dbc9cbf1c427c148b5d5247adfb43957b5d02be20a4e1d162aa903f0dd614e",
-      "170f5a29d2eb95b9dd1f1f754c0f9b90692c3d5dcf6db02c199c93e2c445177d"
+      "170f5a29d2eb95b9dd1f1f754c0f9b90692c3d5dcf6db02c199c93e2c445177d",
+      "986b3428f770ba24979581b182aa391504faa86ac8830317fb725faef6b1a05a"
     ],
     "url": "https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.gz",
     "sha256": "85d99b79c981a404874c02e0342176cf75c7698e2b51fe41031cf6526d974f1a"
