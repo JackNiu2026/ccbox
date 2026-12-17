@@ -39,7 +39,13 @@ func replaceWindowsStorageProfile(path string, data []byte) error {
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	from, err := windows.UTF16PtrFromString(file.Name())
+	return publishSyncedProfileFile(file.Name(), path)
+}
+
+// Windows cannot flush a directory handle with os.File.Sync. Request
+// write-through on the rename after the caller has synced the file.
+func publishSyncedProfileFile(source, path string) error {
+	from, err := windows.UTF16PtrFromString(source)
 	if err != nil {
 		return err
 	}

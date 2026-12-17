@@ -1,0 +1,458 @@
+diff --git a/pkg/instance/start.go b/pkg/instance/start.go
+index 50094e7..51e74b6 100644
+--- a/pkg/instance/start.go
++++ b/pkg/instance/start.go
+@@ -228,10 +228,13 @@ func StartWithPaths(ctx context.Context, inst *limatype.Instance, launchHostAgen
+ 	haPIDPath := filepath.Join(inst.Dir, filenames.HostAgentPID)
+ 	// ReadPIDFile removes the PID file when it was left behind by a process that is not
+ 	// running anymore, or by a previous boot of the host.
++	if err := store.CheckHostAgentLaunch(inst.Dir); err != nil {
++		return err
++	}
+ 	if haPID, err := store.ReadPIDFile(haPIDPath); err != nil {
+ 		return err
+ 	} else if haPID != 0 {
+-		return fmt.Errorf("instance %#q seems running (hint: remove %#q if the instance is not actually running)", inst.Name, haPIDPath)
++		return fmt.Errorf("%w: instance %#q already has hostagent PID %d", store.ErrHostAgentStarting, inst.Name, haPID)
+ 	}
+ 	logrus.Infof("Starting the instance %#q with %s VM driver %#q", inst.Name, registry.CheckInternalOrExternal(inst.VMType), inst.VMType)
+ 
+@@ -252,6 +255,7 @@ func StartWithPaths(ctx context.Context, inst *limatype.Instance, launchHostAgen
+ 	haStderrPath := filepath.Join(inst.Dir, filenames.HostAgentStderrLog)
+ 
+ 	begin := time.Now() // used for logrus propagation
++	var childPID int
+ 	var processExit <-chan error
+ 	if isRegisteredToAutoStart, err := autostart.IsRegistered(ctx, inst); err != nil && !errors.Is(err, autostart.ErrNotSupported) {
+ 		return fmt.Errorf("failed to check autostart registration: %w", err)
+@@ -319,15 +323,22 @@ func StartWithPaths(ctx context.Context, inst *limatype.Instance, launchHostAgen
+ 			waitErrCh := make(chan error, 1)
+ 			processExit = waitErrCh
+ 			go func() { waitErrCh <- haCmd.Wait() }()
++			childPID = haCmd.Process.Pid
++			if err := store.RecordHostAgentLaunch(inst.Dir, childPID); err != nil {
++				logrus.WithError(err).Warn("Could not record the launching hostagent PID")
++			}
+ 		}
+ 	} else if err = autostart.RequestStart(ctx, inst); err != nil {
+ 		return fmt.Errorf("failed to request start via autostart manager: %w", err)
+ 	}
+ 
+-	if err := waitHostAgentStart(ctx, haPIDPath, haStderrPath, processExit); err != nil {
++	if err := waitHostAgentStart(ctx, haPIDPath, haStderrPath, childPID, processExit); err != nil {
+ 		return err
+ 	}
+ 
++	if childPID != 0 {
++		store.RetireHostAgentLaunch(inst.Dir, childPID)
++	}
+ 	watchCtx, cancelWatch := context.WithCancel(ctx)
+ 	defer cancelWatch()
+ 	// Buffered: the goroutine that loses the race below must not block on its
+@@ -352,28 +363,33 @@ func Start(ctx context.Context, inst *limatype.Instance, launchHostAgentForegrou
+ 	return StartWithPaths(ctx, inst, launchHostAgentForeground, showProgress, "", "")
+ }
+ 
+-func waitHostAgentStart(ctx context.Context, haPIDPath, haStderrPath string, processExit <-chan error) error {
+-	const startupTimeout = 5 * time.Second
+-	deadline := time.NewTimer(startupTimeout)
+-	defer deadline.Stop()
+-	poll := time.NewTicker(50 * time.Millisecond)
++func waitHostAgentStart(ctx context.Context, haPIDPath, haStderrPath string, childPID int, exited <-chan error) error {
++	const grace = time.Minute
++	timeout := time.NewTimer(grace)
++	defer timeout.Stop()
++	poll := time.NewTicker(100 * time.Millisecond)
+ 	defer poll.Stop()
+ 	for {
+ 		if err := ctx.Err(); err != nil {
+ 			return err
+ 		}
+-		if _, err := os.Stat(haPIDPath); err == nil {
++		pid, err := store.ReadPIDFile(haPIDPath)
++		if err != nil {
++			return fmt.Errorf("%w: cannot inspect PID file: %w", store.ErrHostAgentStarting, err)
++		}
++		if pid != 0 {
++			if childPID != 0 && pid != childPID {
++				return fmt.Errorf("%w: PID file %#q belongs to hostagent %d, expected %d", store.ErrHostAgentStarting, haPIDPath, pid, childPID)
++			}
+ 			return nil
+-		} else if !errors.Is(err, os.ErrNotExist) {
+-			return fmt.Errorf("failed to read hostagent startup marker: %w", err)
+ 		}
+ 		select {
++		case err := <-exited:
++			return hostAgentExitError(err)
+ 		case <-ctx.Done():
+ 			return ctx.Err()
+-		case err := <-processExit:
+-			return hostAgentExitError(err)
+-		case <-deadline.C:
+-			return fmt.Errorf("hostagent (%#q) did not start up in %v (hint: see %#q)", haPIDPath, startupTimeout, haStderrPath)
++		case <-timeout.C:
++			return fmt.Errorf("%w: no PID file %#q after %s (see %#q)", store.ErrHostAgentStarting, haPIDPath, grace, haStderrPath)
+ 		case <-poll.C:
+ 		}
+ 	}
+diff --git a/pkg/instance/start_idle_test.go b/pkg/instance/start_idle_test.go
+index 55a3ce0..464825c 100644
+--- a/pkg/instance/start_idle_test.go
++++ b/pkg/instance/start_idle_test.go
+@@ -21,7 +21,7 @@ func TestWaitHostAgentStartHonorsCancellationBeforePID(t *testing.T) {
+ 	ctx, cancel := context.WithCancel(context.Background())
+ 	cancel()
+ 	dir := t.TempDir()
+-	if err := waitHostAgentStart(ctx, filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), nil); !errors.Is(err, context.Canceled) {
++	if err := waitHostAgentStart(ctx, filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), 0, nil); !errors.Is(err, context.Canceled) {
+ 		t.Fatalf("a canceled startup returned %v", err)
+ 	}
+ }
+@@ -33,7 +33,7 @@ func TestWaitHostAgentStartReportsExitBeforePID(t *testing.T) {
+ 	exitErr := errors.New("startup failed")
+ 	processExit := make(chan error, 1)
+ 	processExit <- exitErr
+-	if err := waitHostAgentStart(ctx, filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), processExit); !errors.Is(err, exitErr) {
++	if err := waitHostAgentStart(ctx, filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), 0, processExit); !errors.Is(err, exitErr) {
+ 		t.Fatalf("startup lost the process error: %v", err)
+ 	}
+ }
+diff --git a/pkg/instance/start_pid_test.go b/pkg/instance/start_pid_test.go
+new file mode 100644
+index 0000000..d586481
+--- /dev/null
++++ b/pkg/instance/start_pid_test.go
+@@ -0,0 +1,91 @@
++// SPDX-FileCopyrightText: Copyright The Lima Authors
++// SPDX-License-Identifier: Apache-2.0
++
++package instance
++
++import (
++	"context"
++	"errors"
++	"os"
++	"path/filepath"
++	"testing"
++	"testing/synctest"
++	"time"
++
++	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
++	"github.com/lima-vm/lima/v2/pkg/store"
++)
++
++func TestWaitHostAgentStartSlowRegistration(t *testing.T) {
++	dir := t.TempDir()
++	pidPath := filepath.Join(dir, "ha.pid")
++	done := make(chan error, 1)
++	go func() {
++		time.Sleep(5500 * time.Millisecond)
++		done <- store.WritePIDFile(pidPath, os.Getpid())
++	}()
++	err := waitHostAgentStart(t.Context(), pidPath, filepath.Join(dir, "ha.stderr.log"), os.Getpid(), nil)
++	if writeErr := <-done; writeErr != nil {
++		t.Fatal(writeErr)
++	}
++	if err != nil {
++		t.Fatalf("slow hostagent registration failed: %v", err)
++	}
++}
++
++func TestWaitHostAgentStartCancellation(t *testing.T) {
++	ctx, cancel := context.WithCancel(t.Context())
++	cancel()
++	dir := t.TempDir()
++	err := waitHostAgentStart(ctx, filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), os.Getpid(), nil)
++	if !errors.Is(err, context.Canceled) {
++		t.Fatalf("expected canceled wait, got %v", err)
++	}
++}
++
++func TestWaitHostAgentStartExitsBeforeRegistration(t *testing.T) {
++	dir := t.TempDir()
++	failed := errors.New("child exited with status 9")
++	exited := make(chan error, 1)
++	exited <- failed
++	if err := waitHostAgentStart(t.Context(), filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), os.Getpid(), exited); !errors.Is(err, failed) {
++		t.Fatalf("child exited before writing a PID: %v", err)
++	}
++}
++
++func TestHostAgentRegistrationTimeoutPreservesLaunch(t *testing.T) {
++	dir := t.TempDir()
++	if err := store.RecordHostAgentLaunch(dir, os.Getpid()); err != nil {
++		t.Fatal(err)
++	}
++	// No registration and no exit yet. A second start must see the
++	// outstanding process even when the caller's wait has ended.
++	synctest.Test(t, func(t *testing.T) {
++		err := waitHostAgentStart(t.Context(), filepath.Join(dir, filenames.HostAgentPID), filepath.Join(dir, filenames.HostAgentStderrLog), os.Getpid(), nil)
++		if !errors.Is(err, store.ErrHostAgentStarting) {
++			t.Fatalf("unconfirmed start: %v", err)
++		}
++	})
++	if err := store.CheckHostAgentLaunch(dir); !errors.Is(err, store.ErrHostAgentStarting) {
++		t.Fatalf("unregistered live hostagent is missing on retry: %v", err)
++	}
++	if err := store.WritePIDFile(filepath.Join(dir, filenames.HostAgentPID), os.Getpid()); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := os.Stat(filepath.Join(dir, filenames.HostAgentStartingPID)); !errors.Is(err, os.ErrNotExist) {
++		t.Fatalf("late hostagent registration left a launch record: %v", err)
++	}
++
++}
++
++func TestWaitHostAgentStartRejectsForeignRegistration(t *testing.T) {
++	dir := t.TempDir()
++	path := filepath.Join(dir, filenames.HostAgentPID)
++	if err := store.WritePIDFile(path, os.Getpid()); err != nil {
++		t.Fatal(err)
++	}
++	err := waitHostAgentStart(t.Context(), path, filepath.Join(dir, filenames.HostAgentStderrLog), os.Getpid()+1, nil)
++	if !errors.Is(err, store.ErrHostAgentStarting) {
++		t.Fatalf("unexpected registration was accepted: %v", err)
++	}
++}
+diff --git a/pkg/limatype/filenames/filenames.go b/pkg/limatype/filenames/filenames.go
+index f746edb..f8a378d 100644
+--- a/pkg/limatype/filenames/filenames.go
++++ b/pkg/limatype/filenames/filenames.go
+@@ -62,6 +62,7 @@ const (
+ 	VirtioPort              = "io.lima-vm.guest_agent.0"
+ 	VirtioWin               = "virtio-win"
+ 	HostAgentPID            = "ha.pid"
++	HostAgentStartingPID    = "ha.starting.pid"
+ 	HostAgentSock           = "ha.sock"
+ 	HostAgentStdoutLog      = "ha.stdout.log"
+ 	HostAgentStderrLog      = "ha.stderr.log"
+diff --git a/pkg/osutil/process_start_darwin.go b/pkg/osutil/process_start_darwin.go
+new file mode 100644
+index 0000000..21e9893
+--- /dev/null
++++ b/pkg/osutil/process_start_darwin.go
+@@ -0,0 +1,26 @@
++// SPDX-FileCopyrightText: 2026 Claude Cage contributors
++// SPDX-License-Identifier: MIT
++
++package osutil
++
++import (
++	"fmt"
++
++	"golang.org/x/sys/unix"
++)
++
++// ProcessStartToken identifies the process currently using pid across PID reuse.
++func ProcessStartToken(pid int) string {
++	if pid <= 0 {
++		return ""
++	}
++	p, err := unix.SysctlKinfoProc("kern.proc.pid", pid)
++	if err != nil || p.Proc.P_pid != int32(pid) {
++		return ""
++	}
++	t := p.Proc.P_starttime
++	if t.Sec == 0 && t.Usec == 0 {
++		return ""
++	}
++	return fmt.Sprintf("%d.%06d", t.Sec, t.Usec)
++}
+diff --git a/pkg/osutil/process_start_linux.go b/pkg/osutil/process_start_linux.go
+new file mode 100644
+index 0000000..d31f458
+--- /dev/null
++++ b/pkg/osutil/process_start_linux.go
+@@ -0,0 +1,39 @@
++// SPDX-FileCopyrightText: 2026 Claude Cage contributors
++// SPDX-License-Identifier: MIT
++
++package osutil
++
++import (
++	"bytes"
++	"os"
++	"strconv"
++	"strings"
++)
++
++// Linux start times are clock ticks since boot, so the boot ID keeps a PID
++// reused after a reboot from matching a record from the previous boot.
++// ProcessStartToken identifies the process currently using pid across PID reuse.
++func ProcessStartToken(pid int) string {
++	if pid <= 0 {
++		return ""
++	}
++	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
++	if err != nil {
++		return ""
++	}
++	stat, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/stat")
++	if err != nil {
++		return ""
++	}
++	// The command name may contain spaces or parentheses; fields resume after
++	// the last ')'. starttime is field 22, the 20th after the name.
++	i := bytes.LastIndexByte(stat, ')')
++	if i < 0 {
++		return ""
++	}
++	fields := strings.Fields(string(stat[i+1:]))
++	if len(fields) < 20 {
++		return ""
++	}
++	return strings.TrimSpace(string(boot)) + ":" + fields[19]
++}
+diff --git a/pkg/osutil/process_start_other.go b/pkg/osutil/process_start_other.go
+new file mode 100644
+index 0000000..320e399
+--- /dev/null
++++ b/pkg/osutil/process_start_other.go
+@@ -0,0 +1,9 @@
++//go:build !windows && !linux && !darwin
++
++// SPDX-FileCopyrightText: 2026 Claude Cage contributors
++// SPDX-License-Identifier: MIT
++
++package osutil
++
++// ProcessStartToken identifies the process currently using pid across PID reuse.
++func ProcessStartToken(int) string { return "" }
+diff --git a/pkg/osutil/process_start_windows.go b/pkg/osutil/process_start_windows.go
+new file mode 100644
+index 0000000..fbfe4e7
+--- /dev/null
++++ b/pkg/osutil/process_start_windows.go
+@@ -0,0 +1,27 @@
++// SPDX-FileCopyrightText: 2026 Claude Cage contributors
++// SPDX-License-Identifier: MIT
++
++package osutil
++
++import (
++	"strconv"
++
++	"golang.org/x/sys/windows"
++)
++
++// ProcessStartToken identifies the process currently using pid across PID reuse.
++func ProcessStartToken(pid int) string {
++	if pid <= 0 {
++		return ""
++	}
++	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
++	if err != nil {
++		return ""
++	}
++	defer windows.CloseHandle(h)
++	var created, exited, kernel, user windows.Filetime
++	if windows.GetProcessTimes(h, &created, &exited, &kernel, &user) != nil {
++		return ""
++	}
++	return strconv.FormatInt(created.Nanoseconds(), 10)
++}
+diff --git a/pkg/store/instance.go b/pkg/store/instance.go
+index 1eb9ecc..500cda6 100644
+--- a/pkg/store/instance.go
++++ b/pkg/store/instance.go
+@@ -62,7 +62,13 @@ func Inspect(ctx context.Context, instName string) (*limatype.Instance, error) {
+ 	inst.SSHAddress = "127.0.0.1"
+ 	inst.SSHLocalPort = *y.SSH.LocalPort // maybe 0
+ 	inst.SSHConfigFile = filepath.Join(instDir, filenames.SSHConfig)
++	// Read the launch record first: the parent removes it only after the
++	// child has published ha.pid. An inspection during handover sees one.
++	launchErr := CheckHostAgentLaunch(instDir)
+ 	inst.HostAgentPID, err = ReadPIDFile(filepath.Join(instDir, filenames.HostAgentPID))
++	if err == nil && inst.HostAgentPID == 0 {
++		err = launchErr
++	}
+ 	if err != nil {
+ 		inst.Status = limatype.StatusBroken
+ 		inst.Errors = append(inst.Errors, err)
+diff --git a/pkg/store/pidfile.go b/pkg/store/pidfile.go
+index 781b8d4..c5cb3a1 100644
+--- a/pkg/store/pidfile.go
++++ b/pkg/store/pidfile.go
+@@ -64,14 +64,20 @@ func WritePIDFile(path string, pid int) error {
+ 			return err
+ 		}
+ 	}
+-	return writePIDFileAtomically(path, pid)
++	if err := writePIDFileAtomically(path, fmt.Appendf(nil, "%d\n", pid)); err != nil {
++		return err
++	}
++	if filepath.Base(path) == filenames.HostAgentPID {
++		RetireHostAgentLaunch(dir, pid)
++	}
++	return nil
+ }
+ 
+ // writePIDFileAtomically renames the PID file into place, so that a reader never sees a partially
+ // written one.
+-func writePIDFileAtomically(path string, pid int) error {
++func writePIDFileAtomically(path string, record []byte) error {
+ 	tmpPath := path + ".tmp"
+-	if err := os.WriteFile(tmpPath, fmt.Appendf(nil, "%d\n", pid), 0o644); err != nil {
++	if err := os.WriteFile(tmpPath, record, 0o644); err != nil {
+ 		return err
+ 	}
+ 	if err := os.Rename(tmpPath, path); err != nil {
+@@ -115,7 +121,9 @@ func removePIDFiles(dir string) error {
+ 		return err
+ 	}
+ 	for _, entry := range entries {
+-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), pidFileSuffix) {
++		// A launching hostagent carries its own process identity and may be
++		// registering concurrently with the first PID file of this boot.
++		if entry.IsDir() || entry.Name() == filenames.HostAgentStartingPID || !strings.HasSuffix(entry.Name(), pidFileSuffix) {
+ 			continue
+ 		}
+ 		path := filepath.Join(dir, entry.Name())
+@@ -126,3 +134,47 @@ func removePIDFiles(dir string) error {
+ 	}
+ 	return nil
+ }
++
++// ErrHostAgentStarting means a hostagent was launched and readiness is unconfirmed.
++var ErrHostAgentStarting = errors.New("hostagent startup is pending")
++
++// RecordHostAgentLaunch records the exact child even if the caller is canceled
++// before the child publishes ha.pid. The record never authorizes a signal.
++func RecordHostAgentLaunch(dir string, pid int) error {
++	started := osutil.ProcessStartToken(pid)
++	if started == "" {
++		return fmt.Errorf("cannot identify launching hostagent PID %d", pid)
++	}
++	return writePIDFileAtomically(filepath.Join(dir, filenames.HostAgentStartingPID), fmt.Appendf(nil, "%d %s\n", pid, started))
++}
++
++// RetireHostAgentLaunch removes this process's temporary registration after
++// ha.pid is published. Either side can finish the handover if the caller
++// timed out or the child registered before its launcher recorded its PID.
++func RetireHostAgentLaunch(dir string, pid int) {
++	path := filepath.Join(dir, filenames.HostAgentStartingPID)
++	b, err := os.ReadFile(path)
++	if err == nil && string(b) == fmt.Sprintf("%d %s\n", pid, osutil.ProcessStartToken(pid)) {
++		_ = os.Remove(path)
++	}
++}
++
++// CheckHostAgentLaunch blocks a second launch only while the exact recorded
++// child lives. Normal stop, clone and deletion handle *.pid as temporary files.
++func CheckHostAgentLaunch(dir string) error {
++	b, err := os.ReadFile(filepath.Join(dir, filenames.HostAgentStartingPID))
++	if errors.Is(err, os.ErrNotExist) {
++		return nil
++	} else if err != nil {
++		return fmt.Errorf("%w: cannot inspect launch record: %w", ErrHostAgentStarting, err)
++	}
++	var pid int
++	var started string
++	if _, err := fmt.Sscan(string(b), &pid, &started); err != nil || pid <= 0 || started == "" {
++		return nil // Only an interrupted write leaves such a record: it names no live process.
++	}
++	if !processExited(pid) && osutil.ProcessStartToken(pid) == started {
++		return fmt.Errorf("%w: PID %d", ErrHostAgentStarting, pid)
++	}
++	return nil
++}

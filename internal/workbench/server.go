@@ -42,6 +42,9 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
+	// safetyProbeControl stands in for the guest safety probe's SSH command in tests.
+	safetyProbeControl func(context.Context, string) ([]byte, error)
+
 	desktopViews                                     displayViewDemand
 	desktopDisplayUpdate                             func(bool) error
 	browserViews                                     displayViewDemand
@@ -180,13 +183,20 @@ func serve(configPath string, clientOnly bool, fullConfigPath string) (returned 
 		return err
 	}
 	defer lock.Close()
-	if err = lockControllerForStart(lock); err != nil {
+	if err = waitForControllerProbe(func() error { return lockController(lock) }, controllerLockContended); err != nil {
 		if controllerLockContended(err) {
 			return errors.New("此配置已有工作台服务正在运行")
 		}
 		return fmt.Errorf("无法锁定工作台控制文件: %w", err)
 	}
 	if err := host.ProtectFile(lock.Name()); err != nil {
+		return err
+	}
+	// Holding the lock proves any connection record belongs to a controller
+	// that exited uncleanly. Remove it before listening: a caller that sees
+	// the lock held would otherwise send that controller's token to this
+	// listener and treat the 401 as an unauthenticated live owner.
+	if err := removeStaleControlRecord(profile); err != nil {
 		return err
 	}
 	if err := store.ImportLegacy(filepath.Dir(configPath)); err != nil {

@@ -283,6 +283,24 @@ printf '%s\\n' "$@"
                                 cwd=self.home, text=True, capture_output=True, check=True)
         self.assertEqual(json.loads(result.stdout)["email"], self.email)
 
+    def test_default_drops_an_inherited_config_dir_naming_home_claude(self):
+        # The session channel exports CLAUDE_CONFIG_DIR, through a symlink,
+        # for the default ~/.claude; Claude must still read ~/.claude.json (#662).
+        home_config = self.home / ".claude"
+        home_config.mkdir()
+        inherited_paths = [home_config]
+        if os.name != "nt":
+            link = self.home / "runtime-paths"
+            link.symlink_to(home_config)
+            inherited_paths.append(link)
+        with patch.object(Path, "home", return_value=self.home):
+            for inherited in inherited_paths:
+                with patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": str(inherited)}):
+                    self.assertNotIn("CLAUDE_CONFIG_DIR", helper.cli_environment(Path("default")))
+            custom = str(self.home / "custom")
+            with patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": custom}):
+                self.assertEqual(helper.cli_environment(Path("default"))["CLAUDE_CONFIG_DIR"], custom)
+
     def test_default_reuses_the_existing_configuration_and_pin(self):
         home_config = self.home / ".claude"
         self.assertEqual(json.loads(self.run_helper("snapshot", "default").stdout), {"logged_in": False})

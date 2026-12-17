@@ -198,3 +198,47 @@ func TestGuestInstallEntrypointsCheckAPTFirst(t *testing.T) {
 		}
 	}
 }
+
+// Exercise the retry loop without running a package manager or touching a guest.
+func TestAPTBootstrapOnlyRetriesInterruptedTransfers(t *testing.T) {
+	start := strings.Index(APTBootstrapScript, "apt_bootstrap_get() {")
+	end := strings.Index(APTBootstrapScript, "\nstatus=1\nfor scheme")
+	if start < 0 || end <= start {
+		t.Fatal("missing APT retry helper")
+	}
+	for _, tc := range []struct {
+		mode     string
+		attempts int
+		ok       bool
+	}{
+		{"resume", 2, true},
+		{"repeated", 3, false},
+		{"signature", 1, false},
+		{"mixed", 1, false},
+		{"unclassified", 1, false},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			script := `set -eu
+apt_bootstrap_run() {
+  echo attempt >> calls
+  echo progress
+  if [ "$MODE" = resume ] && [ "$(wc -l < calls)" -eq 2 ]; then return 0; fi
+  if [ "$MODE" = unclassified ]; then return 100; fi
+  if [ "$MODE" != signature ]; then echo "E: Failed to fetch https://example.invalid/pkg Connection timed out" >&2; fi
+  case "$MODE" in mixed|signature) echo "E: Invalid signature" >&2 ;; esac
+  echo "E: Unable to fetch some archives" >&2
+  return 100
+}
+` + APTBootstrapScript[start:end] + "\napt_bootstrap_get install\n"
+			cmd := exec.Command("sh", "-c", script)
+			cmd.Dir = t.TempDir()
+			cmd.Env = append(os.Environ(), "MODE="+tc.mode)
+			out, err := cmd.CombinedOutput()
+			calls, readErr := os.ReadFile(filepath.Join(cmd.Dir, "calls"))
+			if readErr != nil || (err == nil) != tc.ok || strings.Count(string(calls), "attempt") != tc.attempts ||
+				strings.Count(string(out), "APT_RETRY") != tc.attempts-1 || strings.Count(string(out), "progress") != tc.attempts {
+				t.Fatalf("attempts %q, err=%v, output: %s", calls, err, out)
+			}
+		})
+	}
+}

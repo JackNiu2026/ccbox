@@ -203,19 +203,35 @@ def update_tools(turn, role, content):
         turn["tools"] = tools
 
 
+def read_history_line(stream, limit=-1, *, display):
+    # A writer can pause mid-character at EOF. Skipping a broken line in
+    # the middle could attach a later reply to the wrong user message.
+    try:
+        return stream.readline(limit)
+    except UnicodeDecodeError as error:
+        if display and error.reason == "unexpected end of data" and error.end == len(error.object):
+            return ""
+        raise
+
+
+def history_row(line):
+    try:
+        row = json.loads(line)
+    except ValueError:
+        return None
+    return row if isinstance(row, dict) and not row.get("isSidechain") else None
+
+
 def transcript(path):
     turns, seen, workspace, manual_title, auto_title = [], set(), "", "", ""
     if not path or not path.is_file() or path.is_symlink():
         return turns, workspace, "", seen
     with path.open(encoding="utf-8") as stream:
-        for line in stream:
+        while line := read_history_line(stream, display=True):
             if len(line) > 4 * 1024 * 1024:
                 continue
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(row, dict) or row.get("isSidechain"):
+            row = history_row(line)
+            if not row:
                 continue
             workspace = row.get("cwd") or workspace
             if row.get("type") == "custom-title":
@@ -317,18 +333,15 @@ def view(config, session_id, path=None):
             "resume_pending": bool(state.get("resume_task")), "native_history": native_history}
 
 
-def history_summary(path):
+def history_summary(path, *, display=False):
     workspace, title = "", ""
     with path.open(encoding="utf-8") as stream:
         for _ in range(256):
-            line = stream.readline(4 << 20)
+            line = read_history_line(stream, 4 << 20, display=display)
             if not line:
                 break
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(row, dict) or row.get("isSidechain"):
+            row = history_row(line)
+            if not row:
                 continue
             workspace = row.get("cwd") or workspace
             if not title:
@@ -338,14 +351,17 @@ def history_summary(path):
     # Names and directory changes are appended to the transcript. Read a
     # bounded tail for the list, and load full message history only on opening.
     with path.open("rb") as stream:
-        stream.seek(max(0, path.stat().st_size - (64 << 10)))
-        lines = stream.read().splitlines()
-    for line in lines:
-        try:
-            row = json.loads(line)
-        except (ValueError, UnicodeDecodeError):
-            continue
-        if not isinstance(row, dict) or row.get("isSidechain"):
+        offset = max(0, path.stat().st_size - (64 << 10))
+        stream.seek(offset)
+        tail = stream.read()
+    if not display:
+        # Purge needs a readable workspace even when the title ended the
+        # first pass early. The sample can start inside a UTF-8 character.
+        sample = re.sub(rb"^[\x80-\xbf]{1,3}", b"", tail) if offset else tail
+        sample.decode("utf-8")
+    for line in tail.splitlines():
+        row = history_row(line)
+        if not row:
             continue
         workspace = row.get("cwd") or workspace
         if row.get("type") == "custom-title":
@@ -383,7 +399,7 @@ def discover(request):
                 session_id = identifier(path.stem)
             except ValueError:
                 continue
-            workspace, title = history_summary(path)
+            workspace, title = history_summary(path, display=True)
             if not any(workspace_within(workspace, root) for root in allowed):
                 continue
             connection, state = connection_for(session_id, config)
@@ -697,7 +713,10 @@ def purge_session(request):
     for path in paths:
         if path.is_symlink() or path.parent.is_symlink():
             raise ValueError("会话历史路径已变化，请检查主机配置")
-        directory, _ = history_summary(path)
+        try:
+            directory, _ = history_summary(path)
+        except UnicodeDecodeError:
+            raise ValueError("电脑未能读取会话状态，聊天记录已保留。") from None
         if not workspace_within(directory, workspace):
             raise ValueError("会话历史与已授权项目不一致")
     key = hashlib.sha256((str(config) + "\n" + session_id).encode()).hexdigest()

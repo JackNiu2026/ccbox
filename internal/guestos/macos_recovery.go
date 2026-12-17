@@ -234,13 +234,5 @@ func writeMacOSInstallRecovery(profile string, recovery MacOSInstallRecovery) er
 	if err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), filepath.Join(profile, macOSInstallRecoveryRecord)); err != nil {
-		return err
-	}
-	dir, err := os.Open(profile)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return publishSyncedProfileFile(file.Name(), filepath.Join(profile, macOSInstallRecoveryRecord))
 }

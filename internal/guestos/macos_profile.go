@@ -236,13 +236,5 @@ func FinishMacOSSetup(profile, setupID string) error {
 	if err = errors.Join(writeErr, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	if err = os.Rename(f.Name(), filepath.Join(profile, "macos-guest.json")); err != nil {
-		return err
-	}
-	dir, err := os.Open(profile)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	return dir.Sync()
+	return publishSyncedProfileFile(f.Name(), filepath.Join(profile, "macos-guest.json"))
 }

@@ -228,10 +228,13 @@ func StartWithPaths(ctx context.Context, inst *limatype.Instance, launchHostAgen
 	haPIDPath := filepath.Join(inst.Dir, filenames.HostAgentPID)
 	// ReadPIDFile removes the PID file when it was left behind by a process that is not
 	// running anymore, or by a previous boot of the host.
+	if err := store.CheckHostAgentLaunch(inst.Dir); err != nil {
+		return err
+	}
 	if haPID, err := store.ReadPIDFile(haPIDPath); err != nil {
 		return err
 	} else if haPID != 0 {
-		return fmt.Errorf("instance %#q seems running (hint: remove %#q if the instance is not actually running)", inst.Name, haPIDPath)
+		return fmt.Errorf("%w: instance %#q already has hostagent PID %d", store.ErrHostAgentStarting, inst.Name, haPID)
 	}
 	logrus.Infof("Starting the instance %#q with %s VM driver %#q", inst.Name, registry.CheckInternalOrExternal(inst.VMType), inst.VMType)
 
@@ -252,6 +255,7 @@ func StartWithPaths(ctx context.Context, inst *limatype.Instance, launchHostAgen
 	haStderrPath := filepath.Join(inst.Dir, filenames.HostAgentStderrLog)
 
 	begin := time.Now() // used for logrus propagation
+	var childPID int
 	var processExit <-chan error
 	if isRegisteredToAutoStart, err := autostart.IsRegistered(ctx, inst); err != nil && !errors.Is(err, autostart.ErrNotSupported) {
 		return fmt.Errorf("failed to check autostart registration: %w", err)
@@ -319,15 +323,22 @@ func StartWithPaths(ctx context.Context, inst *limatype.Instance, launchHostAgen
 			waitErrCh := make(chan error, 1)
 			processExit = waitErrCh
 			go func() { waitErrCh <- haCmd.Wait() }()
+			childPID = haCmd.Process.Pid
+			if err := store.RecordHostAgentLaunch(inst.Dir, childPID); err != nil {
+				logrus.WithError(err).Warn("Could not record the launching hostagent PID")
+			}
 		}
 	} else if err = autostart.RequestStart(ctx, inst); err != nil {
 		return fmt.Errorf("failed to request start via autostart manager: %w", err)
 	}
 
-	if err := waitHostAgentStart(ctx, haPIDPath, haStderrPath, processExit); err != nil {
+	if err := waitHostAgentStart(ctx, haPIDPath, haStderrPath, childPID, processExit); err != nil {
 		return err
 	}
 
+	if childPID != 0 {
+		store.RetireHostAgentLaunch(inst.Dir, childPID)
+	}
 	watchCtx, cancelWatch := context.WithCancel(ctx)
 	defer cancelWatch()
 	// Buffered: the goroutine that loses the race below must not block on its
@@ -352,28 +363,33 @@ func Start(ctx context.Context, inst *limatype.Instance, launchHostAgentForegrou
 	return StartWithPaths(ctx, inst, launchHostAgentForeground, showProgress, "", "")
 }
 
-func waitHostAgentStart(ctx context.Context, haPIDPath, haStderrPath string, processExit <-chan error) error {
-	const startupTimeout = 5 * time.Second
-	deadline := time.NewTimer(startupTimeout)
-	defer deadline.Stop()
-	poll := time.NewTicker(50 * time.Millisecond)
+func waitHostAgentStart(ctx context.Context, haPIDPath, haStderrPath string, childPID int, exited <-chan error) error {
+	const grace = time.Minute
+	timeout := time.NewTimer(grace)
+	defer timeout.Stop()
+	poll := time.NewTicker(100 * time.Millisecond)
 	defer poll.Stop()
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		if _, err := os.Stat(haPIDPath); err == nil {
+		pid, err := store.ReadPIDFile(haPIDPath)
+		if err != nil {
+			return fmt.Errorf("%w: cannot inspect PID file: %w", store.ErrHostAgentStarting, err)
+		}
+		if pid != 0 {
+			if childPID != 0 && pid != childPID {
+				return fmt.Errorf("%w: PID file %#q belongs to hostagent %d, expected %d", store.ErrHostAgentStarting, haPIDPath, pid, childPID)
+			}
 			return nil
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("failed to read hostagent startup marker: %w", err)
 		}
 		select {
+		case err := <-exited:
+			return hostAgentExitError(err)
 		case <-ctx.Done():
 			return ctx.Err()
-		case err := <-processExit:
-			return hostAgentExitError(err)
-		case <-deadline.C:
-			return fmt.Errorf("hostagent (%#q) did not start up in %v (hint: see %#q)", haPIDPath, startupTimeout, haStderrPath)
+		case <-timeout.C:
+			return fmt.Errorf("%w: no PID file %#q after %s (see %#q)", store.ErrHostAgentStarting, haPIDPath, grace, haStderrPath)
 		case <-poll.C:
 		}
 	}

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/sylvinus/agent-vm/internal/host"
 )
 
 const proxyFailure = `time="2026-11-14T10:20:30+08:00" level=warning msg="[TCP] dial CAGE (match Match/) 192.0.2.8:63839 --> api.github.com:443 error: static.example-provider.io:1337 connect error: dns resolve failed: context deadline exceeded"`
@@ -115,6 +117,7 @@ func TestExportRedactsLegacyProxyMessages(t *testing.T) {
 	var legacy bytes.Buffer
 	for _, source := range []string{"proxy", "proxy-validation"} {
 		message := strings.Replace(proxyFailure, "192.0.2.8", "[ip]", 1)
+		message += "\n" + `open \Users\D'Angelo\private: denied`
 		if err := json.NewEncoder(&legacy).Encode(Event{Time: time.Now().UTC().Format(time.RFC3339Nano), Level: "warn", Source: source, Message: message}); err != nil {
 			t.Fatal(err)
 		}
@@ -123,8 +126,11 @@ func TestExportRedactsLegacyProxyMessages(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(store.dir, "events.jsonl"), legacy.Bytes(), 0600); err != nil {
 		t.Fatal(err)
 	}
+	if err := host.ProtectFile(filepath.Join(store.dir, "events.jsonl")); err != nil {
+		t.Fatal(err)
+	}
 	var bundle bytes.Buffer
-	if err := store.Export(&bundle, "test", []byte(proxyFailure), "collected"); err != nil {
+	if err := store.Export(&bundle, "test", []byte(proxyFailure+"\n"+`old [home path]'Angelo\private`), "collected"); err != nil {
 		t.Fatal(err)
 	}
 	archive, err := zip.NewReader(bytes.NewReader(bundle.Bytes()), int64(bundle.Len()))
@@ -146,6 +152,9 @@ func TestExportRedactsLegacyProxyMessages(t *testing.T) {
 			t.Fatal(err)
 		}
 		assertProxyFailureRedacted(t, string(data))
+		if bytes.Contains(data, []byte("Angelo")) {
+			t.Fatal("export retained part of a private path")
+		}
 		checked++
 	}
 	if checked != 2 {
@@ -176,5 +185,14 @@ func TestGuestRunnerRedactsProxyAddresses(t *testing.T) {
 	assertProxyFailureRedacted(t, string(out))
 	if want := Redact(input) + "\n"; string(out) != want {
 		t.Fatalf("host and guest redaction differ: got %q, want %q", out, want)
+	}
+}
+
+func TestQuotedHomePathsRetainErrors(t *testing.T) {
+	for _, path := range []string{`C:\Users\D'Angelo\disk`, `/Users/D'Angelo/disk`, `\Users\Two Words\disk`, `\\Users\\Two Words\\disk`, `/home/a'b'c/disk`, `[home path]'Angelo\disk`} {
+		got := Redact("open '" + path + "' failed: permission denied")
+		if got != "open '[home path]' failed: permission denied" || Redact(got) != got {
+			t.Errorf("unexpected redaction: %q", got)
+		}
 	}
 }

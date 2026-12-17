@@ -21,7 +21,7 @@ func TestWaitHostAgentStartHonorsCancellationBeforePID(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	dir := t.TempDir()
-	if err := waitHostAgentStart(ctx, filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), nil); !errors.Is(err, context.Canceled) {
+	if err := waitHostAgentStart(ctx, filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), 0, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("a canceled startup returned %v", err)
 	}
 }
@@ -33,7 +33,7 @@ func TestWaitHostAgentStartReportsExitBeforePID(t *testing.T) {
 	exitErr := errors.New("startup failed")
 	processExit := make(chan error, 1)
 	processExit <- exitErr
-	if err := waitHostAgentStart(ctx, filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), processExit); !errors.Is(err, exitErr) {
+	if err := waitHostAgentStart(ctx, filepath.Join(dir, "ha.pid"), filepath.Join(dir, "ha.stderr.log"), 0, processExit); !errors.Is(err, exitErr) {
 		t.Fatalf("startup lost the process error: %v", err)
 	}
 }
