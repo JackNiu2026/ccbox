@@ -124,11 +124,13 @@ const onScroll = () => header?.classList.toggle('is-scrolled', window.scrollY > 
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 
-const actions = document.querySelector('.actions');
-if (actions && 'IntersectionObserver' in window) {
-  new IntersectionObserver(([entry]) => actions.classList.toggle('in-view', entry.isIntersecting)).observe(actions);
+// Keep floating links away from the mobile download buttons and refund slider.
+if ('IntersectionObserver' in window) {
+  const visibility = new IntersectionObserver(entries => {
+    for (const entry of entries) entry.target.classList.toggle('in-view', entry.isIntersecting);
+  });
+  document.querySelectorAll('.actions, #insurance').forEach(section => visibility.observe(section));
 }
-
 const reveals = document.querySelectorAll<HTMLElement>('[data-reveal]');
 if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
   const observer = new IntersectionObserver(entries => {
