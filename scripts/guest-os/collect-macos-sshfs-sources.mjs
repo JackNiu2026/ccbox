@@ -45,7 +45,7 @@ export function extractLicenses(archive, output, component) {
     gettext: [/^COPYING$/, /^gettext-runtime\/(COPYING|intl\/(COPYING.LIB|AUTHORS))$/],
     pcre2: [/^COPYING$/, /^LICENCE(?:\.md)?$/, /^deps\/sljit\/LICENSE$/],
   }[component];
-  const names = run('tar', ['-tf', archive]).trim().split('\n');
+  const names = run('tar', ['-tf', archive]).trim().split(/\r?\n/);
   const selected = names.filter(name => !name.endsWith('/') && selectors.some(match => match.test(name.replace(/^[^/]+\//, ''))));
   if (!selected.length) throw new Error(`No license material in ${basename(archive)}`);
   const temp = mkdtempSync(join(tmpdir(), 'cage-sshfs-licenses-'));

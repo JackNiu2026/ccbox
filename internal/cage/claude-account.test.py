@@ -361,13 +361,21 @@ printf '%s\\n' "$@"
             (config/"CLAUDE.md").write_text("account")
             (config/"commands").mkdir()
             (config/"commands/keep.md").write_text("retain the original layout on conflict")
-            with self.assertRaises(ValueError):helper.shared_profile_resources(base)
-            self.assertEqual((common/"CLAUDE.md").read_text(),"global")
-            self.assertEqual((config/"CLAUDE.md").read_text(),"account")
-            self.assertFalse((config/"commands").is_symlink())
-            self.assertEqual((config/"commands/keep.md").read_text(),"retain the original layout on conflict")
-            failure=self.run_helper("run",FIRST,check=False)
-            self.assertIn("同名冲突",failure.stderr)
+            # A conflict is local to one resource. Check both the initial
+            # share and the subsequent launch with the same profile.
+            backup = self.home / ".local/share/cage/claude-shared/backups" / FIRST / "commands/keep.md"
+            for mode in ("share", "run"):
+                with self.subTest(mode=mode):
+                    result = self.run_helper(mode, FIRST)
+                    self.assertIn("CLAUDE.md", result.stderr)
+                    self.assertIn("同名冲突", result.stderr)
+                    for folder, value in ((common, "global"), (config, "account")):
+                        self.assertFalse((folder / "CLAUDE.md").is_symlink())
+                        self.assertEqual((folder / "CLAUDE.md").read_text(), value)
+                    self.assertTrue((config / "commands").is_symlink())
+                    self.assertTrue((config / "commands").samefile(common / "commands"))
+                    for path in (config / "commands/keep.md", backup):
+                        self.assertEqual(path.read_text(), "retain the original layout on conflict")
 
     def test_existing_project_memory_is_backed_up_and_remains_shared(self):
         with patch.dict(os.environ,self.env,clear=True),patch.object(helper.Path,"cwd",return_value=self.home):

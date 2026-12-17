@@ -73,11 +73,7 @@ jobs:
           node scripts/check-version.mjs
           node --test scripts/macos-sshfs-sources.test.mjs
       - name: Install SSHFS build dependencies
-        run: |
-          brew install glib gettext pcre2
-          if [[ "$CCBOX_MACOS_ARCH" == amd64 ]]; then brew install libffi pixman pkgconf meson ninja; fi
-          # Intel builds its own pinned GLib and PCRE2 from source.
-          if [[ "$CCBOX_MACOS_ARCH" != amd64 ]]; then brew upgrade glib gettext pcre2; fi
+        run: bash scripts/ci-macos-dependencies.sh
       - name: Build the macOS application without release credentials
         env:
           CAGE_SIGNING_IDENTITY: '-'
@@ -180,15 +176,13 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: ui/package-lock.json
-      - name: Install SSHFS build dependencies
-        run: |
-          brew install glib gettext pcre2
-          if [[ "$CCBOX_MACOS_ARCH" == amd64 ]]; then brew install libffi pixman pkgconf meson ninja; fi
       - uses: astral-sh/setup-uv@v10.3.3
       - uses: actions/setup-python@v6
         if: inputs.architecture == 'amd64'
         with:
           python-version: '3.13'
+      - name: Install SSHFS build dependencies
+        run: bash scripts/ci-macos-dependencies.sh
       - name: Build, sign, notarize and verify using a temporary keychain
         if: ${{ !inputs.unsigned_preview }}
         env:
