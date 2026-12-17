@@ -16,7 +16,13 @@ import (
 func TestDiskRestoreRequiresLimaToConfirmStopped(t *testing.T) {
 	for _, state := range []string{"stopped", "driver PID without a hostagent", "unreadable driver PID", "missing configuration", "CLI holds VM lock"} {
 		t.Run(state, func(t *testing.T) {
-			s := testServer(t)
+			// Lima resolves LIMA_HOME, including macOS /var -> /private/var.
+			// Give the fixture the same physical path as the installed profile.
+			profile, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := testServerAtProfile(t, profile)
 			t.Setenv("LIMA_HOME", "")
 			t.Setenv("CAGE_LOGICAL_LIMA_HOME", "")
 			dir := s.instanceDir()

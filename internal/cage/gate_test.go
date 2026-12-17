@@ -10,6 +10,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -302,6 +303,12 @@ func TestGateControlAuthenticationAndConfigInvalidation(t *testing.T) {
 	client, err := OpenGateClient(dir)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		root := strings.ToLower(filepath.Clean(os.TempDir())) + string(filepath.Separator)
+		if strings.HasPrefix(strings.ToLower(filepath.Clean(client.record.Socket)), root) {
+			t.Fatal("Windows gate endpoint must be outside the temporary directory")
+		}
 	}
 	if _, err = client.Status(context.Background()); err != nil {
 		t.Fatal(err)

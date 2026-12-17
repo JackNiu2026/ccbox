@@ -18,7 +18,7 @@ import (
 )
 
 func TestStoppedEnvironmentClearsOnlyItsMissingInterfaceStatus(t *testing.T) {
-	s, _ := interfaceMonitorServer(t)
+	s, _ := interfaceMonitorServerBoundTo(t, missingTestUplink)
 	if err := os.Remove(filepath.Join(s.instanceDir(), "cage-running.json")); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestStoppedEnvironmentClearsOnlyItsMissingInterfaceStatus(t *testing.T) {
 	}
 	s.proxyRebindAfter = time.Now().Add(-time.Second)
 	s.networkPaused = true
-	physicalProxyInterface = func(context.Context) (string, error) { return "en0", nil }
+	physicalProxyInterface = func(context.Context) (string, error) { return missingTestUplink, nil }
 	s.monitorProxyInterface()
 	s.jobs.workers.Wait()
 	if s.proxyNetworkLost || s.safety.monitorError != "" || starts != 0 || !s.networkPaused {
@@ -88,7 +88,16 @@ func TestConcurrentProxyBindingChecksSurviveFirstRequestCancellation(t *testing.
 	}
 }
 
+// en0 may be the runner's actual active interface on macOS. Idle monitoring
+// skips the uplink probe while the previously bound interface is still up.
+const missingTestUplink = "ccbox-missing0"
+
 func interfaceMonitorServer(t *testing.T) (*Server, *cage.EgressGate) {
+	t.Helper()
+	return interfaceMonitorServerBoundTo(t, "en0")
+}
+
+func interfaceMonitorServerBoundTo(t *testing.T, bound string) (*Server, *cage.EgressGate) {
 	t.Helper()
 	s := testServer(t)
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
@@ -110,7 +119,7 @@ func interfaceMonitorServer(t *testing.T) (*Server, *cage.EgressGate) {
 	if err := os.MkdirAll(filepath.Join(s.profile, "proxy"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	data := []byte("interface-name: en0\nmixed-port: " + strconv.Itoa(port) + "\n")
+	data := []byte("interface-name: " + bound + "\nmixed-port: " + strconv.Itoa(port) + "\n")
 	if err := os.WriteFile(filepath.Join(s.profile, "proxy", "config.yaml"), data, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +268,7 @@ func TestProxyInterfaceMonitorLeavesStoppedEnvironmentAvailableForStart(t *testi
 }
 
 func TestStoppedEnvironmentRebindsRunningCoreAfterUplinkLoss(t *testing.T) {
-	s, _ := interfaceMonitorServer(t)
+	s, _ := interfaceMonitorServerBoundTo(t, missingTestUplink)
 	if err := os.Remove(filepath.Join(s.instanceDir(), "cage-running.json")); err != nil {
 		t.Fatal(err)
 	}

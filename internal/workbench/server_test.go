@@ -18,7 +18,11 @@ import (
 
 func testServer(t *testing.T) *Server {
 	t.Helper()
-	profile := t.TempDir()
+	return testServerAtProfile(t, t.TempDir())
+}
+
+func testServerAtProfile(t *testing.T, profile string) *Server {
+	t.Helper()
 	path := filepath.Join(profile, "config.json")
 	c := cage.DefaultConfig()
 	p, _ := managedproxy.Load(profile)
