@@ -430,6 +430,9 @@ sync
 // filesystem and emitted a verified receipt. Never replace a recovery backup
 // created from the old, unchanged disk at the beginning of the operation.
 func ShrinkColdDiskImage(ctx context.Context, instanceDir string, targetDiskGiB int) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	if targetDiskGiB < MinDiskGiB || targetDiskGiB > MaxDiskCapGiB {
 		return fmt.Errorf("硬盘上限须为 %d–%d GiB", MinDiskGiB, MaxDiskCapGiB)
 	}
@@ -450,7 +453,13 @@ func ShrinkColdDiskImage(ctx context.Context, instanceDir string, targetDiskGiB 
 		if err != nil {
 			return err
 		}
-		err = VerifyAndRelocateGPT(f, targetBytes)
+		layout, err := validateGPTShrink(f, targetBytes)
+		if err == nil {
+			err = ctx.Err()
+		}
+		if err == nil {
+			err = relocateGPT(f, layout)
+		}
 		if err == nil {
 			err = f.Truncate(targetBytes)
 		}
@@ -488,6 +497,9 @@ func ShrinkColdDiskImage(ctx context.Context, instanceDir string, targetDiskGiB 
 			return err
 		}
 		if err = errors.Join(f.Sync(), f.Close()); err != nil {
+			return err
+		}
+		if err = ctx.Err(); err != nil {
 			return err
 		}
 		if err = os.Rename(staged, info.Path); err != nil {

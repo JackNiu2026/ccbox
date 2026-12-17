@@ -66,7 +66,9 @@ func CreatePrivateFile(path string, data []byte) error {
 		return err
 	}
 	// A hard link publishes the complete file without replacing an existing one.
-	if err = os.Link(temporary, path); err == nil || errors.Is(err, os.ErrExist) {
+	if err = os.Link(temporary, path); err == nil {
+		return syncPrivateDirectory(dir)
+	} else if errors.Is(err, os.ErrExist) {
 		return err
 	}
 	// File systems without hard links: claim the name, then replace it.
@@ -77,5 +79,10 @@ func CreatePrivateFile(path string, data []byte) error {
 	if err = claim.Close(); err != nil {
 		return err
 	}
-	return os.Rename(temporary, path)
+	if err = os.Rename(temporary, path); err != nil {
+		return err
+	}
+	return syncPrivateDirectory(dir)
 }
+
+var syncPrivateDirectory = flushPrivateDirectory

@@ -45,3 +45,17 @@ func TestImageDownloadFailureRejectsOtherText(t *testing.T) {
 		}
 	}
 }
+
+func TestImageDownloadFailureNamesHostProxy(t *testing.T) {
+	reason, next, ok := imageDownloadFailure(vm.ImageDownloadMarker + " official:proxy:kept nju:proxy:none")
+	if !ok || !strings.Contains(reason, "Debian 官方源（无法连接宿主机代理，已保留下载进度）") || !strings.Contains(next, "HTTPS_PROXY") || !strings.Contains(next, "换节点无效") || strings.Contains(next, "换一个节点") || !strings.Contains(next, "断点续传") {
+		t.Fatalf("reason %q next %q", reason, next)
+	}
+}
+
+func TestImageDownloadFailureNamesHostProxySettings(t *testing.T) {
+	reason, next, ok := imageDownloadFailure(vm.ImageDownloadMarker + " official:proxy-config:none nju:proxy-config:none")
+	if !ok || !strings.Contains(reason, "Debian 官方源（无法解析宿主机代理设置）") || !strings.Contains(next, "PAC") || !strings.Contains(next, "未改为直连") || strings.Contains(next, "换一个节点") {
+		t.Fatalf("reason %q next %q", reason, next)
+	}
+}

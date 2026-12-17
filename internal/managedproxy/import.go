@@ -89,6 +89,7 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 		name, _ := p["name"].(string)
 		typ, _ := p["type"].(string)
 		server, _ := p["server"].(string)
+		hosts, validEndpoints := nodeServers(p)
 		issue := NodeIssue{Index: i + 1}
 		if len(name) <= 240 {
 			issue.Name = name
@@ -109,7 +110,9 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 			issue.Reason = "节点协议暂不支持"
 		case server == "" || len(server) > 253:
 			issue.Reason = "节点服务器缺失或过长"
-		case local.contains(server):
+		case !validEndpoints:
+			issue.Reason = "节点端点格式无效"
+		case local.containsNode(server, hosts):
 			localCount++
 			issue.Reason = ErrLocalProxyNode.Error()
 		default:

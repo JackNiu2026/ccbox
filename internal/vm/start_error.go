@@ -1,6 +1,7 @@
 package vm
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -20,29 +21,9 @@ func vmStartError(cause error, instanceDir string, since time.Time) error {
 	if cause == nil || errors.Is(cause, context.Canceled) {
 		return cause
 	}
-	f, err := os.Open(filepath.Join(instanceDir, "ha.stderr.log"))
-	if err != nil {
+	b := recentBootLog(filepath.Join(instanceDir, "ha.stderr.log"), since)
+	if len(b) == 0 {
 		return cause
-	}
-	defer f.Close()
-	info, err := f.Stat()
-	if err != nil || info.ModTime().Before(since) {
-		return cause
-	}
-	if info.Size() > 64<<10 {
-		_, _ = f.Seek(info.Size()-(64<<10), io.SeekStart)
-	}
-	b, err := io.ReadAll(io.LimitReader(f, 64<<10))
-	if err != nil {
-		return cause
-	}
-	if info.Size() > 64<<10 {
-		// Never export a partial record cut through a credential or private key.
-		if next := strings.IndexByte(string(b), '\n'); next >= 0 {
-			b = b[next+1:]
-		} else {
-			b = nil
-		}
 	}
 	// Keep the bounded hostagent log available in the existing diagnostic
 	// export, including failures which happened before the guest could boot.
@@ -57,7 +38,10 @@ func vmStartError(cause error, instanceDir string, since time.Time) error {
 		if json.Unmarshal([]byte(line), &record) == nil && record.Message != "" {
 			line = record.Message
 		}
-		_, message, ok := strings.Cut(line, "qemu[stderr]")
+		_, message, ok := strings.Cut(line, "qemu[loader]")
+		if !ok {
+			_, message, ok = strings.Cut(line, "qemu[stderr]")
+		}
 		if !ok {
 			continue
 		}
@@ -78,4 +62,32 @@ func vmStartError(cause error, instanceDir string, since time.Time) error {
 		summary = strings.ToValidUTF8(summary[:2048], "")
 	}
 	return fmt.Errorf("QEMU 启动失败：%s；%w", summary, cause)
+}
+
+// Only read this start's regular log files. As before, drop the first
+// potentially partial record at the cutoff to avoid exporting credentials.
+func recentBootLog(path string, since time.Time) []byte {
+	entry, err := os.Lstat(path)
+	if err != nil || !entry.Mode().IsRegular() {
+		return nil
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !os.SameFile(entry, info) || info.ModTime().Before(since) {
+		return nil
+	}
+	const limit = 64 << 10
+	start := max(int64(0), info.Size()-limit)
+	b, err := io.ReadAll(io.NewSectionReader(f, start, limit))
+	if err != nil {
+		return nil
+	}
+	if start > 0 {
+		_, b, _ = bytes.Cut(b, []byte{'\n'})
+	}
+	return b
 }

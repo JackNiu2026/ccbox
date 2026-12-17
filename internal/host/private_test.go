@@ -61,3 +61,26 @@ func TestCreatePrivateFileNeverReplacesOrLeavesPartialFiles(t *testing.T) {
 		t.Fatalf("temporary files left behind: %v %v", entries, err)
 	}
 }
+
+func TestPrivateRecordFlushIsRequired(t *testing.T) {
+	dir := t.TempDir()
+	previous := syncPrivateDirectory
+	defer func() { syncPrivateDirectory = previous }()
+	failure := errors.New("sync failed")
+	syncPrivateDirectory = func(path string) error {
+		if filepath.Clean(path) != dir {
+			t.Fatalf("wrong directory %q", path)
+		}
+		return failure
+	}
+	file := filepath.Join(dir, "new.json")
+	if err := CreatePrivateFile(file, []byte("complete")); !errors.Is(err, failure) {
+		t.Fatalf("missing durability error: %v", err)
+	}
+	if err := CreatePrivateFile(file, []byte("replaced")); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("recreated record: %v", err)
+	}
+	if data, err := os.ReadFile(file); err != nil || string(data) != "complete" {
+		t.Fatalf("wrong record %q %v", data, err)
+	}
+}

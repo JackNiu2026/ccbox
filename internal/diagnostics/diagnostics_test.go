@@ -270,3 +270,23 @@ func TestCrossDayRotatesSmallActiveFile(t *testing.T) {
 		t.Fatal("small active file did not rotate across days")
 	}
 }
+
+func TestStreamKeepsOutputAfterNonKeyPEMBanner(t *testing.T) {
+	s := New(t.TempDir())
+	w := s.Stream("vm-hostagent", "info")
+	// cloud-init prints this banner and the stream may end before its END line.
+	_, _ = w.Write([]byte("-----BEGIN SSH HOST KEY FINGERPRINTS-----\n256 SHA256:fingerprint root@host (ED25519)\nCAGE_SETUP_PROGRESS tools\n-----BEGIN RSA PRIVATE KEY-----\nkey-material\n-----END RSA PRIVATE KEY-----\nsetup failed\n"))
+	_ = w.Close()
+	var all string
+	for _, e := range readEvents(t, s) {
+		all += e.Message + "\n"
+	}
+	if strings.Contains(all, "key-material") {
+		t.Fatalf("private key leaked: %s", all)
+	}
+	for _, line := range []string{"CAGE_SETUP_PROGRESS tools", "setup failed"} {
+		if !strings.Contains(all, line) {
+			t.Fatalf("output after the banner lost %q: %s", line, all)
+		}
+	}
+}

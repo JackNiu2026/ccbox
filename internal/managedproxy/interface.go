@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net"
-	"os"
 	"os/exec"
 	"regexp"
 	"runtime"
@@ -131,9 +130,12 @@ func BindInterface(data []byte, name string) ([]byte, error) {
 	if nodes, ok := config["proxies"].([]any); ok {
 		for _, item := range nodes {
 			if node, ok := item.(map[string]any); ok {
-				server, _ := node["server"].(string)
+				hosts, valid := nodeServers(node)
+				if !valid {
+					return nil, errors.New("节点端点格式无效")
+				}
 				dialerProxy, _ := node["dialer-proxy"].(string)
-				if routed := resolveNodeInterface(server, dialerProxy, name, &resolver); routed != "" {
+				if routed := commonNodeInterface(hosts, dialerProxy, name, &resolver); routed != "" {
 					node["interface-name"] = routed
 				} else if _, bound := node["interface-name"]; bound {
 					node["interface-name"] = name
@@ -145,59 +147,82 @@ func BindInterface(data []byte, name string) ([]byte, error) {
 	return yaml.Marshal(config)
 }
 
+// Cache only the fields needed by the watcher, never credentials.
+type runtimeBinding struct {
+	top, via, iface string
+	hosts           []string
+	invalid         bool
+}
+
+type runtimeBindings struct {
+	name  string
+	nodes []runtimeBinding
+}
+
+var lastBindings parsedConfig[*runtimeBindings]
+var errInvalidNodeEndpoints = errors.New("节点端点格式无效，请检查后重新应用节点")
+
+func readRuntimeBindings(path string) (*runtimeBindings, error) {
+	return lastBindings.read(path, 64<<20, func(data []byte) (*runtimeBindings, error) {
+		var config struct {
+			Interface string           `yaml:"interface-name"`
+			Proxies   []map[string]any `yaml:"proxies"`
+		}
+		if err := yaml.Unmarshal(data, &config); err != nil {
+			return nil, err
+		}
+		b := &runtimeBindings{name: config.Interface}
+		for _, node := range config.Proxies {
+			top, ok := endpointOption(node, "server").(string)
+			if !ok && endpointOption(node, "server") != nil {
+				return nil, errInvalidNodeEndpoints
+			}
+			hosts, valid := nodeServers(node)
+			if !valid {
+				return nil, errInvalidNodeEndpoints
+			}
+			via, vok := node["dialer-proxy"].(string)
+			iface, iok := node["interface-name"].(string)
+			invalidRoute := (!vok && node["dialer-proxy"] != nil) || (!iok && node["interface-name"] != nil)
+			b.nodes = append(b.nodes, runtimeBinding{
+				top: top, hosts: hosts, via: via, iface: iface,
+				invalid: invalidRoute,
+			})
+		}
+		return b, nil
+	})
+}
+
 func BoundInterface(path string) (string, error) {
-	data, err := os.ReadFile(path)
+	b, err := readRuntimeBindings(path)
 	if err != nil {
 		return "", err
 	}
-	var config struct {
-		Interface string `yaml:"interface-name"`
-		Proxies   []struct {
-			Server string `yaml:"server"`
-		} `yaml:"proxies"`
-	}
-	if err := yaml.Unmarshal(data, &config); err != nil {
-		return "", err
-	}
 	local := newLocalServers()
-	for _, proxy := range config.Proxies {
-		if local.contains(proxy.Server) {
+	for _, p := range b.nodes {
+		if local.containsNode(p.top, p.hosts) {
 			return "", ErrLocalProxyNode
 		}
 	}
-	return config.Interface, nil
+	return b.name, nil
 }
 
-// BindingMatches reports whether the runtime config at path matches both the
-// expected physical uplink and any per-node host route interfaces (such as
-// Tailscale or directly attached private subnets) for direct proxy nodes.
 func BindingMatches(path, physical string) bool {
 	if physical == "" {
 		return false
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return false
-	}
-	var config struct {
-		Interface string `yaml:"interface-name"`
-		Proxies   []struct {
-			Server      string `yaml:"server"`
-			DialerProxy string `yaml:"dialer-proxy"`
-			Interface   string `yaml:"interface-name"`
-		} `yaml:"proxies"`
-	}
-	if err := yaml.Unmarshal(data, &config); err != nil || config.Interface != physical {
+	b, err := readRuntimeBindings(path)
+	if err != nil || b.name != physical {
 		return false
 	}
 	local := newLocalServers()
 	var resolver *nodeInterfaceResolver
-	for _, proxy := range config.Proxies {
-		if local.contains(proxy.Server) {
+	for _, p := range b.nodes {
+		if p.invalid || local.containsNode(p.top, p.hosts) {
 			return false
 		}
-		want := resolveNodeInterface(proxy.Server, proxy.DialerProxy, physical, &resolver)
-		have := proxy.Interface
+		want := commonNodeInterface(p.hosts, p.via, physical, &resolver)
+		have := p.iface
 		if have == physical {
 			have = ""
 		}

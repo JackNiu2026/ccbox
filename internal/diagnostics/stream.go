@@ -94,7 +94,12 @@ func (s *Stream) output(level, line string) {
 }
 func (s *Stream) emit() {
 	line := string(s.line)
-	if bytes.Contains(s.line, []byte("-----BEGIN ")) {
+	// cloud-init's fingerprint banner is not a PEM secret and can
+	// remain open across later setup messages. Still suppress unknown
+	// PEM blocks and nested private key/certificate payloads.
+	begins := bytes.Count(s.line, []byte("-----BEGIN "))
+	fingerprintBanner := begins == 1 && strings.HasSuffix(strings.TrimSpace(line), "-----BEGIN SSH HOST KEY FINGERPRINTS-----")
+	if begins > 0 && !fingerprintBanner {
 		s.privateKey = true
 	}
 	if s.privateKey {

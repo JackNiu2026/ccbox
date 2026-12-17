@@ -130,6 +130,9 @@ func readWindowsAdapterInfo(adapter *windows.IpAdapterAddresses, lookup func(*wi
 	} else if n := min(int(row.PhysicalAddressLength), len(row.PhysicalAddress)); n > 0 {
 		info.mac = append([]byte(nil), row.PhysicalAddress[:n]...)
 	}
+	if adapter.Description != nil {
+		info.description = windows.UTF16PtrToString(adapter.Description)
+	}
 	if adapter.FriendlyName != nil {
 		info.name = windows.UTF16PtrToString(adapter.FriendlyName)
 	}

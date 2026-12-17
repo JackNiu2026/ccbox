@@ -250,3 +250,70 @@ func TestPunchZeroHolesReclaimsAllocatedSpace(t *testing.T) {
 		t.Fatal("marker data corrupted by punchZeroHoles")
 	}
 }
+
+func TestCanceledColdShrinkPreservesOriginalImage(t *testing.T) {
+	dir := t.TempDir()
+	disk := filepath.Join(dir, "disk")
+	const original = 20 << 30
+	buildTestGPTImage(t, disk, original, [][2]uint64{{2048, 262143}})
+	if err := os.WriteFile(filepath.Join(dir, "lima.yaml"), []byte("disk: 20GiB\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := BeginDiskResize(t.Context(), dir, "canceled"); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := ShrinkColdDiskImage(ctx, dir, 16); err != context.Canceled {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	info, err := os.Stat(disk)
+	if err != nil || info.Size() != original || !DiskResizePending(dir) {
+		t.Fatalf("canceled operation mutated disk or discarded recovery state: %v, %v", info, err)
+	}
+}
+
+func TestValidateGPTShrinkIsReadOnlyBeforeClone(t *testing.T) {
+	dir := t.TempDir()
+	diskPath := filepath.Join(dir, "disk")
+	const origBytes = 20 << 30
+	const targetBytes = 16 << 30
+	safeEnd := uint64(targetBytes/512) - 4096
+	buildTestGPTImage(t, diskPath, origBytes, [][2]uint64{{2048, 262143}, {262144, safeEnd}})
+
+	f, err := os.Open(diskPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	primaryBefore := make([]byte, gptSectorSize)
+	if _, err := f.ReadAt(primaryBefore, gptSectorSize); err != nil {
+		t.Fatal(err)
+	}
+
+	// A partition beyond the target is rejected without writing anything, so
+	// the caller can abort before spending a full-image clone.
+	tooSmall := safeEnd + 4096
+	if _, err := validateGPTShrink(f, int64(uint64(targetBytes)-(tooSmall-safeEnd)*512)); err == nil {
+		t.Fatal("expected overflow rejection")
+	}
+	if _, err := validateGPTShrink(f, 10<<30); err == nil {
+		t.Fatal("expected layout rejection")
+	}
+	primaryAfter := make([]byte, gptSectorSize)
+	if _, err := f.ReadAt(primaryAfter, gptSectorSize); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(primaryBefore, primaryAfter) {
+		t.Fatal("read-only validation modified the GPT")
+	}
+
+	// A valid check produces a layout that can be applied later.
+	layout, err := validateGPTShrink(f, targetBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(layout.primary) != gptSectorSize || len(layout.backup) != gptSectorSize || len(layout.entries) == 0 {
+		t.Fatalf("incomplete layout: %+v", layout)
+	}
+}

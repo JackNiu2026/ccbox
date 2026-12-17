@@ -15,6 +15,8 @@ import (
 // an unconfigured or temporarily unavailable upstream.
 var ErrLocalProxyNode = errors.New("本机代理端口不能用作节点。请导入原客户端的具体节点，在 CCBox 中按中转到最终出口的顺序重新配置并应用")
 
+var localInterfaceAddrs = net.InterfaceAddrs
+
 type localServers struct {
 	hostname  string
 	addresses map[netip.Addr]bool
@@ -52,7 +54,7 @@ func (local *localServers) contains(server string) bool {
 	}
 	if local.addresses == nil {
 		local.addresses = make(map[netip.Addr]bool)
-		addrs, _ := net.InterfaceAddrs()
+		addrs, _ := localInterfaceAddrs()
 		for _, addr := range addrs {
 			if prefix, err := netip.ParsePrefix(addr.String()); err == nil {
 				local.addresses[prefix.Addr().Unmap()] = true
@@ -102,8 +104,9 @@ func (s Store) BlockedNodes() map[string]string {
 	var queue []string
 	for _, src := range s.Sources {
 		for _, n := range src.Nodes {
-			server, _ := n.Config["server"].(string)
-			if local.contains(server) {
+			server, _ := endpointOption(n.Config, "server").(string)
+			hosts, valid := nodeServers(n.Config)
+			if !valid || local.containsNode(server, hosts) {
 				blocked[n.ID] = ErrLocalProxyNode.Error()
 				queue = append(queue, n.ID)
 			}
