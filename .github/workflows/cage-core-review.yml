@@ -1,0 +1,78 @@
+name: Cage core review
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Stable Cage tag (vX.Y.Z)
+        required: true
+        type: string
+      commit:
+        description: Full 40-character commit ID behind the tag
+        required: true
+        type: string
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  report:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Compare pinned upstream commits without checking out upstream code
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+          TARGET: ${{ inputs.commit }}
+        run: |
+          set -euo pipefail
+          BASE=$(node -p 'require("./scripts/cage-sync.json").upstreamTag')
+          FROM=$(node -p 'require("./scripts/cage-sync.json").upstreamCommit')
+          for tag in "$BASE" "$TAG"; do
+            [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          done
+          [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$TAG" != "$BASE" ]]
+          [[ "$(printf '%s\n' "$BASE" "$TAG" | sort -V | head -1)" == "$BASE" ]]
+          REPO="$RUNNER_TEMP/cage.git"
+          git init --bare "$REPO"
+          git --git-dir="$REPO" fetch --no-tags --depth=1 https://github.com/Lee-xeo/Claude-Cage.git \
+            "refs/tags/$BASE:refs/tags/$BASE" "refs/tags/$TAG:refs/tags/$TAG"
+          [[ "$(git --git-dir="$REPO" rev-parse "refs/tags/$BASE^{commit}")" == "$FROM" ]]
+          [[ "$(git --git-dir="$REPO" rev-parse "refs/tags/$TAG^{commit}")" == "$TARGET" ]]
+          node scripts/cage-sync.mjs report --repo "$REPO" --to "$TARGET" > cage-review.json
+          node -e 'const r = require("./cage-review.json"); console.log(r.from, "→", r.to, JSON.stringify(r.counts))' >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cage-review
+          path: cage-review.json
+          if-no-files-found: error
+  scope:
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/cage-sync-')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Enforce the base branch policy on the proposed merge
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          for file in cage-sync.mjs cage-sync.json cage-sync.test.mjs; do
+            git show "$BASE:scripts/$file" > "$RUNNER_TEMP/$file"
+          done
+          node --test "$RUNNER_TEMP/cage-sync.test.mjs"
+          node "$RUNNER_TEMP/cage-sync.mjs" check --base "$BASE"

@@ -1,0 +1,39 @@
+{
+  "upstream": "https://github.com/Lee-xeo/Claude-Cage.git",
+  "upstreamTag": "v0.2.6",
+  "upstreamCommit": "b41757fc1be76133ceec25cb75b6af043a332558",
+  "ccboxBase": "ee2241a522952179cd0968168bae5666a8152527",
+  "files": [
+    "internal/cage/disk_gpt.go",
+    "internal/cage/disk_gpt_test.go",
+    "internal/cage/disk_resize.go",
+    "internal/diagnostics/diagnostics_test.go",
+    "internal/diagnostics/stream.go",
+    "internal/host/private.go",
+    "internal/host/private_sync_unix.go",
+    "internal/host/private_sync_windows.go",
+    "internal/host/private_test.go",
+    "internal/managedproxy/applied.go",
+    "internal/managedproxy/config_cache.go",
+    "internal/managedproxy/import.go",
+    "internal/managedproxy/interface.go",
+    "internal/managedproxy/local_node.go",
+    "internal/managedproxy/node_servers.go",
+    "internal/managedproxy/physical_interface_select.go",
+    "internal/managedproxy/physical_interface_select_test.go",
+    "internal/managedproxy/physical_interface_windows.go",
+    "internal/managedproxy/runtime_checks_test.go",
+    "internal/vm/core_sync_test.go",
+    "internal/vm/image_download.go",
+    "internal/vm/image_download_test.go",
+    "internal/vm/start_error.go",
+    "internal/workbench/image_download_failure.go",
+    "internal/workbench/image_download_failure_test.go"
+  ],
+  "sourceMap": {
+    "internal/durable/durable.go": "internal/host/private.go",
+    "internal/durable/durable_unix.go": "internal/host/private_sync_unix.go",
+    "internal/durable/durable_windows.go": "internal/host/private_sync_windows.go",
+    "internal/managedproxy/config_cache_test.go": "internal/managedproxy/runtime_checks_test.go"
+  }
+}
