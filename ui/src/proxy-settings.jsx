@@ -274,7 +274,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
         setDelays({});
       }
     } catch (e) {
-      if (alive.current) reportError(e.message);
+      if (alive.current) reportError(e.message?.replace(/^Cage 代理/, "CCBox 代理"));
     } finally {
       if (alive.current) setPending("");
     }
