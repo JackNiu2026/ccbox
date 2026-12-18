@@ -1,7 +1,9 @@
 // Check emitted pages, not just the locale configuration: catch missing routes,
 // broken project subpaths and languages drifting away from the README menu.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey } from 'node:crypto';
+import { compareVersions } from '../../scripts/release-version.mjs';
+import { verifySignature } from '../../scripts/linux-signature.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,8 +63,15 @@ for (const file of htmlFiles) {
 }
 assert.equal(fs.readFileSync(path.join(dist, 'LICENSE.txt'), 'utf8'), fs.readFileSync(path.join(root, 'LICENSE'), 'utf8'), 'Public MIT license must preserve the original copyright notice');
 const published = await readSiteRelease(path.join(root, 'www'));
-const version = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
-assert.equal(published.version, version, 'Website release version must match VERSION');
+const sourceVersion = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
+const version = published.version;
+const staged = fs.existsSync(path.join(root, 'www/src/data/local-release.json'));
+if (staged || !published.hosted) {
+  assert.equal(version, sourceVersion, 'Staged website release version must match VERSION');
+} else {
+  // Main may already contain the next candidate while hosted downloads remain on the published version.
+  assert.ok(compareVersions(version, sourceVersion) <= 0, 'Hosted downloads cannot point to a future version');
+}
 const downloadNames = {
   downloadURL: `CCBox-${version}-macos-arm64.dmg`,
   macosIntelDownloadURL: `CCBox-${version}-macos-amd64.dmg`,
@@ -106,6 +115,7 @@ for (const [field, legacyName] of previewLinks) {
 if (expectedDownloads.length) {
   const folder = path.join(dist, 'downloads', version);
   const entries = new Set();
+  let linuxDigest;
   for (const line of fs.readFileSync(path.join(folder, 'SHA256SUMS'), 'utf8').trim().split('\n')) {
     const match = /^([a-f0-9]{64})  ([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(line.trimEnd());
     assert.ok(match && !entries.has(match[2]), 'Malformed or duplicate website checksum entry');
@@ -113,9 +123,16 @@ if (expectedDownloads.length) {
     const hash = createHash('sha256');
     for await (const chunk of fs.createReadStream(path.join(folder, name))) hash.update(chunk);
     assert.equal(hash.digest('hex'), expectedHash, `Website download checksum mismatch: ${name}`);
+    if (name === downloadNames.linuxDownloadURL) linuxDigest = expectedHash;
     entries.add(name);
   }
   for (const name of expectedDownloads) assert.ok(entries.has(name), `Website checksum missing: ${name}`);
+  if (published.linuxDownloadURL && compareVersions(version, '1.2.7') >= 0) {
+    const name = downloadNames.linuxDownloadURL;
+    assert.ok(entries.has(name + '.sig'), 'Linux installer signature is missing from the website');
+    const key = createPublicKey(fs.readFileSync(path.join(root, 'internal/linuxsignature/ccbox-linux.pem')));
+    verifySignature(key, name, linuxDigest, fs.readFileSync(path.join(folder, name + '.sig')));
+  }
   const availableInstallers = [...entries].filter(name => /\.(dmg|exe|deb|apk)$/i.test(name)).sort();
   assert.deepEqual(availableInstallers, expectedDownloads.sort(), 'Website contains an unmapped or unofficial installer');
 }
