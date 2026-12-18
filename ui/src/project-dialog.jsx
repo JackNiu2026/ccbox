@@ -20,6 +20,8 @@ export function ProjectDialog({
   onRemoved,
   onSettings,
 }) {
+  const manageOnly = activate && !status.vm_running;
+  const canOpen = status.ready && !manageOnly;
   const groups = projectGroups(status);
   const projects = groups.map(group => group.workspace);
   const initialGroup = groups.find(group => group.folders.includes(initialPath));
@@ -101,7 +103,7 @@ export function ProjectDialog({
       const result = await api("/projects/remove", { workspace: removeTarget });
       setRemoved(previous => [...previous, removeTarget]);
       setPath(result.workspace || "");
-      if (!result.workspace) setAdding(true);
+      if (!result.workspace && !manageOnly) setAdding(true);
       setRemoveTarget("");
       await onRemoved?.(removeTarget, result.workspace);
     } catch (e) { setError(e.message); }
@@ -159,7 +161,7 @@ export function ProjectDialog({
   };
   const open = async (event) => {
     event?.preventDefault();
-    if (busy || sharing || removeTarget || !status.ready || !(adding ? draftFolders.length : path.trim())) return;
+    if (busy || sharing || removeTarget || !canOpen || !(adding ? draftFolders.length : path.trim())) return;
     setSubmitting(true);
     setError("");
     setRecovery("");
@@ -177,14 +179,14 @@ export function ProjectDialog({
   }} />;
   return (
     <Modal
-      title={adding ? editing ? "编辑项目" : "创建项目" : activate ? "打开项目" : "选择工作项目"}
+      title={manageOnly ? "管理项目" : adding ? editing ? "编辑项目" : "创建项目" : activate ? "打开项目" : "选择工作项目"}
       onClose={busy ? undefined : onClose}
       footer={
         <>
           <span className="save-note">
             {busy
               ? submitting ? removeTarget ? "正在移除项目…" : "正在连接项目…" : status.job?.message
-              : adding ? editing ? "会话历史保留" : "首个文件夹为默认目录" : "使用已授权的 CCBox 项目"}
+              : manageOnly ? "环境已停止" : adding ? editing ? "会话历史保留" : "首个文件夹为默认目录" : "使用已授权的 CCBox 项目"}
           </span>
           <button disabled={busy} onClick={onClose}>
             取消
@@ -193,14 +195,14 @@ export function ProjectDialog({
             className="primary"
             form="open-project"
             type="submit"
-            disabled={!(adding ? draftFolders.length : path.trim()) || busy || sharing || Boolean(removeTarget) || !status.ready}
+            disabled={!(adding ? draftFolders.length : path.trim()) || busy || sharing || Boolean(removeTarget) || !canOpen}
           >
             {busy ? (
               <LoaderCircle className="spin" size={15} />
             ) : (
               <FolderOpen size={15} />
             )}
-            {adding ? editing ? "保存项目" : "创建项目" : activate ? "打开项目" : "使用此项目"}
+            {!manageOnly && adding ? editing ? "保存项目" : "创建项目" : activate ? "打开项目" : "使用此项目"}
           </button>
         </>
       }
@@ -210,8 +212,8 @@ export function ProjectDialog({
         className="modal-body project-form"
         onSubmit={open}
       >
-        <p>{adding ? "为项目命名，并添加需要一起使用的文件夹。" : activate ? "选择要打开的项目，或添加新项目。" : "从 CCBox 项目列表选择工作目录。新项目由 CCBox 授权并共享。"}</p>
-        {canShare && !editOnly && <>
+        <p>{manageOnly ? projectList.length ? "可以从列表移除项目，原文件和会话历史将保留。" : "暂无项目。启动环境后可添加项目。" : adding ? "为项目命名，并添加需要一起使用的文件夹。" : activate ? "选择要打开的项目，或添加新项目。" : "从 CCBox 项目列表选择工作目录。新项目由 CCBox 授权并共享。"}</p>
+        {canShare && !editOnly && canOpen && <>
           <button type="button" className="quiet-button project-picker-add" onClick={() => { setSharing(!sharing); setWriteAccess(false); }} disabled={busy} aria-expanded={sharing}>
             <FolderOpen size={16} />共享本机项目…
           </button>
@@ -222,7 +224,7 @@ export function ProjectDialog({
             <button type="button" onClick={share}>选择本机文件夹…</button>
           </fieldset>}
         </>}
-        {!sharing && !adding && <>
+        {!sharing && (!adding || manageOnly) && projectList.length > 0 && <>
           <fieldset className="project-picker-list" disabled={busy || Boolean(removeTarget)}>
             <legend>项目</legend>
             {projectList.map((project) => <div className={`project-picker-row ${path === project ? "selected" : ""}`} key={project}>
@@ -236,7 +238,7 @@ export function ProjectDialog({
                 </span>
               </label>
               {path === project && !selectedShare && !removeTarget && <div className="project-picker-actions">
-                {selectedGroup && <button type="button" className="icon-button" aria-label="编辑名称与文件夹…" disabled={busy || !status.ready} onClick={edit}><PencilLine size={16} aria-hidden="true" /></button>}
+                {selectedGroup && <button type="button" className="icon-button" aria-label="编辑名称与文件夹…" disabled={busy || !canOpen} onClick={edit}><PencilLine size={16} aria-hidden="true" /></button>}
                 {activate && <button type="button" className="icon-button project-picker-remove" aria-label="从 CCBox 移除此项目" disabled={busy} onClick={() => { setRemoveTarget(path); setError(""); setRecovery(""); }}><FolderMinus size={16} aria-hidden="true" /></button>}
               </div>}
             </div>)}
@@ -248,9 +250,9 @@ export function ProjectDialog({
             <button type="button" disabled={busy} onClick={() => { setRemoveTarget(""); setError(""); }}>取消移除</button>
             <button type="button" disabled={busy} onClick={remove}>确认移除项目</button>
           </section>}
-          <button type="button" className="quiet-button project-picker-add" onClick={add} disabled={busy || Boolean(removeTarget) || !status.ready}><Plus size={16} />{remote ? "添加云端项目…" : "添加本机项目…"}</button>
+          <button type="button" className="quiet-button project-picker-add" onClick={add} disabled={busy || Boolean(removeTarget) || !canOpen}><Plus size={16} />{remote ? "添加云端项目…" : "添加本机项目…"}</button>
         </>}
-        {!sharing && adding && <>
+        {!sharing && adding && !manageOnly && <>
           {projects.length > 0 && <button type="button" className="quiet-button project-picker-add" disabled={busy} onClick={() => { setAdding(false); setEditing(""); setFolders([]); setPending(null); setPath(groups.find(group => group.folders.includes(status.workspace))?.workspace || projects[0]); setError(""); }}>返回已有项目</button>}
           <label htmlFor="project-name">项目名称</label>
           <input id="project-name" autoFocus value={name} maxLength={100} onChange={event => setName(event.target.value)} placeholder="例如：课程系统" disabled={busy} />
@@ -271,7 +273,7 @@ export function ProjectDialog({
               setPath(event.target.value);
               setError("");
             }}
-            placeholder={remote ? "/home/cage/Projects/my-project" : isWindows ? "C:/Users/你的名字/Projects/my-project" : isMac ? "/Users/你的名字/Projects/my-project" : "/home/你的名字/Projects/my-project"}
+            placeholder={remote ? "/home/你的名字/Projects/my-project" : isWindows ? "C:/Users/你的名字/Projects/my-project" : isMac ? "/Users/你的名字/Projects/my-project" : "/home/你的名字/Projects/my-project"}
             disabled={busy}
             spellCheck="false"
             autoComplete="off"
@@ -293,12 +295,12 @@ export function ProjectDialog({
             <button type="button" disabled={browsing || !directories.selectable} onClick={() => { appendFolder(directories.path); setDirectories(null); }}>选择此云端文件夹</button>
           </section>}
         </>}
-        {adding && <p className="field-help">Claude 从默认文件夹启动，并可读写其余绑定文件夹。修改绑定后，新建或重新打开会话生效。{editing && "默认文件夹用于关联会话历史，需保留。解绑前请关闭项目的终端、运行中会话和编辑器。"}</p>}
-        <p className="field-help project-picker-note">
+        {adding && !manageOnly && <p className="field-help">Claude 从默认文件夹启动，并可读写其余绑定文件夹。修改绑定后，新建或重新打开会话生效。{editing && "默认文件夹用于关联会话历史，需保留。解绑前请关闭项目的终端、运行中会话和编辑器。"}</p>}
+        {!manageOnly && <p className="field-help project-picker-note">
           <span>{remote ? "云端项目保存在服务器上。" : "绑定文件夹中的改动会直接写入本机。"}</span>
           <span>所有项目共用 CCBox 环境，已有终端和网页会保持运行。</span>
-        </p>
-        {!status.ready && <p className="field-help">环境就绪后可添加或打开项目。已有项目仍可从列表移除。</p>}
+        </p>}
+        {!canOpen && projectList.length > 0 && <p className="field-help">环境就绪后可添加或打开项目。已有项目仍可从列表移除。</p>}
         {error && (
           <div className="error-message" role="alert">
             <SafetyMessage message={error} />

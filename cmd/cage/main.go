@@ -24,7 +24,9 @@ import (
 	"github.com/sylvinus/agent-vm/internal/host"
 	"github.com/sylvinus/agent-vm/internal/hostproxy"
 	"github.com/sylvinus/agent-vm/internal/limaembed"
+	"github.com/sylvinus/agent-vm/internal/linuxsignature"
 	"github.com/sylvinus/agent-vm/internal/managedproxy"
+	"github.com/sylvinus/agent-vm/internal/version"
 	"github.com/sylvinus/agent-vm/internal/workbench"
 	"io"
 	"os/signal"
@@ -60,6 +62,7 @@ cage doctor        Diagnose the VM
 cage diagnostics --json PATH.zip   Export a redacted diagnostic bundle
 cage version       Print this build's version. --min VERSION fails if older
 cage licenses      Print third-party license notices
+ccbox verify-linux PACKAGE.deb   Verify the adjacent .deb.sig before installation
 
 Configuration: ~/.ccbox/config.json (override CCBOX_CONFIG).
 Each configuration directory is an independent CCBox profile.
@@ -95,6 +98,16 @@ func run() int {
 	cli.Command = "ccbox"
 	cli.UpdateHint = "update CCBox from the app, or with the installer or package that installed it"
 	args := os.Args[1:]
+	if len(args) > 0 && args[0] == "verify-linux" {
+		if len(args) != 2 {
+			return fail(errors.New("usage: ccbox verify-linux PACKAGE.deb"))
+		}
+		if err := linuxsignature.Verify(args[1], version.Version); err != nil {
+			return fail(err)
+		}
+		fmt.Println("CCBox Linux signature verified")
+		return 0
+	}
 	if len(args) > 0 && args[0] == "host-download" {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()

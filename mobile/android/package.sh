@@ -37,7 +37,7 @@ trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/classes" "$work/dex" "$work/aar" "$work/apk/lib/arm64-v8a"
 mkdir -p "$work/brand/drawable-nodpi"
 cp "$mobile_dir/assets/pair-devices.png" "$work/brand/drawable-nodpi/pair_devices.png"
-cp "$mobile_dir/../ui/src/logo.png" "$work/brand/drawable-nodpi/cage_icon.png"
+cp "$mobile_dir/../ui/src/logo.png" "$work/brand/drawable-nodpi/ccbox_icon.png"
 unzip -q "$aar" -d "$work/aar"
 cp "$work/aar/jni/arm64-v8a/libgojni.so" "$work/apk/lib/arm64-v8a/"
 mkdir -p "$work/apk/assets/licenses"

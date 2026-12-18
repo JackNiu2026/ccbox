@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createWorkbench} from './workbench-fixture.mjs';
+import { createWorkbench, lockFixtureAccount, openAccountSettings } from './workbench-fixture.mjs';
 let fixture;
 const calls=[];
 let cancelBiometric=false;
@@ -30,7 +30,7 @@ fixture=await createWorkbench({nativeRequest:async(body)=>{
  return {ok:true};
 }});
 const {page,state,browser,errors}=fixture;
-const menu=()=>page.getByRole('button',{name:/^账户菜单，/});
+const settingsButton = () => page.getByRole("button", { name: "设置", exact: true });
 try {
  Object.assign(state.account,{exists:false,unlocked:false,username:'',devices:{}});
  await page.reload();
@@ -39,8 +39,8 @@ try {
  await page.getByLabel('用户名',{exact:true}).fill('林间工作室');
  await page.getByLabel('设置密码',{exact:true}).fill('fixture-password');
  await page.getByLabel('确认密码',{exact:true}).fill('fixture-password');
- await page.getByRole('button',{name:'创建本地账户',exact:true}).click();await menu().waitFor();
- await menu().click();await page.getByRole('menuitem',{name:'设置',exact:true}).click();
+ await page.getByRole('button',{name:'创建本地账户',exact:true}).click();await settingsButton().waitFor();
+ await openAccountSettings(page);
  const automatic=page.getByRole('checkbox',{name:/记住登录/});
  const biometric=page.getByRole('checkbox',{name:/使用 Touch ID 解锁/});
  await page.waitForFunction(()=>document.querySelector('.account-device-settings input')?.checked);
@@ -49,15 +49,15 @@ try {
  assert.ok(state.account.devices.automatic&&state.account.devices.biometric);
  await page.screenshot({path:'.oil-ui/local-account/shots/device-settings.png'});
  // A genuine reopen keeps enrollment but starts with a locked server.
- state.account.unlocked=false;await page.reload();await menu().waitFor();
+ state.account.unlocked=false;await page.reload();await settingsButton().waitFor();
  assert.equal(calls.filter(x=>x.operation==='unlock'&&x.kind==='automatic').length,1);
- await menu().click();await page.getByRole('menuitem',{name:'设置',exact:true}).click();
+ await openAccountSettings(page);
  await automatic.click();await page.getByRole('status').filter({hasText:'已关闭'}).waitFor();
- await page.reload();await menu().click();await page.getByRole('menuitem',{name:'设置',exact:true}).click();
+ await page.reload();await openAccountSettings(page);
  assert.equal(await automatic.isChecked(),false,'explicit opt-out was overridden');
  await automatic.click();await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
  await page.getByRole('button',{name:'返回工作台',exact:true}).click();
- await menu().click();await page.getByRole('menuitem',{name:/锁定 Cage/}).click();
+ await lockFixtureAccount(page, state);
  await page.getByRole('region',{name:'解锁 CCBox',exact:true}).waitFor();
  await page.reload();await page.getByRole('button',{name:'使用 Touch ID 解锁',exact:true}).waitFor();
  assert.equal(calls.filter(x=>x.operation==='unlock'&&x.kind==='automatic').length,1);
@@ -65,7 +65,7 @@ try {
  await page.getByRole('alert').filter({hasText:'已取消指纹验证'}).waitFor();
  assert.equal(state.account.unlocked,false);
  await page.screenshot({path:'.oil-ui/local-account/shots/touch-id-fallback.png'});
- cancelBiometric=false;await page.getByRole('button',{name:'使用 Touch ID 解锁',exact:true}).click();await menu().waitFor();
+ cancelBiometric=false;await page.getByRole('button',{name:'使用 Touch ID 解锁',exact:true}).click();await settingsButton().waitFor();
 
  // Copying the account directory preserves server IDs but not native bindings.
  // Stop the old page first, just as directory migration requires stopping CCBox.
@@ -81,8 +81,8 @@ try {
  await page.reload();await page.getByRole('status').filter({hasText:'当前目录的快捷登录凭据缺失'}).waitFor();
  assert.equal(calls.filter(x=>x.operation==='unlock').length,unlocksBeforeMigration,'reopen retried invalid enrollment');
  await page.getByLabel('账户密码',{exact:true}).fill('fixture-password');
- await page.getByRole('button',{name:'解锁 CCBox',exact:true}).click();await menu().waitFor();
- await menu().click();await page.getByRole('menuitem',{name:'设置',exact:true}).click();
+ await page.getByRole('button',{name:'解锁 CCBox',exact:true}).click();await settingsButton().waitFor();
+ await openAccountSettings(page);
  await page.getByText('当前目录的凭据缺失或已失效，请重新开启。',{exact:true}).first().waitFor();
  assert.equal(await automatic.isChecked(),false);assert.equal(await biometric.isChecked(),false);
  assert.deepEqual(state.account.devices,oldDevices,'checking status mutated authorization');
@@ -94,11 +94,11 @@ try {
  await biometric.click();await page.getByRole('status').filter({hasText:'已开启'}).waitFor();
  await page.waitForFunction(()=>[...document.querySelectorAll('.account-device-settings input')].every(e=>e.checked));
  assert.equal(keychain.get('original-directory.automatic'),oldDevices.automatic,'repair touched original binding');
- state.account.unlocked=false;await page.reload();await menu().waitFor();
+ state.account.unlocked=false;await page.reload();await settingsButton().waitFor();
  assert.equal(calls.filter(x=>x.operation==='unlock').length,unlocksBeforeMigration+1,'repaired enrollment did not unlock');
 
  // A temporarily inaccessible Keychain is not missing enrollment.
- unavailable=true;await page.reload();await menu().click();await page.getByRole('menuitem',{name:'设置',exact:true}).click();
+ unavailable=true;await page.reload();await openAccountSettings(page);
  await page.getByRole('button',{name:'重新检查快捷登录'}).waitFor();
  assert.equal(await automatic.isChecked(),false);assert.equal(await automatic.isDisabled(),true);
  const savedDevices=structuredClone(state.account.devices);
@@ -107,7 +107,7 @@ try {
  assert.deepEqual(state.account.devices,savedDevices);
  // An older launcher can save credentials but cannot report their availability.
  // Do not present unchecked toggles that repeatedly re-enroll successfully.
- legacyLauncher=true;await page.reload();await menu().click();await page.getByRole('menuitem',{name:'设置',exact:true}).click();
+ legacyLauncher=true;await page.reload();await openAccountSettings(page);
  await page.getByRole('status').filter({hasText:'当前应用启动器需要更新'}).waitFor();
  assert.equal(await automatic.count(),0);assert.equal(await biometric.count(),0);
  assert.deepEqual(state.account.devices,savedDevices);
@@ -118,10 +118,10 @@ try {
  assert.equal(await page.getByRole('button',{name:'使用 Touch ID 解锁',exact:true}).count(),0);
  assert.equal(calls.filter(x=>x.operation==='unlock').length,unlocksBeforeMigration+1);
  await page.getByLabel('账户密码',{exact:true}).fill('fixture-password');
- await page.getByRole('button',{name:'解锁 CCBox',exact:true}).click();await menu().waitFor();
- await menu().click();await page.getByRole('menuitem',{name:'设置',exact:true}).click();
+ await page.getByRole('button',{name:'解锁 CCBox',exact:true}).click();await settingsButton().waitFor();
+ await openAccountSettings(page);
  assert.equal(await automatic.count(),0);
- supported=true;await page.reload();await menu().waitFor();
+ supported=true;await page.reload();await settingsButton().waitFor();
  // A locked response from a restarted controller invalidates cached availability
  // before the refreshed account (with a different binding) reaches the page.
  const beforeRestart=calls.filter(x=>x.operation==='unlock').length;
@@ -130,12 +130,12 @@ try {
  await page.getByRole('status').filter({hasText:'当前目录的快捷登录凭据缺失'}).waitFor();
  assert.equal(calls.filter(x=>x.operation==='unlock').length,beforeRestart,'locked response reused old availability');
  await page.getByLabel('账户密码',{exact:true}).fill('fixture-password');
- await page.getByRole('button',{name:'解锁 CCBox',exact:true}).click();await menu().waitFor();
- await menu().click();await page.getByRole('menuitem',{name:'退出账户',exact:true}).click();
+ await page.getByRole('button',{name:'解锁 CCBox',exact:true}).click();await settingsButton().waitFor();
+ await openAccountSettings(page);await page.getByRole('button',{name:'退出账户',exact:true}).click();
  await page.getByRole('dialog').getByRole('button',{name:'停止环境并退出账户',exact:true}).click();
  await page.getByRole('region',{name:'解锁 CCBox',exact:true}).waitFor();await page.reload();
  await page.getByLabel('账户密码',{exact:true}).waitFor();assert.deepEqual(state.account.devices,{});
  assert.equal(await page.getByRole('button',{name:'使用 Touch ID 解锁',exact:true}).count(),0);
  assert.deepEqual(errors,[]);
- console.log('PASS: enrollment, reopen, manual lock, cancellation, migration, repair, failed save, temporary Keychain failure, unsupported platforms and logout');
+ console.log('PASS: enrollment, reopen, controller lock, cancellation, migration, repair, failed save, temporary Keychain failure, unsupported platforms and logout');
 }finally{await browser.close();}

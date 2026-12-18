@@ -11,7 +11,7 @@ $build=Join-Path ([IO.Path]::GetTempPath()) ('cage-windows-publish-'+[guid]::New
 Push-Location $root
 $oldOS=$env:GOOS; $oldArch=$env:GOARCH; $oldCGO=$env:CGO_ENABLED
 try {
-    dotnet publish scripts/guest-os/guest-clipboard-windows/Cage.GuestClipboard.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $build
+    dotnet publish scripts/guest-os/guest-clipboard-windows/CCBox.GuestClipboard.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -o $build
     if ($LASTEXITCODE) {throw 'Could not publish the native Windows guest bridge.'}
     Copy-Item -LiteralPath (Join-Path $build 'Cage.GuestClipboard.exe') -Destination $dest
     $env:GOOS='windows'; $env:GOARCH='amd64'; $env:CGO_ENABLED='0'
@@ -22,7 +22,7 @@ try {
     go build -trimpath -o (Join-Path $dest 'Cage.HyperVManager.exe') ./cmd/cage-hyperv-manager
     if ($LASTEXITCODE) {throw 'Could not build the scoped Windows host manager.'}
     Push-Location (Join-Path $root 'tools/tailnet')
-    try { go build -trimpath -ldflags '-s -w' -o (Join-Path $dest 'cage-tailnet.exe') .; if ($LASTEXITCODE) { throw 'Could not build Cage Tailscale.' } } finally { Pop-Location }
+    try { go build -trimpath -ldflags '-s -w' -o (Join-Path $dest 'cage-tailnet.exe') .; if ($LASTEXITCODE) { throw 'Could not build CCBox Tailscale.' } } finally { Pop-Location }
     Copy-Item -LiteralPath (Join-Path $root 'internal/cage/tailnet-client.mjs') -Destination $dest
     Copy-Item -LiteralPath (Join-Path $root 'internal/cage/device-observation.mjs') -Destination $dest
     foreach ($file in @('windows-browser.mjs','browser-protocol.mjs','windows-browser-extensions.mjs','windows-phone-browser.mjs','windows-workbench-packages.json','install-windows-workbench-user-tools.ps1','claude-desktop-windows.ps1')) {

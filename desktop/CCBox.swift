@@ -482,7 +482,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             }
         case "exportDiagnostics":
             guard !nativeFilePanelOpen else { replyHandler(nil,"请先完成当前文件窗口"); return }
-            let panel = NSSavePanel(); panel.title = "导出诊断包"; panel.nameFieldStringValue = "cage-diagnostics.zip"
+            let panel = NSSavePanel(); panel.title = "导出诊断包"; panel.nameFieldStringValue = "CCBox-diagnostics.zip"
             panel.allowedContentTypes = [.zip]; nativeFilePanelOpen = true
             panel.beginSheetModal(for: window) { response in
                 self.nativeFilePanelOpen = false
@@ -673,7 +673,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             guard let text = body["text"] as? String, let data = text.data(using: .utf8), data.count <= 256 * 1024,
                   let document = try? JSONSerialization.jsonObject(with: data) as? [String: Any], document["format"] as? String == "cage-theme", document["version"] as? Int == 1 else { replyHandler(nil, "主题文件格式无效"); return }
             let panel = NSSavePanel(); panel.allowedContentTypes = [.json]; panel.canCreateDirectories = true
-            let filename = (body["filename"] as? String ?? "CCBox.cage-theme.json") as NSString
+            let filename = (body["filename"] as? String ?? "CCBox.ccbox-theme.json") as NSString
             panel.nameFieldStringValue = filename.lastPathComponent; panel.prompt = "导出主题"
             nativeFilePanelOpen = true
             panel.beginSheetModal(for: window) { response in

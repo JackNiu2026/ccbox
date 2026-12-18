@@ -106,7 +106,7 @@ try{
     if((Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant() -cne $PayloadSHA256.ToLowerInvariant()){throw 'The copied manager checksum does not match.'}
     if(!(Test-Path -LiteralPath $bindingPath)){[IO.File]::WriteAllText($bindingPath,($binding|ConvertTo-Json -Depth 4),[Text.UTF8Encoding]::new($false))}
     Protect-ManagerPath $bindingPath
-    if(!$service){New-Service -Name $name -BinaryPathName $binary -StartupType Automatic -DisplayName ('Cage fixed VM manager '+$VMId.ToString('D')) -Description ('Cage protected local VM manager '+$VMId.ToString('D'))|Out-Null}
+    if(!$service){New-Service -Name $name -BinaryPathName $binary -StartupType Automatic -DisplayName ('CCBox fixed VM manager '+$VMId.ToString('D')) -Description ('CCBox protected local VM manager '+$VMId.ToString('D'))|Out-Null}
     $sddl='O:SYG:SYD:(A;;GA;;;SY)(A;;GA;;;BA)(A;;CCLCRP;;;'+$HostSID+')'
     & ($env:windir+'\System32\sc.exe') sdset $name $sddl|Out-Null
     if($LASTEXITCODE -ne 0){throw 'The manager service permission could not be protected.'}

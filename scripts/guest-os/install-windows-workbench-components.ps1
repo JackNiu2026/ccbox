@@ -86,7 +86,7 @@ function Install-GuestComponents {
     $image='"'+(Join-Path $Bridge 'cage-guest-boot.exe')+'" '+$VMId.ToString('D')
     $service=Get-CimInstance Win32_Service -Filter "Name='$name'"
     if (!$service) {
-        $service=New-Service -Name $name -BinaryPathName $image -StartupType Automatic -DisplayName 'Cage dedicated workbench boot sign-in'
+        $service=New-Service -Name $name -BinaryPathName $image -StartupType Automatic -DisplayName 'CCBox dedicated workbench boot sign-in'
     } elseif ($service.PathName -cne $image -or $service.StartName -ne 'LocalSystem') { throw 'An unrelated boot service was preserved.' }
     Start-Service -Name $name
     Disable-UnusedGuestServices

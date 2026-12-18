@@ -1,4 +1,4 @@
-import type { CageLocale } from './languages';
+import type { CCBoxLocale } from './languages';
 
 export const homeHero = {
   zh: {
@@ -19,7 +19,7 @@ export const homeHero = {
     lines: ['CCBox creates an isolated workspace for Claude.', 'Keep your subscription and use your own account and proxy.'],
     checks: ['Official Claude apps', 'Time zone and language sync', 'No direct fallback', 'Claude Code'],
   },
-} satisfies Record<CageLocale, object>;
+} satisfies Record<CCBoxLocale, object>;
 
 const zh = {
   nav: ['功能', '教程', '关于'], menu: '菜单', theme: '深色模式', download: '下载',
@@ -52,7 +52,7 @@ const zh = {
   feature: ['集中工作', '快速设置', '共享项目', '一键启动', '保留工作进度', 'Claude 账号管理', '连接云端', '访问私网'],
   limits: ['共享哪些文件', '先看清边界'], privacy: '统计与隐私', finish: ['配置交给 CCBox', '你只管用 Claude'], copy: '复制', copied: '已复制',
 };
-export const homeUi: Record<CageLocale, typeof zh> = {
+export const homeUi: Record<CCBoxLocale, typeof zh> = {
   zh,
   'zh-TW': {
     nav: ['功能', '教學', '關於'], menu: '選單', theme: '深色模式', download: '下載',

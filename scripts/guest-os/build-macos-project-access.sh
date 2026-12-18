@@ -11,14 +11,14 @@ cat > "$bundle/Contents/Info.plist" <<'PLIST'
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>dev.cage.guest.project-access</string>
-<key>CFBundleDisplayName</key><string>Cage Project Access</string>
-<key>CFBundleName</key><string>Cage Project Access</string>
+<key>CFBundleDisplayName</key><string>CCBox Project Access</string>
+<key>CFBundleName</key><string>CCBox Project Access</string>
 <key>CFBundleExecutable</key><string>CageProjectAccess</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>LSUIElement</key><true/>
-<key>NSNetworkVolumesUsageDescription</key><string>Open the mounted project you selected in Cage.</string>
+<key>NSNetworkVolumesUsageDescription</key><string>Open the mounted project you selected in CCBox.</string>
 </dict></plist>
 PLIST
 xcrun clang -arch "$CAGE_MACOS_NATIVE_ARCH" -mmacosx-version-min=14.0 -fobjc-arc -O2 -framework AppKit \

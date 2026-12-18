@@ -8,19 +8,16 @@ import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createRequire } from "node:module";
-import { fileURLToPath } from "node:url";
 
 const cage = process.argv[2];
 assert.ok(path.isAbsolute(cage || ""), "Supply an absolute CCBox helper path");
 const run = promisify(execFile);
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "cage-remember-live-"));
 const env = { ...process.env, HOME: root, LOCALAPPDATA: root, CCBOX_CONFIG: path.join(root, "profile", "config.json") };
-const output = new URL("../../docs/test-reports/2026-11-08-remember-device/", import.meta.url);
-await fs.mkdir(output, { recursive: true });
 const require = createRequire(import.meta.url);
 const { chromium, webkit } = require(process.env.CAGE_PLAYWRIGHT_MODULE || "playwright");
 const engine = process.env.CAGE_TEST_BROWSER === "webkit" ? webkit : chromium;
-const browser = await engine.launch({ headless: true });
+const browser = await engine.launch({ headless: true, executablePath: process.env.CAGE_TEST_BROWSER_PATH });
 let context, page;
 const errors = [];
 const command = async (...args) => JSON.parse((await run(cage, args, { env, timeout: 60000 })).stdout);
@@ -28,7 +25,7 @@ const account = () => page.evaluate(async () => {
   const context = await (await fetch("/api/client/context")).json();
   return (await fetch("/api/account", { headers: { "X-Cage-Connection": context.connection_id } })).json();
 });
-const menu = () => page.getByRole("button", { name: /^账户菜单，/ });
+const settings = () => page.getByRole("button", { name: "设置", exact: true });
 const remember = () => page.getByRole("checkbox", { name: /^记住我/ });
 const password = randomBytes(24).toString("base64url");
 const restart = async () => {
@@ -46,7 +43,7 @@ const unlock = async (enabled) => {
   const response = page.waitForResponse(r => r.url().endsWith("/api/client/trusted-login"));
   await page.getByRole("button", { name: "解锁 CCBox", exact: true }).click();
   assert.equal((await response).status(), 200);
-  await menu().waitFor();
+  await settings().waitFor();
 };
 try {
   await restart();
@@ -60,7 +57,7 @@ try {
   const created = page.waitForResponse(r => r.url().endsWith("/api/client/trusted-login"));
   await page.getByRole("button", { name: "创建本地账户", exact: true }).click();
   assert.equal((await created).status(), 200);
-  await menu().waitFor();
+  await settings().waitFor();
   assert.equal(Boolean((await account()).trusted_login), false);
 
   await restart();
@@ -73,32 +70,30 @@ try {
   assert.equal(record.trusted_unlock.sealed_key.length > 0, true);
 
   await restart();
-  await menu().waitFor();
+  await settings().waitFor();
   assert.equal((await account()).unlocked, true);
-  await menu().click();
-  await page.getByRole("menuitem", { name: /锁定 Cage/ }).click();
-  await page.getByRole("region", { name: "解锁 CCBox", exact: true }).waitFor();
-  await restart();
-  await remember().waitFor();
-  assert.equal((await account()).unlocked, false);
-  assert.equal((await account()).require_authentication, true);
-  await page.screenshot({ path: fileURLToPath(new URL(`live-${engine === webkit ? "webkit" : "chromium"}-locked.png`, output)) });
-  await unlock(false);
+  // Opt out through the desktop trust settings. The simple sidebar has no manual lock.
+  await settings().click();
+  const accountSection = () => page.getByRole("navigation", { name: "设置分组" }).getByRole("button", { name: "账户", exact: true });
+  await accountSection().click();
+  await page.getByRole("button", { name: "关闭记住我" }).click();
+  await page.getByLabel("验证账户密码", { exact: true }).waitFor();
   assert.equal(Boolean((await account()).trusted_login), false);
   await restart();
   await remember().waitFor();
   assert.equal(await remember().isChecked(), false);
   assert.equal((await account()).unlocked, false);
   await unlock(true);
-  await menu().click();
-  await page.getByRole("menuitem", { name: "退出账户", exact: true }).click();
+  await settings().click();
+  await accountSection().click();
+  await page.getByRole("button", { name: "退出账户", exact: true }).click();
   await page.getByRole("dialog").getByRole("button", { name: "停止环境并退出账户", exact: true }).click();
   await page.getByRole("region", { name: "解锁 CCBox", exact: true }).waitFor();
   assert.equal(Boolean((await account()).trusted_login), false);
   const final = JSON.parse(await fs.readFile(path.join(root, "profile", "account.json"), "utf8"));
   assert.equal(final.sealed_key, record.sealed_key, "workspace password-wrapped key changed");
   assert.deepEqual(errors, []);
-  console.log("PASS: real production UI/controller, isolated OS trust, create opt-out, password opt-in, controller restart, remembered login, persistent manual lock, opt-out restart, logout revocation and unchanged workspace key");
+  console.log("PASS: real production UI/controller, isolated OS trust, create opt-out, password opt-in, controller restart, remembered login, settings opt-out, restart, logout revocation and unchanged workspace key");
 } finally {
   await browser.close();
   await command("prepare-update", "--json");

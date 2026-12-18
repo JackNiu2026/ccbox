@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
-// The installer only runs as root inside a Cage macOS guest, so the tests
+// The installer only runs as root inside a CCBox macOS guest, so the tests
 // source its pure version/receipt decision helpers directly and assert the
 // consumer-visible decisions and failure messages.
 const installerPath = resolve('scripts/guest-os/install-macos-project-tools.sh');

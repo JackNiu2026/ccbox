@@ -99,7 +99,7 @@ CAGE_DIAGNOSTIC_JOURNAL`)
 		return
 	}
 	w.Header().Set("Content-Type", "application/zip")
-	w.Header().Set("Content-Disposition", `attachment; filename="cage-diagnostics.zip"`)
+	w.Header().Set("Content-Disposition", `attachment; filename="CCBox-diagnostics.zip"`)
 	_, _ = w.Write(bundle.Bytes())
 }
 

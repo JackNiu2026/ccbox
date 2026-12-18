@@ -13,10 +13,10 @@ Android 应用标识为 `org.ccbox.android`。iOS 标准版使用 `org.ccbox.ios
 ```sh
 npm ci --prefix ui
 bash mobile/build.sh ios
-open mobile/ios/CageMobile.xcodeproj
+open mobile/ios/CCBoxMobile.xcodeproj
 ```
 
-命令会生成 `mobile/.build/ios/Cagemobile.xcframework` 和未签名的设备构建。在 Xcode 选择 `CageMobile` scheme 和自己的开发团队，连接 iPhone，按系统提示启用开发者模式，再通过 Run 签名安装。需要导出开发 IPA 时运行以下命令，将 `TEAM_ID` 替换为自己的十位 Apple Team ID。
+命令会生成 `mobile/.build/ios/Cagemobile.xcframework` 和未签名的设备构建。在 Xcode 选择 `CCBoxMobile` scheme 和自己的开发团队，连接 iPhone，按系统提示启用开发者模式，再通过 Run 签名安装。需要导出开发 IPA 时运行以下命令，将 `TEAM_ID` 替换为自己的十位 Apple Team ID。
 
 ```sh
 bash mobile/build.sh ios-ipa TEAM_ID

@@ -1,5 +1,5 @@
 [Unit]
-Description=Cage cloud control service
+Description=CCBox cloud control service
 Requires=ccbox-container-engine.service
 After=ccbox-container-engine.service
 

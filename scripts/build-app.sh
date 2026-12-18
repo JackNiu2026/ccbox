@@ -71,7 +71,7 @@ install_stage=''
 trap 'rm -rf "$build_stage"; if [[ -n "$install_stage" ]]; then rm -rf "$install_stage"; fi' EXIT
 bundle="$build_stage/Cage.app"
 mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
-xcrun swiftc ${swift_flags[@]+"${swift_flags[@]}"} -O -target "$(uname -m)-apple-macosx14.0" -parse-as-library -framework Cocoa -framework WebKit -framework Security -framework LocalAuthentication -framework UserNotifications desktop/Cage.swift desktop/MacKeyboard.swift desktop/NativeInput.swift desktop/Updates.swift desktop/AccountDevice.swift desktop/MacGuestLogin.swift -o "$bundle/Contents/MacOS/Cage"
+xcrun swiftc ${swift_flags[@]+"${swift_flags[@]}"} -O -target "$(uname -m)-apple-macosx14.0" -parse-as-library -framework Cocoa -framework WebKit -framework Security -framework LocalAuthentication -framework UserNotifications desktop/CCBox.swift desktop/MacKeyboard.swift desktop/NativeInput.swift desktop/Updates.swift desktop/AccountDevice.swift desktop/MacGuestLogin.swift -o "$bundle/Contents/MacOS/Cage"
 xcrun swiftc ${swift_flags[@]+"${swift_flags[@]}"} -O -target "$(uname -m)-apple-macosx14.0" -parse-as-library -framework Cocoa -framework Security desktop/Updates.swift desktop/UpdateInstaller.swift -o "$bundle/Contents/Resources/CageUpdateInstaller"
 cp _output/bin/cage "$bundle/Contents/Resources/cage"
 "$bundle/Contents/Resources/cage" verify-macos-guest
@@ -101,8 +101,8 @@ mkdir -p "$bundle/Contents/Resources/licenses/mihomo"
 cp _output/proxy-core/LICENSE _output/proxy-core/NOTICE "$bundle/Contents/Resources/licenses/mihomo/"
 node scripts/collect-app-licenses.mjs "$bundle/Contents/Resources/licenses"
 xcrun swiftc ${swift_flags[@]+"${swift_flags[@]}"} -framework Cocoa desktop/Icon.swift -o "$build_stage/make-icon"
-"$build_stage/make-icon" assets/ccbox-logo.png "$build_stage/Cage.iconset"
-iconutil -c icns "$build_stage/Cage.iconset" -o "$bundle/Contents/Resources/Cage.icns"
+"$build_stage/make-icon" assets/ccbox-logo.png "$build_stage/CCBox.iconset"
+iconutil -c icns "$build_stage/CCBox.iconset" -o "$bundle/Contents/Resources/CCBox.icns"
 cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -114,7 +114,7 @@ cat > "$bundle/Contents/Info.plist" <<PLIST
 <key>CFBundleShortVersionString</key><string>$short_version</string>
 <key>CageVersion</key><string>$version</string>
 <key>CFBundleExecutable</key><string>Cage</string>
-<key>CFBundleIconFile</key><string>Cage</string>
+<key>CFBundleIconFile</key><string>CCBox</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSHighResolutionCapable</key><true/>

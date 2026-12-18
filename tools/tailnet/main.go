@@ -552,7 +552,7 @@ func main() {
 			os.Exit(2)
 		}
 		if err := dial(os.Args[2], os.Args[3]); err != nil {
-			fmt.Fprintln(os.Stderr, "Cage Tailscale 连接失败，请检查私网连接与目标 SSH 服务")
+			fmt.Fprintln(os.Stderr, "CCBox Tailscale 连接失败，请检查私网连接与目标 SSH 服务")
 			os.Exit(1)
 		}
 		return

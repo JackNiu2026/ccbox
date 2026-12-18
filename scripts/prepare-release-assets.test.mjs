@@ -43,8 +43,9 @@ test('includes Linux deb only with its verified corresponding source and merges 
   await platform(linux, { [deb]: 'Linux package fixture' });
   await assert.rejects(prepareReleaseAssets({ inputs: [linux], output: f.output }), /Missing Linux Mihomo source/);
   await platform(linux, { [deb]: 'Linux package fixture', [dependencies.mihomoSource.file]: 'Mihomo source fixture' });
+  await assert.rejects(prepareReleaseAssets({ inputs: [linux], output: f.output }), /Missing or malformed CCBox Linux signature/);
   await platform(f.mac, macAssets());
-  const prepared = await prepareReleaseAssets({ inputs: [f.mac, linux], output: f.output });
+  const prepared = await prepareReleaseAssets({ inputs: [f.mac, linux], output: f.output, requireLinuxSignature: false });
   assert.ok(prepared.assets.includes(deb));
   assert.equal(await readFile(join(f.output, deb), 'utf8'), 'Linux package fixture');
   assert.equal(prepared.assets.filter(name => name === dependencies.mihomoSource.file).length, 1);

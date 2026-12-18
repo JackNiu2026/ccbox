@@ -79,11 +79,11 @@ $arguments = @("${prefix}V3", "${prefix}INPUTCHARSET", 'UTF8', "${prefix}DAPP_DI
 if ($signed) {
     $arguments += @("${prefix}DSIGN_PWSH=$((Get-Process -Id $PID).Path)", "${prefix}DSIGN_SCRIPT=$(Join-Path $PSScriptRoot 'sign-windows-file.ps1')")
 }
-$arguments += (Join-Path $repository 'packaging/windows/Cage.nsi')
+$arguments += (Join-Path $repository 'packaging/windows/CCBox.nsi')
 Invoke-BuildTool $makeNSIS $arguments
 Invoke-BuildTool (Get-BuildCommand @('node.exe', 'node')) @(
     (Join-Path $PSScriptRoot 'verify-windows-installer-icon.mjs'),
-    $artifact, (Join-Path $repository 'packaging/windows/Cage.ico'), $sevenZip
+    $artifact, (Join-Path $repository 'packaging/windows/CCBox.ico'), $sevenZip
 )
 if ($signed) { Sign-CageFile $artifact $signTool }
 if ((Get-Item -LiteralPath $artifact).Length -gt 512MB) { throw 'Installer exceeds the application updater 512 MiB limit.' }

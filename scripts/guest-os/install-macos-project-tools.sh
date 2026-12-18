@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run as root inside a Cage macOS guest. The supplied directory contains the
+# Run as root inside a CCBox macOS guest. The supplied directory contains the
 # verified macFUSE 5.5.0 installer and the three project tools from this build.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
@@ -11,10 +11,10 @@ gui_authorize=no
 [[ ${2:-} == --gui-authorize ]] && gui_authorize=yes
 [[ $kit_arg == /* ]] || fail 'Usage: install-macos-project-tools.sh /path/to/root-owned-guest-project-kit'
 [[ $(uname -s) == Darwin && ( $(sysctl -n hw.model) =~ ^VirtualMac[0-9]+,[0-9]+$ || $(/usr/local/libexec/cage-guest-check --check >/dev/null 2>&1; echo $?) == 0 ) && $(id -u) == 0 ]] ||
-    fail 'Run this installer in the target Cage guest as administrator.'
+    fail 'Run this installer in the target CCBox guest as administrator.'
 marker=/var/db/cage-guest-os
 [[ -f $marker && ! -L $marker && $(stat -f %u "$marker") == 0 && $(cat "$marker") == macos ]] ||
-    fail 'Missing the root-owned Cage guest marker.'
+    fail 'Missing the root-owned CCBox guest marker.'
 mode=$(stat -f %OLp "$marker")
 (( (8#$mode & 022) == 0 )) || fail 'The guest marker is writable by another account.'
 
@@ -248,4 +248,4 @@ for file in cage-sshfs cage-macos-terminal; do
         fail "Could not install $file"
     fi
 done
-printf '%s\n' 'Project tools are staged. Complete macFUSE installation and enable macFUSE and macFUSE (local) through Cage first setup.'
+printf '%s\n' 'Project tools are staged. Complete macFUSE installation and enable macFUSE and macFUSE (local) through CCBox first setup.'

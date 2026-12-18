@@ -18,7 +18,7 @@ keywords: Agent CLI JSON 自动化 配置 接口 安装 诊断 修复 capabiliti
 
 | 平台 | 默认 CLI 位置 | 调用示例 |
 | --- | --- | --- |
-| macOS | `/Applications/ccBox.app/Contents/Resources/cage` | `"/Applications/ccBox.app/Contents/Resources/cage" agent capabilities` |
+| macOS | `/Applications/CCBox.app/Contents/Resources/cage` | `"/Applications/CCBox.app/Contents/Resources/cage" agent capabilities` |
 | Windows | `%LOCALAPPDATA%\Programs\CCBox\resources\cage.exe`，自定义安装目录以实际位置为准 | `& "$env:LOCALAPPDATA\Programs\CCBox\resources\cage.exe" agent capabilities` |
 | Linux | `/usr/bin/ccbox` | `ccbox agent capabilities` |
 
@@ -206,7 +206,7 @@ cage agent job 012345abcdef --wait 30m
 | `user_action_required`、项目 `approval`、首次系统设置未完成 | 使用同一原生桥或客机授权窗口接口继续；系统要求生物认证、管理员确认时，完成验证后查询原状态。 |
 
 ```sh
-cage agent diagnostics --output /absolute/path/new-cage-diagnostics.zip
+cage agent diagnostics --output /absolute/path/new-CCBox-diagnostics.zip
 ```
 
 诊断导出在后台不可用时也能收集主机日志；可连接时尝试补充客机信息。使用新的输出文件名，已有文件会保留。诊断包经过现有脱敏流程，分享前仍由用户决定。不要把原始配置、订阅地址、密钥、账户文件或虚拟机磁盘作为诊断附件自动上传。

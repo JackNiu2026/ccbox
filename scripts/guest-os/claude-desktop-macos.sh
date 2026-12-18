@@ -1,5 +1,5 @@
 #!/bin/bash
-# Run inside a Cage macOS guest. Install accepts a local official DMG.
+# Run inside a CCBox macOS guest. Install accepts a local official DMG.
 set -euo pipefail
 export PATH=/usr/bin:/bin:/usr/sbin:/sbin
 
@@ -14,15 +14,15 @@ case "${1:-}" in
 esac
 
 if [[ $1 != verify-media ]]; then
-  [[ $(uname -s) == Darwin ]] || fail "This helper requires a Cage macOS guest."
+  [[ $(uname -s) == Darwin ]] || fail "This helper requires a CCBox macOS guest."
   model=$(sysctl -n hw.model)
   { [[ $model =~ ^VirtualMac[0-9]+,[0-9]+$ ]] || /usr/local/libexec/cage-guest-check --check; } || fail "This Mac is not a virtual Mac. Run this helper inside the Cage guest."
   marker=/var/db/cage-guest-os
   [[ -f $marker && ! -L $marker && $(stat -f '%u' "$marker") == 0 ]] ||
-    fail "Missing root-owned Cage guest marker."
+    fail "Missing root-owned CCBox guest marker."
   mode=$(stat -f '%OLp' "$marker")
   (( (8#$mode & 022) == 0 )) && [[ $(cat "$marker") == macos ]] ||
-    fail "Invalid Cage guest marker."
+    fail "Invalid CCBox guest marker."
 fi
 
 app=/Applications/Claude.app

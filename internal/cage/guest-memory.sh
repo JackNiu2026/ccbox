@@ -25,7 +25,7 @@ SCRIPT
 sudo chmod 0755 /usr/local/bin/cage-memory-start
 sudo tee /etc/systemd/system/cage-memory.service >/dev/null <<'UNIT'
 [Unit]
-Description=Cage compressed memory reserve
+Description=CCBox compressed memory reserve
 After=systemd-modules-load.service
 Before=cage-browser.service cage-editor.service
 [Service]

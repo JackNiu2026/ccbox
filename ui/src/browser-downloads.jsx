@@ -75,7 +75,7 @@ export function useDownloadNotifications(
   }, [downloads, uploading]);
 }
 
-// With the Cage window hidden nobody can answer a file request, and every poll
+// With the CCBox window hidden nobody can answer a file request, and every poll
 // makes the guest inspect its application windows. Downloads still arrive.
 function desktopFilesPollDelay(failures, windowVisible) {
   return Math.min((windowVisible ? 1500 : 4500) * 2 ** Math.min(failures, 4), 15000);

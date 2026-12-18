@@ -6,9 +6,9 @@ import { join, dirname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-const script = fileURLToPath(new URL('./cage-sync.mjs', import.meta.url));
+const script = fileURLToPath(new URL('./ccbox-sync.mjs', import.meta.url));
 function fixture(t) {
-  const cwd = mkdtempSync(join(tmpdir(), 'ccbox-cage-sync-'));
+  const cwd = mkdtempSync(join(tmpdir(), 'ccbox-sync-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' }).trim();
   const write = (name, data = 'package vm\n') => {

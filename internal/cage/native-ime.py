@@ -187,10 +187,10 @@ class Factory(IBus.Factory):
 
 
 factory = Factory(connection=bus.get_connection(), object_path=IBus.PATH_FACTORY)
-component = IBus.Component(name='org.freedesktop.IBus.Cage', description='Cage host input',
+component = IBus.Component(name='org.freedesktop.IBus.Cage', description='CCBox host input',
                            version='1', license='MIT', author='Cage', homepage='',
                            command_line='', textdomain='')
-component.add_engine(IBus.EngineDesc(name='cage-host', longname='Cage Host Input',
+component.add_engine(IBus.EngineDesc(name='cage-host', longname='CCBox Host Input',
                                    description='Host input transport', language='en',
                                    license='MIT', author='Cage', icon='', layout='us'))
 if not bus.register_component(component):

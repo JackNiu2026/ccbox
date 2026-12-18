@@ -1,5 +1,5 @@
-import { languages, type CageLocale } from './languages';
-export { languages, type CageLocale } from './languages';
+import { languages, type CCBoxLocale } from './languages';
+export { languages, type CCBoxLocale } from './languages';
 export const locales = languages.map(language => language.code);
 const readmes = import.meta.glob<string>('../../../README*.md', { query: '?raw', import: 'default', eager: true });
 
@@ -74,4 +74,4 @@ function readCopy(language: typeof languages[number]) {
     independent: paragraphs(license.body).at(-1) || '',
   };
 }
-export const cageCopy = Object.fromEntries(languages.map(language => [language.code, readCopy(language)])) as Record<CageLocale, ReturnType<typeof readCopy>>;
+export const ccboxCopy = Object.fromEntries(languages.map(language => [language.code, readCopy(language)])) as Record<CCBoxLocale, ReturnType<typeof readCopy>>;

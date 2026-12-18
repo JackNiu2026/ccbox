@@ -317,7 +317,7 @@ static char *choose_file(GtkFileChooserAction kind, const char *title, const cha
         "取消", GTK_RESPONSE_CANCEL, kind == GTK_FILE_CHOOSER_ACTION_SAVE ? "保存" : "选择", GTK_RESPONSE_ACCEPT, NULL);
     gtk_file_chooser_set_local_only(GTK_FILE_CHOOSER(dialog), TRUE);
     if (kind == GTK_FILE_CHOOSER_ACTION_SAVE) {
-        char *base = g_path_get_basename(filename && *filename ? filename : "CCBox.cage-theme.json");
+        char *base = g_path_get_basename(filename && *filename ? filename : "CCBox.ccbox-theme.json");
         gtk_file_chooser_set_current_name(GTK_FILE_CHOOSER(dialog), base);
         gtk_file_chooser_set_do_overwrite_confirmation(GTK_FILE_CHOOSER(dialog), TRUE);
         g_free(base);
@@ -959,7 +959,7 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
     } else if (!strcmp(name, "exportDiagnostics")) {
         if (app.picker_open) reply_error(reply, "请先完成当前文件窗口。");
         else {
-            char *path = choose_file(GTK_FILE_CHOOSER_ACTION_SAVE, "导出诊断包", "cage-diagnostics.zip");
+            char *path = choose_file(GTK_FILE_CHOOSER_ACTION_SAVE, "导出诊断包", "CCBox-diagnostics.zip");
             if (!path) reply_json(reply, context, "{\"canceled\":true}");
             else {
                 const char *connection = text_member(request, "connection_id");

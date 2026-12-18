@@ -861,7 +861,7 @@ func (s *Server) runSafetyCheck() (returned error) {
 		shares, networkLayout := s.inspectVMLayout()
 		private, err := os.CreateTemp(s.profile, ".cage-private-probe-*")
 		if err != nil {
-			return usererror.Wrap("创建私有目录检查文件", err, "请检查 Cage 配置目录的写入权限和磁盘剩余空间，然后重新检测。外网保持关闭。")
+			return usererror.Wrap("创建私有目录检查文件", err, "请检查 CCBox 配置目录的写入权限和磁盘剩余空间，然后重新检测。外网保持关闭。")
 		}
 		defer os.Remove(private.Name())
 		defer private.Close()
@@ -970,7 +970,7 @@ func (s *Server) runSafetyCheck() (returned error) {
 			} else if !noHostProjects && filesystemBoundaryVerified(shares, boundary, string(sharedData), challenge, false) {
 				set("filesystem_boundary", cage.CheckPassed, "共享读写探针往返成功；宿主私有目录探针不可读；环境基础共享目录与明确打开的项目使用受目录约束的传输，项目内允许 Git 读写", "")
 			} else {
-				set("filesystem_boundary", cage.CheckFailed, "共享读写、私有目录探针或挂载范围未符合预期", "检查共享目录；不要共享主目录或 Cage 配置目录")
+				set("filesystem_boundary", cage.CheckFailed, "共享读写、私有目录探针或挂载范围未符合预期", "检查共享目录；不要共享主目录或 CCBox 配置目录")
 			}
 			if after.PolicyVerified && networkLayout && after.Configuration == cfg.Fingerprint() && !boundary.PublicConnected && after.Counters.TCPDenied > state.Counters.TCPDenied {
 				set("egress_policy", cage.CheckPassed, "运行中策略检查符合预期；未配置额外网卡；检查期间的公网 TCP 请求被 环境外网络层拒绝", "")

@@ -178,9 +178,9 @@ Windows 客机的官方 Desktop 在 Code 模式选择共享项目后提示“Cla
 在“设置 → 环境与恢复”的日志诊断中导出 ZIP。云端导出需保持连接；界面打不开时可用安装包内的 CCBox 命令：
 
 ```sh
-cage diagnostics --json /absolute/path/cage-diagnostics.zip
+cage diagnostics --json /absolute/path/CCBox-diagnostics.zip
 ```
 
-macOS 命令在 `ccBox.app/Contents/Resources/cage`，Windows 在安装目录 `resources\cage.exe`，Linux 位于应用目录。使用本机绝对输出路径；控制服务不可用时仍可导出本机日志。
+macOS 命令在 `CCBox.app/Contents/Resources/cage`，Windows 在安装目录 `resources\cage.exe`，Linux 位于应用目录。使用本机绝对输出路径；控制服务不可用时仍可导出本机日志。
 
 向 安装包提供方提供应用版本、操作系统、处理器架构、当前模式、复现步骤、期望结果与错误原文。分享前检查诊断和截图，遮盖账号、IP、路径、代理凭据和授权链接。不要上传整个配置目录、完整订阅或项目内容。

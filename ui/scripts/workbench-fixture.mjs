@@ -104,7 +104,7 @@ export async function createWorkbench({
       state.terminalConnections++;
       socket.send(
         Buffer.from(
-          "\r\n\u001b[1mCage\u001b[0m  ·  Linux terminal\r\n\r\n~/Projects/design-lab  $ ",
+          "\r\n\u001b[1mCCBox\u001b[0m  ·  Linux terminal\r\n\r\n~/Projects/design-lab  $ ",
         ),
       );
     } else socket.close();
@@ -135,7 +135,7 @@ export async function createWorkbench({
         state.account.unlocked = true;
         state.account.require_authentication = false;
       } else if (action === "profile") {
-        if (state.failAccountSave) return route.fulfill({ status: 400, body: "资料未能保存，请重试" });
+        if (state.failAccountSave) return route.fulfill({ status: 400, contentType: "text/plain; charset=utf-8", body: "资料未能保存，请重试" });
         Object.assign(state.account, { username: body.username.trim(), avatar: body.avatar });
       } else if (action === "password") {
         if (body.old_password !== state.accountPassword) return route.fulfill({ status: 400, body: "密码不正确" });
@@ -401,4 +401,18 @@ export async function createWorkbench({
 export async function chooseInline(picker, value) {
   await picker.click();
   await picker.page().getByRole("option").and(picker.page().locator(`[data-value=${JSON.stringify(String(value))}]`)).click();
+}
+
+export async function openAccountSettings(page) {
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  await page.getByRole("navigation", { name: "设置分组" })
+    .getByRole("button", { name: "账户", exact: true }).click();
+  await page.getByRole("heading", { name: "账户", exact: true }).waitFor();
+}
+
+// Simulate a controller lock without inventing a manual lock action in the UI.
+export async function lockFixtureAccount(page, state) {
+  Object.assign(state.account, { unlocked: false, require_authentication: true });
+  await page.evaluate(() => window.dispatchEvent(new Event("cage-account-locked")));
+  await page.getByRole("region", { name: "解锁 CCBox", exact: true }).waitFor();
 }

@@ -54,7 +54,7 @@ function Remove-CageISOAnswer($VM, $Session, [string]$InstanceDirectory) {
         if ([guid](Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Virtual Machine\Guest\Parameters').VirtualMachineId -ne $expected) { throw 'wrong guest' }
         $setup = Get-ItemProperty 'HKLM:\SYSTEM\Setup'
         if ($setup.SystemSetupInProgress -ne 0 -or $setup.OOBEInProgress -ne 0 -or !(Test-Path 'C:\Program Files\PowerShell\7\pwsh.exe')) {
-            throw '请在虚拟机连接窗口完成 Windows 首次设置并登录桌面，然后回 Cage 继续安装。'
+            throw '请在虚拟机连接窗口完成 Windows 首次设置并登录桌面，然后回 CCBox 继续安装。'
         }
         foreach ($path in @('C:\Windows\Panther\Unattend.xml', 'C:\Windows\Panther\Unattend\Unattend.xml')) {
             if (!(Test-Path -LiteralPath $path -PathType Leaf)) { continue }

@@ -163,4 +163,4 @@ if ! systemctl is-active --quiet cage-editor.service; then
   sudo systemctl start cage-editor.service
 fi
 sudo python3 /usr/local/lib/cage-wait-services.py
-printf 'Cage services ready. Timezone=%s Locale=%s Browser=%s\n' "$CAGE_TZ" "$CAGE_LOCALE" "$CAGE_LANGUAGE"
+printf 'CCBox services ready. Timezone=%s Locale=%s Browser=%s\n' "$CAGE_TZ" "$CAGE_LOCALE" "$CAGE_LANGUAGE"

@@ -22,4 +22,4 @@ export const languages = [
   },
 ] as const;
 
-export type CageLocale = typeof languages[number]['code'];
+export type CCBoxLocale = typeof languages[number]['code'];

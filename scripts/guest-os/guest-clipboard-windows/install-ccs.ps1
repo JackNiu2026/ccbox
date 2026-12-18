@@ -29,7 +29,7 @@ function Protect-Path([string]$Path,[bool]$Directory) {
         $existing = [Security.AccessControl.FileSecurity]::new($Path, $ownerSection)
         $acl = New-Object Security.AccessControl.FileSecurity
     }
-    if ($existing.GetOwner([Security.Principal.SecurityIdentifier]) -ne $user.User) { throw 'The Cage tool path must already belong to the current GUI user.' }
+    if ($existing.GetOwner([Security.Principal.SecurityIdentifier]) -ne $user.User) { throw 'The CCBox tool path must already belong to the current GUI user.' }
     $acl.SetAccessRuleProtection($true,$false)
     foreach ($sid in @($user.User,[Security.Principal.SecurityIdentifier]'S-1-5-18',[Security.Principal.SecurityIdentifier]'S-1-5-32-544')) {
         if ($Directory) { $rule=New-Object Security.AccessControl.FileSystemAccessRule($sid,'FullControl','ContainerInherit,ObjectInherit','None','Allow') }
@@ -88,7 +88,7 @@ if($signature.Status -ne 'Valid'){throw 'Native Node signature is invalid.'}
 $main=Join-Path $runtime 'node_modules\@kaitranntt\ccs\dist\ccs.js'
 $receiptDir=[IO.Path]::GetFullPath($ReceiptDirectory)
 $allowed=[IO.Path]::GetFullPath((Join-Path $env:USERPROFILE 'Cage\CLI'))
-if(-not $receiptDir.StartsWith($allowed+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Receipt staging must stay in the current user Cage CLI directory.'}
+if(-not $receiptDir.StartsWith($allowed+'\',[StringComparison]::OrdinalIgnoreCase)){throw 'Receipt staging must stay in the current user CCBox CLI directory.'}
 PrivateDirectory $receiptDir
 $receipt=[ordered]@{version=1;node=$node;node_version='24.22.2';node_sha256=$nodeSha;main=$main;main_sha256=(Get-FileHash $main -Algorithm SHA256).Hash.ToLowerInvariant();manifest=$manifest;manifest_sha256=(Get-FileHash $manifest -Algorithm SHA256).Hash.ToLowerInvariant();ccs_version='8.11.0'}
 $temporary=Join-Path $receiptDir ('ccs-tools.'+[Guid]::NewGuid().ToString('N')+'.json')

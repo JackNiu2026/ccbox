@@ -1,7 +1,8 @@
 // Assemble local assets produced by the platform release packagers. Those
 // packagers and the native updater own signature verification; this script
 // checks the release names, complete source materials and exact file digests.
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey } from 'node:crypto';
+import { verifySignature } from './linux-signature.mjs';
 import { constants, createWriteStream } from 'node:fs';
 import { copyFile, lstat, mkdir, mkdtemp, open, readFile, readdir, rm, rmdir, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -99,7 +100,7 @@ async function verifyAndStage(source, digest, destination, installer) {
   }
 }
 
-export async function prepareReleaseAssets({ inputs, output }) {
+export async function prepareReleaseAssets({ inputs, output, requireLinuxSignature = true }) {
   if (!Array.isArray(inputs) || !inputs.length || !output) throw new Error('Provide --output and at least one platform release directory');
   const target = resolve(output);
   try {
@@ -135,6 +136,19 @@ export async function prepareReleaseAssets({ inputs, output }) {
     if (macIntel && !entries.has(names.macIntelGuestSource)) throw new Error(`Missing Intel macOS guest corresponding source in SHA256SUMS: ${directory}`);
     if (windows && (!entries.has(names.windowsSource) || ![...entries.keys()].some(name => isQemuArchive(name, names)))) {
       throw new Error(`Windows release requires its Mihomo and complete QEMU source archives in the same SHA256SUMS: ${directory}`);
+    }
+    const sidecar = names.linux + '.sig';
+    if (linux && (requireLinuxSignature || files.includes(sidecar))) {
+      const source = join(directory, sidecar);
+      if (!files.includes(sidecar) || (await regularFile(source)).size !== 64) throw new Error('Missing or malformed CCBox Linux signature');
+      const signature = await readFile(source);
+      const key = createPublicKey(await readFile(new URL('../internal/linuxsignature/ccbox-linux.pem', import.meta.url)));
+      verifySignature(key, names.linux, entries.get(names.linux), signature);
+      const digest = createHash('sha256').update(signature).digest('hex');
+      const existing = all.get(sidecar);
+      if (existing && existing !== digest) throw new Error('Conflicting CCBox Linux signatures');
+      inputsToVerify.push({ source, digest, name: sidecar, installer: false, first: !existing });
+      all.set(sidecar, digest);
     }
     for (const [name, digest] of entries) {
       const installer = [names.mac, names.macIntel, names.windows, names.linux, names.android].includes(name);

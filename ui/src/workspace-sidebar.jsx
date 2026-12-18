@@ -59,6 +59,7 @@ export function WorkspaceSidebar({
   browserAvailable = true,
   editorAvailable = true,
   projectsAvailable = true,
+  canManageProjects,
   onOpenProject,
   onEditProject,
   onProjectRename,
@@ -171,9 +172,9 @@ export function WorkspaceSidebar({
             <button
               className="icon-button"
               onClick={() => onOpenProject()}
-              aria-label={tr("添加项目")}
-              title={projectsAvailable ? "添加项目" : "当前环境尚未支持外部项目，文件保存在隔离工作目录中"}
-              disabled={busy || !running || !projectsAvailable}
+              aria-label={tr(running ? "添加项目" : "管理项目")}
+              title={projectsAvailable ? tr(running ? "添加项目" : "管理项目") : "当前环境尚未支持外部项目，文件保存在隔离工作目录中"}
+              disabled={!canManageProjects}
             >
               <Plus size={15} />
             </button>

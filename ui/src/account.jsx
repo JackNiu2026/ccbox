@@ -110,10 +110,10 @@ export function AccountProvider({ children }) {
     };
     const locked = () => {
       // A 423 can follow a controller restart or directory change. Do not
-      // auto-unlock using the previous account's cached Keychain status.
+      // use a stale device or trusted-login grant while refreshing the lock state.
       setDeviceCheck(null);
       setAccount((previous) =>
-        previous ? { ...previous, unlocked: false } : previous,
+        previous ? { ...previous, unlocked: false, require_authentication: true } : previous,
       );
       refresh().catch(() => {});
     };

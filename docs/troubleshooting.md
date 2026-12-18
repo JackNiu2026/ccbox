@@ -20,9 +20,9 @@
 
 **提示缺少代理核心。** 完整应用随附 Mihomo。重新安装对应平台的完整安装包，不要只拷贝其中的命令行文件。请使用对应平台的完整安装包。
 
-## 忘记 Cage 账户密码
+## 忘记 CCBox 账户密码
 
-在登录页点击“忘记密码？”，使用此前保存的恢复密钥设置新密码，再保存新密钥并返回登录。原来的个人数据和 Claude 登录状态会保留，Cage 的记住我和快捷解锁需要重新开启。已有账户可在仍能登录且知道密码时补设密钥，详见[账户恢复](guide/settings.md#保存恢复密钥)。
+在登录页点击“忘记密码？”，使用此前保存的恢复密钥设置新密码，再保存新密钥并返回登录。原来的个人数据和 Claude 登录状态会保留，CCBox 的记住我和快捷解锁需要重新开启。已有账户可在仍能登录且知道密码时补设密钥，详见[账户恢复](guide/settings.md#保存恢复密钥)。
 
 此前没有设置恢复密钥且所有解锁方式均不可用时，当前无法恢复加密资料。保留配置目录和持久磁盘，不要通过删除账户文件或重建环境处理忘记密码。
 
@@ -40,9 +40,9 @@
 
 ## 主机 Git 设置与裸仓库
 
-安装、启动与项目共享不要求启用主机 Git 裸仓库保护，Cage 也不提供修改这项全局配置的开关。共享目录中的改动会同步到主机；在主机运行项目脚本或 Git 操作时，仍需按项目来源判断是否可信。
+安装、启动与项目共享不要求启用主机 Git 裸仓库保护，CCBox 也不提供修改这项全局配置的开关。共享目录中的改动会同步到主机；在主机运行项目脚本或 Git 操作时，仍需按项目来源判断是否可信。
 
-如果曾经启用 `safe.bareRepository=explicit`，该设置会继续生效，更新 Cage 不会自动撤销。可以通过以下命令查看设置及其来源：
+如果曾经启用 `safe.bareRepository=explicit`，该设置会继续生效，更新 CCBox 不会自动撤销。可以通过以下命令查看设置及其来源：
 
 ```sh
 git config --show-origin --get-all safe.bareRepository
@@ -173,7 +173,7 @@ CCBox 不自动读取主机上的 Claude 登录。请在 CCBox 终端运行 `cla
 
 日志写入前自动遮盖常见密码、令牌、认证头、网址、邮箱、IP 和本机路径；主机日志最多 40 MiB，客机 CCBox 服务日志预算 10 MiB，最多保留 14 天。诊断包包含脱敏日志、版本和收集状态，不收集终端内容、项目文件或完整配置。已有环境的客机日志配置随环境组件更新生效。
 
-若应用界面无法打开，可运行 `cage diagnostics --json /absolute/path/cage-diagnostics.zip`。macOS 应用内的命令位于 `ccBox.app/Contents/Resources/cage`，Windows 位于安装目录的 `resources\cage.exe`，Linux 位于应用目录的 `cage`。控制服务无法连接时仍可导出本机日志；文件必须保存到本机的绝对路径。技术细节见[故障排查与诊断](guide/troubleshooting.md)。
+若应用界面无法打开，可运行 `cage diagnostics --json /absolute/path/CCBox-diagnostics.zip`。macOS 应用内的命令位于 `CCBox.app/Contents/Resources/cage`，Windows 位于安装目录的 `resources\cage.exe`，Linux 位于应用目录的 `cage`。控制服务无法连接时仍可导出本机日志；文件必须保存到本机的绝对路径。技术细节见[故障排查与诊断](guide/troubleshooting.md)。
 
 ## 提交问题时提供什么
 

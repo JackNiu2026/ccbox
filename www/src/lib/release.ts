@@ -1,5 +1,5 @@
 import releaseData from '../data/release.json';
-import type { CageLocale } from '../i18n/languages';
+import type { CCBoxLocale } from '../i18n/languages';
 
 type PlatformRelease = { version: string; releaseURL?: string; downloadURL?: string };
 type UpdateAsset = {
@@ -25,7 +25,7 @@ for (const url of [published.releaseURL, published.downloadURL, published.macosI
   }
 }
 
-function previewLabels(locale: CageLocale) {
+function previewLabels(locale: CCBoxLocale) {
   if (locale === 'zh') return ['预览版 · 未经 Apple 公证', '预览版', '预览版 · 调试签名'];
   if (locale === 'zh-TW') return ['預覽版 · 未經 Apple 公證', '預覽版', '預覽版 · 偵錯簽章'];
   return ['Preview · not Apple-notarized', 'Preview', 'Preview · debug-signed'];
@@ -36,7 +36,7 @@ function platformRelease(download: string | undefined, preview: PlatformRelease 
   return { url: preview?.downloadURL, version: preview?.version, notes: preview?.releaseURL, preview: preview?.downloadURL ? label : undefined };
 }
 
-export function platformsFor(locale: CageLocale, unsignedLabel: string, base: string): Platform[] {
+export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: string): Platform[] {
   const [notarized, preview, debug] = previewLabels(locale);
   const install = `${base}docs/installation/`;
   const mobile = `${base}docs/mobile/`;

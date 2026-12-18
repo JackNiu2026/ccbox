@@ -226,7 +226,7 @@ public final class MainActivity extends Activity {
     }
     private ImageButton icon(String resource, String name, View.OnClickListener action) {
         ImageButton view = new ImageButton(this);
-        view.setImageResource(getResources().getIdentifier("cage_" + resource, "drawable", getPackageName()));
+        view.setImageResource(getResources().getIdentifier("ccbox_" + resource, "drawable", getPackageName()));
         view.setContentDescription(name);
         view.setColorFilter(palette.ink);
         view.setScaleType(ImageView.ScaleType.CENTER);
@@ -249,7 +249,7 @@ public final class MainActivity extends Activity {
                 info.setClassName(Button.class.getName());
             }
         });
-        ImageView computer = image("cage_computer");
+        ImageView computer = image("ccbox_computer");
         computer.setColorFilter(palette.onAction);
         view.addView(computer, dp(22), dp(22));
         TextView title = text("连接电脑", 16, palette.onAction);
@@ -315,7 +315,7 @@ public final class MainActivity extends Activity {
         hero.leftMargin = dp(24);
         hero.rightMargin = dp(24);
         body.addView(form, hero);
-        ImageView mark = image("cage_icon");
+        ImageView mark = image("ccbox_icon");
         mark.setBackground(surface(palette.panel, 18, false));
         mark.setClipToOutline(true);
         form.addView(mark, dp(120), dp(120));

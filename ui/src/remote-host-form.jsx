@@ -3,6 +3,8 @@ import { api } from "./api";
 import { InlineSelect } from "./inline-select";
 import { Modal } from "./modal";
 
+// Keep the server's default command on the wire and show only custom paths.
+const defaultExecutable = "cage";
 const emptyHost = () => ({
   name: "",
   host: "",
@@ -10,13 +12,13 @@ const emptyHost = () => ({
   user: "",
   platform: "linux",
   auth: { kind: "key_file", identity_file: "" },
-  executable: "cage",
+  executable: "",
   config_path: "",
 });
 
 export function HostForm({ initial, platform, onSaved, onClose }) {
   const [form, setForm] = useState(() =>
-    initial ? structuredClone(initial) : emptyHost(),
+    initial ? { ...structuredClone(initial), executable: initial.executable === defaultExecutable ? "" : initial.executable } : emptyHost(),
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -34,7 +36,7 @@ export function HostForm({ initial, platform, onSaved, onClose }) {
     try {
       const saved = await api(
         form.id ? `/client/hosts/${form.id}` : "/client/hosts",
-        { ...form, port: Number(form.port) },
+        { ...form, port: Number(form.port), executable: form.executable || defaultExecutable },
         form.id ? "PUT" : "POST",
       );
       await onSaved(saved);
@@ -108,7 +110,7 @@ export function HostForm({ initial, platform, onSaved, onClose }) {
               required
               value={form.user}
               onChange={(event) => update("user", event.target.value)}
-              placeholder="cage"
+              placeholder="远程主机用户名"
               autoComplete="off"
               spellCheck="false"
             />
@@ -174,10 +176,10 @@ export function HostForm({ initial, platform, onSaved, onClose }) {
                 <input
                   value={form.executable || ""}
                   onChange={(event) => update("executable", event.target.value)}
-                  placeholder="cage"
+                  placeholder="使用 CCBox 默认程序"
                   spellCheck="false"
                 />
-                <small>默认使用 cage，也可填写云端程序的绝对路径。</small>
+                <small>留空使用默认程序，或填写云端 CCBox 程序的绝对路径。</small>
               </label>
               <label>
                 CCBox 配置文件
@@ -186,7 +188,7 @@ export function HostForm({ initial, platform, onSaved, onClose }) {
                   onChange={(event) =>
                     update("config_path", event.target.value)
                   }
-                  placeholder={form.platform === "windows" ? "例如 C:\\ProgramData\\Cage Remote\\config.json" : "默认使用云端账户的 ~/.ccbox/config.json"}
+                  placeholder={form.platform === "windows" ? "填写远程 Windows 主机上配置文件的完整路径" : "默认使用云端账户的 ~/.ccbox/config.json"}
                   spellCheck="false"
                 />
                 <small>自定义时填写云端绝对路径。</small>

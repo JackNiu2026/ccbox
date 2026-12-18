@@ -20,7 +20,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <Version>0.1.0-alpha.1</Version>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <ApplicationIcon>../../packaging/windows/Cage.ico</ApplicationIcon>
+    <ApplicationIcon>../../packaging/windows/CCBox.ico</ApplicationIcon>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>

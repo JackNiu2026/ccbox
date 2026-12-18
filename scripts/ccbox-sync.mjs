@@ -3,7 +3,7 @@ import { existsSync, lstatSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-const policy = JSON.parse(readFileSync(new URL('./cage-sync.json', import.meta.url), 'utf8'));
+const policy = JSON.parse(readFileSync(new URL('./ccbox-sync.json', import.meta.url), 'utf8'));
 const files = new Set(policy.files);
 const eligible = /^internal\/(?:vm|host|managedproxy|diagnostics|cage|workbench)\/[a-z0-9_]+\.go$/;
 const manual = /^internal\/(?:vm|host|managedproxy|diagnostics|cage|containerenv|guestos|guestprofile|hostimage|hostproxy|mounts|netguard|proxyimport|durable|workbench)\//;

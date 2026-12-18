@@ -24,7 +24,7 @@ trap 'rm -rf "$stage"' EXIT
 app="$stage/app"
 mkdir -p "$app/licenses/mihomo"
 cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations \
-  "-DCAGE_VERSION=\"$version\"" desktop/linux/cage-desktop.c \
+  "-DCAGE_VERSION=\"$version\"" desktop/linux/ccbox-desktop.c \
   $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 json-glib-1.0) \
   -o "$app/cage-desktop"
 install -m 755 _output/bin/cage "$app/cage"

@@ -4,7 +4,8 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { readSiteRelease, stageDownloads } from './stage-downloads.mjs';
+import { readSiteRelease, stageDownloads as stage } from './stage-downloads.mjs';
+const stageDownloads = options => stage({ ...options, requireLinuxSignature: false });
 
 const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
 const dependencies = JSON.parse(await readFile(new URL('../../packaging/linux/dependencies.json', import.meta.url), 'utf8'));
@@ -32,6 +33,14 @@ async function fixture(t) {
   await writeFile(join(input, 'SHA256SUMS'), Object.entries(assets).map(([name, data]) => `${digest(data)}  ${name}\n`).join(''));
   return { input, site, notes, assets };
 }
+
+test('production staging rejects missing and forged Linux signatures', async t => {
+  const f = await fixture(t);
+  const run = () => stage({ inputs: [f.input], siteDirectory: f.site, notes: f.notes });
+  await assert.rejects(run, /Missing or malformed CCBox Linux signature/);
+  await writeFile(join(f.input, installer + '.sig'), Buffer.alloc(64));
+  await assert.rejects(run, /Invalid CCBox Linux signature/);
+});
 
 test('stages one platform with same-origin links, notes and verified source materials', async t => {
   const f = await fixture(t);

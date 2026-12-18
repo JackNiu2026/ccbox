@@ -140,7 +140,7 @@ function New-WindowsGuestAnswerISO([string]$Output, [xml]$Answer, [string]$Power
                     Start-Sleep -Milliseconds 250
                 } while ($timer.Elapsed.TotalSeconds -lt 15)
                 if ($volumes.Count -ne 1 -or !$volumes[0].DriveLetter -or $volumes[0].FileSystemLabel -ne 'CAGE_ANSWER') {
-                    throw 'Cannot read the original Cage guest tools DVD.'
+                    throw 'Cannot read the original CCBox guest tools DVD.'
                 }
                 $PowerShellZip = '{0}:\PowerShell.zip' -f $volumes[0].DriveLetter
             }

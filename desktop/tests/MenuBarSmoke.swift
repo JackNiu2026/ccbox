@@ -1,5 +1,5 @@
 
-// Appended to a test build of Cage.swift so the production handlers remain private.
+// Appended to a test build of CCBox.swift so the production handlers remain private.
 extension CageApp {
     @MainActor func checkTray() {
         let main = CCBoxWindow(contentRect: NSRect(x: 150, y: 150, width: 640, height: 480),

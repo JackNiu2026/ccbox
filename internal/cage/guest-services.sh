@@ -43,7 +43,7 @@ SCRIPT
 sudo chmod 0755 /usr/local/bin/cage-editor-start
 sudo tee /etc/systemd/system/cage-editor.service >/dev/null <<'UNIT'
 [Unit]
-Description=Cage file editor
+Description=CCBox file editor
 [Service]
 User=cage
 WorkingDirectory=/home/cage
@@ -105,7 +105,7 @@ sudo tee /etc/claude-cage/openbox.xml >/dev/null <<'WINDOW_CONFIG'
 WINDOW_CONFIG
 sudo tee /etc/systemd/system/cage-window-manager.service >/dev/null <<'UNIT'
 [Unit]
-Description=Cage window geometry and focus (no desktop shell)
+Description=CCBox window geometry and focus (no desktop shell)
 Requires=cage-display.service
 After=cage-display.service
 [Service]

@@ -21,7 +21,7 @@ if ($ManifestPath) {
     $manifestFile=Get-Item -LiteralPath $ManifestPath -Force
     if ($ManifestSHA256 -notmatch '^[a-fA-F0-9]{64}$' -or $manifestFile -isnot [IO.FileInfo] -or $manifestFile.Length -gt 4MB -or
         $manifestFile.Attributes -band [IO.FileAttributes]::ReparsePoint -or (Get-FileHash -LiteralPath $ManifestPath).Hash -ne $ManifestSHA256) {
-        throw '组件清单无法核验，请从 Cage 重新继续安装。'
+        throw '组件清单无法核验，请从 CCBox 重新继续安装。'
     }
     $componentManifest=Get-Content -LiteralPath $ManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($componentManifest.protocol -ne 1 -or $componentManifest.system -cne 'windows-11' -or $componentManifest.revision -notmatch '^[a-f0-9]{64}$') { throw '原生组件清单无效。' }
@@ -88,7 +88,7 @@ function Restore-MissingHostEnrollmentKeys($Binding) {
             [IO.File]::ReadAllBytes($path)
         }
         $bytes=[byte[]]$key
-        try{if($bytes.Length -ne 32){throw 'The retained fresh Cage pairing is invalid.'};Send-CageHostEnrollmentKey $HostEnrollment $kind $Binding.gui_user_sid $bytes}finally{[Array]::Clear($bytes,0,$bytes.Length)}
+        try{if($bytes.Length -ne 32){throw 'The retained fresh CCBox pairing is invalid.'};Send-CageHostEnrollmentKey $HostEnrollment $kind $Binding.gui_user_sid $bytes}finally{[Array]::Clear($bytes,0,$bytes.Length)}
     }
 }
 

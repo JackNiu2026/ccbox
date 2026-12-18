@@ -114,7 +114,7 @@ try {
         Invoke-BuildTool $windowsPowerShell @('-NoProfile', '-NonInteractive', '-File', 'scripts/guest-os/windows-powershell-media.smoke.ps1',
             '-GuestToolsDirectory', "$repository/_output/windows-amd64/app/resources/guest-os")
     }
-    Invoke-BuildTool 'dotnet' @('run', '--project', 'desktop/windows.tests/Cage.Windows.Tests.csproj')
+    Invoke-BuildTool 'dotnet' @('run', '--project', 'desktop/windows.tests/CCBox.Windows.Tests.csproj')
     # RUNNER_TEMP and the checkout share D: on hosted runners. Use a
     # unique system-drive directory, outside user data, for the other side.
     if (-not $env:CAGE_TEST_STORAGE_VOLUME) {

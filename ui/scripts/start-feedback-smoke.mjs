@@ -5,12 +5,12 @@ const { browser, page, state, errors } = await createWorkbench();
 let releaseStart;
 const startGate = new Promise(resolve => { releaseStart = resolve; });
 let starts = 0;
-const loading = page.getByRole("button", { name: "正在处理…", exact: true });
+const loading = page.locator(".cc-power");
 const assertLoading = async () => {
-  await loading.waitFor({ timeout: 500 });
+  await loading.getByText("处理中", { exact: true }).waitFor({ timeout: 1500 });
   assert.equal(await loading.isDisabled(), true);
   assert.equal(await page.getByRole("dialog").count(), 0);
-  await page.getByRole("heading", { name: "正在准备 CCBox 环境", exact: true }).waitFor({ timeout: 500 });
+  await page.getByRole("heading", { name: "正在启动环境", exact: true }).waitFor({ timeout: 1500 });
 };
 try {
   await page.route("**/api/start", async route => {
@@ -19,7 +19,7 @@ try {
     await route.fulfill({ json: { id: "delayed-start" } });
   });
   const startRequested = page.waitForRequest("**/api/start");
-  await page.getByRole("button", { name: "启动 Cage 环境", exact: true }).click();
+  await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).click();
   await startRequested;
   await assertLoading();
   const startResponse = page.waitForResponse("**/api/start");
@@ -30,7 +30,7 @@ try {
   await assertLoading();
   assert.equal(starts, 1);
   state.status.job = { id: "delayed-start", kind: "start", running: true, message: "正在准备测试环境…" };
-  await page.locator(".welcome-subtitle").getByText("正在准备测试环境…", { exact: true }).waitFor();
+  await page.locator(".cc-signal").getByText("正在准备测试环境…", { exact: true }).waitFor();
   await assertLoading();
   state.status.job = { ...state.status.job, running: false, error: "测试启动失败" };
   await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).waitFor();

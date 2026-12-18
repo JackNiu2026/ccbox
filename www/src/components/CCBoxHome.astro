@@ -14,11 +14,11 @@ import HomeDownload from './home/HomeDownload.astro';
 import HomeRefund from './home/HomeRefund.astro';
 import HomeDocs from './home/HomeDocs.astro';
 import DownloadDialog from './home/DownloadDialog.astro';
-import '../styles/cage.css';
+import '../styles/ccbox.css';
 import '../styles/home.css';
-import { languages, type CageLocale } from '../i18n/cage';
+import { languages, type CCBoxLocale } from '../i18n/ccbox';
 import { docHref, homeContext, pathFor } from '../lib/home';
-interface Props { locale: CageLocale }
+interface Props { locale: CCBoxLocale }
 const { locale } = Astro.props;
 const ctx = homeContext(locale);
 const { base, copy: c, hero, ui, published } = ctx;

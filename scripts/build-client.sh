@@ -46,14 +46,14 @@ if [[ "$platform" == macos ]]; then
   mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
   xcrun swiftc ${swift_flags[@]+"${swift_flags[@]}"} -O -target "$(uname -m)-apple-macosx14.0" -parse-as-library \
     -framework Cocoa -framework WebKit -framework Security -framework LocalAuthentication -framework UserNotifications \
-    desktop/Cage.swift desktop/MacKeyboard.swift desktop/NativeInput.swift desktop/Updates.swift desktop/AccountDevice.swift desktop/MacGuestLogin.swift \
+    desktop/CCBox.swift desktop/MacKeyboard.swift desktop/NativeInput.swift desktop/Updates.swift desktop/AccountDevice.swift desktop/MacGuestLogin.swift \
     -o "$bundle/Contents/MacOS/Cage"
   node scripts/bundle-cloud-kit.mjs "$bundle/Contents/Resources"
   cp "$stage/cage" "$bundle/Contents/Resources/cage"
   node scripts/collect-app-licenses.mjs "$bundle/Contents/Resources/licenses"
   xcrun swiftc ${swift_flags[@]+"${swift_flags[@]}"} -framework Cocoa desktop/Icon.swift -o "$stage/make-icon"
-  "$stage/make-icon" assets/ccbox-logo.png "$stage/Cage.iconset"
-  iconutil -c icns "$stage/Cage.iconset" -o "$bundle/Contents/Resources/Cage.icns"
+  "$stage/make-icon" assets/ccbox-logo.png "$stage/CCBox.iconset"
+  iconutil -c icns "$stage/CCBox.iconset" -o "$bundle/Contents/Resources/CCBox.icns"
   cat > "$bundle/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -66,7 +66,7 @@ if [[ "$platform" == macos ]]; then
 <key>CageVersion</key><string>$version</string>
 <key>CageClientOnly</key><true/>
 <key>CFBundleExecutable</key><string>Cage</string>
-<key>CFBundleIconFile</key><string>Cage</string>
+<key>CFBundleIconFile</key><string>CCBox</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSMinimumSystemVersion</key><string>14.0</string>
 <key>NSMicrophoneUsageDescription</key><string>CCBox uses the microphone when you enable it and a guest application is recording.</string>
@@ -87,7 +87,7 @@ else
   app="$stage/result/app"
   mkdir -p "$app"
   cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations \
-    "-DCAGE_VERSION=\"$version\"" -DCAGE_CLIENT_ONLY=1 desktop/linux/cage-desktop.c \
+    "-DCAGE_VERSION=\"$version\"" -DCAGE_CLIENT_ONLY=1 desktop/linux/ccbox-desktop.c \
     $(pkg-config --cflags --libs gtk+-3.0 webkit2gtk-4.1 json-glib-1.0) -o "$app/cage-desktop"
   install -m 755 "$stage/cage" "$app/cage"
   node scripts/bundle-cloud-kit.mjs "$app"

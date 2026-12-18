@@ -71,22 +71,26 @@ test("a size with another density is a different request", async () => {
   } finally { sync.dispose(); }
 });
 
-test("a slow guest applies the newest size last without concurrent requests", async () => {
+test("a slow guest applies the newest size last without concurrent requests", { timeout: 3000 }, async () => {
   const requests = [];
+  const first = Promise.withResolvers();
+  const newest = Promise.withResolvers();
   let release;
   const sync = displaySizeSync(async (size) => {
     requests.push(size.width);
+    if (size.width === 1000) first.resolve();
+    if (size.width === 1400) newest.resolve();
     if (requests.length === 1) await new Promise((resolve) => { release = resolve; });
   }, { delay: 0 });
   try {
     sync.update({ width: 1000, height: 700 });
-    await pause(10);
+    await first.promise;
     sync.update({ width: 1200, height: 700 });
     sync.update({ width: 1400, height: 700 });
     await pause(10);
     assert.deepEqual(requests, [1000]);
     release();
-    await pause(10);
+    await newest.promise;
     assert.deepEqual(requests, [1000, 1400]);
   } finally { sync.dispose(); }
 });

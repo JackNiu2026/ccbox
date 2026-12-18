@@ -86,7 +86,7 @@ func (p *maintenanceProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodConnect {
 		if !maintenanceDestination(r.Host, true) {
-			http.Error(w, "Not a Cage software source", 403)
+			http.Error(w, "Not a CCBox software source", 403)
 			return
 		}
 		remote, err := p.dial(p.ctx, "tcp", r.Host)
@@ -134,7 +134,7 @@ func (p *maintenanceProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		address = net.JoinHostPort(r.URL.Hostname(), "80")
 	}
 	if r.URL.Scheme != "http" || r.URL.User != nil || !maintenanceDestination(address, false) {
-		http.Error(w, "Not a Cage software source", 403)
+		http.Error(w, "Not a CCBox software source", 403)
 		return
 	}
 	request := r.Clone(p.ctx)

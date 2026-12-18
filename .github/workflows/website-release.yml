@@ -15,6 +15,10 @@ on:
         description: Successful release candidate run IDs, separated by spaces
         required: true
         type: string
+      linux_signature:
+        description: Base64 of the offline .deb.sig file (required for Linux)
+        required: false
+        type: string
 permissions:
   actions: read
   contents: read
@@ -64,6 +68,8 @@ jobs:
               --dir "$RUNNER_TEMP/ccbox-release/$run"
           done
       - name: Verify package identities and build the website
+        env:
+          LINUX_SIGNATURE: ${{ inputs.linux_signature }}
         run: |
           set -euo pipefail
           node --test www/scripts/stage-downloads.test.mjs
@@ -76,6 +82,10 @@ jobs:
             [[ ${#metadata[@]} == 1 ]] || { echo "Expected one build-metadata.json in $artifact." >&2; exit 1; }
             expected_platform="${artifact##*/release-}"
             node -e 'const [file, platform] = process.argv.slice(1); if (JSON.parse(require("node:fs").readFileSync(file, "utf8")).platform !== platform) throw Error("Artifact name and metadata platform differ");' "${metadata[0]}" "$expected_platform"
+            if [[ "$expected_platform" == linux ]]; then
+              [[ "$LINUX_SIGNATURE" =~ ^[A-Za-z0-9+/]{86}==$ ]] || { echo "Missing offline Linux signature"; exit 1; }
+              printf '%s' "$LINUX_SIGNATURE" | base64 --decode > "$(dirname "${metadata[0]}")/CCBox-$version-linux-amd64.deb.sig"
+            fi
             metadata_files+=("${metadata[0]}")
             packages+=("$(dirname "${metadata[0]}")")
           done

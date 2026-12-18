@@ -1,6 +1,6 @@
 // Use the same GTK handlers and state as the desktop, without starting a VM or WebView.
 #define main ccbox_desktop_main
-#include "cage-desktop.c"
+#include "ccbox-desktop.c"
 #undef main
 
 static void settle(void) {

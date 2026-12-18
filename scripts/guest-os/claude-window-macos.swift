@@ -22,7 +22,7 @@ struct Failure: Error {
 
 func requireGuest() throws {
     guard cageGuestIsVirtualMac() else {
-        throw Failure(2, "not_cage_guest: Run inside a Cage virtual Mac.")
+        throw Failure(2, "not_cage_guest: Run inside a CCBox virtual Mac.")
     }
     let fd = open("/var/db/cage-guest-os", O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
     guard fd >= 0 else { throw Failure(2, "not_cage_guest: Missing guest marker.") }

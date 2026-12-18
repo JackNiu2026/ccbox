@@ -32,7 +32,7 @@ if cage_is_ubuntu; then
 fi
 sudo tee /etc/systemd/system/cage-audio.service >/dev/null <<'UNIT'
 [Unit]
-Description=Cage virtual audio output
+Description=CCBox virtual audio output
 [Service]
 User=cage
 Group=cage-audio

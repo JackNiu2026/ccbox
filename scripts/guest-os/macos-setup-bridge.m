@@ -8,7 +8,7 @@ void CageRunSetupBridge(void *machine, void *queue, double width, double height,
     (void)width; (void)height; (void)title; (void)controller;
     @autoreleasepool {
         if (!NSThread.isMainThread) {
-            fprintf(stderr, "Cage setup probe requires the AppKit main thread\n");
+            fprintf(stderr, "CCBox setup probe requires the AppKit main thread\n");
             return;
         }
         NSApplication *app = [NSApplication sharedApplication];
@@ -19,7 +19,7 @@ void CageRunSetupBridge(void *machine, void *queue, double width, double height,
             size:NSMakeSize(1024, 640) setupAuthorized:^BOOL { return allowed; }];
         allowed = NO;
         BOOL revoked = setup && ![setup snapshotPNG] && ![setup clickAtX:1 y:1] && ![setup scrollAtX:1 y:1 deltaX:0 deltaY:10];
-        fprintf(stderr, "Cage setup probe: main-thread binding and revocation %s\n", revoked ? "passed" : "failed");
+        fprintf(stderr, "CCBox setup probe: main-thread binding and revocation %s\n", revoked ? "passed" : "failed");
         [setup close];
 
         // Preserve Lima's normal shutdown path while AppKit owns its main loop.

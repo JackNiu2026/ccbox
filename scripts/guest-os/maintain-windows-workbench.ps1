@@ -15,14 +15,14 @@ $ProgressPreference='SilentlyContinue'
 # Fixed process exits carry the failed stage across RunAs without a writable
 # result file. The ordinary parent reports the same stage to the workbench.
 $maintenanceFailures=@{
-    1=@('FAILED','Windows 维护未完成。请从 Cage 重新发起原操作，仍失败时导出诊断包。')
+    1=@('FAILED','Windows 维护未完成。请从 CCBox 重新发起原操作，仍失败时导出诊断包。')
     41=@('VALIDATION','Windows 环境绑定或组件清单未通过校验。请重新发起原操作，组件包仍无法核验时重新安装完整 CCBox 应用。')
     42=@('HOST_MANAGER','Windows 系统管理助手安装未完成。请重试修复系统助手，仍失败时检查系统服务或安全软件记录并导出诊断包。')
     43=@('GUEST_CONNECTION','Windows 客机连接未完成。请启动并登录已绑定客机，使用该客机的管理员账户重试。')
     44=@('GUEST_COMPONENTS','Windows 客机组件安装未完成。请保持原客机运行，重试同步环境组件，仍失败时导出诊断包。')
     45=@('HOST_RELAY','Windows 主机连接组件更新未完成。请关闭占用连接组件的程序，再重试同步环境组件。')
     46=@('PACKAGE_PREPARATION','Windows 组件包准备未完成。请检查应用目录和系统盘空间后重试，更新工具时同时检查已选代理。')
-    47=@('AUTHORIZATION','Windows 管理员授权窗口未能打开。请从本机 Cage 重新发起操作，并使用可完成管理员授权的 Windows 账户。')
+    47=@('AUTHORIZATION','Windows 管理员授权窗口未能打开。请从本机 CCBox 重新发起操作，并使用可完成管理员授权的 Windows 账户。')
     48=@('AUTHORIZATION_CANCELED','已取消 Windows 管理员授权。请重新发起原操作，并在 Windows 系统授权窗口中确认。')
 }
 $maintenanceExitCode=41
@@ -172,7 +172,7 @@ try {
         if ($LASTEXITCODE) { throw '无法准备经过校验的环境工具包。' }
     }
     $maintenanceExitCode=43
-    if (!$GuestAdministrator) { $GuestAdministrator=Get-Credential -Message 'Cage：请输入当前 Windows 客机的管理员账户以更新组件。' }
+    if (!$GuestAdministrator) { $GuestAdministrator=Get-Credential -Message 'CCBox：请输入当前 Windows 客机的管理员账户以更新组件。' }
     if (!$GuestAdministrator) { throw '已取消 Windows 组件更新。' }
     $session=New-PSSession -VMId $vm.Id -Credential $GuestAdministrator
     $remote=Invoke-Command -Session $session -ArgumentList $vm.Id -ScriptBlock {

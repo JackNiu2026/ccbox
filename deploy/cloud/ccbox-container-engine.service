@@ -1,5 +1,5 @@
 [Unit]
-Description=Cage private rootless container engine
+Description=CCBox private rootless container engine
 Documentation=https://docs.docker.com/engine/security/rootless/
 
 [Service]

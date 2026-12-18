@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { createWorkbench } from "./workbench-fixture.mjs";
+import { createWorkbench, lockFixtureAccount } from "./workbench-fixture.mjs";
 const output = process.env.CAGE_VAULT_CAPTURE || fileURLToPath(new URL("../../docs/test-reports/2026-11-05-password-vault/", import.meta.url));
 await fs.mkdir(output, { recursive: true });
 let clipboard = "";
@@ -39,20 +39,20 @@ await page.route("**/api/vault**", async route => {
     else entries.push({ ...entry, id: `saved-${++sequence}` });
   }
   if (input.action === "reveal") {
-    if (input.account_password !== state.accountPassword) return route.fulfill({ status: 400, body: "密码不正确" });
+    if (input.account_password !== state.accountPassword) return route.fulfill({ status: 400, contentType: "text/plain; charset=utf-8", body: "密码不正确" });
     return route.fulfill({ json: { password: entries.find(e => e.id === input.id).password } });
   }
   if (input.action === "delete") entries = entries.filter(e => e.id !== input.id);
   if (input.action === "unblock") blocked = blocked.filter(e => e !== input.origin);
   return route.fulfill({ json: { ok: true } });
 });
-const settings = async () => {
-  await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("navigation", { name: "设置分组" }).getByRole("button", { name: "密码保险箱", exact: true }).click();
-  await page.getByRole("heading", { name: "密码保险箱", exact: true }).waitFor();
-};
 try {
-  await settings();
+  await page.getByRole("button", { name: "设置", exact: true }).click();
+  const groups = page.getByRole("navigation", { name: "设置分组" });
+  await groups.waitFor();
+  assert.equal(await groups.getByRole("button", { name: "密码保险箱" }).count(), 0);
+  await page.evaluate(async () => (await import("/scripts/vault-fixture.jsx")).mountVaultFixture());
+  await page.getByRole("heading", { name: "密码保险箱", exact: true }).waitFor();
   await page.getByText("还没有保存密码", { exact: true }).waitFor();
   await page.getByRole("button", { name: "添加密码", exact: true }).click();
   await page.getByLabel("网站地址", { exact: true }).fill("https://mail.example.test");
@@ -90,11 +90,6 @@ try {
   await page.screenshot({ path: output + "vault-settings-small.png" });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await page.getByRole("button", { name: "返回工作台", exact: true }).click();
-  state.status.ready = true; state.status.vm_running = true;
-  state.tabs = [{ id: "web-vault", title: "邮箱", kind: "web", url: "https://mail.example.test/login" }]; state.active = "web-vault";
-  await page.reload();
-  await page.getByRole("button", { name: "打开浏览器", exact: true }).click();
-  await page.getByRole("button", { name: "浏览器菜单", exact: true }).click();
   await page.getByRole("menuitem", { name: /密码 · 1 个账号/ }).waitFor();
   const trigger = page.getByRole("menuitem", { name: /密码 · 1 个账号/ });
   const before = await page.locator(".browser-chrome").boundingBox();
@@ -122,7 +117,8 @@ try {
   candidate = { id: "ignored", tab: "web-vault", origin: "https://mail.example.test", username: "other", password: "ignored" };
   await page.getByRole("button", { name: "此网站不再提示", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "不再提示保存" }).waitFor();
-  await settings();
+  await trigger.click();
+  await page.getByRole("button", { name: "管理密码保险箱" }).click();
   await page.getByRole("button", { name: "恢复提示", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "已恢复" }).waitFor();
   assert.deepEqual(blocked, []);
@@ -130,10 +126,8 @@ try {
   await page.getByRole("button", { name: "删除密码", exact: true }).click();
   await page.getByText("还没有保存密码", { exact: true }).waitFor();
   await page.getByRole("button", { name: "返回工作台", exact: true }).click();
-  await page.getByRole("button", { name: /^账户菜单，/ }).click();
-  await page.getByRole("menuitem", { name: /锁定 Cage/ }).click();
-  await page.getByRole("region", { name: "解锁 CCBox", exact: true }).waitFor();
+  await lockFixtureAccount(page, state);
   assert.equal(await page.locator(".vault-browser").count(), 0);
   assert.deepEqual(errors, []);
-  console.log("PASS: vault UI CRUD, search, reauthentication, clipboard, inline keyboard picker, save/update/never, lock and small viewport");
+  console.log("PASS: simple settings exclude vault; isolated vault components CRUD, search, reauthentication, clipboard, inline keyboard picker, save/update/never, lock and small viewport");
 } finally { await browser.close(); }

@@ -9,7 +9,7 @@ function Check([bool]$Value, [string]$Message) {
     if (!$Value) { throw $Message }
     $script:checks++
 }
-$installerLines = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../packaging/windows/Cage.nsi')
+$installerLines = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../packaging/windows/CCBox.nsi')
 Check ($installerLines -ccontains 'InstallDir "$LOCALAPPDATA\Programs\CCBox"') 'The Windows per-user default install path must end in CCBox.'
 Check ($installerLines -ccontains '    StrCpy $INSTDIR "D:\CCBox"') 'The Windows D-drive default install path must end in CCBox.'
 Check ($installerLines -ccontains '  Call RequireRegisteredUpgradeDirectory') 'The installer must check the registered upgrade directory before unpacking.'
@@ -95,10 +95,10 @@ function Test-InstallerTransaction {
     $setup = Join-Path $scenario 'fixture-setup.exe'
     $reportBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
     $report = Join-Path $reportBase ('cage-smoke-installation-fixture-' + [guid]::NewGuid().ToString('N') + '.json')
-    Write-File (Join-Path $app 'LICENSE.txt') 'Compile-only text payload; no Cage application or VM.'
+    Write-File (Join-Path $app 'LICENSE.txt') 'Compile-only text payload; no CCBox application or VM.'
     App $app 'fixture'
     $version = (Get-Content (Join-Path $PSScriptRoot '../VERSION') -Raw).Trim()
-    & (Get-Command makensis.exe -ErrorAction Stop).Source /V2 /INPUTCHARSET UTF8 "/DAPP_DIR=$app" "/DVERSION=$version" "/DVERSION_NUMERIC=$(($version -split '-')[0]).0" "/DFILE_MANIFEST=$app\Cage.install-files.json" "/DOUTPUT_FILE=$setup" (Join-Path $PSScriptRoot '../packaging/windows/Cage.nsi')
+    & (Get-Command makensis.exe -ErrorAction Stop).Source /V2 /INPUTCHARSET UTF8 "/DAPP_DIR=$app" "/DVERSION=$version" "/DVERSION_NUMERIC=$(($version -split '-')[0]).0" "/DFILE_MANIFEST=$app\Cage.install-files.json" "/DOUTPUT_FILE=$setup" (Join-Path $PSScriptRoot '../packaging/windows/CCBox.nsi')
     if ($LASTEXITCODE -ne 0) { throw 'The production NSIS fixture did not compile.' }
     function Run-Fixture([string]$Executable, [string[]]$Arguments, [int]$ExpectedExit = 0) {
         $process = Start-Process -FilePath $Executable -ArgumentList $Arguments -WorkingDirectory $scenario -PassThru

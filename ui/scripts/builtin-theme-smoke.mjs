@@ -142,7 +142,7 @@ try {
   await page.getByRole("status").filter({ hasText: "主题已导出" }).waitFor();
   assert.ok(sameTheme(parseThemeDocument(exported.text), snapshot));
   await fs.writeFile(
-    output + "accessible-export.cage-theme.json",
+    output + "accessible-export.ccbox-theme.json",
     exported.text,
   );
   await page.reload();

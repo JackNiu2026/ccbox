@@ -24,23 +24,34 @@ test -r /dev/kvm && test -w /dev/kvm
 sudo usermod -aG kvm "$USER"
 ```
 
-CCBox 日常以普通用户运行。不要用 `sudo cage-desktop` 启动工作台。
+CCBox 日常以普通用户运行。不要用 `sudo ccbox-desktop` 启动工作台。
 
 ## 安装并开始工作
 
-从 CCBox 安装包提供方取得 Linux 的 `.deb` 和 `SHA256SUMS`。核对 SHA-256 后安装：
+从 1.2.7 起，请同时取得 Linux 的 `.deb` 和同名的 `.deb.sig`，保存到仅自己可写的目录，保持原文件名。已经安装 CCBox 1.2.7 或更高版本时，可用内置公钥验签。将示例版本替换为目标版本。
 
 ```sh
-sudo apt install ./CCBox-<版本>-linux-amd64.deb
+deb=CCBox-1.2.7-linux-amd64.deb
+ccbox verify-linux "./$deb" && sudo apt install "./$deb"
+```
+
+首次安装或从旧版升级，请从可信的 CCBox 仓库版本取得 `internal/linuxsignature/ccbox-linux.pem`。使用 OpenSSL 3 验证公钥文件指纹和签名。以下命令在任一检查失败时停止。APT 直接安装本地包不会执行这项独立验签。
+
+```sh
+deb=CCBox-1.2.7-linux-amd64.deb
+printf '%s  %s\n' 0a6ffe01e15a2421862c2c7d5cdda55346f156c168c325bd340dbd4a8f1c054e ccbox-linux.pem | sha256sum -c - &&
+sha256sum "$deb" > "$deb.sha256" &&
+openssl pkeyutl -verify -pubin -inkey ccbox-linux.pem -rawin -in "$deb.sha256" -sigfile "$deb.sig" &&
+sudo apt install "./$deb"
 ```
 
 安装器随附 CCBox 后台、工作台和 Mihomo 代理核心。APT 安装 WebKitGTK 等图形依赖。只连接 SSH 主机时可直接打开应用。要使用本机环境，请再运行 `sudo apt install qemu-system-x86 qemu-utils ovmf openssh-client iproute2 git` 并确认 KVM 可用。首次启动本机环境时会下载 Linux 镜像与客机工具。
 
-安装和启动 CCBox 不要求启用主机 Git 裸仓库保护，也不因这项设置要求升级 Git。Cage 不修改主机的全局 Git 配置。
+安装和启动 CCBox 不要求启用主机 Git 裸仓库保护，也不因这项设置要求升级 Git。CCBox 不修改主机的全局 Git 配置。
 
 作为手机远程主机时，CCBox 通过系统的 `systemd-inhibit` 和 logind 申请保持系统运行，屏幕仍可熄灭。完整安装包依赖 systemd；服务或用户权限不满足时，“设置 → 远程连接”会显示防休眠失败原因，不会自动改动系统电源策略。
 
-从应用菜单打开 **Cage**，也可运行 `cage-desktop`。系统包名和后台命令为 `claude-cage`，避免与发行版自带的同名 Wayland 程序冲突。导入自己的代理、选择节点，再按[开始使用](getting-started.md#2-导入并选择代理)打开项目。项目路径例如 `/home/alice/Projects/demo`，项目共享只限明确选择的目录，下载使用独立的暂存目录；项目中的修改和删除会同步到主机。已授权项目中的 Git 元数据可读写，客机提交直接更新主机仓库；共享范围仍限于授权目录。
+从应用菜单打开 **CCBox**，也可运行 `ccbox-desktop`。系统包名和命令行入口均为 `ccbox`。导入自己的代理、选择节点，再按[开始使用](getting-started.md#2-导入并选择代理)打开项目。项目路径例如 `/home/alice/Projects/demo`，项目共享只限明确选择的目录，下载使用独立的暂存目录；项目中的修改和删除会同步到主机。已授权项目中的 Git 元数据可读写，客机提交直接更新主机仓库；共享范围仍限于授权目录。
 
 Linux 使用 Ctrl 快捷键：`Ctrl+O` 打开项目，`Ctrl+T` 新建网页，`Ctrl+L` 定位地址栏，`Ctrl+W` 关闭标签，`Ctrl+Shift+Enter` 新建终端。终端用 `Ctrl+Shift+C/V` 复制粘贴，`Ctrl+C` 中断命令。
 
@@ -52,7 +63,7 @@ Linux 使用 Ctrl 快捷键：`Ctrl+O` 打开项目，`Ctrl+T` 新建网页，`C
 
 Linux 版本通过系统安装包手动更新。应用内更新入口显示更新方式，不自动替换系统文件。先保存文件、停止环境并退出 CCBox，再安装新版 `.deb`。安装器发现已安装的 CCBox、控制服务或代理进程仍运行时，会拒绝覆盖并提示退出。
 
-更新和卸载保留 `~/.claude-cage` 中的配置、代理与虚拟磁盘，下载暂存、原 `~/.claude-cage-workspace` 及自行打开的项目目录也保留。卸载命令为：
+更新和卸载会保留 `~/.ccbox` 中的配置、代理、虚拟磁盘和自定义存储目录，也会保留原有的下载暂存和项目文件。卸载命令为：
 
 ```sh
 sudo apt remove ccbox

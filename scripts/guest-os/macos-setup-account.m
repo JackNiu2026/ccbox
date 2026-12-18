@@ -162,7 +162,7 @@ int main(int argc, const char **argv) {
         require(getuid() == 0 && cageIsVirtualMac() && lstat("/var/db/cage-guest-os", &st) == 0 &&
             S_ISREG(st.st_mode) && st.st_uid == 0 && !(st.st_mode & 022) &&
             [[NSString stringWithContentsOfFile:@"/var/db/cage-guest-os" encoding:NSUTF8StringEncoding error:NULL] isEqual:@"macos\n"],
-            "Run as root in the selected Cage virtual Mac.");
+            "Run as root in the selected CCBox virtual Mac.");
         umask(077);
         if (prepare && mkdir(directory.fileSystemRepresentation, 0700) != 0) require(errno == EEXIST, "Cannot create private receipt directory.");
         require(lstat(directory.fileSystemRepresentation, &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == 0 && !(st.st_mode & 077),
@@ -202,7 +202,7 @@ int main(int argc, const char **argv) {
             ![@[@"root",@"cagesetup",@"cageprovision"] containsObject:ordinaryName], "Invalid ordinary guest username.");
         require(!data || [ordinaryName isEqual:receipt[@"user"] ?: @"cage"], "The receipt belongs to another ordinary account.");
         ODRecord *ordinary = users(node, ordinaryName).firstObject;
-        require(node && admin && ordinary && !member(admin, ordinary), "The regular Cage user must not be a guest administrator.");
+        require(node && admin && ordinary && !member(admin, ordinary), "The regular CCBox user must not be a guest administrator.");
         NSString *ordinaryGUID = [ordinary valuesForAttribute:kODAttributeTypeGUID error:NULL].firstObject;
         require(ordinaryGUID && (!receipt[@"ordinary_guid"] || [receipt[@"ordinary_guid"] isEqual:ordinaryGUID]), "The ordinary guest account has changed.");
         receipt[@"user"] = ordinaryName; receipt[@"ordinary_guid"] = ordinaryGUID;
@@ -252,7 +252,7 @@ int main(int argc, const char **argv) {
             // Keep the disabled directory record. Its home is the shared system
             // directory /var/empty and must never be processed as a deletable home.
             if (record) retire(node, admin, record);
-            require(!member(admin,ordinary), "The regular Cage user is a guest administrator.");
+            require(!member(admin,ordinary), "The regular CCBox user is a guest administrator.");
             receipt[@"state"] = @"retired";
         }
         save(receipt,file);

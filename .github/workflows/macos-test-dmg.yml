@@ -43,7 +43,7 @@ jobs:
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
           [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$app/Contents/Info.plist")" == CCBox ]]
           [[ "$(lipo -archs "$app/Contents/MacOS/Cage")" == arm64 ]]
-          test -s "$app/Contents/Resources/Cage.icns"
+          test -s "$app/Contents/Resources/CCBox.icns"
           codesign --verify --deep --strict "$app"
           ln -s /Applications "$stage/Applications"
           mkdir -p _output/ci-macos-dmg

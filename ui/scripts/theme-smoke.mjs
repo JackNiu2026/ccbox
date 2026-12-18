@@ -95,7 +95,7 @@ try {
   await page.getByRole("button", { name: "导出主题", exact: true }).click();
   await page.getByRole("status").filter({ hasText: "主题已导出" }).waitFor();
   assert.ok(sameTheme(parseThemeDocument(exported.text), savedTheme));
-  assert.equal(exported.filename, "森林日光.cage-theme.json");
+  assert.equal(exported.filename, "森林日光.ccbox-theme.json");
   cancelExport = true;
   await page.getByRole("button", { name: "导出主题", exact: true }).click();
   await page.waitForFunction(
@@ -192,7 +192,7 @@ try {
   const downloadEvent = page.waitForEvent("download");
   await page.getByRole("button", { name: "导出主题", exact: true }).click();
   const download = await downloadEvent;
-  const path = output + "browser-export.cage-theme.json";
+  const path = output + "browser-export.ccbox-theme.json";
   await download.saveAs(path);
   const data = parseThemeDocument(await fs.readFile(path, "utf8"));
   assert.ok(sameTheme(data, state.appearance));

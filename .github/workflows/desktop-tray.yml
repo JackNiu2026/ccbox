@@ -23,7 +23,7 @@ jobs:
           set -euo pipefail
           # Compile the actual window and menu delegate with an isolated entry
           # point. Do not launch the normal backend or touch a user's profile.
-          sed '/^@main$/d' desktop/Cage.swift > "$RUNNER_TEMP/Tray.swift"
+          sed '/^@main$/d' desktop/CCBox.swift > "$RUNNER_TEMP/Tray.swift"
           cat desktop/tests/MenuBarSmoke.swift >> "$RUNNER_TEMP/Tray.swift"
           xcrun swiftc -parse-as-library -target "$(uname -m)-apple-macosx14.0" \
             -framework Cocoa -framework WebKit -framework Security -framework LocalAuthentication -framework UserNotifications \

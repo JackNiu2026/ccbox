@@ -66,7 +66,7 @@ func (a *localAccount) openMacAccount() (macAccountData, error) {
 func openMacAccountKey(record *accountRecord, key []byte) (macAccountData, error) {
 	var login macAccountData
 	if len(key) != 32 || record == nil {
-		return login, errors.New("请先解锁 Cage")
+		return login, errors.New("请先解锁 CCBox")
 	}
 	if record.MacLogin == nil {
 		return login, errors.New("请先确认 CCBox 用户名和密码，再安装 macOS 客机")

@@ -1,4 +1,4 @@
-name: Cage core review
+name: CCBox core review
 on:
   workflow_dispatch:
     inputs:
@@ -33,8 +33,8 @@ jobs:
           TARGET: ${{ inputs.commit }}
         run: |
           set -euo pipefail
-          BASE=$(node -p 'require("./scripts/cage-sync.json").upstreamTag')
-          FROM=$(node -p 'require("./scripts/cage-sync.json").upstreamCommit')
+          BASE=$(node -p 'require("./scripts/ccbox-sync.json").upstreamTag')
+          FROM=$(node -p 'require("./scripts/ccbox-sync.json").upstreamCommit')
           for tag in "$BASE" "$TAG"; do
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           done
@@ -47,7 +47,7 @@ jobs:
             "refs/tags/$BASE:refs/tags/$BASE" "refs/tags/$TAG:refs/tags/$TAG"
           [[ "$(git --git-dir="$REPO" rev-parse "refs/tags/$BASE^{commit}")" == "$FROM" ]]
           [[ "$(git --git-dir="$REPO" rev-parse "refs/tags/$TAG^{commit}")" == "$TARGET" ]]
-          node scripts/cage-sync.mjs report --repo "$REPO" --to "$TARGET" > cage-review.json
+          node scripts/ccbox-sync.mjs report --repo "$REPO" --to "$TARGET" > cage-review.json
           node -e 'const r = require("./cage-review.json"); console.log(r.from, "→", r.to, JSON.stringify(r.counts))' >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
@@ -55,7 +55,7 @@ jobs:
           path: cage-review.json
           if-no-files-found: error
   scope:
-    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'codex/cage-sync-')
+    if: github.event_name == 'pull_request' && (startsWith(github.head_ref, 'codex/ccbox-sync-') || startsWith(github.head_ref, 'codex/cage-sync-'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -71,8 +71,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           set -euo pipefail
-          for file in cage-sync.mjs cage-sync.json cage-sync.test.mjs; do
+          # Use the trusted base revision, including branches predating the rename.
+          tool=ccbox-sync
+          if ! git cat-file -e "$BASE:scripts/$tool.mjs"; then tool=cage-sync; fi
+          for file in "$tool.mjs" "$tool.json" "$tool.test.mjs"; do
             git show "$BASE:scripts/$file" > "$RUNNER_TEMP/$file"
           done
-          node --test "$RUNNER_TEMP/cage-sync.test.mjs"
-          node "$RUNNER_TEMP/cage-sync.mjs" check --base "$BASE"
+          node --test "$RUNNER_TEMP/$tool.test.mjs"
+          node "$RUNNER_TEMP/$tool.mjs" check --base "$BASE"

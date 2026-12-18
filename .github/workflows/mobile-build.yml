@@ -162,7 +162,7 @@ jobs:
             variant=
             bundle_id=org.ccbox.ios
             if [[ "$target" == CageMobileBasic ]]; then variant=-basic; bundle_id=org.ccbox.ios.basic; fi
-            xcodebuild -project mobile/ios/CageMobile.xcodeproj -target "$target" \
+            xcodebuild -project mobile/ios/CCBoxMobile.xcodeproj -target "$target" \
               -sdk iphonesimulator -configuration Debug ARCHS=arm64 ONLY_ACTIVE_ARCH=YES \
               CODE_SIGNING_ALLOWED=NO MARKETING_VERSION="$short_version" SYMROOT="$products" build
             app="$products/Debug-iphonesimulator/$target.app"

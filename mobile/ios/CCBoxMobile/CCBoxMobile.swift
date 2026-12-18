@@ -749,7 +749,7 @@ private struct SettingsScreen: View {
 }
 
 @main
-struct CageMobileApp: App {
+struct CCBoxMobileApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var model = ConnectionModel()
     @AppStorage("appearance-theme") private var theme = CageTheme.system
@@ -794,7 +794,7 @@ struct CageMobileApp: App {
                     Spacer(minLength: 12)
                     VStack(spacing: brandSpacing) {
                         VStack(spacing: 12) {
-                            Image("CageMark").resizable().scaledToFit().frame(width: 120, height: 120)
+                            Image("CCBoxMark").resizable().scaledToFit().frame(width: 120, height: 120)
                                 .clipShape(RoundedRectangle(cornerRadius: 16)).accessibilityHidden(true)
                             Text("CCBox").font(.system(size: 36, weight: .semibold, design: .rounded))
                         }

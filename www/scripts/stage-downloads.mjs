@@ -37,7 +37,7 @@ async function unsignedPlatforms(inputs) {
   return found;
 }
 
-export async function stageDownloads({ inputs, notes, siteDirectory = site }) {
+export async function stageDownloads({ inputs, notes, siteDirectory = site, requireLinuxSignature = true }) {
   const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error('Invalid repository VERSION');
   if (!notes) throw new Error('Provide the CCBox release notes with --notes');
@@ -48,7 +48,7 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site }) {
   const output = join(siteDirectory, 'public', 'downloads', version);
   const manifest = metadataFile(siteDirectory);
   await mkdir(dirname(manifest), { recursive: true });
-  const result = await prepareReleaseAssets({ inputs, output });
+  const result = await prepareReleaseAssets({ inputs, output, requireLinuxSignature });
   const notesName = 'release-notes.txt';
   const temporaryManifest = join(dirname(manifest), `.local-release-${randomUUID()}.tmp`);
   const base = `/downloads/${version}/`;

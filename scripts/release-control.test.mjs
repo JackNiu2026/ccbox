@@ -5,6 +5,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
+import { prepareReleaseAssets } from './prepare-release-assets.mjs';
 import {
   assembleRelease, expectedFiles, prepareRelease, publishRelease, releaseFiles,
   verifyCandidate, versionPaths, workflowContext, releaseNotes,
@@ -275,7 +276,9 @@ async function artifactFixture(t) {
     await writeFile(join(directory, 'SHA256SUMS'), Object.entries(entries).map(([name, content]) => `${digest(content)}  ${name}\n`).join(''));
     await writeFile(join(directory, 'build-metadata.json'), JSON.stringify({ schema: 1, platform, version: currentVersion, commitSha }));
   }
-  return { directory: root, output: join(root, 'assembled'), version: currentVersion, commitSha };
+  // Synthetic installers have no production signing key. The default path must reject them.
+  const assemble = options => prepareReleaseAssets({ ...options, requireLinuxSignature: false });
+  return { directory: root, output: join(root, 'assembled'), version: currentVersion, commitSha, assemble };
 }
 
 test('all three platform identities are required before any assets are assembled', async t => {
@@ -297,6 +300,7 @@ test('all three platform identities are required before any assets are assembled
 
 test('assembly accepts matching platforms but excludes metadata from public assets', async t => {
   const f = await artifactFixture(t);
+  await assert.rejects(assembleRelease({ ...f, assemble: undefined }), /Missing or malformed CCBox Linux signature/);
   const result = await assembleRelease(f);
   assert.ok(result.assets.includes(`CCBox-${currentVersion}-linux-amd64.deb`));
   assert.ok(!result.assets.some(name => name.includes('metadata')));

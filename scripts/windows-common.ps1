@@ -45,7 +45,7 @@ function ConvertTo-SmokeSafeText {
 function Assert-WindowsWorkbenchReport {
     param([int]$ExitCode, [string]$Report)
     if (-not (Test-Path -LiteralPath $Report -PathType Leaf)) { throw "CCBox workbench acceptance failed ($ExitCode). No smoke report: $Report" }
-    if ((Get-Item -LiteralPath $Report).Length -gt 65536) { throw 'Cage smoke report exceeds the bounded diagnostic size.' }
+    if ((Get-Item -LiteralPath $Report).Length -gt 65536) { throw 'CCBox smoke report exceeds the bounded diagnostic size.' }
     $result = Get-Content -LiteralPath $Report -Raw | ConvertFrom-Json -AsHashtable
     $safe = @{ phase = ConvertTo-SmokeSafeText $result['phase']; nativeStatus = ConvertTo-SmokeSafeText $result['nativeStatus']; jsErrors = @() }
     if ($result['prepareExit'] -is [int] -or $result['prepareExit'] -is [long]) { $safe.prepareExit = $result['prepareExit'] }
@@ -64,7 +64,7 @@ function Assert-WindowsWorkbenchReport {
     }
     # Log only these already-bounded fields, even when the process failed. Do
     # not print launch entries, page URLs, account data or the raw report.
-    Write-Host ('Cage smoke diagnostic: ' + ($safe | ConvertTo-Json -Depth 6 -Compress))
+    Write-Host ('CCBox smoke diagnostic: ' + ($safe | ConvertTo-Json -Depth 6 -Compress))
     if ($ExitCode -ne 0 -or $result['success'] -ne $true -or $result['nativeBridgeReady'] -ne $true) {
         throw "CCBox workbench/bridge acceptance failed ($ExitCode), phase $($safe.phase): $($safe.nativeStatus). Diagnostics: $Report"
     }
@@ -267,7 +267,7 @@ function Sign-CageFile {
         } finally { if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force } }
     } else {
         Invoke-BuildTool $SignTool @('sign', '/sha1', $env:CAGE_WINDOWS_CERT_SHA1, '/fd', 'SHA256',
-            '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256', '/d', 'Cage', $Path)
+            '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256', '/d', 'CCBox', $Path)
         Invoke-BuildTool $SignTool @('verify', '/pa', '/all', $Path)
     }
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { createWorkbench } from "./workbench-fixture.mjs";
+import { createWorkbench, lockFixtureAccount, openAccountSettings } from "./workbench-fixture.mjs";
 
 const output = new URL("../../docs/test-reports/2026-11-08-remember-device/", import.meta.url);
 await fs.mkdir(output, { recursive: true });
@@ -28,7 +28,7 @@ for (const platform of ["windows", "darwin", "linux"]) {
         a.trusted_login = false;
         delete (a.devices ||= {}).automatic;
       } else if (body.action === "resume") {
-        assert.equal(a.require_authentication, false, "automatic login bypassed manual lock");
+        assert.equal(a.require_authentication, false, "automatic login bypassed server lock");
         assert.equal(a.trusted_login, true);
         a.unlocked = true;
       } else throw Error(`Unexpected trust action: ${body.action}`);
@@ -42,7 +42,7 @@ for (const platform of ["windows", "darwin", "linux"]) {
     state.account.unlocked = false;
     await page.goto(workbenchURL);
   };
-  const menu = () => page.getByRole("button", { name: /^账户菜单，/ });
+  const settingsButton = () => page.getByRole("button", { name: "设置", exact: true });
   const remember = () => page.getByRole("checkbox", { name: /^记住我/ });
   const trustReply = () => page.waitForResponse(response => response.url().endsWith("/api/client/trusted-login"));
   const login = async (password = "fixture-password") => {
@@ -51,10 +51,7 @@ for (const platform of ["windows", "darwin", "linux"]) {
     await page.getByRole("button", { name: "解锁 CCBox", exact: true }).click();
     if (saved) await (await saved).finished();
   };
-  const settings = async () => {
-    await menu().click();
-    await page.getByRole("menuitem", { name: "设置", exact: true }).click();
-  };
+  const settings = () => openAccountSettings(page);
   try {
     Object.assign(state.account, { unlocked: false, require_authentication: false });
     await page.reload();
@@ -67,13 +64,12 @@ for (const platform of ["windows", "darwin", "linux"]) {
     await page.screenshot({ path: fileURLToPath(new URL(`${platform}-login.png`, output)) });
     await login();
     assert.equal(state.account.trusted_login, true);
-    await menu().waitFor();
+    await settingsButton().waitFor();
     await reopenLocked();
-    await menu().waitFor();
+    await settingsButton().waitFor();
     assert.equal(actions.filter(a => a === "resume").length, 1);
 
-    await menu().click();
-    await page.getByRole("menuitem", { name: /锁定 Cage/ }).click();
+    await lockFixtureAccount(page, state);
     await page.getByRole("region", { name: "解锁 CCBox", exact: true }).waitFor();
     await page.reload();
     await remember().waitFor();
@@ -109,7 +105,7 @@ for (const platform of ["windows", "darwin", "linux"]) {
     await remember().check();
     failTrust = true;
     await login();
-    await menu().waitFor();
+    await settingsButton().waitFor();
     await settings();
     await page.getByText(/已登录，记住我未能开启/).waitFor();
     assert.equal(Boolean(state.account.trusted_login), false);
@@ -127,8 +123,8 @@ for (const platform of ["windows", "darwin", "linux"]) {
     await page.getByRole("button", { name: "创建本地账户", exact: true }).click();
     await (await createdTrust).finished();
     assert.equal(state.account.trusted_login, true);
-    await menu().click();
-    await page.getByRole("menuitem", { name: "退出账户", exact: true }).click();
+    await openAccountSettings(page);
+    await page.getByRole("button", { name: "退出账户", exact: true }).click();
     await page.getByRole("dialog").getByRole("button", { name: "停止环境并退出账户", exact: true }).click();
     // The real backend revokes the grant after a successful environment stop.
     state.account.trusted_login = false;
@@ -136,7 +132,7 @@ for (const platform of ["windows", "darwin", "linux"]) {
     await remember().waitFor();
     assert.equal(await remember().isChecked(), false);
     assert.deepEqual(errors, []);
-    console.log(`PASS ${platform}: create, password login, remember, reopen, manual lock, opt-out, legacy migration, settings, storage failure and logout`);
+    console.log(`PASS ${platform}: create, password login, remember, reopen, server lock, opt-out, legacy migration, settings, storage failure and logout`);
   } catch (error) {
     await page.screenshot({ path: fileURLToPath(new URL(`${platform}-failure.png`, output)) });
     console.error(await page.locator("body").innerText());

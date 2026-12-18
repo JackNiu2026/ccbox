@@ -1,7 +1,7 @@
 @_silgen_name("cageGuestIsVirtualMac")
 private func cageGuestIsVirtualMac() -> Bool
 
-// Per-user GUI clipboard agent and its private SSH client for a Cage macOS guest.
+// Per-user GUI clipboard agent and its private SSH client for a CCBox macOS guest.
 import AppKit
 import ApplicationServices
 import ImageIO

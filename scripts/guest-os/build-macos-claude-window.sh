@@ -10,7 +10,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>dev.cage.GuestClaudeWindow</string>
-<key>CFBundleName</key><string>Cage Guest Window</string>
+<key>CFBundleName</key><string>CCBox Guest Window</string>
 <key>CFBundleExecutable</key><string>CageGuestWindow</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>

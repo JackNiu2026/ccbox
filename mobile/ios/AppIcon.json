@@ -1,4 +1,4 @@
 {
-  "images": [{ "filename": "Cage.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }],
+  "images": [{ "filename": "CCBox.png", "idiom": "universal", "platform": "ios", "size": "1024x1024" }],
   "info": { "author": "xcode", "version": 1 }
 }

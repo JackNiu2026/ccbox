@@ -45,7 +45,7 @@ func (e *app) scan(ctx context.Context, dir string) *gitguard.Result {
 	return gitguard.Scan(ctx, shares, paths.Home())
 }
 
-// Cage projects support Git writes by default. Standalone agent-vm requires
+// CCBox projects support Git writes by default. Standalone agent-vm requires
 // an explicit host-side opt-out.
 func writableGitOptOut(flag bool) bool {
 	return cageWritableGit() || flag || os.Getenv("AGENT_VM_UNSAFE_WRITABLE_GIT") == "1"

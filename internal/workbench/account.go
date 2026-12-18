@@ -65,7 +65,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 	}
 	if action != "create" && action != "unlock" && action != "device-unlock" && action != "login" && action != "online-reset" {
 		if _, ok := s.account.accessFor(s.hasTrustedView(r), false); !ok {
-			http.Error(w, "请先解锁 Cage", http.StatusLocked)
+			http.Error(w, "请先解锁 CCBox", http.StatusLocked)
 			return
 		}
 	}

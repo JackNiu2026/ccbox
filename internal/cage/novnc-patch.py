@@ -24,7 +24,7 @@ h = h.replace('src="cage-clipboard.js"', 'src="cage-clipboard.js?cage=3"')
 def replace_once(old, new):
     global source
     if source.count(old) != 1:
-        raise SystemExit('Unsupported noVNC version: Cage input/clipboard patch did not apply')
+        raise SystemExit('Unsupported noVNC version: CCBox input/clipboard patch did not apply')
     source = source.replace(old, new)
 
 # Keep noVNC's key tracking and focus lifecycle when the workbench supplies an

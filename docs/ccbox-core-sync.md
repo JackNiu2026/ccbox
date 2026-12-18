@@ -6,7 +6,7 @@ CCBox 以本仓库为准。Cage 的发布标签用来发现增量，按功能移
 
 - CCBox 起点为 1.2.2 的 `ee2241a522952179cd0968168bae5666a8152527`，保留已有的休眠唤醒、启动和目录共享修复。
 - 上游参考 [Claude-Cage v0.2.6](https://github.com/Lee-xeo/Claude-Cage/tree/b41757fc1be76133ceec25cb75b6af043a332558)。`upstreamCommit` 记录增量比较起点，仅适用于已审过的范围。它不表示历史差异都已移植。
-- 代码对应关系见 [同步清单](../scripts/cage-sync.json)。`files` 是 CCBox 可审阅的具体路径，`sourceMap` 记录不同名文件的对应关系。报告不会复制源文件。
+- 代码对应关系见 [同步清单](../scripts/ccbox-sync.json)。`files` 是 CCBox 可审阅的具体路径，`sourceMap` 记录不同名文件的对应关系。报告不会复制源文件。
 
 | 领域 | 本轮处理 | 保留的 CCBox 行为 |
 | --- | --- | --- |
@@ -26,9 +26,9 @@ CCBox 以本仓库为准。Cage 的发布标签用来发现增量，按功能移
 
 ## 每次 Cage 发布后的操作
 
-1. **固定版本并生成报告。** 在 GitHub Actions 的 **Cage core review** 选择可信的 CCBox 主分支，输入新稳定标签及发布提交的 40 位 SHA。工作流校验新旧标签指向，只取 Git 对象，生成 `cage-review.json`，不执行上游安装脚本，不推送、合并或发布。首次启用时先把同步工具及工作流独立合入默认分支，再提交核心改动。
+1. **固定版本并生成报告。** 在 GitHub Actions 的 **CCBox core review** 选择可信的 CCBox 主分支，输入新稳定标签及发布提交的 40 位 SHA。工作流校验新旧标签指向，只取 Git 对象，生成 `cage-review.json`，不执行上游安装脚本，不推送、合并或发布。首次启用时先把同步工具及工作流独立合入默认分支，再提交核心改动。
 2. **按功能审阅。** `reviewed` 表示路径以前审过，仍需看改动内容。按依赖查阅 `manual` 中的新文件、测试和配套修复。`protected` 只作参考。删除和重命名需检查调用方，不能机械删除本地文件。新路径或规则需先走独立的策略审阅，避免代码与权限一起扩大。
-3. **在独立分支移植。** 从已更新且干净的 CCBox main 建立 `codex/cage-sync-版本号`。先写能复现问题的回归测试，再以最小改动适配本地代码。每个功能注明上游 SHA、涉及路径、跳过内容、兼容性和验证结果。避免直接合并上游分支、整目录覆盖或照搬安装器。
+3. **在独立分支移植。** 从已更新且干净的 CCBox main 建立 `codex/ccbox-sync-版本号`。先写能复现问题的回归测试，再以最小改动适配本地代码。每个功能注明上游 SHA、涉及路径、跳过内容、兼容性和验证结果。避免直接合并上游分支、整目录覆盖或照搬安装器。
 4. **验收后合并。** 对 main 的上述命名 PR 会使用目标分支中的检查脚本和清单检查合并结果。建议将范围检查和现有三平台 CI 作为合并门槛。这个命名约束只覆盖约定的同步分支。改名或普通产品分支需要人工确认范围。
 5. **单独更新基线。** 将尚未移植的变更和原因记入审阅记录。只有验收完成后，才在另一个策略变更中更新 `upstreamTag`、`upstreamCommit` 和映射。下一轮的 `--base` 始终取本轮分支创建时的 CCBox 提交，不要填 Cage 提交或当前功能分支的 HEAD。
 6. **发布与回退。** 发布沿用 CCBox 的既有构建和审批流程。需要回退时仅 revert 对应的核心功能提交，必要时恢复上一份清单基线，重新运行检查。不要删除用户数据或重置虚拟机。代码回退不能撤销已发生的磁盘操作。
@@ -38,7 +38,7 @@ CCBox 以本仓库为准。Cage 的发布标签用来发现增量，按功能移
 下面是 Windows PowerShell 示例。已存在的镜像可以重复使用。将示例中的变量换成待审版本。核对提交来源后再运行。
 
 ```powershell
-$policy = Get-Content -Raw scripts/cage-sync.json | ConvertFrom-Json
+$policy = Get-Content -Raw scripts/ccbox-sync.json | ConvertFrom-Json
 $repo = Join-Path $env:TEMP 'ccbox-cage-upstream.git'
 if (!(Test-Path -LiteralPath $repo)) { git init --bare $repo }
 $tag = Read-Host 'Cage tag (vX.Y.Z)'
@@ -50,7 +50,7 @@ foreach ($v in @($policy.upstreamTag, $tag)) {
 }
 if ((git --git-dir=$repo rev-parse "refs/tags/$($policy.upstreamTag)^{commit}") -ne $policy.upstreamCommit) { throw 'Baseline mismatch' }
 if ((git --git-dir=$repo rev-parse "refs/tags/$tag^{commit}") -ne $target) { throw 'Tag mismatch' }
-node scripts/cage-sync.mjs report --repo $repo --to $target
+node scripts/ccbox-sync.mjs report --repo $repo --to $target
 git --git-dir=$repo diff --no-ext-diff --no-textconv $policy.upstreamCommit $target -- internal/managedproxy
 ```
 
@@ -58,10 +58,10 @@ git --git-dir=$repo diff --no-ext-diff --no-textconv $policy.upstreamCommit $tar
 
 ```powershell
 $base = git rev-parse HEAD
-git switch -c "codex/cage-sync-$tag"
+git switch -c "codex/ccbox-sync-$tag"
 # 完成测试和移植后，保留上面的 $base
-node --test scripts/cage-sync.test.mjs
-node scripts/cage-sync.mjs check --base $base
+node --test scripts/ccbox-sync.test.mjs
+node scripts/ccbox-sync.mjs check --base $base
 node scripts/check-ccbox-brand.mjs
 node scripts/check-version.mjs
 npm.cmd --prefix ui test

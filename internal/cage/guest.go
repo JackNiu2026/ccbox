@@ -322,7 +322,7 @@ cage_install_tool mise
 cage_install_tool gh
 cage_install_tool code-server
 cage_install_tool claude
-printf 'Cage tool packages are ready; applying browser and editor components.\n'
+printf 'CCBox tool packages are ready; applying browser and editor components.\n'
 `
 }
 

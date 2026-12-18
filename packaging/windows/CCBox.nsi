@@ -7,8 +7,8 @@ ManifestDPIAware true
 ManifestSupportedOS all
 
 !include MUI2.nsh
-!define MUI_ICON "Cage.ico"
-!define MUI_UNICON "Cage.ico"
+!define MUI_ICON "CCBox.ico"
+!define MUI_UNICON "CCBox.ico"
 !include LogicLib.nsh
 !include FileFunc.nsh
 !include x64.nsh

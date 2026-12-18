@@ -188,11 +188,11 @@ async function main() {
     release = await (await request(`${apiURL}/tags/${encodeURIComponent(values.tag)}`)).json();
   } else {
     releases = await (await request(`${apiURL}?per_page=100`)).json();
-    // GitHub orders by creation time. Show the first complete public Cage release.
+    // GitHub orders by creation time. Show the first complete public CCBox release.
     release = releases.find(item => {
       try { releaseAssets(item); return true; } catch { return false; }
     });
-    if (!release) throw new Error('No complete public Cage release is available');
+    if (!release) throw new Error('No complete public CCBox release is available');
   }
   const { version, archive, source, guestSource } = releaseAssets(release);
   const text = await checksumText(release);
@@ -212,7 +212,7 @@ async function main() {
   const output = resolve(values.output);
   await mkdir(dirname(output), { recursive: true });
   await writeFile(output, `${JSON.stringify(metadata, null, 2)}\n`);
-  console.log(`Website download: Cage ${version}`);
+  console.log(`Website download: CCBox ${version}`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
