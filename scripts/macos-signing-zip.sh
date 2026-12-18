@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# Run on macOS. Keep the exact signed contents and symlinks of the preview.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+[[ $(uname -s) == Darwin ]]
+directory=${1:?Expected the release artifact directory}
+arch=${2:?Expected arm64 or amd64}
+case "$arch" in arm64) machine=arm64 ;; amd64) machine=x86_64 ;; *) exit 2 ;; esac
+version=$(tr -d '\r\n' < VERSION)
+base="CCBox-$version-macos-$arch"
+image="$directory/$base.dmg"
+out="$PWD/_output/macos-signing/$base-MacSign.zip"
+mkdir -p "$(dirname "$out")"
+[[ -f "$image" && ! -e "$out" ]]
+(cd "$directory" && shasum -a 256 --check SHA256SUMS)
+grep -E '^[[:xdigit:]]{64}  ' "$directory/SHA256SUMS" | cut -c 67- | grep -Fx "$base.dmg"
+work=$(mktemp -d)
+mount="$work/mount"
+mkdir "$mount"
+trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
+hdiutil verify "$image"
+hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image" >/dev/null
+app="$mount/ccBox.app"
+[[ -d "$app" && ! -L "$app" ]]
+[[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist") == org.ccbox.desktop ]]
+[[ $(/usr/libexec/PlistBuddy -c 'Print :CageVersion' "$app/Contents/Info.plist") == "$version" ]]
+[[ $(lipo -archs "$app/Contents/MacOS/Cage") == "$machine" ]]
+codesign --verify --deep --strict "$app"
+ditto -c -k --keepParent "$app" "$work/input.zip"
+python3 - "$work/input.zip" <<'PY'
+import os, sys, zipfile
+path = sys.argv[1]
+with zipfile.ZipFile(path) as z:
+    roots = {p.split('/')[0] for p in z.namelist()}
+    print(path, len(z.infolist()), 'entries,', os.path.getsize(path), 'bytes', roots)
+    if (os.path.getsize(path) > 1_000_000_000 or len(z.infolist()) > 30_000
+        or roots - {'ccBox.app', '__MACOSX'} or 'ccBox.app' not in roots):
+        raise SystemExit('Unexpected signing archive structure or size')
+PY
+ditto -x -k "$work/input.zip" "$work/check"
+copy="$work/check/ccBox.app"
+codesign --verify --deep --strict "$copy"
+python3 - "$app" "$copy" <<'PY'
+from pathlib import Path
+import hashlib, os, stat, sys
+def tree(root):
+    for p in root.rglob('*'):
+        if p.is_symlink():
+            yield p.relative_to(root), ('symlink', os.readlink(p))
+        elif p.is_file():
+            h = hashlib.sha256()
+            with p.open('rb') as f:
+                for chunk in iter(lambda: f.read(1048576), b''):
+                    h.update(chunk)
+            yield p.relative_to(root), (stat.S_IMODE(p.stat().st_mode) & 0o111, h.digest())
+if dict(tree(Path(sys.argv[1]))) != dict(tree(Path(sys.argv[2]))):
+    raise SystemExit('App changed during ZIP round trip')
+PY
+mv "$work/input.zip" "$out"

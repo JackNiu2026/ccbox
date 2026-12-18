@@ -1,0 +1,76 @@
+name: Prepare CCBox Mac signing ZIPs
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: CCBox release candidate workflow run containing the unsigned previews
+        required: true
+        type: string
+      platform:
+        description: Preview architecture
+        required: true
+        type: choice
+        options: [both, macos, macos-intel]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  prepare:
+    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check the candidate workflow and fetch its original disk images
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.run_id }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" \
+            --jq '[.event,.head_branch,.path] | @tsv' |
+            grep -Fx $'workflow_dispatch\tmain\t.github/workflows/release-platforms.yml'
+          for platform in macos macos-intel; do
+            [[ "$PLATFORM" == both || "$platform" == "$PLATFORM" ]] || continue
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs" \
+              --jq '.jobs[] | select(.conclusion == "success") | .name' | grep -Fx "$platform / release"
+            gh run download "$SOURCE_RUN" -R "$GITHUB_REPOSITORY" -n "release-$platform" -D "$RUNNER_TEMP/$platform"
+          done
+      - name: Verify, package and reopen each single-app ZIP without signing or submitting
+        shell: bash
+        env:
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -euo pipefail
+          version=$(tr -d '\r\n' < VERSION)
+          ref=$(git rev-parse "ccbox-v$version^{commit}")
+          git merge-base --is-ancestor "$ref" origin/main
+          mkdir -p _output/macos-signing
+          for platform in macos macos-intel; do
+            [[ "$PLATFORM" == both || "$platform" == "$PLATFORM" ]] || continue
+            source_dir="$RUNNER_TEMP/$platform"
+            node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              import { selectReleasePackages } from "./scripts/release-version.mjs";
+              const [ref, version, platform, file] = process.argv.slice(1);
+              const metadata = JSON.parse(readFileSync(file, "utf8"));
+              selectReleasePackages(platform, [metadata], {ref, version});
+              if (metadata.unsigned !== true) throw Error("Expected a preview");
+            ' "$ref" "$version" "$platform" "$source_dir/build-metadata.json"
+            case "$platform" in macos) arch=arm64 ;; macos-intel) arch=amd64 ;; esac
+            bash scripts/macos-signing-zip.sh "$source_dir" "$arch"
+          done
+          (cd _output/macos-signing && shasum -a 256 ./*.zip > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ccbox-macos-signing-inputs
+          path: _output/macos-signing/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
