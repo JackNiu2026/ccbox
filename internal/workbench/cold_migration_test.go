@@ -1,0 +1,400 @@
+package workbench
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+	"reflect"
+	"runtime"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/lima-vm/lima/v2/pkg/guestidentity"
+	"github.com/sylvinus/agent-vm/internal/cage"
+	"github.com/sylvinus/agent-vm/internal/guestprofile"
+	"github.com/sylvinus/agent-vm/internal/host"
+	"github.com/sylvinus/agent-vm/internal/limaembed"
+	"github.com/sylvinus/agent-vm/internal/state"
+	"github.com/sylvinus/agent-vm/internal/vm"
+)
+
+var migrationPass = []byte("migration archive test")
+
+func TestColdMigrationDestinationIsolation(t *testing.T) {
+	root, src, _ := makeColdProfile(t)
+	archive := filepath.Join(root, "external.ccbox")
+	if err := ExportColdVM(t.Context(), filepath.Join(src, "config.json"), archive, migrationPass); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(root, "B")
+	if err := os.Mkdir(target+"-downloads", 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := ImportColdVM(t.Context(), archive, target, migrationPass); err == nil {
+		t.Error("would share pre-existing files on B")
+	}
+	if err := ImportColdVM(t.Context(), archive, filepath.Join(src, "state", "other"), migrationPass); err == nil {
+		t.Error("would nest a profile in an existing VM")
+	}
+	if err := ImportColdVM(t.Context(), archive, filepath.Join(root, strings.Repeat("d", 110)), migrationPass); err == nil {
+		t.Error("socket limit ignored")
+	}
+}
+
+func TestColdMigrationDoesNotAcceptUnknownSlots(t *testing.T) {
+	_, src, _ := makeColdProfile(t)
+	m, _, err := coldSource(t.Context(), filepath.Join(src, "config.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []coldFile{{"../outside", 1}, {"/other", 4}, {"config.json", 2}, {"vm/disk", -1}, {"vm/disk", 17 << 40}, {"online-account.json", 512}} {
+		bad := m
+		bad.Files = append(bad.Files, f)
+		if bad.validate() == nil {
+			t.Fatal(f)
+		}
+	}
+	bad := m
+	bad.Arch = "other"
+	if bad.validate() == nil {
+		t.Fatal("incompatible host")
+	}
+	bad = m
+	bad.Instance = "../other"
+	if bad.validate() == nil {
+		t.Fatal("invalid instance accepted")
+	}
+}
+
+func TestColdMigrationPreservesCredentialBoundary(t *testing.T) {
+	root, src, instance := makeColdProfile(t)
+	path := filepath.Join(instance, "lima.yaml")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.WriteFile(path, append(data, []byte("portForwards:\n  - guestPort: 2222\n    hostPort: 2222\n")...), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = ExportColdVM(t.Context(), filepath.Join(src, "config.json"), filepath.Join(root, "a"), migrationPass); err == nil {
+		t.Fatal("unmanaged forwarded port")
+	}
+}
+
+func TestColdMigrationLimaIdentityAndCustomStorage(t *testing.T) {
+	root, source, instance := makeColdProfile(t)
+	config := filepath.Join(source, "config.json")
+	t.Setenv(cage.ConfigEnv, config)
+	t.Setenv("LIMA_HOME", "")
+	t.Setenv("CAGE_LOGICAL_LIMA_HOME", "")
+	t.Setenv("LIMA_TEMPLATES_PATH", "")
+	open := func(profile string) *vm.Lima {
+		s := filepath.Join(profile, "state")
+		l, err := vm.NewLima(filepath.Join(s, "lima"), s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	l := open(source)
+	name := filepath.Base(instance)
+	// Replace just the synthetic config with one created by the shipped Lima.
+	if err := os.Rename(instance, filepath.Join(root, "fixture")); err != nil {
+		t.Fatal(err)
+	}
+	mounts := []vm.Mount{}
+	err := l.Create(t.Context(), name, "template:debian-13", vm.Settings{Mounts: &mounts}, io.Discard)
+	if errors.Is(err, limaembed.ErrNoAssets) {
+		t.Skip("requires bundled Lima guest assets")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(filepath.Join(root, "fixture", "disk"), filepath.Join(instance, "disk")); err != nil {
+		t.Fatal(err)
+	}
+	oldID, err := l.CurrentIdentity(t.Context(), name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	location, err := cage.GetStorageLocation(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	custom := filepath.Join(root, "BoxData")
+	if _, err = cage.MoveStorage(t.Context(), source, custom, location, nil); err != nil {
+		t.Fatal(err)
+	}
+	file, target := filepath.Join(root, "copy.ccbox"), filepath.Join(root, "B")
+	if err = ExportColdVM(t.Context(), config, file, migrationPass); err != nil {
+		t.Fatal(err)
+	}
+	if err = os.Rename(custom, filepath.Join(root, "removed-volume")); err != nil {
+		t.Fatal(err)
+	}
+	if err = ImportColdVM(t.Context(), file, target, migrationPass); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(cage.ConfigEnv, filepath.Join(target, "config.json"))
+	newID, err := open(target).CurrentIdentity(t.Context(), cage.InstanceName(target, cage.EnvironmentDir(target)))
+	if err != nil || oldID.Identity == nil || !reflect.DeepEqual(oldID, newID) {
+		t.Fatalf("identity changed: %v", err)
+	}
+}
+
+func TestColdMigrationUnsupportedSources(t *testing.T) {
+	root, src, instance := makeColdProfile(t)
+	cfg := filepath.Join(src, "config.json")
+	for _, p := range []string{"container.json", "windows-guest.json", "environment-storage-pending.json", "guest-install.json", "proxy/managed-process.json"} {
+		path := filepath.Join(src, p)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("{}"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := ExportColdVM(t.Context(), cfg, filepath.Join(root, "bad"), migrationPass); err == nil {
+			t.Fatal("accepted", p)
+		}
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, config := range []string{"mounts: []", "networks: [{lima: shared}]", "additionalDisks: [extra]", "arch: armv7l"} {
+		path := filepath.Join(instance, "lima.yaml")
+		old, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data := append(old, []byte(config+"\n")...)
+		if config == "mounts: []" {
+			data = []byte(config)
+		}
+		if err = os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = coldSource(t.Context(), cfg); err == nil {
+			t.Errorf("accepted %s", config)
+		}
+		if err = os.WriteFile(path, old, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	disk := filepath.Join(instance, "disk")
+	f, err := os.OpenFile(disk, os.O_RDWR, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.WriteAt([]byte{1}, 15); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	if _, _, err = coldSource(t.Context(), cfg); err == nil {
+		t.Fatal("accepted backing disk")
+	}
+}
+
+func makeColdProfile(t *testing.T) (root, profile, instance string) {
+	t.Helper()
+	// Lima includes the complete instance path in its socket limit.
+	root, err := os.MkdirTemp("", "cm-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(root) })
+	if err = host.EnsurePrivateDir(root); err != nil {
+		t.Fatal(err)
+	}
+	profile = filepath.Join(root, "old")
+	if err := host.EnsurePrivateDir(profile); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivate(filepath.Join(profile, "config.json"), cage.DefaultConfig()); err != nil {
+		t.Fatal(err)
+	}
+	account, err := loadLocalAccount(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = account.create("alice", "test-password", ""); err != nil {
+		t.Fatal(err)
+	}
+	id, err := guestidentity.New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = guestprofile.Create(profile, guestprofile.Options{Hostname: id.Hostname}); err != nil {
+		t.Fatal(err)
+	}
+	name := cage.InstanceName(profile, cage.EnvironmentDir(profile))
+	instance = filepath.Join(profile, "state", "lima", name)
+	raw, _ := json.Marshal(id)
+	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
+	data := append([]byte("QFI\xfb\x00\x00\x00\x03"), make([]byte, 3<<20)...)
+	data = append(data, "private guest disk"...)
+	for rel, b := range map[string][]byte{
+		"state/lima/" + name + "/lima.yaml":  []byte("arch: " + arch + "\nvmType: qemu\nmounts:\n  - location: /old/share\nguestIdentity: " + string(raw) + "\n"),
+		"state/lima/" + name + "/disk":       data,
+		"state/lima/" + name + "/ssh.config": []byte("host-specific"),
+		"state/lima/_config/user":            []byte("test-only private key"),
+		"state/lima/_config/user.pub":        []byte("test-only public key"),
+		"state/" + state.BuiltByOf + name:    []byte("1.2.8"),
+		"online-account.json":                []byte("host-only"),
+		"control.json":                       []byte("expired"),
+		"network-intent.json":                []byte(`{"version":1,"paused":false,"pause_version":5}`),
+		"workbench.json":                     []byte(`{"workspace":"host-only","balanced_display":true}`),
+		"password-vault.json":                []byte("sealed vault"),
+	} {
+		path := filepath.Join(profile, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, b, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return
+}
+
+func TestColdMigrationRoundTrip(t *testing.T) {
+	root, src, vm := makeColdProfile(t)
+	target := filepath.Join(root, "new")
+	file := filepath.Join(root, "archive.ccbox")
+	cfg := filepath.Join(src, "config.json")
+	source := func(path string) []byte {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	disk := source(filepath.Join(vm, "disk"))
+	yaml := source(filepath.Join(vm, "lima.yaml"))
+	original, err := loadLocalAccount(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = original.unlock("test-password"); err != nil {
+		t.Fatal(err)
+	}
+	oldKey, _ := original.desktopKey()
+	if err = ExportColdVM(t.Context(), cfg, file, migrationPass); err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(source(file), []byte("private guest disk")) {
+		t.Fatal("disk leaked")
+	}
+	if err = ExportColdVM(t.Context(), cfg, file, migrationPass); err == nil {
+		t.Fatal("archive overwritten")
+	}
+	if err = VerifyColdVM(t.Context(), file, migrationPass); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(yaml, source(filepath.Join(vm, "lima.yaml"))) {
+		t.Fatal("changed source")
+	}
+	if err = os.Rename(src, filepath.Join(root, "offline")); err != nil {
+		t.Fatal(err)
+	}
+	if err = ImportColdVM(t.Context(), file, target, migrationPass); err != nil {
+		t.Fatal(err)
+	}
+	if err = ImportColdVM(t.Context(), file, target, migrationPass); err == nil {
+		t.Fatal("overwrote existing target")
+	}
+	name := cage.InstanceName(target, cage.EnvironmentDir(target))
+	moved := filepath.Join(target, "state", "lima", name)
+	if name != filepath.Base(vm) || !bytes.Equal(disk, source(filepath.Join(moved, "disk"))) {
+		t.Fatal("original disk not selected")
+	}
+	if !bytes.Equal(source(filepath.Join(target, "state", state.BuiltByOf+name)), []byte("1.2.8")) {
+		t.Fatal("missing marker")
+	}
+	if bytes.Contains(source(filepath.Join(moved, "lima.yaml")), []byte("/old/share")) {
+		t.Fatal("old mount restored")
+	}
+	for _, path := range []string{"control.json", "online-account.json", "state/lima/" + name + "/ssh.config"} {
+		if _, err = os.Lstat(filepath.Join(target, path)); !os.IsNotExist(err) {
+			t.Fatal(path, err)
+		}
+	}
+	if readPreferences(target).Workspace != "" || !readPreferences(target).BalancedDisplay {
+		t.Fatal("preferences")
+	}
+	s := &Server{profile: target}
+	if !s.environmentPrepared() || s.restoreNetworkIntent() != nil || !s.networkPaused {
+		t.Fatal("not ready or not paused")
+	}
+	account, err := loadLocalAccount(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = account.unlock("test-password"); err != nil {
+		t.Fatal(err)
+	}
+	key, err := account.desktopKey()
+	if err != nil || !bytes.Equal(key, oldKey) {
+		t.Fatal("guest keyring binding changed", err)
+	}
+}
+
+func TestColdMigrationRejectsLiveVMAndBusyProfile(t *testing.T) {
+	root, src, vm := makeColdProfile(t)
+	archive := filepath.Join(root, "a")
+	refuse := func() {
+		t.Helper()
+		if err := ExportColdVM(t.Context(), filepath.Join(src, "config.json"), archive, migrationPass); err == nil {
+			t.Fatal("exported")
+		}
+		if _, err := os.Stat(archive); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	}
+	lease, _, err := cage.AcquireStorageUse(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+	lease.Close()
+	lock, err := openControllerLock(src, os.O_CREATE|os.O_RDWR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = lockController(lock); err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+	unlockController(lock)
+	lock.Close()
+	if err = os.WriteFile(filepath.Join(vm, "ha.pid"), []byte(strconv.Itoa(os.Getpid())), 0600); err != nil {
+		t.Fatal(err)
+	}
+	refuse()
+}
+
+func TestColdMigrationCorruptionDoesNotPublish(t *testing.T) {
+	root, src, _ := makeColdProfile(t)
+	file, target := filepath.Join(root, "a"), filepath.Join(root, "b")
+	if err := ExportColdVM(t.Context(), filepath.Join(src, "config.json"), file, migrationPass); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b[len(b)-1] ^= 1
+	if err = os.WriteFile(file, b, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = ImportColdVM(t.Context(), file, target, migrationPass); err == nil {
+		t.Fatal("bad tag accepted")
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("residue %v %v", entries, err)
+	}
+}

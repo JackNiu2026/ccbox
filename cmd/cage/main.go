@@ -43,6 +43,7 @@ cage serve         Run its private localhost control service
 cage server-entry --json  Issue a private SSH remote connection entry
 cage container-configure --json  Configure a Linux container from JSON stdin
 cage init          Create a private profile; add and select nodes in CCBox settings
+cage migrate       Export, verify or import a stopped local VM (see migrate --help)
 cage check         Verify proxy transport (no VM required)
 cage guest-os --json  Check host prerequisites for a same-system guest
                      On Windows, add --vm-id GUID to inspect one Hyper-V VM
@@ -190,6 +191,14 @@ func run() int {
 	path, err := filepath.Abs(path)
 	if err != nil {
 		return fail(err)
+	}
+	if args[0] == "migrate" {
+		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer cancel()
+		if err := runMigration(ctx, path, args[1:], os.Stdin, os.Stdout); err != nil {
+			return fail(err)
+		}
+		return 0
 	}
 	store := diagnostics.New(filepath.Dir(path))
 	diagnostics.SetDefault(store)
