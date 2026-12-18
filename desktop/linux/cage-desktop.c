@@ -23,6 +23,8 @@
 
 typedef struct {
     GtkApplication *application;
+    GtkStatusIcon *tray;
+    gboolean in_tray;
     GtkWidget *window, *stack, *status, *retry, *existing, *complete;
     WebKitWebView *web;
     WebKitUserContentManager *content;
@@ -242,8 +244,36 @@ static void publish_visibility(void) {
         "window.cageWindowVisible=true;window.dispatchEvent(new Event('cage-window-visibility'));" :
         "window.cageWindowVisible=false;window.dispatchEvent(new Event('cage-window-visibility'));" );
 }
+static void restore_tray_window(GtkStatusIcon *icon, gpointer data) {
+    (void)icon; (void)data;
+    app.in_tray = FALSE;
+    gtk_widget_show(app.window);
+    gtk_window_deiconify(GTK_WINDOW(app.window));
+    gtk_window_present(GTK_WINDOW(app.window));
+    publish_visibility();
+}
+static void tray_embedding_changed(GObject *object, GParamSpec *spec, gpointer data) {
+    (void)object; (void)spec; (void)data;
+    if (app.in_tray && !gtk_status_icon_is_embedded(app.tray))
+        restore_tray_window(app.tray, NULL);
+}
+static void install_tray(void) {
+    app.tray = gtk_status_icon_new_from_icon_name("org.ccbox.desktop");
+    gtk_status_icon_set_tooltip_text(app.tray, "CCBox · 显示主界面");
+    g_signal_connect(app.tray, "activate", G_CALLBACK(restore_tray_window), NULL);
+    g_signal_connect(app.tray, "notify::embedded", G_CALLBACK(tray_embedding_changed), NULL);
+    gtk_status_icon_set_visible(app.tray, TRUE);
+}
 static gboolean visibility_changed(GtkWidget *widget, GdkEvent *event, gpointer data) {
-    (void)widget; (void)event; (void)data;
+    (void)data;
+    // A desktop without an embedded tray must retain its normal taskbar entry.
+    if (event->type == GDK_WINDOW_STATE &&
+        (event->window_state.changed_mask & GDK_WINDOW_STATE_ICONIFIED) &&
+        (event->window_state.new_window_state & GDK_WINDOW_STATE_ICONIFIED) &&
+        gtk_widget_get_visible(widget) && app.tray && gtk_status_icon_is_embedded(app.tray)) {
+        app.in_tray = TRUE;
+        gtk_widget_hide(widget);
+    }
     publish_visibility();
     return FALSE;
 }
@@ -1411,6 +1441,7 @@ static void create_window(void) {
     gtk_window_set_default_size(GTK_WINDOW(app.window), 1280, 850);
     gtk_widget_set_size_request(app.window, 820, 580);
     gtk_window_set_icon_name(GTK_WINDOW(app.window), "org.ccbox.desktop");
+    install_tray();
     g_signal_connect(app.window, "delete-event", G_CALLBACK(close_window), NULL);
     g_signal_connect(app.window, "window-state-event", G_CALLBACK(visibility_changed), NULL);
     g_signal_connect(app.window, "map-event", G_CALLBACK(visibility_changed), NULL);
@@ -1501,7 +1532,7 @@ static void create_window(void) {
 static void activate(GtkApplication *application, gpointer data) {
     (void)application; (void)data;
     if (!app.window) create_window();
-    else { gtk_widget_show(app.window); gtk_window_deiconify(GTK_WINDOW(app.window)); gtk_window_present(GTK_WINDOW(app.window)); publish_visibility(); }
+    else restore_tray_window(app.tray, NULL);
 }
 static gboolean smoke_deadline(gpointer data) {
     (void)data;
@@ -1589,6 +1620,8 @@ int main(int argc, char **argv) {
         g_timeout_add_seconds(15, smoke_diagnostics, NULL);
     }
     int status = g_application_run(G_APPLICATION(app.application), 1, argv);
+    app.in_tray = FALSE;
+    g_clear_object(&app.tray);
     if (app.window) gtk_widget_destroy(app.window);
     g_object_unref(app.application);
     g_free(app.backend); g_free(app.profile); g_free(app.token); g_free(app.smoke_output);

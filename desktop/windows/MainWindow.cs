@@ -14,6 +14,7 @@ internal sealed class MainWindow : Form
     private readonly Button existing = new() { Text = "打开现有环境保存文件", AutoSize = true, Visible = false };
     private readonly Button complete = new() { Text = "保存后停止环境并完成更新", AutoSize = true, Visible = false };
     private readonly NotifyIcon tray;
+    private FormWindowState restoreState = FormWindowState.Normal;
     private readonly AppUpdater updater;
     private int expectedPort;
     private bool controllerNeedsUpdate, allowQuit, bootstrapping, webFailed;
@@ -50,7 +51,7 @@ internal sealed class MainWindow : Form
         trayMenu.Items.Add("退出", null, (_, _) => RequestQuit());
         trayMenu.Opening += (_, _) => (chrome ?? new WindowChrome(BackColor, ForeColor, false)).ApplyMenu(trayMenu);
         tray = new NotifyIcon { Icon = Icon, Text = "CCBox", Visible = true, ContextMenuStrip = trayMenu };
-        tray.DoubleClick += (_, _) => RestoreWindow();
+        tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) RestoreWindow(); };
         tray.BalloonTipClicked += (_, _) => {
             RestoreWindow();
             var target = pendingNotification;
@@ -65,7 +66,20 @@ internal sealed class MainWindow : Form
             if (Program.SmokeOutput != null) _ = SmokeDeadline();
             await Initialize();
         };
-        Resize += (_, _) => PublishVisibility(); VisibleChanged += (_, _) => PublishVisibility();
+        Resize += (_, _) =>
+        {
+            if (WindowState != FormWindowState.Minimized) restoreState = WindowState;
+            else if (Visible && tray.Visible && !allowQuit)
+            {
+                // Finish the native minimize message before hiding the taskbar button.
+                BeginInvoke(() =>
+                {
+                    if (!IsDisposed && !allowQuit && WindowState == FormWindowState.Minimized) Hide();
+                });
+            }
+            PublishVisibility();
+        };
+        VisibleChanged += (_, _) => PublishVisibility();
         FormClosing += (_, e) => {
             SaveWindowPlacement();
             if (!allowQuit && e.CloseReason is not (CloseReason.WindowsShutDown or CloseReason.TaskManagerClosing)) { e.Cancel = true; Hide(); }
@@ -95,7 +109,7 @@ internal sealed class MainWindow : Form
             Directory.CreateDirectory(Backend.Root);
             File.WriteAllText(Path.Combine(Backend.Root, "window-placement.json"),
                 JsonSerializer.Serialize(new WindowPlacement(bounds.X, bounds.Y, bounds.Width, bounds.Height, DeviceDpi,
-                    WindowState == FormWindowState.Maximized)));
+                    restoreState == FormWindowState.Maximized)));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
@@ -140,7 +154,17 @@ internal sealed class MainWindow : Form
         "请先保存编辑器中的文件并结束正在运行的工作。继续后 CCBox 会停止环境、安装已验证的更新并重新启动。",
         "保存并停止环境后安装重启", MessageBoxButtons.OKCancel, MessageBoxIcon.Information) == DialogResult.OK;
 
-    public void RestoreWindow() { Show(); if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal; Activate(); PublishVisibility(); }
+    public void RestoreWindow()
+    {
+        // Show() may reapply the minimized native placement. Restore only after
+        // the window is visible and keep the pre-minimize state across Resize.
+        var target = restoreState;
+        var minimized = WindowState == FormWindowState.Minimized;
+        Show();
+        if (minimized || WindowState == FormWindowState.Minimized) WindowState = target;
+        Activate();
+        PublishVisibility();
+    }
     private void RequestQuit()
     {
         RestoreWindow();

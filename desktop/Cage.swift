@@ -14,9 +14,46 @@ enum CageDiagnostics {
     }
 }
 
+// Keep the same WebView alive while the window is tucked into the menu bar.
+private final class CCBoxWindow: NSWindow {
+    var minimizeToMenuBar: (() -> Void)?
+    override func miniaturize(_ sender: Any?) {
+        if let minimizeToMenuBar { minimizeToMenuBar() }
+        else { super.miniaturize(sender) }
+    }
+}
+
 @main
 final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply, UNUserNotificationCenterDelegate {
     private var window: NSWindow!
+    private var menuBarItem: NSStatusItem?
+
+    @objc private func restoreMainWindow() {
+        NSApp.unhide(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
+        publishWindowVisibility()
+    }
+
+    private func installMenuBar(_ main: CCBoxWindow) {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        guard let button = item.button else { return }
+        button.image = NSApp.applicationIconImage.copy() as? NSImage
+        button.image?.size = NSSize(width: 18, height: 18)
+        button.toolTip = "CCBox"
+        button.setAccessibilityLabel("CCBox")
+        let menu = NSMenu()
+        menu.addItem(withTitle: "显示主界面", action: #selector(restoreMainWindow), keyEquivalent: "").target = self
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "退出 CCBox…", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
+        item.menu = menu
+        menuBarItem = item
+        main.minimizeToMenuBar = { [weak self] in
+            self?.window.orderOut(nil)
+            self?.publishWindowVisibility(forceHidden: true)
+        }
+    }
     private var webView: WKWebView!
     private var nativeInput: CageNativeInput!
     private var accountDeviceBusy = false
@@ -65,7 +102,9 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         let mode = appearance["mode"] as? String ?? "system"
         NSApp.appearance = mode == "system" ? nil : NSAppearance(named: mode == "dark" ? .darkAqua : .aqua)
         makeMenus()
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 850), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        let mainWindow = CCBoxWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 850), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        window = mainWindow
+        installMenuBar(mainWindow)
         window.title = CageProfile.macGuestTrial ? "CCBox macOS" : "CCBox"
         window.titlebarAppearsTransparent = false
         window.backgroundColor = NSColor(srgbRed: 247.0/255, green: 247.0/255, blue: 247.0/255, alpha: 1)
@@ -825,7 +864,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     func windowWillClose(_ notification: Notification) { publishWindowVisibility(forceHidden: true) }
     func applicationDidHide(_ notification: Notification) { publishWindowVisibility(forceHidden: true) }
     func applicationDidUnhide(_ notification: Notification) { publishWindowVisibility() }
-    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { window.makeKeyAndOrderFront(nil); publishWindowVisibility(); return true }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { restoreMainWindow(); return true }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
     func applicationWillTerminate(_ notification: Notification) { appUpdater?.cancelForTermination() }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
