@@ -268,6 +268,11 @@ func TestAgentSocketUsesTheSameTerminalAndAccountLock(t *testing.T) {
 	}
 	cancel()
 	writer.Close()
+	// A final frame can already be in flight when the echo arrives. Drain
+	// until AgentSocket returns and its goroutine closes the writing end.
+	if _, err := io.Copy(io.Discard, output); err != nil {
+		t.Fatal(err)
+	}
 	output.Close()
 	if err := <-done; err != nil {
 		t.Fatal(err)
