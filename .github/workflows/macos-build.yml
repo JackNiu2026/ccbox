@@ -68,8 +68,12 @@ jobs:
         run: |
           node scripts/check-version.mjs
           node --test scripts/macos-sshfs-sources.test.mjs
-      - name: Verify cleanup safeguards and macOS archive checks on a native filesystem
-        run: node --test scripts/cleanup-apps.test.mjs www/scripts/sync-release.test.mjs
+      - name: Verify cleanup safeguards with native signed fixtures
+        timeout-minutes: 5
+        run: node --test --test-timeout=90000 scripts/cleanup-apps.test.mjs
+      - name: Verify macOS archive checks on a native filesystem
+        timeout-minutes: 3
+        run: node --test www/scripts/sync-release.test.mjs
       - name: Install SSHFS build dependencies
         run: bash scripts/ci-macos-dependencies.sh
       - name: Build the macOS application without release credentials
