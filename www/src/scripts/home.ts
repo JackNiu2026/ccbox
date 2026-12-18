@@ -43,18 +43,43 @@ document.addEventListener('keydown', event => {
   }
 });
 
+// Leave every shortcut equally prominent on mobile and unknown systems.
+function desktopPlatform() {
+  const agent = navigator.userAgent;
+  if (/Android|Mobile|CrOS/i.test(agent)) return;
+  if (/Windows NT/i.test(agent)) return 'Windows';
+  if (/Macintosh/i.test(agent) && navigator.maxTouchPoints < 2) return 'macOS';
+  if (/Linux/i.test(agent)) return 'Linux';
+}
+const preferred = desktopPlatform();
+if (preferred) {
+  const actions = document.querySelector<HTMLElement>('.actions')!;
+  for (const link of actions.querySelectorAll<HTMLAnchorElement>('[data-download-open]')) {
+    if (link.dataset.downloadOpen === preferred) actions.prepend(link);
+    else link.classList.add('outline');
+  }
+}
+
 const downloads = document.querySelector<HTMLDialogElement>('.download-dialog')!;
-const options = downloads.querySelector<HTMLElement>('.platform-options')!;
-const cards = [...options.querySelectorAll<HTMLElement>('[data-platform]')];
-function choosePlatform(platform = '') {
-  cards.forEach(option => {
-    option.classList.toggle('preferred', !!platform && option.dataset.platform!.startsWith(platform));
-  });
-  // Keep keyboard order aligned with the platform selected on the homepage.
-  const rank = (card: HTMLElement) => Number(card.classList.contains('preferred'));
-  options.append(...[...cards].sort((a, b) => rank(b) - rank(a)));
-  downloads.showModal();
+const otherPlatforms = downloads.querySelector<HTMLButtonElement>('[data-all-platforms]')!;
+const cards = [...downloads.querySelectorAll<HTMLElement>('[data-platform]')];
+function showPlatforms(platform = '') {
+  // Both Mac architectures stay visible until the user chooses the installer.
+  for (const card of cards) card.hidden = !card.dataset.platform!.startsWith(platform);
+  downloads.classList.toggle('single-platform', cards.filter(card => !card.hidden).length === 1);
+  downloads.querySelector<HTMLElement>('.mobile-platforms')!.hidden = !!platform;
+  downloads.querySelector<HTMLElement>('[data-chooser-title]')!.hidden = !!platform;
+  downloads.querySelector<HTMLElement>('[data-download-title]')!.hidden = !platform;
+  otherPlatforms.hidden = !platform;
   downloads.scrollTop = 0;
+}
+otherPlatforms.addEventListener('click', () => {
+  showPlatforms();
+  downloads.querySelector<HTMLElement>('#platform-title')!.focus();
+});
+function choosePlatform(platform = '') {
+  showPlatforms(platform);
+  downloads.showModal();
 }
 document.querySelectorAll<HTMLAnchorElement>('[data-download-open]').forEach(link => {
   link.addEventListener('click', event => {

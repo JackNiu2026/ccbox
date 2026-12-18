@@ -30,11 +30,19 @@ try {
     await page.goto(new URL(route, origin).href);
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.locator('.actions [data-tour]').count(), 0);
+    assert.equal(await page.locator('.float[href="#preview"]').count(), 0);
+    assert.equal(await page.locator('.points li').count(), 4);
+    assert.match(await page.locator('.hero .lead').innerText(), /^CCBox /);
     await page.screenshot({ path: `${output}/hero-${route.replaceAll('/', '') || 'zh'}-${width}.png`, animations: 'disabled' });
     await page.locator('.actions [data-download-open="Linux"]').click();
     const dialog = page.getByRole('dialog');
     await dialog.waitFor({ state: 'visible' });
-    assert.equal(await dialog.locator('[data-platform]').first().getAttribute('data-platform'), 'Linux');
+    const visiblePlatforms = () => dialog.locator('[data-platform]:visible').evaluateAll(cards => cards.map(card => card.dataset.platform));
+    assert.deepEqual(await visiblePlatforms(), ['Linux']);
+    await dialog.locator('[data-all-platforms]').click();
+    assert.equal(await dialog.locator('[data-all-platforms]').isVisible(), false);
+    assert.deepEqual(await visiblePlatforms(), ['macOS', ...('macOS Intel' in expected ? ['macOS Intel'] : []), 'Windows', 'Linux', 'Android', 'iOS']);
+    assert.equal(await dialog.locator('#platform-title').evaluate(el => el === document.activeElement), true);
     for (const [platform, target] of Object.entries(expected)) {
       const option = dialog.locator(`[data-platform="${platform}"]`);
       await option.getByRole('heading', { name: platform, exact: true }).waitFor();
@@ -56,12 +64,15 @@ try {
     for (const platform of ['macOS', 'Windows']) {
       await page.locator(`.actions [data-download-open="${platform}"]`).click();
       await dialog.waitFor({ state: 'visible' });
-      assert.equal(await dialog.locator('[data-platform]').first().getAttribute('data-platform'), platform);
+      const selected = platform === 'macOS' && 'macOS Intel' in expected ? ['macOS', 'macOS Intel'] : [platform];
+      assert.deepEqual(await visiblePlatforms(), selected);
       await page.keyboard.press('Escape');
       await dialog.waitFor({ state: 'hidden' });
+      assert.equal(await page.locator(`.actions [data-download-open="${platform}"]`).evaluate(el => el === document.activeElement), true);
     }
     await page.goto(new URL(`${route}#download`, origin).href);
     await dialog.waitFor({ state: 'visible' });
+    assert.equal((await visiblePlatforms()).length, Object.keys(expected).length);
     await dialog.getByRole('button').click();
     await dialog.waitFor({ state: 'hidden' });
     await page.waitForURL(new URL(route, origin).href);
@@ -76,6 +87,12 @@ try {
     }
     await page.keyboard.press('Escape');
     await gallery.waitFor({ state: 'hidden' });
+    await page.locator('.badge').click();
+    const days = page.locator('#days-used');
+    for (const [key, amount] of [['Home', '150'], ['End', '0'], ['ArrowLeft', '5']]) {
+      await days.press(key);
+      assert.equal(await page.locator('[data-amount]').innerText(), amount);
+    }
     assert.deepEqual(errors, []);
     await page.close();
   }

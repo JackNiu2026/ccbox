@@ -12,7 +12,7 @@ export type ReleaseMetadata = PlatformRelease & {
 };
 export type Platform = {
   name: string; icon: string; requirements: string; guideURL: string;
-  format?: string; url?: string; version?: string; notes?: string; preview?: string; localBuild?: boolean;
+  format?: string; url?: string; version?: string; notes?: string; preview?: string; localBuild?: boolean; mobile?: boolean;
 };
 
 const staged = import.meta.glob<ReleaseMetadata>('../data/local-release.json', { eager: true, import: 'default' });
@@ -46,8 +46,8 @@ export function platformsFor(locale: CageLocale, unsignedLabel: string, base: st
     { name: 'macOS Intel', icon: 'apple', requirements: 'Intel · macOS 14+', format: '.dmg', ...intel, guideURL: install },
     { name: 'Windows', icon: 'windows', requirements: 'Windows 10 22H2 / 11 · x64', format: '.exe', ...platformRelease(published.windowsDownloadURL, published.windowsPreview, unsignedLabel), guideURL: install },
     { name: 'Linux', icon: 'linux', requirements: 'Debian 12 / Ubuntu 22.04 / 24.04 · x86_64', format: '.deb', ...platformRelease(published.linuxDownloadURL, published.linuxPreview, preview), guideURL: install },
-    { name: 'Android', icon: 'android', requirements: 'Android 8.0+ · arm64', format: '.apk', ...platformRelease(published.androidDownloadURL, published.androidPreview, debug), guideURL: mobile },
-    { name: 'iOS', icon: 'apple', requirements: 'iOS 17+ · Secure Enclave', localBuild: true, guideURL: mobile },
+    { name: 'Android', icon: 'android', requirements: 'Android 8.0+ · arm64', mobile: true, format: '.apk', ...platformRelease(published.androidDownloadURL, published.androidPreview, debug), guideURL: mobile },
+    { name: 'iOS', icon: 'apple', requirements: 'iOS 17+ · Secure Enclave', mobile: true, localBuild: true, guideURL: mobile },
   ];
   // A standalone website build links to the existing official packages.
   // Staged releases always own their full list, even when a platform is missing.

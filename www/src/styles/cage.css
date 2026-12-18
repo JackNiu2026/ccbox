@@ -127,7 +127,7 @@ h3 {
 }
 .download-dialog {
   --dialog-padding: 30px;
-  width: min(980px, calc(100% - 32px));
+  width: min(820px, calc(100% - 32px));
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
   padding: var(--dialog-padding);
@@ -170,32 +170,51 @@ body:has(.download-dialog[open]) {
   font-size: 26px;
   cursor: pointer;
 }
+.download-dialog.single-platform {
+  width: min(470px, calc(100% - 32px));
+}
+.other-platforms {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin: 16px auto -8px;
+  min-height: 44px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.other-platforms:hover { text-decoration: underline; text-underline-offset: 4px; }
+.mobile-platforms {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+.mobile-platforms strong { display: block; margin-bottom: 12px; }
 .platform-options {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
   gap: 16px;
 }
 .platform-option {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 22px;
+  padding: 20px;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 18px;
   min-width: 0;
   background: var(--surface);
-  transition: border-color 0.18s, box-shadow 0.18s, transform 0.18s;
+  transition: border-color 0.18s;
 }
-.platform-option:hover {
-  border-color: #d3cdc4;
-  box-shadow: var(--shadow-soft);
-  transform: translateY(-2px);
+.platform-option:focus-within {
+  border-color: var(--brand-orange);
 }
 .platform-requirements,
 .platform-status {
   color: var(--muted);
-  font-size: 13px;
-  margin-top: 10px;
+  font-size: 14px;
+  margin-top: 4px;
 }
 .platform-heading {
   display: flex;
@@ -205,33 +224,41 @@ body:has(.download-dialog[open]) {
 .platform-icon {
   display: grid;
   place-items: center;
-  width: 56px;
-  height: 56px;
+  width: 48px;
+  height: 48px;
   flex: none;
   border-radius: 12px;
   background: var(--paper-tint);
 }
 .platform-icon img {
-  width: 32px;
-  height: 32px;
+  width: 26px;
+  height: 26px;
   object-fit: contain;
 }
 .platform-status {
   flex: 1;
-  margin-bottom: 22px;
+  margin-block: 12px 16px;
 }
 .platform-option .button {
   width: 100%;
   padding: 13px;
 }
-.platform-option .text-link {
-  font-size: 12px;
-  margin-top: 16px;
+.platform-links {
+  display: flex;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 14px;
+  width: 100%;
+  color: var(--muted);
+}
+.platform-links .text-link {
+  font-size: 13px;
+  text-decoration-color: var(--line);
 }
 @media (max-width: 760px) {
-  .download-dialog { --dialog-padding: 22px; }
-  .platform-options { grid-template-columns: 1fr; }
-  .platform-option { padding: 18px; }
+  .download-dialog { --dialog-padding: 16px; }
+  .platform-option { padding: 16px; }
 }
 .button:hover {
   background: var(--brand-action-hover);

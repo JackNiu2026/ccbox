@@ -22,8 +22,7 @@ interface Props { locale: CageLocale }
 const { locale } = Astro.props;
 const ctx = homeContext(locale);
 const { base, copy: c, hero, ui, published } = ctx;
-const titleSeparator = c.lang.startsWith('zh-') ? '' : ' ';
-const pageTitle = `CCBox — ${hero.lead}${titleSeparator}${hero.emphasis}`;
+const pageTitle = `CCBox — ${hero.lead} ${hero.emphasis}`;
 const site = Astro.site;
 const canonical = site && new URL(pathFor(locale), site);
 const structuredData = JSON.stringify({

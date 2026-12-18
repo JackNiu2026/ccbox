@@ -13,7 +13,7 @@ const slides = [
 ];
 ---
 <section class="hero wrap" aria-labelledby="hero-title">
-  <a class="badge" href="#insurance"><b>{ui.badge}</b>{ui.badgeLink}<Icon name="arrow" /></a>
+  <a class="badge" href="#insurance"><b><Icon name="shield" />{ui.badge}</b><span>{ui.coverage}</span><Icon name="arrow" /></a>
   <h1 id="hero-title"><img src={claude} alt="" />{brand} <span>{headline.join(' ')}</span><br />{hero.emphasis}</h1>
   <p class="lead">{hero.lines.map(line => <span>{locale === 'en' ? line : line.split(/(?<=，)/).map(part => <span>{part}</span>)}</span>)}</p>
   <ul class="points">{hero.checks.map(check => <li><Icon name="check" />{check}</li>)}</ul>
@@ -34,7 +34,6 @@ const slides = [
     <figcaption>CCBox v{published.version} · {ui.dashboard}</figcaption>
   </figure>
 </section>
-<a class="float peek" href="#preview"><img src={base + 'ccbox-icon.svg'} width="24" height="24" alt="" />CCBox <strong>v{published.version}</strong></a>
 <a class="float help" href={docHref('troubleshooting')} aria-label={ui.help}><Icon name="book" /><span>{ui.help}</span></a>
 <dialog class="tour" aria-label={c.uiPreviewLabel}>
   <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
