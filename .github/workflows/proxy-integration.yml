@@ -38,10 +38,13 @@ jobs:
           export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
           export CAGE_SUBSCRIPTION_QA_EXECUTABLE="$PWD/_output/linux-deps/cage"
           export CAGE_SUBSCRIPTION_QA_OUTPUT="$RUNNER_TEMP/subscription"
-          node ui/scripts/subscription-import-smoke.mjs
+          # The real onboarding screen verifies /dev/kvm. Scope access to
+          # this ephemeral runner account and keep the tests unprivileged.
+          sudo usermod -aG kvm "$(id -un)"
+          sg kvm -c 'node ui/scripts/subscription-import-smoke.mjs'
           docker run -d --name test-upstreams --read-only --cap-drop ALL --user node \
             -v "$PWD/ui/scripts/proxy-test-upstream.mjs:/test.mjs:ro" node:24-alpine node /test.mjs
           trap 'docker stop test-upstreams' EXIT
           export CCBOX_TEST_UPSTREAM="$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' test-upstreams)"
           curl --retry 5 --retry-connrefused -fsS "http://$CCBOX_TEST_UPSTREAM:18101/"
-          node ui/scripts/proxy-smoke.mjs
+          sg kvm -c 'node ui/scripts/proxy-smoke.mjs'
