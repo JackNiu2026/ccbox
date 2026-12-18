@@ -12,6 +12,7 @@ export type ReleaseMetadata = PlatformRelease & {
 };
 export type Platform = {
   name: string; icon: string; requirements: string; guideURL: string;
+  downloadName?: string;
   format?: string; url?: string; version?: string; notes?: string; preview?: string; localBuild?: boolean; mobile?: boolean;
 };
 
@@ -63,6 +64,12 @@ export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: s
       if (platform.icon === 'apple') platform.preview = notarized;
       if (platform.icon === 'windows') platform.preview = unsignedLabel;
     }
+  }
+  // Keep published asset URLs stable for installed updaters.
+  for (const platform of platforms) {
+    if (!platform.url || !platform.version || platform.format !== '.dmg') continue;
+    const chip = platform.name === 'macOS Intel' ? 'Intel' : 'AppleSilicon';
+    platform.downloadName = `CCBox-${platform.version}-macOS-${chip}.dmg`;
   }
   return platforms.filter(platform => platform.name !== 'macOS Intel' || platform.url);
 }

@@ -8,5 +8,5 @@ const { copy: c, ui, published, platforms } = Astro.props.ctx;
   <a class="button large" href="#download" data-download-open aria-haspopup="dialog">{ui.download}</a>
   <p class="note">CCBox · v{published.version}</p>
   {published.releaseURL && <a class="link" href={published.releaseURL}>{c.releaseNotesLabel}</a>}
-  <noscript>{platforms.map(platform => <p><a class="link" href={platform.url || platform.guideURL}>{platform.name} · {platform.localBuild ? c.buildGuideLabel : platform.preview || (platform.url ? platform.format : c.installGuideLabel)}</a></p>)}</noscript>
+  <noscript>{platforms.map(platform => <p><a class="link" href={platform.url || platform.guideURL} download={platform.downloadName}>{platform.name} · {platform.localBuild ? c.buildGuideLabel : platform.preview || (platform.url ? platform.format : c.installGuideLabel)}</a></p>)}</noscript>
 </section>

@@ -191,9 +191,18 @@ for (const code of codes) {
   for (const platform of ["macOS", "Windows", "Linux"]) {
     assert.ok(html.includes(`data-download-open="${platform}"`), `${code}: missing ${platform} shortcut`);
   }
+  if (published.linuxDownloadURL && compareVersions(version, '1.2.7') >= 0) {
+    assert.ok(html.includes(`href="${published.linuxDownloadURL}.sig"`), `${code}: Linux signature link missing`);
+  }
   const installerLinks = [...html.matchAll(/href="([^"]+\.(?:dmg|exe|deb|apk))"/g)].map(match => match[1]);
   for (const [platform, url] of platformURLs) {
     if (!url) continue;
+    if (platform === 'macOS' || platform === 'macOS Intel') {
+      const chip = platform === 'macOS Intel' ? 'Intel' : 'AppleSilicon';
+      const name = `CCBox-${version}-macOS-${chip}.dmg`;
+      const links = [...html.matchAll(/<a\b[^>]*>/g)].map(m => m[0]).filter(link => link.includes(`href="${url}"`));
+      assert.equal(links.filter(link => link.includes(`download="${name}"`)).length, 2, `${code}: wrong filename for ${chip}`);
+    }
     assert.equal(installerLinks.filter(link => link === url).length, 2, `${code}: ${platform} installer must appear in its platform card and fallback`);
   }
   assert.equal(installerLinks.length, 2 * platformURLs.filter(([, url]) => url).length, `${code}: unexpected installer link`);

@@ -102,6 +102,11 @@ jobs:
               if (fields.some(field => release[field]) !== expected.has(platform)) throw Error("Staged installer does not match the selected platforms: " + platform);
             }
           '
+          # Apply download labels together with the checker, without replacing any tagged package.
+          for page in www/src/lib/release.ts www/src/components/home/DownloadDialog.astro www/src/components/home/HomeDownload.astro; do
+            git show "$GITHUB_WORKFLOW_SHA:$page" > "$RUNNER_TEMP/ccbox-download-page"
+            cp "$RUNNER_TEMP/ccbox-download-page" "$page"
+          done
           # Apply the first-party website guide edits without changing the tagged package inputs.
           for guide in docs/guide/network.md docs/guide/desktop.md docs/guide/guest-systems.md; do
             git show "$GITHUB_WORKFLOW_SHA:$guide" > "$RUNNER_TEMP/ccbox-guide.md"

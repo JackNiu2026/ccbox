@@ -5,11 +5,15 @@ cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]]
 directory=${1:?Expected the release artifact directory}
 arch=${2:?Expected arm64 or amd64}
-case "$arch" in arm64) machine=arm64 ;; amd64) machine=x86_64 ;; *) exit 2 ;; esac
+case "$arch" in
+  arm64) machine=arm64; chip=AppleSilicon ;;
+  amd64) machine=x86_64; chip=Intel ;;
+  *) exit 2 ;;
+esac
 version=$(tr -d '\r\n' < VERSION)
 base="CCBox-$version-macos-$arch"
 image="$directory/$base.dmg"
-out="$PWD/_output/macos-signing/$base-MacSign.zip"
+out="$PWD/_output/macos-signing/CCBox-$version-macOS-$chip-MacSign.zip"
 mkdir -p "$(dirname "$out")"
 [[ -f "$image" && ! -e "$out" ]]
 (cd "$directory" && shasum -a 256 --check SHA256SUMS)

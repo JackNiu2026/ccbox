@@ -119,5 +119,17 @@ curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 \
 mv "$release/$core_source.part" "$release/$core_source"
 tar -tzf "$release/$core_source" > /dev/null
 (cd "$release" && shasum -a 256 "$artifact" "$core_source" "$guest_source" > SHA256SUMS)
+# Keep the legacy updater URL and offer an explicit chip name for manual delivery.
+delivery="$PWD/_output/CCBox-$version-desktop"
+mkdir -p "$delivery"
+case "$arch" in arm64) label=AppleSilicon ;; amd64) label=Intel ;; esac
+manual="$delivery/CCBox-$version-macOS-$label.dmg"
+if [[ ! -e "$manual" ]]; then
+  cp -n "$release/$artifact" "$manual"
+  cmp "$release/$artifact" "$manual"
+  printf 'Manual download: %s\n' "$manual"
+else
+  printf 'Existing delivery left unchanged: %s\n' "$manual"
+fi
 node scripts/cleanup-apps.mjs --keep "$bundle" --root "$PWD/_output"
 printf 'Verified release artifacts:\n%s/%s\n%s/%s\n%s/%s\n%s/SHA256SUMS\n' "$release" "$artifact" "$release" "$core_source" "$release" "$guest_source" "$release"
