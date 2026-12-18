@@ -32,10 +32,26 @@ export function inspectDependency(name, prefix) {
   return { spec, formula, receipt: { ...selected, source: { spec: 'stable', version: spec.version, tap: receipt.source.tap, tap_git_head: receipt.source.tap_git_head } } };
 }
 
-function download(url, expected, dest) {
+export function download(url, expected, dest, execute = run) {
   mkdirSync(dirname(dest), { recursive: true });
-  run('curl', ['--fail', '--location', '--silent', '--show-error', '--proto', '=https', '--proto-redir', '=https', '--retry', '2', '--connect-timeout', '20', '--max-time', '240', url, '-o', dest]);
-  if (sha256(dest) !== expected) throw new Error(`Source checksum mismatch: ${basename(dest)}`);
+  const origin = 'https://ftp.gnu.org/gnu/';
+  const urls = [url];
+  if (url.startsWith(origin) && /^[0-9a-f]{64}$/.test(expected)) {
+    for (const mirror of ['mirror.csclub.uwaterloo.ca', 'mirrors.ocf.berkeley.edu', 'mirrors.kernel.org'])
+      urls.push(`https://${mirror}/gnu/${url.slice(origin.length)}`);
+  }
+  for (const candidate of urls) {
+    try {
+      execute('curl', ['--fail', '--location', '--silent', '--show-error', '--proto', '=https', '--proto-redir', '=https',
+        '--retry', urls.length > 1 ? '0' : '2', '--connect-timeout', '20', '--max-time', '240', candidate, '-o', dest]);
+    } catch (error) {
+      if (candidate === urls.at(-1)) throw error;
+      console.warn(`Source transfer failed for ${new URL(candidate).hostname}, trying another GNU mirror`);
+      continue;
+    }
+    if (sha256(dest) !== expected) throw new Error(`Source checksum mismatch: ${basename(dest)}`);
+    return;
+  }
 }
 
 export function extractLicenses(archive, output, component) {

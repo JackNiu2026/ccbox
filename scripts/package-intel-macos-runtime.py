@@ -127,15 +127,18 @@ def https_context():
 def source_archive(name, url, digest=None):
     source = urllib.parse.urlsplit(url)
     urls = [url]
-    if source.netloc == "ftpmirror.gnu.org":
+    if digest and source.scheme == "https" and source.netloc in ("ftp.gnu.org", "ftpmirror.gnu.org"):
         # Homebrew formulae can include an optional /gnu/ prefix. Keep the
         # original source as a fallback and require the same formula digest.
         relative = source.path.removeprefix("/gnu/").lstrip("/")
         urls = [
             "https://ftp.gnu.org/gnu/" + relative,
+            "https://mirror.csclub.uwaterloo.ca/gnu/" + relative,
+            "https://mirrors.ocf.berkeley.edu/gnu/" + relative,
             "https://mirrors.kernel.org/gnu/" + relative,
-            url,
         ]
+        if url not in urls:
+            urls.append(url)
     target = licenses / "sources" / name
     cached = cache / "downloads" / name
     verified_url = urls[0]
