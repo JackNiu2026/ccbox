@@ -18,6 +18,7 @@ for (const [platform, system] of [["darwin", "macos"], ["win32", "windows-11"], 
       state.terminals = [{ id: "existing-terminal", kind: "shell", title: "原有终端", workspace: state.settings.workspace }];
       const desktop = { installed: true, running: true, native_user_session: true, version: "4.0", screen: false, input: false };
       await page.route("**/api/claude-desktop", route => route.fulfill({ json: desktop }));
+      await page.route("**/api/macos-browser/window", route => route.fulfill({json:{...desktop,surface:"browser"}}));
       await page.route("**/api/macos/claude/window", route => route.fulfill({ json: desktop }));
       await page.route("**/api/claude-accounts*", route => route.fulfill({ json: {
         accounts: [{ id: "navigation-account", email: "test@example.invalid", label: "测试账号", enabled: true, status: "ready" }],
@@ -43,7 +44,7 @@ for (const [platform, system] of [["darwin", "macos"], ["win32", "windows-11"], 
       assert.ok(await page.locator(".workspace").isHidden());
     };
     await nav.getByRole("button", { name: "打开浏览器", exact: true }).click();
-    await page.locator(".address-bar input").first().waitFor();
+    await page.locator(platform === "darwin" ? '.mac-claude[aria-label="虚拟 Mac 中的 Google Chrome"] .claude-desktop-toolbar' : ".address-bar input").first().waitFor();
     await openAccounts();
     await nav.getByRole("button", { name: "工作台", exact: true }).click();
     await accountPage.waitFor({ state: "hidden" });
@@ -58,11 +59,11 @@ for (const [platform, system] of [["darwin", "macos"], ["win32", "windows-11"], 
     assert.equal(state.terminalConnections, connections, "page switching must preserve the terminal connection");
     await openAccounts();
     await nav.getByRole("button", { name: "打开浏览器", exact: true }).click();
-    await page.locator(".address-bar input").first().waitFor();
+    await page.locator(platform === "darwin" ? '.mac-claude[aria-label="虚拟 Mac 中的 Google Chrome"] .claude-desktop-toolbar' : ".address-bar input").first().waitFor();
     assert.equal(state.requests.filter(request => request.path === "/browser/new").length, 0);
     await openAccounts();
     await nav.getByRole("button", { name: "Claude Desktop", exact: true }).click();
-    await page.locator(".claude-desktop-toolbar").waitFor();
+    await page.locator(".claude-desktop-toolbar:visible").filter({hasText:"Claude Desktop"}).waitFor();
     await openAccounts();
     await page.getByRole("button", { name: "设置", exact: true }).click();
     await page.getByRole("navigation", { name: "设置分组" }).waitFor();

@@ -72,6 +72,7 @@ export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, d
 }
 
 export function SettingsPanel({
+  updates,
   current,
   status,
   onClose,
@@ -289,7 +290,7 @@ export function SettingsPanel({
       <div className="settings-main">
         <div className={section === "archived-sessions" ? "settings-content settings-content--archives" : "settings-content"} ref={contentRef}>
           {section === "appearance" && <AppearanceSettings />}
-          {section === "about" && <AboutSettings />}
+          {section === "about" && <AboutSettings updates={updates} />}
           {section === "terminal-notifications" && <TerminalNotificationSettings />}
           {section === "archived-sessions" && <ArchivedSessions ready={status.ready && !busy} />}
           {section === "account" && <AccountSettings busy={busy} onDirty={setAccountDirty} onConfirm={onConfirm} />}

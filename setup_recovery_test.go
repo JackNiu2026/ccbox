@@ -59,8 +59,10 @@ fi
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command("bash", "-c", setupFunction(t, "install_repository_key", ")")+`install_repository_key https://example.invalid/key "$KEY_TARGET"`)
-			cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "KEY_MODE="+mode, "KEY_TARGET="+key)
+			cmd := exec.Command("bash", "-c", "export PATH=\"$PWD:$PATH\"\n"+setupFunction(t, "install_repository_key", ")")+`install_repository_key https://example.invalid/key "$KEY_TARGET"`)
+			// Set PATH inside Bash so Git Bash uses the fixtures ahead of its bundled tools.
+			cmd.Dir = dir
+			cmd.Env = append(os.Environ(), "HOME="+dir, "KEY_MODE="+mode, "KEY_TARGET=nodesource.asc")
 			out, err := cmd.CombinedOutput()
 			data, readErr := os.ReadFile(key)
 			if readErr != nil {
@@ -97,8 +99,9 @@ exit 99
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("bash", "-c", "set -euo pipefail\n"+setupFunction(t, "apt_get", "}")+"apt_get install package")
-	cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "CLAUDE_CAGE=1")
+	cmd := exec.Command("bash", "-c", "export PATH=\"$PWD:$PATH\"\nset -euo pipefail\n"+setupFunction(t, "apt_get", "}")+"apt_get install package")
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "HOME="+dir, "CLAUDE_CAGE=1")
 	out, err := cmd.CombinedOutput()
 	if err == nil || cmd.ProcessState.ExitCode() != 137 || !strings.Contains(string(out), "oom_kill before=3") || !strings.Contains(string(out), "Killed process") {
 		t.Fatalf("lost failure evidence: %v %s", err, out)

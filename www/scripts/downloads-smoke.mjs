@@ -78,7 +78,7 @@ try {
     await page.goto(new URL(`${route}#download`, origin).href);
     await dialog.waitFor({ state: 'visible' });
     assert.equal((await visiblePlatforms()).length, Object.keys(expected).length);
-    await dialog.getByRole('button').click();
+    await dialog.locator('.dialog-close').click();
     await dialog.waitFor({ state: 'hidden' });
     await page.waitForURL(new URL(route, origin).href);
     await page.locator('#preview [data-tour]').click();

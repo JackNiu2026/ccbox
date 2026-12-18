@@ -1,7 +1,7 @@
 {
   "name": "ccbox-website",
   "type": "module",
-  "version": "1.2.7",
+  "version": "1.2.8",
   "private": true,
   "description": "CCBox website, user guides, and downloads",
   "license": "MIT",

@@ -22,13 +22,21 @@ function AppLink({ icon: Icon, title, subtitle, onClick, disabled, ...props }) {
   </button>;
 }
 
+const checkHelp = {
+  guest_settings:"确认独立系统的时区与语言设置", filesystem_boundary:"检查共享范围和主机私有目录隔离",
+  egress_policy:"检查环境外网是否经指定出口", management_boundary:"确认客机无法使用主机管理接口",
+  udp_policy:"检查 UDP 流量是否符合网络策略", ipv6_policy:"检查 IPv6 流量是否符合网络策略",
+  proxy_transport:"验证终端能否经当前线路通信", dns_transport:"检查域名解析是否使用指定通道",
+  browser_settings:"检查浏览器报告的语言与时区", fail_closed:"确认代理中断时不会转为直连",
+  exit_consistency:"比较各通道使用的出口地址",
+};
 const descriptions = {
   waiting: "待检测", active: "检测中", passed: "通过", failed: "未通过",
   unknown: "未确认", stale: "待复检",
 };
 
 function Assessment({ status, options, timezone, onDetails, onLines, onRetry, canRetry }) {
-  const { rows, checking, healthy, run } = assessment(status, options);
+  const { rows, checking, healthy, run, duration } = assessment(status, options);
   const list = useRef(null);
   const follow = useRef(true);
   const stopFollowing = () => { follow.current = false; };
@@ -37,7 +45,7 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, ca
   const passed = rows.filter(row => row.state === "passed").map(row => row.id);
   const [shown, setShown] = useState(() => ({ run, ids: checking ? [] : passed }));
   const shownIds = run === shown.run ? shown.ids : [];
-  const next = passed.find(id => !shownIds.includes(id));
+  const next = checking && passed.find(id => !shownIds.includes(id));
   useEffect(() => {
     if (!next) return;
     const timer = setTimeout(() => setShown(previous => ({
@@ -50,27 +58,30 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, ca
   const failed = rows.some(row => row.state === "failed");
   const problem = rows.find(row => row.state === "failed");
   const blocked = status.vm_running && (problem || (!checking && (status.safety?.error || status.network_error)));
-  const count = passed.filter(id => shownIds.includes(id)).length;
+  const count = checking ? passed.filter(id => shownIds.includes(id)).length : passed.length;
+  const focus = problem?.id || current;
+  const checked = Math.max(...rows.map(row => Date.parse(row.checkedAt)));
+  const checkedTime = finished && Number.isFinite(checked) ? new Date(checked).toLocaleTimeString() : "";
 
   useEffect(() => {
     follow.current = true;
     list.current.scrollTop = 0;
   }, [run]);
   useEffect(() => {
-    if (!current || !follow.current) return;
+    if (!focus || !follow.current) return;
     const box = list.current;
-    const item = box.children[rows.findIndex(row => row.id === current)];
+    const item = box.children[rows.findIndex(row => row.id === focus)];
     if (!item) return;
     const { top, bottom } = item.getBoundingClientRect();
     const bounds = box.getBoundingClientRect();
     if (bottom > bounds.bottom) box.scrollTop += bottom - bounds.bottom;
     else if (top < bounds.top) box.scrollTop += top - bounds.top;
-  }, [current, run]);
+  }, [focus, run]);
 
   const Badge = finished ? ShieldCheck : failed ? ShieldAlert : checking || next ? LoaderCircle : Shield;
   const summary = options.disconnected ? tr("等待重新连接") :
-    checking || next ? tr("检测中") + " · " + count + " / " + rows.length :
     failed ? rows.filter(row => row.state === "failed").length + " " + tr("项未通过") :
+    checking ? tr("检测中") + " · " + count + " / " + rows.length :
     !status.vm_running ? tr("启动后检查") + " " + rows.length + " " + tr("项") :
     !run ? tr("恢复联网后复检") + " " + rows.length + " " + tr("项") :
     finished ? count + " / " + rows.length + " " + tr("通过") : tr("等待确认") + " · " + count + " / " + rows.length;
@@ -80,7 +91,8 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, ca
         <Badge className={finished ? "cc-shield" : failed ? "cc-failure" : checking || next ? "spin" : ""}
           size={23} aria-hidden="true" />
         {tr("环境检测")}
-        <small role="status" aria-atomic="true">{summary}</small>
+        <small role="status" aria-atomic="true">{summary}{checkedTime && " · " + tr("上次检查 {0}", checkedTime)}
+          {finished && duration !== null && " · " + tr("耗时 {0} 秒", (duration / 1000).toFixed(1))}</small>
       </h2>
       <button type="button" className="cc-inspect" onClick={onDetails} aria-haspopup="dialog">
         <ClipboardList size={15}/>{tr("检查详情")}
@@ -88,21 +100,22 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, ca
     </header>
     {blocked && !checking && !options.disconnected && <div className="cc-recovery" role="alert">
       <div><strong>{problem ? tr(problem.title) + " · " + tr("未通过") : tr("网络需要检查")}</strong>
-        <p>{tr("请查看检查详情，处理后重新检测。")}</p></div>
+        <p>{problem?.remedy ? <SafetyMessage message={problem.remedy} /> : tr("请查看检查详情，处理后重新检测。")}</p></div>
       {canRetry && <button type="button" onClick={onRetry}>{tr("重新检测")}</button>}
       {(!problem || ["proxy_transport", "dns_transport", "exit_consistency", "fail_closed"].includes(problem.id)) &&
         <button type="button" onClick={onLines}>{tr("更换线路")}</button>}
     </div>}
     <ol ref={list} className="cc-check-list" tabIndex={0} aria-label={tr("环境检测清单")}
       onWheel={stopFollowing} onTouchStart={stopFollowing} onPointerDown={stopFollowing} onKeyDown={stopFollowing}>
-      {rows.map(({ id, title, state }) => {
+      {rows.map(({ id, title, state, remedy, checkedAt }) => {
         const result = id === current ? "active" :
-          state === "passed" && !shownIds.includes(id) ? "waiting" : state;
+          checking && state === "passed" && !shownIds.includes(id) ? "waiting" : state;
         const Icon = result === "passed" ? ShieldCheck : result === "failed" ? CircleAlert :
           result === "active" ? LoaderCircle : CircleDashed;
-        return <li key={id} className="cc-check" data-result={result}>
+        return <li key={id} title={remedy || tr(checkHelp[id] || title)} className="cc-check" data-result={result}>
           <span>{tr(title)}</span>
           <span>{id === "guest_settings" && timezone && <small>{timezone}</small>}
+            {result === "passed" && Number.isFinite(Date.parse(checkedAt)) && <small title={tr("检查时间")}>{new Date(checkedAt).toLocaleTimeString()}</small>}
             {tr(descriptions[result])}<Icon className={result === "active" ? "spin" : ""} size={17} aria-hidden="true"/>
           </span>
         </li>;
@@ -135,6 +148,7 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
   const exit = connected && !status.network_error ? maskedExit(status.safety?.exit_ip || status.location?.ip) : "";
   const location = exit && (!status.safety?.exit_ip || status.safety.exit_ip === status.location?.ip)
     ? [status.location?.country, status.location?.city].filter(Boolean).join(" · ") : "";
+  const waiting = disconnected ? "等待重新连接" : !canWork ? "等待环境就绪" : "";
   const working = pending || (!action && !disconnected);
   const switchLabel = pending ? "正在处理…" : actions[action] || view.label;
   const hint = disconnected ? "请重新连接工作台，确认外网状态"
@@ -162,7 +176,7 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
   return <section className="cc-home" aria-label={tr("工作台首页")}>
     <div className="cc-home-inner">
       {expandSidebar}
-      <div className="cc-surface cc-overview" data-connected={connected}>
+      <div className="cc-surface cc-overview" data-connected={ready} data-state={ready ? "ready" : connected ? "pending" : working ? "busy" : "offline"}>
         <div className="cc-hero">
           <div className="cc-lead">
             <div className="cc-signal" role="status">
@@ -182,13 +196,13 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
             </div>
           </div>
           <div className="cc-power-group">
-          {action === "lines" ? <button type="button" className="cc-add-route" disabled={pending} onClick={toggle}>{tr("添加第一条线路")}</button> :
+          {
           <button type="button" className="cc-power" onClick={toggle}
             aria-pressed={connected} aria-label={tr(switchLabel)} title={tr(switchLabel)}
             disabled={!action || pending || (action === "start" && startDisabled)}>
             <span className="cc-track"><span>{working ? <LoaderCircle className="spin" size={19}/> : <Power size={19}/>}</span></span>
-            <b>{tr(working ? "处理中" : action === "first" ? "一键启动" : action === "start" ? guest?.pending ? "继续安装" : "一键启动" :
-              action === "check" ? "恢复联网" : switchLabel)}</b>
+            <b>{tr(working ? "处理中" : ["lines", "first"].includes(action) ? "一键启动" : action === "start" ? guest?.pending ? "继续安装" : "一键启动" :
+              action === "check" ? status.safety?.error || status.network_error || status.safety?.report?.checks?.some(c => c.critical && c.state === "failed") ? "重新检测" : "恢复联网" : switchLabel)}</b>
           </button>}
           {status.vm_running && !status.job?.running && !disconnected &&
             <button type="button" className="cc-stop" disabled={pending} onClick={onStop}>{tr("停止环境")}</button>}
@@ -204,11 +218,11 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
       </div>
       {children}
       <div className="cc-apps" role="group" aria-label={tr("快捷启动")}>
-        <AppLink icon={Globe2} title="Claude 网页版" subtitle={resumeWeb ? "继续浏览" : "在内置浏览器打开"}
+        <AppLink icon={Globe2} title="Claude 网页版" subtitle={waiting || (!ready ? "等待网络检测通过" : !browserAvailable ? "当前系统不支持" : resumeWeb ? "继续浏览" : "在内置浏览器打开")}
           disabled={!ready || !canWork || !browserAvailable} onClick={onBrowser}/>
-        <AppLink icon={Monitor} title="Claude Desktop" subtitle={!desktop ? "安装或打开桌面应用" : desktop.running ? "返回桌面应用" : desktop.installed ? "打开桌面应用" : "安装桌面应用"}
+        <AppLink icon={Monitor} title="Claude Desktop" subtitle={waiting || (!desktopAvailable ? "当前系统不支持" : !desktop ? "安装或打开桌面应用" : desktop.running ? "返回桌面应用" : desktop.installed ? "打开桌面应用" : "安装桌面应用")}
           disabled={!canWork || !desktopAvailable} onClick={onDesktop}/>
-        <AppLink icon={SquareTerminal} title="Claude Code" subtitle={!codeAvailable ? "等待环境就绪" : "在项目中开始编程"}
+        <AppLink icon={SquareTerminal} title="Claude Code" subtitle={waiting || (!codeAvailable ? "暂不可用" : "在项目中开始编程")}
           disabled={!canWork || !codeAvailable} onClick={onCode}/>
       </div>
       <Assessment onLines={onLines} onRetry={toggle} canRetry={!pending && action === "check"} status={status} timezone={settings.timezone} onDetails={onSafety}

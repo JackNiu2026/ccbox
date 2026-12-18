@@ -268,6 +268,11 @@ function Sign-CageFile {
     } else {
         Invoke-BuildTool $SignTool @('sign', '/sha1', $env:CAGE_WINDOWS_CERT_SHA1, '/fd', 'SHA256',
             '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256', '/d', 'CCBox', $Path)
-        Invoke-BuildTool $SignTool @('verify', '/pa', '/all', $Path)
+        Invoke-BuildTool $SignTool @('verify', '/pa', '/all', '/tw', $Path)
+        $signature = Get-AuthenticodeSignature -LiteralPath $Path
+        if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+            $signature.SignerCertificate.Thumbprint -ne $env:CAGE_WINDOWS_CERT_SHA1) {
+            throw 'Unexpected publisher, invalid signature or missing trusted timestamp.'
+        }
     }
 }

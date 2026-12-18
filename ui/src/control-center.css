@@ -451,3 +451,9 @@
     box-sizing: border-box; padding: clamp(22px, 3vh, 34px);
   }
 }
+
+.cc-overview[data-state="pending"] .cc-signal strong { color: #b46a18; }
+.cc-overview[data-state="busy"] .cc-signal strong { color: #397dc9; }
+.cc-overview[data-state="pending"] .cc-track { background: #b46a18; }
+.cc-check[title] { cursor: help; }
+@media(max-width: 1050px) { .cc-check small[title] { display: none; } }

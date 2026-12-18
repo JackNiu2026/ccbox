@@ -29,3 +29,7 @@ func cacheOwnerAlive(pid int) bool {
 	err := syscall.Kill(pid, 0)
 	return err == nil || err == syscall.EPERM
 }
+
+func replaceCacheRecord(source, target string) error {
+	return os.Rename(source, target)
+}

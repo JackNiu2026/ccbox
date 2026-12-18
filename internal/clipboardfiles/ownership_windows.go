@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"time"
 
 	"golang.org/x/sys/windows"
 )
@@ -65,4 +66,19 @@ func cacheOwnerAlive(pid int) bool {
 	defer windows.CloseHandle(handle)
 	status, err := windows.WaitForSingleObject(handle, 0)
 	return err != nil || status == uint32(windows.WAIT_TIMEOUT)
+}
+
+// A short-lived Windows reader can deny delete sharing even after the
+// temporary writer has closed. Keep the store lock and retry only the
+// atomic rename, never delete the target or replay Publish after Release.
+func replaceCacheRecord(source, target string) error {
+	err := os.Rename(source, target)
+	for _, delay := range []time.Duration{5, 10, 20, 40, 80, 160} {
+		if !errors.Is(err, windows.ERROR_ACCESS_DENIED) && !errors.Is(err, windows.ERROR_SHARING_VIOLATION) {
+			break
+		}
+		time.Sleep(delay * time.Millisecond)
+		err = os.Rename(source, target)
+	}
+	return err
 }

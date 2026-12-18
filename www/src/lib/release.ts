@@ -3,7 +3,7 @@ import type { CCBoxLocale } from '../i18n/languages';
 
 type PlatformRelease = { version: string; releaseURL?: string; downloadURL?: string };
 type UpdateAsset = {
-  name: string; size: number; browser_download_url: string; state: string; manual?: boolean;
+  name: string; size: number; browser_download_url: string; state: string; manual?: boolean; digest?: string;
 };
 export type ReleaseMetadata = PlatformRelease & {
   updateAssets?: UpdateAsset[];
@@ -13,7 +13,7 @@ export type ReleaseMetadata = PlatformRelease & {
 export type Platform = {
   name: string; icon: string; requirements: string; guideURL: string;
   downloadName?: string;
-  publicKeyURL?: string;
+  publicKeyURL?: string; size?: number; digest?: string;
   format?: string; url?: string; version?: string; notes?: string; preview?: string; localBuild?: boolean; mobile?: boolean;
 };
 
@@ -77,6 +77,9 @@ export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: s
   }
   // Keep published asset URLs stable for installed updaters.
   for (const platform of platforms) {
+    const asset = published.updateAssets?.find(a => a.name === platform.url?.split('/').pop());
+    platform.size = asset?.size;
+    if (asset?.digest?.match(/^sha256:[a-f0-9]{64}$/)) platform.digest = asset.digest.slice(7);
     if (!platform.url || !platform.version || platform.format !== '.dmg') continue;
     const chip = platform.name === 'macOS Intel' ? 'Intel' : 'AppleSilicon';
     platform.downloadName = `CCBox-${platform.version}-macOS-${chip}.dmg`;

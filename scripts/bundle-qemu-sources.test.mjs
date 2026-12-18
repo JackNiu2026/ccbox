@@ -18,7 +18,7 @@ test('source collector includes pinned firmware and authenticated package source
  for(const name of ['build-qemu-windows.sh','build-qemu-windows.ps1','bundle-qemu-sources.sh'])await writeFile(join(repository,'scripts',name),'fixture build input');
  await writeFile(join(repository,'patches/qemu/fixture.patch'),'fixture patch');
  const command=async(name,body)=>{const path=join(bin,name);await writeFile(path,'#!/bin/bash\nset -e\n'+body+'\n');await chmod(path,0o755)};
- await command('cygpath','printf "%s\\n" "$2"');
+ if(process.platform!=='win32') await command('cygpath','printf "%s\\n" "$2"');
  await command('node','echo "The collector must use the explicit CAGE_NODE path" >&2; exit 99');
  await command('pacman-conf','[[ "$1" == gpgdir ]]; printf "%s\\n" "$SOURCE_TEST_KEYRING"');
  await command('git',`if [[ "$*" == *' init '* ]];then mkdir -p "\${@: -1}/.git";fi
@@ -28,12 +28,19 @@ test('source collector includes pinned firmware and authenticated package source
  if [[ "$*" == *'submodule status'* ]];then printf ' ${sha} roms/seabios\\n';fi`);
  await command('curl',`while [[ $# -gt 0 ]];do if [[ "$1" == -o ]];then shift;destination=$1;fi;shift;done;printf '${content.replaceAll('\n','\\n')}' > "$destination"`);
  await command('pacman-key','[[ "$1" == --gpgdir && "$3" == --verify && "$2" != "$SOURCE_TEST_KEYRING" ]]; [[ $(cat "$2/pubring.gpg") == pubring.gpg && $(cat "$2/trustdb.gpg") == trustdb.gpg ]]; [[ ! -e "$2/private-keys-must-not-copy" ]]; grep -qx lock-never "$2/gpg.conf"; printf "%s\\n" "$*" >> "$SOURCE_TEST_VERIFICATIONS"');
- execFileSync('bash',[collector,repository,runtime,artifact],{env:{...process.env,PATH:bin+':'+process.env.PATH,CAGE_NODE:process.execPath,SOURCE_TEST_KEYRING:keyring,SOURCE_TEST_VERIFICATIONS:join(root,'verified')},stdio:'pipe'});
+ // Set the fixture path after Bash startup, which can prepend bundled tools on Windows.
+ const windows=process.platform==='win32';
+ const bash=process.env.CCBOX_TEST_BASH || 'bash';
+ const launch=windows
+   ? 'export PATH="$(cygpath -u "$1"):$PATH"; export SOURCE_TEST_KEYRING="$(cygpath -u "$SOURCE_TEST_KEYRING")"; export SOURCE_TEST_VERIFICATIONS="$(cygpath -u "$SOURCE_TEST_VERIFICATIONS")"; shift; exec bash "$@"'
+   : 'export PATH="$1:$PATH"; shift; exec bash "$@"';
+ execFileSync(bash,['-c',launch,'fixture',bin,collector,repository,runtime,artifact],{env:{...process.env,CAGE_NODE:process.execPath,SOURCE_TEST_KEYRING:keyring,SOURCE_TEST_VERIFICATIONS:join(root,'verified')},stdio:'pipe'});
  assert.deepEqual((await readdir(keyring)).sort(),['private-keys-must-not-copy','pubring.gpg','trustdb.gpg']);
  const listing=execFileSync('tar',['-tzf',artifact],{encoding:'utf8'});
  for(const path of ['source/firmware-revisions.txt','source/qemu/roms/seabios/code.c','source/packages/mingw-w64-fixture-1.2.3-1.src.tar.zst','source/cage/patches/fixture.patch','source/SHA256SUMS'])assert.ok(listing.includes(path),path);
  assert.ok(!listing.includes('/.git'));
  assert.ok((await readFile(join(root,'verified'),'utf8')).includes('--verify'));
  const extract=join(root,'extracted');await mkdir(extract);execFileSync('tar',['-xzf',artifact,'-C',extract]);
- execFileSync('shasum',['-a','256','-c','SHA256SUMS'],{cwd:join(extract,'source'),stdio:'pipe'});
+ if(windows) execFileSync(bash,['-c','sha256sum -c SHA256SUMS'],{cwd:join(extract,'source'),stdio:'pipe'});
+ else execFileSync('shasum',['-a','256','-c','SHA256SUMS'],{cwd:join(extract,'source'),stdio:'pipe'});
 });

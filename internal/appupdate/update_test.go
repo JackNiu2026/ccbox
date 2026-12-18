@@ -136,3 +136,30 @@ func TestPrivateReleaseAndMissingProxyDoNotReportCurrent(t *testing.T) {
 		t.Fatal(code, output.String())
 	}
 }
+
+func TestLinuxPackageRequiresExactSignatureFromOfficialChannel(t *testing.T) {
+	const name = "CCBox-1.2.8-linux-amd64.deb"
+	archive := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(archive, []byte("not a package"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	source := catalog.DownloadBase("1.2.8") + name
+	for _, size := range []int{0, 63, 64, 65, 8192} {
+		requests := 0
+		client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+			requests++
+			if r.URL.String() != source+".sig" || r.Method != "GET" {
+				t.Fatalf("unexpected signature request: %s", r.URL)
+			}
+			return &http.Response{StatusCode: 200, Body: io.NopCloser(bytes.NewReader(make([]byte, size))), ContentLength: int64(size)}, nil
+		})}
+		for _, invalid := range []string{"https://example.com/" + name, source + ".sig", strings.Replace(source, "1.2.8", "1.2.7", 1)} {
+			if err := verifyLinuxDownload(context.Background(), client, archive, invalid, "1.2.7"); err == nil || requests != 0 {
+				t.Fatalf("invalid signature source: %s", invalid)
+			}
+		}
+		if err := verifyLinuxDownload(context.Background(), client, archive, source, "1.2.7"); err == nil || requests != 1 {
+			t.Fatalf("invalid signature length %d or forged signature accepted, requests=%d", size, requests)
+		}
+	}
+}

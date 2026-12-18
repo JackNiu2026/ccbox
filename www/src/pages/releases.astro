@@ -1,0 +1,48 @@
+---
+import '../styles/ccbox.css';
+import GoogleAnalytics from '../components/GoogleAnalytics.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteIcons from '../components/SiteIcons.astro';
+import release from '../data/release.json';
+const base = import.meta.env.BASE_URL;
+
+---
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <GoogleAnalytics />
+  <title>版本记录 · CCBox</title>
+  {Astro.site && <link rel="canonical" href={new URL(base + 'releases/', Astro.site)} />}
+  <meta name="theme-color" content="#0f1316" />
+  <SiteIcons />
+</head>
+<body>
+  <SiteHeader />
+  <main class="wrap service">
+    <h1>版本记录</h1>
+    <p>升级前请保存工作、停止环境并退出 CCBox。保留原安装位置、存储目录和虚拟磁盘。</p>
+    <section>
+      <h2>{release.version} · 桌面版</h2>
+      <p>{release.summary}</p>
+      <p>{release.platformNotes}</p>
+      <a href={base + "downloads/" + release.version + "/release-notes.txt"}>发行说明</a><a href={base + "downloads/" + release.version + "/SHA256SUMS"}>SHA-256</a>
+    </section>
+    <section><h2>1.2.6</h2><p>新增托盘最小化，线路配置移到首次启动时。</p>
+      <a href={base + "downloads/1.2.6/release-notes.txt"}>发行说明</a><a href={base + "downloads/1.2.6/SHA256SUMS"}>SHA-256</a>
+    </section>
+    <a href={base + "#download"}>选择安装包</a><a href={base + "docs/installation/"}>安装指南</a>
+  </main>
+  <SiteFooter />
+</body>
+</html>
+<style>
+.service {max-width:850px;margin:clamp(45px,8vw,92px) auto;line-height:1.7}
+.service h1 {font-size:clamp(34px,5vw,54px);letter-spacing:-.035em;line-height:1.15;margin-bottom:28px}
+.service section {background:var(--surface);border:1px solid #deded7;border-radius:18px;margin:18px 0;padding:clamp(18px,4vw,36px)}
+.service h2 {font-size:22px;margin:0 0 13px}
+.service p {margin:10px 0;overflow-wrap:anywhere}
+.service a {text-decoration:underline;text-underline-offset:4px;margin-right:18px}
+</style>

@@ -25,7 +25,8 @@ jobs:
           cache: npm
           cache-dependency-path: www/package-lock.json
       - run: npm ci --prefix www
-      - run: node --test www/scripts/stage-downloads.test.mjs
+      - run: node --test www/scripts/stage-downloads.test.mjs www/scripts/hosted-release.test.mjs
+      - run: node www/scripts/hosted-release.mjs
       - run: npm run --prefix www check
       - run: npm run --prefix www build
       - run: node www/scripts/check-site.mjs

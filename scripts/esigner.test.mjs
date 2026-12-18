@@ -64,6 +64,14 @@ public class Signer {
     String temp = System.getProperty("user.dir");
     Files.writeString(Path.of(args[0]), temp);
     String command = ProcessHandle.current().info().commandLine().orElse("");
+    // Windows JDKs may not implement ProcessHandle.Info.commandLine().
+    // Read only this fixture's command line and keep the same leak assertions.
+    if (command.isEmpty() && System.getProperty("os.name").startsWith("Windows")) {
+      Process query = new ProcessBuilder("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+          "(Get-CimInstance Win32_Process -Filter 'ProcessId=" + ProcessHandle.current().pid() + "').CommandLine").start();
+      command = new String(query.getInputStream().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8);
+      if (query.waitFor() != 0) System.exit(17);
+    }
     if (!command.contains("@") || command.contains("password=") || command.contains("totp_secret=")) System.exit(13);
     if (System.getenv("CAGE_ESIGNER_PASSWORD") != null || System.getenv("CAGE_ESIGNER_TOTP_SECRET") != null) System.exit(14);
     if (!Files.readString(Path.of("conf", "code_sign_tool.properties")).contains("TEST=true")) System.exit(15);

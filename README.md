@@ -52,24 +52,26 @@ CCBox 让你在熟悉的系统里与 Claude 一起工作：Mac 上用 macOS 虚�
 
 ## 下载与安装
 
-**CCBox 1.2.6** · [官网下载](https://ccbox.org/#download) · [版本说明](https://ccbox.org/downloads/1.2.6/release-notes.txt) · [SHA-256 校验清单](https://ccbox.org/downloads/1.2.6/SHA256SUMS)
+**CCBox 1.2.7** · [官网下载](https://ccbox.org/#download) · [版本说明](https://ccbox.org/downloads/1.2.7/release-notes.txt) · [SHA-256 校验清单](https://ccbox.org/downloads/1.2.7/SHA256SUMS)
 
-| 主机平台 | 1.2.6 安装包 | 系统要求 |
+| 主机平台 | 1.2.7 安装包 | 系统要求 |
 | --- | --- | --- |
-| Windows x64 | [下载 EXE](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-windows-amd64-setup.exe) | Windows 10 22H2 或 Windows 11，预览版未签名 |
-| Mac · Apple Silicon | [下载 DMG](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-macos-arm64.dmg) | macOS 14 及以上，预览版未经 Apple 公证 |
-| Mac · Intel | [下载 DMG](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-macos-amd64.dmg) | macOS 14 及以上，需 VT-x，预览版未经 Apple 公证 |
-| Linux x86_64 | [下载 DEB](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-linux-amd64.deb) | Debian 12、Ubuntu 22.04 或 24.04，本地虚拟机需要 KVM |
+| Windows x64 | [下载 EXE](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-windows-amd64-setup.exe) | Windows 10 22H2 或 Windows 11，预览版，手动安装，详见版本说明 |
+| Mac · Apple Silicon | [下载 DMG](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-macos-arm64.dmg) | macOS 14 及以上，已公证，手动安装 |
+| Mac · Intel | [下载 DMG](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-macos-amd64.dmg) | macOS 14 及以上，需 VT-x，预览版未经 Apple 公证 |
+| Linux x86_64 | [下载 DEB](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-linux-amd64.deb) | Debian 12、Ubuntu 22.04 或 24.04，本地虚拟机需要 KVM |
+
+官网当前提供 1.2.7。Windows 客户端更新通道暂留 1.2.6，其他桌面平台为 1.2.7 手动更新。请先阅读对应的版本说明。
 
 首次使用请按[安装指南](docs/guide/installation.md)核对文件的 SHA-256、安装应用。首次启动环境时再配置线路。Windows ARM64 和 Linux ARM64 暂不支持。运行 Windows 11 客机需要支持 Hyper-V 的 Windows 11 专业版、企业版或教育版主机。
 
 安装包随附工作台和代理核心，无需先安装 Go、Node.js、Docker 或 Clash。首次创建环境时选择客机系统与存储位置，再准备对应的官方系统镜像和开发工具。macOS、Windows 系统按各自许可使用；CCBox 不提供系统授权、代理服务或 Claude 账户。
 
-### 从旧版升级到 1.2.6
+### 从旧版升级到 1.2.7
 
-1. 支持官网更新通道的旧版桌面客户端会在检查更新时提示新版本。看到「CCBox 1.2.6 可更新」后，点击「下载安装包」，也可以选「明天提醒」。没有提示时，直接从上表下载。
+1. 旧版客户端按各平台的更新通道提示新版本。Windows 获取 1.2.7 请直接从上表下载。看到「CCBox 1.2.7 可更新」后，点击「下载安装包」，也可以选「明天提醒」。没有提示时，直接从上表下载。
 2. 核对安装包的 SHA-256，保存工作，停止环境并退出 CCBox。
-3. 手动在原位置升级。Windows 沿用原安装目录，Mac 在「应用程序」中替换 CCBox，Linux 在下载目录运行 `sudo apt install ./CCBox-1.2.6-linux-amd64.deb`。
+3. 手动在原位置升级。Windows 沿用原安装目录，Mac 在「应用程序」中替换 CCBox，Linux 在下载目录运行 `sudo apt install ./CCBox-1.2.7-linux-amd64.deb`。
 
 本次更新只替换主机应用。保留原有配置、虚拟磁盘和数据目录（包括 `BoxData`、旧版 `CageData` 及自定义目录）。若升级后意外出现首次设置，请先检查原数据盘和路径，避免重新创建环境。[升级与卸载](docs/guide/maintenance.md)
 

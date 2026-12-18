@@ -61,6 +61,23 @@ if (preferred) {
 }
 
 const downloads = document.querySelector<HTMLDialogElement>('.download-dialog')!;
+const ua = navigator.userAgent;
+const system = /Android|iPhone|iPad/.test(ua) ? '' : /Windows/.test(ua) ? 'Windows' : /Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+for (const tag of downloads.querySelectorAll<HTMLElement>('.platform-recommend')) {
+  const platform = tag.closest<HTMLElement>('[data-platform]')?.dataset.platform;
+  // A Mac UA cannot reliably distinguish the two chip families.
+  tag.hidden = !system || !(platform === system || (system === 'macOS' && platform === 'macOS Intel'));
+}
+for (const button of downloads.querySelectorAll<HTMLButtonElement>('[data-copy-hash]')) {
+  const original = button.textContent;
+  button.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(button.dataset.copyHash!);
+      button.textContent = button.dataset.copied!;
+      setTimeout(() => { button.textContent = original; }, 1800);
+    } catch { window.prompt('SHA-256', button.dataset.copyHash); }
+  });
+}
 const otherPlatforms = downloads.querySelector<HTMLButtonElement>('[data-all-platforms]')!;
 const cards = [...downloads.querySelectorAll<HTMLElement>('[data-platform]')];
 function showPlatforms(platform = '') {

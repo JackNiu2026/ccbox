@@ -65,8 +65,9 @@ import { stopAndExit } from "./quit";
 import { guestCapability } from "./guest-capabilities.mjs";
 // Loaded last: the visual refresh layers over every component stylesheet.
 import "./refresh.css";
+import { LicenseReminder } from "./desktop-license";
+import { connectionView, startObservation, trayStatus } from "./control-center.mjs";
 import { ControlCenter } from "./control-center.jsx";
-import { connectionView } from "./control-center.mjs";
 import { useSSHNavigation } from "./remote-hosts";
 import { DiagnosticSettings } from "./diagnostics.jsx";
 import "./control-center.css";
@@ -125,6 +126,7 @@ function App({ firstLaunch }) {
     setPanel(page === "ssh" ? "" : page);
   };
   const beforeLeaveSettings = useRef(null);
+  const settingsReturn = useRef("");
   const [tailnetLogin, setTailnetLogin] = useState(null);
   const [desktopOpen, setDesktopOpen] = useState(false);
   const [desktopInstance, setDesktopInstance] = useState("");
@@ -363,8 +365,12 @@ function App({ firstLaunch }) {
   const desktopFiles = useDesktopFiles(Boolean(status?.ready && desktopAvailable), notify, desktopOpen && !viewingDesktopInstance && !settingsOpen && !managementPage && !storageRecovery && windowVisible, windowVisible);
   const downloads = [...(browser.downloads || []), ...desktopFiles.downloads];
   useDownloadNotifications(downloads, notify, Boolean(browser.uploads?.length || desktopFiles.uploads.length));
+  const settingsGeneration = useRef(0);
   const refreshSettings = async () => {
-    const results = await Promise.allSettled([api("/settings"), api("/proxy")]);
+    const generation = ++settingsGeneration.current;
+    const options = { signal: AbortSignal.timeout(15000) };
+    const results = await Promise.allSettled(["/settings", "/proxy"].map(path => api(path, undefined, "GET", {}, options)));
+    if (generation !== settingsGeneration.current) return;
     if (results[0].status === "fulfilled") setSettings(results[0].value);
     else notify(results[0].reason.message);
     if (results[1].status === "fulfilled") setProxy(results[1].value);
@@ -375,6 +381,7 @@ function App({ firstLaunch }) {
   const openSettings = async (section = "keyboard") => {
     if (ssh?.page && ssh.busy) return;
     if (settingsOpen && (section === settingsSection || !await beforeLeaveSettings.current?.())) return;
+    if (!settingsOpen) settingsReturn.current = panel;
     setManagementPage("");
     setSafetyOpen(false);
     setSettingsSection(section);
@@ -385,6 +392,7 @@ function App({ firstLaunch }) {
     if (ssh?.page && ssh.busy) return;
     if (settingsOpen) {
       if (!await beforeLeaveSettings.current?.()) return;
+      settingsReturn.current = "";
       setSettingsOpen(false);
     }
     return callback(...args);
@@ -456,9 +464,9 @@ function App({ firstLaunch }) {
       return true;
     },
   };
-  const action = async (path, body = {}) => {
+  const action = async (path, body = {}, signal) => {
     try {
-      return await api(path, body);
+      return await api(path, body, undefined, {}, { signal });
     } catch (e) {
       if (e.status === 402 && path === "/start" && !isRemoteClient()) openSettings("license");
       notify(e.message);
@@ -471,8 +479,8 @@ function App({ firstLaunch }) {
     starting.current = true;
     setStartRequest({ id: null });
     try {
-      const result = await action("/start", options);
-      setStartRequest(result ? { id: result.id } : null);
+      const result = await action("/start", options, AbortSignal.timeout(30000));
+      setStartRequest(result?.id ? { id: result.id, previous: serverStatus?.job?.id, accepted: Date.now() } : null);
       if (result) refreshStatus.current?.();
     } finally {
       starting.current = false;
@@ -758,6 +766,10 @@ function App({ firstLaunch }) {
       return;
     }
     if (action !== "pause" && action !== "check") return;
+    if (action === "pause" && !readLocal("ccbox:pause-explained", false)) {
+      if (!await confirm({title:"暂停联网？",body:"外网将暂停，环境、文件和终端会保留。恢复联网时将重新检测。",confirm:"暂停联网"})) return;
+      try { localStorage.setItem("ccbox:pause-explained","true"); } catch { /* storage unavailable */ }
+    }
     await api(action === "pause" ? "/safety/close" : "/safety/check", {});
     await refreshStatus.current?.();
   };
@@ -790,6 +802,25 @@ function App({ firstLaunch }) {
     )
       await action("/stop");
   };
+  const trayState = trayStatus(status, connectionError);
+  useEffect(() => {
+    if (nativeAvailable() && !isRemoteClient()) native("trayStatus", {status:trayState}).catch(()=>{});
+  }, [trayState]);
+  useEffect(() => {
+    const receive = event => {
+      if (!status || quitting || dialog || storageRecovery) return;
+      if (event.detail === "update") {
+        void openSettings("about");
+        void appUpdates.run("check");
+      } else if (busy || connectionError || isRemoteClient()) notify(tr("当前操作暂不可用"));
+      else if (event.detail === "pause" && network.mode === "open")
+        void switchNetwork("pause").catch(e=>notify(e.message));
+      else if (event.detail === "stop" && running) void stop();
+      else notify(tr("当前操作暂不可用"));
+    };
+    window.addEventListener("ccbox-tray",receive);
+    return ()=>window.removeEventListener("ccbox-tray",receive);
+  });
   const cancelAutomaticExit = () => {
     quitAfterStop.current = null;
     setQuitting(null);
@@ -817,6 +848,95 @@ function App({ firstLaunch }) {
     let live = true,
       timer,
       polling = false;
+    let sessionRead = null;
+    let leaseTimer;
+    // Expiry must repaint both the home page and the native tray, even if
+    // the next status request is stuck or the window is in the background.
+    const watchLease = snapshot => {
+      clearTimeout(leaseTimer);
+      const gate = snapshot.safety?.gate;
+      if (gate?.mode !== "open" && gate?.mode !== "checking") return;
+      const delay = Date.parse(gate.until) - Date.now();
+      if (delay > 0 && delay < 2147483647) {
+        leaseTimer = setTimeout(() => {
+          if (!live) return;
+          if (Date.parse(gate.until) > Date.now()) return watchLease(snapshot);
+          setStatus(current => current === snapshot ? { ...snapshot } : current);
+        }, delay + 1);
+      }
+    };
+    const syncSessions = async (next, signal) => {
+      const previous = browserSnapshot.current;
+      const supportsBrowser = guestCapability(next, "browser");
+      const fetchBrowser = supportsBrowser && !next.environment_update_required && (!browserStreamReady.current || !initialized.current);
+      if (!supportsBrowser) setBrowserError("");
+      const [browserResult, t] = await Promise.all([
+        fetchBrowser ? api("/browser/tabs", undefined, "GET", {}, {signal}).then(result => {
+          if (live && !signal.aborted) setBrowserError("");
+          return result;
+        }).catch(error => {
+          if (live && !signal.aborted && !browserDismissed.current) setBrowserError(next.guest_system === "macos" ? "请在环境设置中同步 macOS 组件，并确认已登录客机图形账户。" : error.message);
+          return null;
+        }) : null,
+        api("/terminals", undefined, "GET", {}, {signal}),
+      ]);
+      if (!live || signal.aborted) return;
+      const legacyMetadata = readLocal(clientStorageKey("cage-tab-layout"), {})[next.environment_identity_directory || next.environment_directory || next.workspace] || {};
+      for (const item of t) {
+        if (signal.aborted) return;
+        const saved = legacyMetadata["terminal:" + item.id];
+        if (!item.cli_session_id || item.metadata_set || !saved || (!saved.title && !saved.pinned)) continue;
+        try {
+          const updated = await api("/terminals/" + item.id + "/metadata", {
+            ...(saved.title ? {title:saved.title} : {}), pinned:Boolean(saved.pinned),
+          }, undefined, {}, {signal});
+          Object.assign(item, {title:updated.title, custom_title:updated.custom_title, pinned:updated.pinned, metadata_set:true});
+        } catch { /* Keep the existing local label until the host accepts it. */ }
+      }
+      if (!live || signal.aborted) return;
+      // A stream update received during the fetch is newer than this snapshot.
+      const b = !supportsBrowser ? { tabs: [] } :
+        browserResult && previous === browserSnapshot.current ? browserResult : browserSnapshot.current;
+      browserSnapshot.current = b;
+      setBrowser(b);
+      const all = [
+        ...b.tabs,
+        ...t.map((item) => ({
+          ...item,
+          id: "terminal:" + item.id,
+          sessionId: item.id,
+          terminalKind: item.kind,
+          kind: "terminal",
+        })),
+      ];
+      setTabs((previous) => {
+        const map = new Map(all.map((item) => [item.id, item]));
+        return [
+          ...previous
+            .filter((item) => map.has(item.id))
+            .map((item) => map.get(item.id)),
+          ...all.filter((item) => !previous.some((p) => p.id === item.id)),
+        ];
+      });
+      if (!browserDismissed.current && initialized.current && b.active && b.active !== activeRef.current && !browserIds.current.has(b.active)) {
+        setDesktopOpen(false);
+        setHome(false);
+      }
+      if (
+        !activeRef.current ||
+        !all.some((item) => item.id === activeRef.current) ||
+        (!browserDismissed.current && initialized.current &&
+          b.active &&
+          !browserIds.current.has(b.active))
+      ) {
+        if (browserDismissed.current && !all.some(item => item.id === activeRef.current)) setHome(true);
+        // Let split reconciliation promote the remaining pane on close.
+        if (!layoutRef.current.other || all.some(item => item.id === activeRef.current))
+          setActive(b.active || all[0]?.id || "");
+      }
+      browserIds.current = new Set(b.tabs.map((item) => item.id));
+      initialized.current = true;
+    };
     const poll = async () => {
       if (!live || polling) return;
       clearTimeout(timer);
@@ -824,12 +944,13 @@ function App({ firstLaunch }) {
       let checking = false;
       let jobRunning = false;
       try {
-        const next = await api("/status");
+        const next = await api("/status", undefined, undefined, {}, {signal:AbortSignal.timeout(15000)});
         if (!live) return;
         jobRunning = next.job.running;
         checking = next.safety?.gate?.mode === "checking";
         setStatus(next);
-        setStartRequest(pending => pending?.id && pending.id === next.job.id ? null : pending);
+        watchLease(next);
+        setStartRequest(pending => startObservation(pending, next.job));
         setConnectionError("");
         if (
           !next.job.running &&
@@ -837,89 +958,46 @@ function App({ firstLaunch }) {
           lastJob.current !== next.job.id
         ) {
           lastJob.current = next.job.id;
-          await refreshSettings();
+          void refreshSettings();
           if (next.job.kind === "guest-install" && !next.job.error) {
-            const install = await api("/environment/guest-systems");
-            if (live && install.activate) setGuestSystem(previous => ({ ...previous, activate:true }));
+            void api("/environment/guest-systems", undefined, "GET", {}, {signal:AbortSignal.timeout(15000)})
+              .then(install => {
+                if (live && lastJob.current === next.job.id && install.activate)
+                  setGuestSystem(previous => ({ ...previous, activate:true }));
+              }).catch(error => { if (live) notify(error.message); });
           }
           if (next.job.error) notify(next.job.error);
         }
-        if (next.ready) {
-          const supportsBrowser = guestCapability(next, "browser");
-          const fetchBrowser = supportsBrowser && !next.environment_update_required && (!browserStreamReady.current || !initialized.current);
-          if (!supportsBrowser) setBrowserError("");
-          const [browserResult, t] = await Promise.all([
-            fetchBrowser ? api("/browser/tabs").then(result => {
-              if (live) setBrowserError("");
-              return result;
-            }).catch(error => {
-              if (live && !browserDismissed.current) setBrowserError(next.guest_system === "macos" ? "请在环境设置中同步 macOS 组件，并确认已登录客机图形账户。" : error.message);
-              return null;
-            }) : null,
-            api("/terminals"),
-          ]);
-          if (!live) return;
-          const b = supportsBrowser ? browserResult || browserSnapshot.current : { tabs: [] };
-          const legacyMetadata = readLocal(clientStorageKey("cage-tab-layout"), {})[next.environment_identity_directory || next.environment_directory || next.workspace] || {};
-          for (const item of t) {
-            const saved = legacyMetadata["terminal:" + item.id];
-            if (!item.cli_session_id || item.metadata_set || !saved || (!saved.title && !saved.pinned)) continue;
-            try {
-              const updated = await api("/terminals/" + item.id + "/metadata", {
-                ...(saved.title ? {title:saved.title} : {}), pinned:Boolean(saved.pinned),
-              });
-              Object.assign(item, {title:updated.title, custom_title:updated.custom_title, pinned:updated.pinned, metadata_set:true});
-            } catch { /* Keep the existing local label until the host accepts it. */ }
-          }
-          if (!live) return;
-          browserSnapshot.current = b;
-          setBrowser(b);
-          const all = [
-            ...b.tabs,
-            ...t.map((item) => ({
-              ...item,
-              id: "terminal:" + item.id,
-              sessionId: item.id,
-              terminalKind: item.kind,
-              kind: "terminal",
-            })),
-          ];
-          setTabs((previous) => {
-            const map = new Map(all.map((item) => [item.id, item]));
-            return [
-              ...previous
-                .filter((item) => map.has(item.id))
-                .map((item) => map.get(item.id)),
-              ...all.filter((item) => !previous.some((p) => p.id === item.id)),
-            ];
+        // Session reads never hold the gate/status polling loop open.
+        const identity = JSON.stringify([next.environment_identity_directory, next.guest_system, next.safety?.gate?.run_id]);
+        if (!next.ready || sessionRead?.identity !== identity) {
+          sessionRead?.controller.abort();
+          sessionRead = null;
+        }
+        if (next.ready && !sessionRead) {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 15000);
+          sessionRead = { controller, identity };
+          void syncSessions(next, controller.signal).catch(error => {
+            if (live && !controller.signal.aborted) notify(error.message);
+          }).finally(() => {
+            clearTimeout(timer);
+            if (sessionRead?.controller === controller) sessionRead = null;
           });
-          if (!browserDismissed.current && initialized.current && b.active && b.active !== activeRef.current && !browserIds.current.has(b.active)) {
-            setDesktopOpen(false);
-            setHome(false);
-          }
-          if (
-            !activeRef.current ||
-            !all.some((item) => item.id === activeRef.current) ||
-            (!browserDismissed.current && initialized.current &&
-              b.active &&
-              !browserIds.current.has(b.active))
-          ) {
-            if (browserDismissed.current && !all.some(item => item.id === activeRef.current)) setHome(true);
-            // Let split reconciliation promote the remaining pane on close.
-            if (!layoutRef.current.other || all.some(item => item.id === activeRef.current))
-              setActive(b.active || all[0]?.id || "");
-          }
-          browserIds.current = new Set(b.tabs.map((item) => item.id));
-          initialized.current = true;
         }
       } catch (e) {
-        if (live) setConnectionError(e.message);
+        if (live) {
+          sessionRead?.controller.abort();
+          sessionRead = null;
+          setStartRequest(pending => startObservation(pending, null));
+          setConnectionError(e.message);
+        }
       } finally {
         polling = false;
         if (live)
           timer = setTimeout(
             poll,
-            checking && windowVisibleRef.current ? 400 : jobRunning ? 1200 : windowVisibleRef.current ? 3000 : 15000,
+            windowVisibleRef.current ? checking ? 400 : jobRunning ? 1200 : 3000 : jobRunning ? 5000 : 30000,
           );
       }
     };
@@ -930,17 +1008,14 @@ function App({ firstLaunch }) {
           await api("/session", { token });
           history.replaceState(null, "", location.pathname);
         }
-        const config = await api("/settings");
+        const config = await api("/settings", undefined, "GET", {}, {signal:AbortSignal.timeout(15000)});
         window.dispatchEvent(new Event("cage-session-ready"));
         if (!live) return;
         setSettings(config);
-        try {
-          const proxyState = await api("/proxy");
-          if (!live) return;
-          setProxy(proxyState);
-        } catch {
-          // Network settings remain available when the core cannot be read.
-        }
+        const generation = settingsGeneration.current;
+        void api("/proxy", undefined, "GET", {}, {signal:AbortSignal.timeout(15000)})
+          .then(value => { if (live && settingsGeneration.current === generation) setProxy(value); })
+          .catch(() => { /* Network settings stay available if the core is unavailable. */ });
         refreshStatus.current = poll;
         await poll();
       } catch (e) {
@@ -949,7 +1024,10 @@ function App({ firstLaunch }) {
     })();
     return () => {
       live = false;
+      sessionRead?.controller.abort();
+      settingsGeneration.current++;
       refreshStatus.current = null;
+      clearTimeout(leaseTimer);
       clearTimeout(timer);
     };
   }, []);
@@ -1637,9 +1715,13 @@ function App({ firstLaunch }) {
             </div>
           )}
           {settingsOpen && (
-            <SettingsPanel key={settingsSection} current={settings} status={status}
+            <SettingsPanel updates={appUpdates} key={settingsSection} current={settings} status={status}
               beforeLeaveRef={beforeLeaveSettings} expandSidebar={sidebarButton()}
-              initialSection={settingsSection} onClose={() => setSettingsOpen(false)}
+              initialSection={settingsSection} onClose={() => {
+                setSettingsOpen(false);
+                if (settingsReturn.current && !storageRecovery) setManagementPage(settingsReturn.current);
+                settingsReturn.current = "";
+              }}
               onSaved={refreshSettings} onConfirm={confirm}
               onQuit={() => window.cageWorkbenchAction?.("quit")} />
           )}
@@ -1788,6 +1870,7 @@ function App({ firstLaunch }) {
                     onDesktop={openClaudeDesktop} onCode={openClaudeCode}
                     onWorkspace={enterWorkspace} workspaceLabel={current ? "继续上次工作" : browserAvailable ? "进入浏览器" : "开始终端会话"}
                     expandSidebar={sidebarButton()}>
+                    {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={()=>openSettings("license")} />}
                     {!firstLaunch && !busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
                       <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} />}
                     {running && <div className="cc-tools">

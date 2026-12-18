@@ -25,6 +25,7 @@ import (
 	"github.com/sylvinus/agent-vm/internal/cage"
 	"github.com/sylvinus/agent-vm/internal/diagnostics"
 	"github.com/sylvinus/agent-vm/internal/host"
+	"github.com/sylvinus/agent-vm/internal/linuxsignature"
 	"github.com/sylvinus/agent-vm/internal/managedproxy"
 	"github.com/sylvinus/agent-vm/internal/usererror"
 	"github.com/sylvinus/agent-vm/internal/version"
@@ -52,6 +53,7 @@ type candidate = catalog.Candidate
 // ArchivePath is returned only to the native launcher, never as a download URL.
 type State struct {
 	Phase          string `json:"phase"`
+	VerifiedLinux  bool   `json:"verifiedLinux,omitempty"`
 	CurrentVersion string `json:"currentVersion"`
 	LatestVersion  string `json:"latestVersion,omitempty"`
 	ReceivedBytes  int64  `json:"receivedBytes,omitempty"`
@@ -72,7 +74,8 @@ func (e *proxyUnavailableError) Error() string { return e.message }
 func Run(configPath string, args []string, output io.Writer) int {
 	enc := json.NewEncoder(output)
 	state := State{CurrentVersion: version.Version}
-	finalOnly := len(args) == 2 && args[0] == "check" && args[1] == "--final"
+	linuxInstall := runtime.GOOS == "linux" && runtime.GOARCH == "amd64" && len(args) == 2 && args[0] == "linux-package"
+	finalOnly := linuxInstall || len(args) == 2 && args[0] == "check" && args[1] == "--final"
 	emit := func() { _ = enc.Encode(state) }
 	fail := func(err error) int {
 		var unavailable *proxyUnavailableError
@@ -87,7 +90,7 @@ func Run(configPath string, args []string, output io.Writer) int {
 		return 1
 	}
 	expected := ""
-	if len(args) == 2 && args[0] == "download" {
+	if linuxInstall || len(args) == 2 && args[0] == "download" {
 		tag := "v" + args[1]
 		if !semver.IsValid(tag) || semver.Canonical(tag) != tag {
 			return fail(errors.New("更新版本无效"))
@@ -122,7 +125,8 @@ func Run(configPath string, args []string, output io.Writer) int {
 		emit()
 		return 0
 	}
-	if c.Archive.Manual || runtime.GOOS == "linux" || runtime.GOOS == "android" {
+	if !linuxInstall && (c.Archive.Manual || runtime.GOOS == "linux" || runtime.GOOS == "android") {
+		state.VerifiedLinux = runtime.GOOS == "linux" && runtime.GOARCH == "amd64"
 		state.Phase, state.Message = "manual", "此发行包请通过 CCBox 官网手动安装。"
 		emit()
 		return 0
@@ -157,22 +161,69 @@ func Run(configPath string, args []string, output io.Writer) int {
 	if runtime.GOOS == "windows" {
 		localName = "Cage-setup.exe"
 	}
+	if linuxInstall {
+		localName = c.Archive.Name
+	}
 	archive := filepath.Join(job, localName)
+	progress := emit
+	if linuxInstall {
+		progress = func() {}
+	}
 	state.Phase, state.Message, state.TotalBytes = "downloading", "正在下载更新", c.Archive.Size
-	emit()
+	progress()
 	err = download(ctx, client, c.Archive, digest, archive, func(n int64) {
 		state.ReceivedBytes, state.Message = n, "正在下载更新"
-		emit()
+		progress()
 	}, func() {
 		state.Message = "连接中断，正在从已下载的位置继续"
-		emit()
+		progress()
 	})
 	if err != nil {
 		return fail(err)
 	}
+	if linuxInstall {
+		if err := verifyLinuxDownload(ctx, client, archive, c.Archive.URL, version.Version); err != nil {
+			return fail(err)
+		}
+		state.Phase, state.Message, state.ArchivePath = "verified", "已验证 Linux 安装包，请在系统安装器中确认。", archive
+		emit()
+		return 0
+	}
 	state.Phase, state.Message, state.ArchivePath, state.SHA256 = "downloaded", "下载摘要已校验，正在验证应用", archive, digest
 	emit()
 	return 0
+}
+
+// The signature is fetched only for an already selected same-origin DEB.
+// Never pass a remote executable, arguments or an unverified path to the desktop.
+func verifyLinuxDownload(ctx context.Context, client *http.Client, archive, source, current string) error {
+	check, cancel := context.WithTimeout(ctx, metadataTimeout)
+	defer cancel()
+	resp, err := request(check, client, source+".sig")
+	if err != nil {
+		return err
+	}
+	data, err := limitedBody(resp, 64)
+	if err != nil || len(data) != 64 {
+		return errors.New("Linux 安装包签名无效")
+	}
+	f, err := os.CreateTemp(filepath.Dir(archive), ".signature-*")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(f.Name())
+	_, err = f.Write(data)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	if err = os.Rename(f.Name(), archive+".sig"); err != nil {
+		return err
+	}
+	return linuxsignature.Verify(archive, current)
 }
 
 func managedClient(ctx context.Context, configPath string) (*http.Client, error) {

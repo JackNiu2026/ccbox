@@ -73,3 +73,9 @@ git diff --check $base
 范围检查覆盖已提交的净变化、暂存区、工作区和未忽略的新文件。非测试 Go 文件额外检查常见路由、序列化和品牌标记。静态检查无法证明业务行为完全等价，也不覆盖被 Git 忽略的本地文件。必须在干净的 CI 环境运行原有 Linux 全套 `go test ./internal/... ./cmd/...` 和三平台构建。Windows 可用短临时路径验证 QMP 套接字，客户机 Bash 测试应在 Linux 运行，macOS 虚拟化依赖需要原生构建。
 
 发布前用测试副本验证升级后已有环境可启动、项目授权和网络开关保留、账号及更新入口不变、磁盘路径与标识一致，并核对 UI、官网、安装器和授权目录相对基线的 Git 差异为空。
+
+## 周检和草稿
+
+每周一 UTC 03:17，CCBox core review 查找最新稳定标签并生成审阅清单。它只读取上游 Git 对象，不执行上游脚本。下载任务产物中的 `cage-review.json` 和 `cage-review.md` 后，按上面的范围检查逐项移植。已有审阅记录的文件仍须重新检查实际差异。
+
+在工作区根目录运行 `node scripts/review-checklist.mjs _output/cage-review.json` 可预览清单。只有在明确同意创建草稿、独立分支已推送并完成检查后，才使用 `node scripts/review-checklist.mjs _output/cage-review.json --open-draft`。它要求当前分支名以 `codex/ccbox-sync-` 开头、工作区干净、远端分支和本地提交相同，并对 GitHub 当前 main 运行范围检查。它不会推送代码、合并或发布。

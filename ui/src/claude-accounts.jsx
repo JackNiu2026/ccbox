@@ -4,6 +4,8 @@ import { api } from "./api";
 import { InlineSelect } from "./inline-select";
 import crabIcon from "./claude-account-crab.svg";
 import "./claude-accounts.css";
+import {maskedAccount} from "./service-state.mjs";
+import {translate as tr} from "./message-catalog.mjs";
 
 // Ordinary reads never start an upstream usage query.
 export function useClaudeAccounts() {
@@ -181,25 +183,26 @@ function UsageNote({ profile, state }) {
   const now = useContext(QuotaTime);
   const updated = usageUpdatedAt(profile);
   return <small className="claude-quota-age">
-    <span>{usageLabels[state] || "暂无额度信息"}</span>
+    <span>{tr(usageLabels[state] || "暂无额度信息")}</span>
     {updated > 0 && <span>最近更新 <time dateTime={new Date(updated * 1000).toISOString()} title={timeLabel(updated)}>
       {relativeTimeLabel(updated, now)}</time></span>}
   </small>;
 }
 
-function DetectedProfile({ profile, usageEnvironment, busy, join, perform, change }) {
+function DetectedProfile({ profile, hide, usageEnvironment, busy, join, perform, change }) {
   const usage = useUsageCheck(profile, usageEnvironment, perform, change);
-  return <article className="claude-profile claude-detected" aria-label={profile.email}>
+  const email = maskedAccount(profile.email, hide);
+  return <article className="claude-profile claude-detected" aria-label={email}>
     <div className="claude-profile-heading">
       <span className="claude-profile-avatar" aria-hidden="true"><img src={crabIcon} alt="" /></span>
       <div className="claude-profile-identity">
         <div className="claude-profile-name">
-          <h4 title={profile.email}>{profile.email}</h4>
-          {profile.plan && <span className="claude-profile-plan">{profile.plan}</span>}
+          <h4 title={email}>{email}</h4>
+          {profile.plan && <span className="claude-profile-plan">{maskedAccount(profile.plan, hide)}</span>}
         </div>
         <div className="claude-profile-meta">
           <span className="claude-profile-status">普通终端 · 已发现，未加入</span>
-          {profile.organization && <span className="claude-profile-email" title={profile.organization}>{profile.organization}</span>}
+          {!hide && profile.organization && <span className="claude-profile-email" title={profile.organization}>{profile.organization}</span>}
         </div>
       </div>
     </div>
@@ -213,11 +216,14 @@ function DetectedProfile({ profile, usageEnvironment, busy, join, perform, chang
   </article>;
 }
 
-function ProfileCard({ profile, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, remove }) {
+function ProfileCard({ hide, profile, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, remove }) {
   const [renaming, setRenaming] = useState(false);
   const [label, setLabel] = useState("");
   const [group, setGroup] = useState(profile.handoff_group || "");
-  const displayName = profile.label || profile.email;
+  const displayName = maskedAccount(profile.label || profile.email, hide);
+  const privateGroup = hide && maskedAccount(profile.handoff_group, true) !== profile.handoff_group;
+  const privateLabel = hide && profile.label !== profile.email && maskedAccount(profile.label, true) !== profile.label;
+
   const fromTerminal = profile.source === "default";
   const savedLabel = label.trim() || profile.email;
   const usage = useUsageCheck(profile, usageEnvironment, perform, change);
@@ -225,22 +231,22 @@ function ProfileCard({ profile, environment, usageEnvironment, busy, active, def
     <div className="claude-profile-heading">
       <span className="claude-profile-avatar" aria-hidden="true"><img src={crabIcon} alt="" /></span>
       <div className="claude-profile-identity">
-        {renaming ? <form className="claude-profile-rename" onSubmit={(e) => {
+        {renaming && !privateLabel ? <form className="claude-profile-rename" onSubmit={(e) => {
           e.preventDefault();
           perform(async () => { await change({ action: "update", id: profile.id, label: savedLabel }); setRenaming(false); });
         }}>
-          <input autoFocus aria-label="账号备注" maxLength={64} placeholder={profile.email || "账号名称"} value={label} onChange={(e) => setLabel(e.target.value)} />
+          <input autoFocus aria-label={tr("账号备注")} maxLength={64} placeholder={maskedAccount(profile.email,hide) || tr("账号名称")} value={label} autoComplete="off" onChange={(e) => { setLabel(e.target.value); }} />
           <button disabled={busy || !savedLabel} aria-label="保存备注"><Check size={15} /></button>
           <button type="button" disabled={busy} onClick={() => setRenaming(false)}>取消</button>
         </form> : <div className="claude-profile-name">
-          <h4 title={displayName}>{displayName}</h4>
-          {profile.plan && <span className="claude-profile-plan">{profile.plan}</span>}
-          <button type="button" className="icon-button" disabled={busy} aria-label={`修改 ${displayName} 的备注`}
-            onClick={() => { setLabel(profile.label === profile.email ? "" : profile.label || ""); setRenaming(true); }}><Pencil size={14} /></button>
+          <h4 title={displayName}>{displayName}</h4>{active > 0 && <span className="claude-profile-plan">{tr("使用中")} · {active}</span>}
+          {profile.plan && <span className="claude-profile-plan">{maskedAccount(profile.plan, hide)}</span>}
+          <button type="button" className="icon-button" disabled={busy || privateLabel} aria-label={`修改 ${displayName} 的备注`}
+            onClick={() => { setLabel(profile.label === profile.email || maskedAccount(profile.label, hide) !== profile.label ? "" : profile.label || ""); setRenaming(true); }}><Pencil size={14} /></button>
         </div>}
         <div className="claude-profile-meta">
           <span className="claude-profile-status" data-ready={profile.status === "ready"}>{statusLabels[profile.status] || "状态未知"}</span>
-          {profile.email && <span className="claude-profile-email" title={[profile.email, profile.organization].filter(Boolean).join(" · ")}>
+          {!hide && profile.email && <span className="claude-profile-email" title={[profile.email, profile.organization].filter(Boolean).join(" · ")}>
             {[profile.email !== displayName && profile.email, profile.organization].filter(Boolean).join(" · ")}
           </span>}
         </div>
@@ -254,8 +260,8 @@ function ProfileCard({ profile, environment, usageEnvironment, busy, active, def
     </div>
     <ProfileUsage quota={profile.quota} state={usage.state} />
     <form className="claude-handoff-group" onSubmit={event => { event.preventDefault(); perform(() => change({action:"update",id:profile.id,handoff_group:group})); }}>
-      <label>接续分组<input aria-label={`${displayName} 的接续分组`} value={group} maxLength={32} placeholder="未分组，不跨账号接续" onChange={event => setGroup(event.target.value)} /></label>
-      <button disabled={busy || group === (profile.handoff_group || "")}>保存分组</button>
+      <label>接续分组<input aria-label={`${displayName} 的接续分组`} value={privateGroup ? maskedAccount(group, true) : group} readOnly={privateGroup} autoComplete="off" maxLength={32} placeholder="未分组，不跨账号接续" onChange={event => { setGroup(event.target.value); }} /></label>
+      <button disabled={busy || privateGroup || group === (profile.handoff_group || "")}>保存分组</button>
     </form>
     {active > 0 && <p className="claude-profile-note">{active} 个终端仍在运行{!fromTerminal && "，关闭后可重新登录"}</p>}
     {!fromTerminal && defaultActive > 0 && <p className="field-help">
@@ -287,7 +293,22 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
   const [busy, setBusy] = useState(false);
   const [requestingUsage, setRequestingUsage] = useState(false);
   const [actionError, setActionError] = useState("");
+  const [query,setQuery] = useState("");
+  const [hide,setHide] = useState(() => {
+    try { return localStorage.getItem("ccbox:hide-emails") === "true"; }
+    catch { return false; }
+  });
+  const togglePrivacy = () => {
+    setHide(!hide);
+    setQuery("");
+    try { localStorage.setItem("ccbox:hide-emails", String(!hide)); }
+    catch { /* Keep the setting in this panel. */ }
+  };
+  const match = profile => [profile.label,profile.email].some(value =>
+    (maskedAccount(value,hide)||"").toLowerCase().includes(query.trim().toLowerCase()));
   const visibleProfiles = useMemo(() => detected ? [detected, ...(accounts || [])] : accounts, [accounts, detected]);
+  const filtering = query.trim().length > 0;
+  const matches = filtering ? visibleProfiles?.filter(match) : visibleProfiles;
   const environment = !running || detectionStatus === "offline" ? "offline" :
     detectionStatus === "update_required" ? "update_required" : "";
   const usageEnvironment = environment || (usageUnavailable ? "blocked" : "");
@@ -333,7 +354,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
   };
   const cancelDraft = async (profile) => {
     const last = accounts.length === 1;
-    if (await onConfirm({ title: `撤销添加「${profile.label}」？`,
+    if (await onConfirm({ title: `撤销添加「${maskedAccount(profile.label,hide)}」？`,
       body: last
         ? "这是列表中的最后一个账号。撤销后，新建 Claude 终端会沿用环境原有的登录。虚拟机中的资料会保留。"
         : "此账号会从列表中移除，虚拟机中的资料会保留。",
@@ -349,7 +370,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
     }
   };
   const remove = async (profile) => {
-    if (await onConfirm({ title: `移除「${profile.label || profile.email}」？`,
+    if (await onConfirm({ title: `移除「${maskedAccount(profile.label || profile.email,hide)}」？`,
       body: "此账号将从 CCBox 调度列表移除。客机中的登录资料、历史会话和项目文件会保留。",
       confirm: "移除账号" })) {
       await load({ action: "delete", id: profile.id });
@@ -357,7 +378,11 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
   };
   return <section className="claude-profiles" aria-label="Claude 账号管理">
     <div className="section-title">
-      <p>这里管理新建 Claude Code 终端使用的账号。网页版与 Claude Desktop 请在各自应用中登录。</p>
+      <p>{tr("新建 Claude Code 会话按分配设置选择账号，已有会话保留原账号。网页版与桌面版需单独登录。")}</p>
+    </div>
+    <div className="cc-service-actions">
+      <input type="search" value={query} aria-label={tr("搜索账号")} placeholder={tr("搜索账号")} onChange={e=>setQuery(e.target.value)} />
+      <label><input type="checkbox" checked={hide} onChange={togglePrivacy} /> {tr("隐藏邮箱")}</label>
     </div>
     {accounts?.length > 1 && <details className="claude-scheduling">
       <summary>调度设置 · {store.scheduling.mode === "sequential" ? "顺序优先" : "均衡分配"}</summary>
@@ -371,8 +396,8 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
       </InlineSelect></label>
       <p className="field-help">已有会话保持原账号和授权。自动接续只在限额已确认、原任务可安全停止且目标账号属于同一接续分组时进行；跨账号可能重建缓存。</p>
       {store.scheduling.mode === "sequential" && accounts?.length > 1 && <div className="claude-account-order" aria-label="账号优先顺序">
-        {accounts.map((profile,index) => <div key={profile.id}><span>{index+1}. {profile.label || profile.email}</span>
-          <button disabled={busy || index===0} aria-label={`提高 ${profile.label} 的优先级`} onClick={() => {
+        {accounts.map((profile,index) => <div key={profile.id}><span>{index+1}. {maskedAccount(profile.label || profile.email,hide)}</span>
+          <button disabled={busy || index===0} aria-label={`提高 ${maskedAccount(profile.label,hide)} 的优先级`} onClick={() => {
             const order=accounts.map(a=>a.id); [order[index-1],order[index]]=[order[index],order[index-1]];
             perform(() => load({action:"scheduling",scheduling:store.scheduling,order}));
           }}>上移</button></div>)}
@@ -382,28 +407,30 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
       <button className="primary" disabled={busy || environmentBusy || !!environment}
         onClick={() => perform(() => login())}><Plus size={16} />{accounts?.length ? "登录新账号" : "添加 Claude Code 账号"}</button>
     </div>
-    {(actionError || error) && <p className="account-error" role="alert">{actionError || error}</p>}
-    {loginNotice && <p className="claude-profile-note" role="status">{loginNotice}</p>}
-    {detectionError && <p className="account-error" role="alert">{detectionError}</p>}
-    {usageUnavailable && !environment && <p className="claude-profile-note" role="status">{usageUnavailable}</p>}
+    {(actionError || error) && <p className="account-error" role="alert">{maskedAccount(actionError || error, hide)}</p>}
+    {loginNotice && <p className="claude-profile-note" role="status">{maskedAccount(loginNotice, hide)}</p>}
+    {detectionError && <p className="account-error" role="alert">{maskedAccount(detectionError, hide)}</p>}
+    {usageUnavailable && !environment && <p className="claude-profile-note" role="status">{maskedAccount(usageUnavailable, hide)}</p>}
     {!running ? <p className="claude-profile-note">启动 CCBox 环境后可检测普通终端的登录，也可登录新账号。</p> :
       detectionStatus === "offline" ? <p className="claude-profile-note">工作环境就绪后可检测和登录账号。</p> :
       detectionStatus === "signed_out" && <p className="claude-profile-note">普通终端尚未登录 Claude 订阅。可在其中运行 <code>claude auth login</code>，登录后会在这里出现。</p>}
     <div className="claude-list-heading">
-      <h4>账号列表 <span>{visibleProfiles?.length ?? "—"}</span></h4>
+      <h4>账号列表 <span>{filtering && matches ? matches.length + " / " + visibleProfiles.length : visibleProfiles?.length ?? "—"}</span></h4>
       {requestingUsage || checking ? <small role="status">{requestingUsage ? "正在请求账号用量…" : "正在查询账号用量…"}</small> :
+        filtering ? <button type="button" className="text-button" onClick={()=>setQuery("")}>{tr("清除搜索")}</button> :
         accounts?.length > 0 && <small>{accounts.filter((a) => a.enabled).length} 个启用调度</small>}
     </div>
     <div className="claude-profile-list" role="region" aria-label="账号列表" tabIndex={0}>
       {accounts === null && !error && <p role="status">正在读取账号…</p>}
-      {accounts?.length === 0 && !detected && <div className="claude-profile-empty">
+      {filtering && matches?.length === 0 && <p role="status" className="claude-profile-note">{tr("没有匹配的账号")}</p>}
+      {!filtering && accounts?.length === 0 && !detected && <div className="claude-profile-empty">
         <img src={crabIcon} alt="" /><p>还没有添加 Claude Code 账号。</p><small>暂时不添加也可以使用，新终端将沿用环境中的登录。</small>
       </div>}
       <QuotaClock accounts={visibleProfiles}>
-        {detected && <DetectedProfile key={detected.identity} profile={detected} usageEnvironment={usageEnvironment} busy={busy || environmentBusy || !!environment}
+        {detected && match(detected) && <DetectedProfile key={detected.identity} profile={detected} hide={hide} usageEnvironment={usageEnvironment} busy={busy || environmentBusy || !!environment}
           perform={perform} change={load}
           join={() => perform(joinDetected)} />}
-        {accounts?.map((profile) => <ProfileCard key={profile.id} profile={profile} environment={environment} usageEnvironment={usageEnvironment}
+        {accounts?.filter(match).map((profile) => <ProfileCard hide={hide} key={profile.id} profile={profile} environment={environment} usageEnvironment={usageEnvironment}
           busy={busy || environmentBusy} perform={perform} change={load} login={login} cancelDraft={cancelDraft} remove={remove}
           active={activeCounts.get(profile.id)?.all || 0} defaultActive={activeCounts.get(profile.id)?.fromDefault || 0} />)}
       </QuotaClock>

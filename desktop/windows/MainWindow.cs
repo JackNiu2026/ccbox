@@ -48,6 +48,14 @@ internal sealed class MainWindow : Form
         };
         var trayMenu = new TrayMenu();
         trayMenu.Items.Add("显示主界面", null, (_, _) => RestoreWindow());
+        void TrayAction(string kind)
+        {
+            RestoreWindow();
+            Script("window.dispatchEvent(new CustomEvent('ccbox-tray',{detail:" + JsonSerializer.Serialize(kind) + "}));");
+        }
+        trayMenu.Items.Add("暂停联网", null, (_, _) => TrayAction("pause"));
+        trayMenu.Items.Add("停止环境…", null, (_, _) => TrayAction("stop"));
+        trayMenu.Items.Add("检查更新", null, (_, _) => TrayAction("update"));
         trayMenu.Items.Add("退出", null, (_, _) => RequestQuit());
         trayMenu.Opening += (_, _) => (chrome ?? new WindowChrome(BackColor, ForeColor, false)).ApplyMenu(trayMenu);
         tray = new NotifyIcon { Icon = Icon, Text = "CCBox", Visible = true, ContextMenuStrip = trayMenu };
@@ -65,6 +73,7 @@ internal sealed class MainWindow : Form
         Shown += async (_, _) => {
             if (Program.SmokeOutput != null) _ = SmokeDeadline();
             await Initialize();
+            if (Program.TrayStart && !IsDisposed && tray.Visible) WindowState = FormWindowState.Minimized;
         };
         Resize += (_, _) =>
         {
@@ -418,6 +427,40 @@ internal sealed class MainWindow : Form
                 case "workbenchReady":
                     if (controllerNeedsUpdate) throw new IOException("后台版本尚未同步，更新未完成");
                     updater.MarkReady(); result = true; _ = CompleteSmoke(); break;
+                case "trayStatus":
+                    tray.Text = "CCBox · " + (request.Text("status") switch {
+                        "online" => "已连接", "paused" => "外网已暂停", "starting" => "正在启动",
+                        "stopping" => "正在停止环境", "checking" => "正在检测网络",
+                        "routing" => "正在更新线路", "busy" => "正在处理任务",
+                        "offline" => "环境已停止", _ => "等待确认"
+                    });
+                    result = true;
+                    break;
+                case "loginStart":
+                    {
+                        const string key = @"Software\Microsoft\Windows\CurrentVersion\Run";
+                        string launch = "\"" + Environment.ProcessPath + "\"";
+                        using var readStartup = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(key);
+                        var previous = readStartup?.GetValue("CCBox") as string;
+                        var entry = previous;
+                        var op = request.Text("operation");
+                        if (op is "enable" or "minimized" or "disable")
+                        {
+                            if (previous != null && previous != launch && previous != launch + " --tray")
+                                throw new InvalidOperationException("已有其他安装目录的启动项，请先检查系统设置。");
+                            if (previous != null || op != "disable" && MessageBox.Show(this,
+                                "允许 CCBox 在登录 Windows 时启动？", "CCBox", MessageBoxButtons.YesNo,
+                                MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) == DialogResult.Yes)
+                            {
+                                using var startup = Microsoft.Win32.Registry.CurrentUser.CreateSubKey(key);
+                                if (op == "disable") startup.DeleteValue("CCBox", false);
+                                else startup.SetValue("CCBox", launch + (op == "minimized" ? " --tray" : ""));
+                                entry = startup.GetValue("CCBox") as string;
+                            }
+                        }
+                        result = new { enabled = entry == launch || entry == launch + " --tray", minimized = entry == launch + " --tray" };
+                    }
+                    break;
                 case "appUpdate": result = updater.Handle(request.Text("operation"), request.Text("version")); break;
                 case "importTheme":
                     using (var picker = new OpenFileDialog { Filter = "CCBox 主题 (*.json)|*.json", Title = "导入主题", Multiselect = false })
@@ -456,7 +499,18 @@ internal sealed class MainWindow : Form
                 }
                 case "chooseFolder":
                     using (var picker = new FolderBrowserDialog { Description = request.Text("purpose") == "environmentStorage" ? "请选择用于保存镜像和虚拟磁盘的空文件夹。" : "仅此文件夹会与 CCBox 共享。请选择具体项目。", UseDescriptionForTitle = true, ShowNewFolderButton = true })
+                    {
                         result = picker.ShowDialog(this) == DialogResult.OK ? picker.SelectedPath : "";
+                        if (request.Text("purpose") == "environmentStorage" && request.TryGetProperty("volumeInfo", out var wantVolume) &&
+                            wantVolume.ValueKind == JsonValueKind.True && result is string selectedDir && selectedDir.Length > 0)
+                        {
+                            try {
+                                var drive = new System.IO.DriveInfo(System.IO.Path.GetPathRoot(selectedDir)!);
+                                if (drive.DriveType == System.IO.DriveType.Fixed)
+                                    result = new { directory = selectedDir, freeGiB = drive.AvailableFreeSpace >> 30 };
+                            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { /* Optional hint. */ }
+                        }
+                    }
                     break;
                 case "clipboardRead": result = Clipboard.ContainsText() ? Clipboard.GetText() : ""; break;
                 case "clipboardRevision": result = SharedClipboard.Revision; break;
@@ -517,7 +571,7 @@ internal sealed class MainWindow : Form
                     var appReference = request.Text("kind") == "update-installer" && downloadVersion.Length <= 32 &&
                         System.Text.RegularExpressions.Regex.IsMatch(downloadVersion, @"\A[0-9]+\.[0-9]+\.[0-9]+\z")
                         ? $"https://ccbox.org/downloads/{downloadVersion}/CCBox-{downloadVersion}-windows-amd64-setup.exe"
-                        : "https://ccbox.org/";
+                        : request.Text("kind") == "support" ? "https://ccbox.org/support/" : request.Text("kind") == "changelog" ? "https://ccbox.org/releases/" : "https://ccbox.org/";
                     System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(appReference) { UseShellExecute = true });
                     result = true; break;
                 case "guestInstallReference":

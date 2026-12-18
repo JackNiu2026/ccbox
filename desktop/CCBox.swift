@@ -36,6 +36,11 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         publishWindowVisibility()
     }
 
+    @objc private func trayAction(_ sender: NSMenuItem) {
+        guard let kind = sender.representedObject as? String, ["pause","stop","update"].contains(kind) else { return }
+        restoreMainWindow()
+        webView?.evaluateJavaScript("window.dispatchEvent(new CustomEvent('ccbox-tray',{detail:'\(kind)'}))",completionHandler:nil)
+    }
     private func installMenuBar(_ main: CCBoxWindow) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = item.button else { return }
@@ -45,6 +50,11 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         button.setAccessibilityLabel("CCBox")
         let menu = NSMenu()
         menu.addItem(withTitle: "显示主界面", action: #selector(restoreMainWindow), keyEquivalent: "").target = self
+        for (title,kind) in [("暂停联网","pause"),("停止环境…","stop"),("检查更新","update")] {
+            let command = menu.addItem(withTitle:title, action:#selector(trayAction(_:)), keyEquivalent:"")
+            command.target = self
+            command.representedObject = kind
+        }
         menu.addItem(.separator())
         menu.addItem(withTitle: "退出 CCBox…", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "").target = NSApp
         item.menu = menu
@@ -494,7 +504,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             appUpdater?.markLaunchReady()
             replyHandler(true,nil)
         case "appReference":
-            var reference = "https://ccbox.org/"
+            var reference = body["kind"] as? String == "support" ? "https://ccbox.org/support/" : body["kind"] as? String == "changelog" ? "https://ccbox.org/releases/" : "https://ccbox.org/"
             if body["kind"] as? String == "update-installer", let version = body["version"] as? String,
                version.count <= 32, version.range(of: "\\A[0-9]+\\.[0-9]+\\.[0-9]+\\z", options: .regularExpression) != nil {
                 #if arch(x86_64)
@@ -506,6 +516,12 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             }
             let opened = NSWorkspace.shared.open(URL(string: reference)!)
             replyHandler(opened ? true : nil, opened ? nil : "无法打开项目页面，请检查默认浏览器")
+        case "trayStatus":
+            let states = ["online":"已连接","paused":"外网已暂停","starting":"正在启动",
+                          "stopping":"正在停止环境","checking":"正在检测网络","routing":"正在更新线路",
+                          "busy":"正在处理任务","offline":"环境已停止"]
+            menuBarItem?.button?.toolTip = "CCBox · " + (states[body["status"] as? String ?? ""] ?? "等待确认")
+            replyHandler(true,nil)
         case "appUpdate":
             guard let operation = body["operation"] as? String, ["status", "check", "install", "cancel"].contains(operation) else { replyHandler(nil,"更新操作无效"); return }
             if operation == "install", let expected = body["version"] as? String, appUpdater.handle("status")["latestVersion"] as? String != expected {
@@ -703,7 +719,14 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
             panel.prompt = storage ? "选择文件夹" : "共享此项目"
             panel.message = storage ? "请选择用于保存镜像和虚拟磁盘的空文件夹。" : "仅此文件夹会与 CCBox 共享。请选择具体项目。"
             nativeFilePanelOpen = true
-            panel.beginSheetModal(for:window) { response in self.nativeFilePanelOpen = false; replyHandler(response == .OK ? panel.url?.path : "",nil) }
+            panel.beginSheetModal(for:window) { response in
+                self.nativeFilePanelOpen = false
+                guard response == .OK, let url = panel.url else { replyHandler("",nil); return }
+                if storage, body["volumeInfo"] as? Bool == true,
+                   let free = try? url.resourceValues(forKeys:[.volumeAvailableCapacityKey]).volumeAvailableCapacity {
+                    replyHandler(["directory":url.path,"freeGiB":free >> 30],nil)
+                } else { replyHandler(url.path,nil) }
+            }
         case "notificationStatus":
             queryNotificationStatus { status in replyHandler(status, nil) }
         case "requestNotificationPermission":

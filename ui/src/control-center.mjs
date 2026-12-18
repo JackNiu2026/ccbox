@@ -13,9 +13,11 @@ export function connectionView(status, { setupProxy, disconnected, activate, fir
   if (job?.running && job.kind === "stop") return result("正在停止环境", "停止中", null);
   if (online) {
     if (!status.ready) return result("浏览器待恢复", "已连接", "pause");
-    const incomplete = status.safety?.report?.checks?.some(c => c.critical && c.state !== "passed");
+    const { healthy, rows } = assessment(status, {}, now);
+    const incomplete = rows.some(row => row.state === "failed");
     if (status.network_error || status.safety?.error || incomplete)
       return result("网络需要检查", "需关注", "pause");
+    if (!healthy) return result("等待检测确认", "待确认", "pause");
     return result("CCBox 环境已就绪", "已连接", "pause", true);
   }
   if (mode === "checking" || (job?.running && job.kind === "safety"))
@@ -90,13 +92,18 @@ export function assessment(status, { disconnected, starting } = {}, now = Date.n
     } else if (fresh && check?.checked_at && check.checked_at !== report.created_at) {
       state = "unknown";
     }
-    return { id, title, state };
+    return { id, title, state, remedy: state === "failed" ? check?.remedy : undefined, checkedAt: fresh ? check?.checked_at : undefined };
   });
   const healthy = !checking && mode === "open" && status.ready &&
     !status.network_error && !status.safety?.error && critical.length === rows.length &&
     rows.every(row => row.state === "passed");
-  return { rows, checking, healthy: Boolean(healthy),
-    run: fresh ? report.id || report.check_id || report.created_at || "current" : "" };
+  // Parallel probes can share a timestamp. Use the last confirmed check,
+  // never the duration of the animation or the polling interval.
+  const started = Date.parse(gate?.check_started_at || report?.created_at);
+  const ended = Math.max(...rows.map(row => Date.parse(row.checkedAt)));
+  const duration = healthy && started > 0 && ended >= started && ended <= now ? ended - started : null;
+  return { rows, checking, healthy: Boolean(healthy), duration,
+    run: fresh ? report.check_id || report.id || report.created_at || "current" : "" };
 }
 
 export function storageDefault(location) {
@@ -108,4 +115,34 @@ export function suggestRoute(proxy, draft) {
   if (draft || proxy.active || proxy.selected || proxy.route?.length) return null;
   const nodes = (proxy.sources || []).flatMap(source => source.nodes || []);
   return nodes.length === 1 && nodes[0].id ? [nodes[0].id] : null;
+}
+
+export function startObservation(pending, job, now = Date.now()) {
+  if (!pending?.id) return pending;
+  if (job?.id === pending.id || (job?.id && job.id !== pending.previous && job.running)) return null;
+  return now - pending.accepted >= 15000 ? null : pending;
+}
+
+export function safeRoute(route, proxy) {
+  const available = new Set((proxy?.sources || []).flatMap(source => (source.nodes || []).map(n => n.id)));
+  return Boolean(Array.isArray(route) && route.length && new Set(route).size === route.length &&
+    route.every(id => typeof id === "string" && id && available.has(id)));
+}
+
+export function trayStatus(status, disconnected) {
+  if (!status || disconnected) return "unknown";
+  if (status.job?.running) {
+    switch (status.job.kind) {
+      case "stop": return "stopping";
+      case "start": return "starting";
+      case "proxy": case "proxy-network": case "proxy-update": return "routing";
+      case "network-recovery": case "safety": return "checking";
+      default: return "busy";
+    }
+  }
+  if (!status.vm_running) return "offline";
+  const {mode} = networkState(status);
+  if (mode === "closed") return "paused";
+  if (mode === "checking") return "checking";
+  return connectionView(status).ready ? "online" : "unknown";
 }
