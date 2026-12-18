@@ -13,7 +13,7 @@ on:
         default: all
         options: [all, desktop, windows, macos, macos-intel, linux, android]
       unsigned_preview:
-        description: Build Windows and macOS without signing and publish them only as labelled previews
+        description: Build Windows without signing. Mac builds always produce external-signing ZIPs.
         type: boolean
         default: false
 permissions:
@@ -85,21 +85,17 @@ jobs:
     needs: validate
     if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos'
     uses: ./.github/workflows/macos-build.yml
-    secrets: inherit
     with:
       ref: ${{ inputs.ref }}
       release: true
-      unsigned_preview: ${{ inputs.unsigned_preview }}
       artifact_name: release-macos
   macos-intel:
     needs: validate
     if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos-intel'
     uses: ./.github/workflows/macos-build.yml
-    secrets: inherit
     with:
       ref: ${{ inputs.ref }}
       release: true
-      unsigned_preview: ${{ inputs.unsigned_preview }}
       artifact_name: release-macos-intel
       architecture: amd64
   android:

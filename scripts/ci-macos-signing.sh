@@ -122,6 +122,6 @@ unset CAGE_MACOS_P12_BASE64 CAGE_MACOS_P12_PASSWORD CAGE_MACOS_SIGNING_IDENTITY 
   CAGE_MACOS_NOTARY_KEY_BASE64 CAGE_MACOS_NOTARY_KEY_ID CAGE_MACOS_NOTARY_ISSUER_ID \
   CAGE_MACOS_PROVISIONING_PROFILE_BASE64 keychain_password
 
-bash scripts/package-macos.sh
+bash scripts/package-macos.sh --developer-id
 version="$(tr -d '\r\n' < VERSION)"
 bash scripts/verify-macos-release.sh "$PWD/_output/releases/$version"

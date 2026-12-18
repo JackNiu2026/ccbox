@@ -7,12 +7,8 @@ on:
         required: true
         type: string
       release:
-        description: Build signed and notarized release files after checks
+        description: Prepare a single-app ZIP for external signing after checks
         required: false
-        type: boolean
-        default: false
-      unsigned_preview:
-        description: Build the release candidate without signing, published only as a labelled preview
         type: boolean
         default: false
       artifact_name:
@@ -126,6 +122,9 @@ jobs:
           _output/ccBox.app/Contents/Resources/mihomo -v
           case "$CCBOX_MACOS_ARCH" in arm64) machine=arm64 ;; amd64) machine=x86_64 ;; esac
           [[ "$(lipo -archs _output/ccBox.app/Contents/MacOS/Cage)" == "$machine" ]]
+      - name: Validate direct MacSign ZIP packaging on the native app
+        if: ${{ !inputs.release }}
+        run: bash scripts/macos-signing-zip.sh --app "$CCBOX_MACOS_ARCH"
       - name: Archive a complete development App with executable permissions
         if: ${{ !inputs.release }}
         run: |
@@ -190,51 +189,40 @@ jobs:
           python-version: '3.13'
       - name: Install SSHFS build dependencies
         run: bash scripts/ci-macos-dependencies.sh
-      - name: Build, sign, notarize and verify using a temporary keychain
-        if: ${{ !inputs.unsigned_preview }}
-        env:
-          CAGE_MACOS_P12_BASE64: ${{ secrets.CAGE_MACOS_P12_BASE64 }}
-          CAGE_MACOS_P12_PASSWORD: ${{ secrets.CAGE_MACOS_P12_PASSWORD }}
-          CAGE_MACOS_SIGNING_IDENTITY: ${{ secrets.CAGE_MACOS_SIGNING_IDENTITY }}
-          CAGE_MACOS_NOTARY_KEY_BASE64: ${{ secrets.CAGE_MACOS_NOTARY_KEY_BASE64 }}
-          CAGE_MACOS_NOTARY_KEY_ID: ${{ secrets.CAGE_MACOS_NOTARY_KEY_ID }}
-          CAGE_MACOS_NOTARY_ISSUER_ID: ${{ secrets.CAGE_MACOS_NOTARY_ISSUER_ID }}
-          CAGE_MACOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.CAGE_MACOS_PROVISIONING_PROFILE_BASE64 }}
-          # Release builds require activation and online accounts.
-          CCBOX_LICENSE_PUBLIC_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
-        run: bash scripts/ci-macos-signing.sh run
-      - name: Build and verify the unsigned preview
-        if: ${{ inputs.unsigned_preview }}
+      - name: Build the release app and verify the single-app ZIP
         env:
           CCBOX_LICENSE_PUBLIC_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
+          CCBOX_UNSIGNED_PREVIEW: '1'
         run: |
-          bash scripts/package-macos.sh --unsigned-preview
-          bash scripts/verify-macos-release.sh "$PWD/_output/releases/$(tr -d '\r\n' < VERSION)" --unsigned-preview
-      - name: Remove temporary signing credentials
-        if: ${{ always() }}
-        run: bash scripts/ci-macos-signing.sh cleanup
-      - name: Stage only public release files
-        env:
-          CCBOX_UNSIGNED_PREVIEW: ${{ inputs.unsigned_preview && '1' || '' }}
-        run: |
+          set -euo pipefail
+          bash scripts/package-macos.sh --signing-zip
           version=$(tr -d '\r\n' < VERSION)
-          source_version=$(sed -n 's/^version=//p' scripts/fetch-proxy-core.sh)
           release="$PWD/_output/releases/$version"
           platform=macos
-          guest_source="cage-macos-guest-$version-source.tar.gz"
+          label=AppleSilicon
           if [[ "$CCBOX_MACOS_ARCH" == amd64 ]]; then
             platform=macos-intel
-            guest_source="cage-macos-guest-$version-amd64-source.tar.gz"
+            label=Intel
           fi
+          zip="CCBox-$version-macOS-$label-MacSign.zip"
+          test -s "_output/macos-signing/$zip"
           node scripts/release-version.mjs metadata "$platform" "$release/build-metadata.json"
-          mkdir -p _output/ci-macos-release
-          cp "$release/CCBox-$version-macos-$CCBOX_MACOS_ARCH.dmg" "$release/mihomo-$source_version-source.tar.gz" "$release/$guest_source" "$release/SHA256SUMS" "$release/build-metadata.json" _output/ci-macos-release/
-          (cd _output/ci-macos-release && shasum -a 256 --check SHA256SUMS)
-      - uses: actions/upload-artifact@v4
+          (cd "$release" && ln "../../macos-signing/$zip" "$zip" && shasum -a 256 --check SHA256SUMS)
+          echo "CCBOX_SIGNING_ZIP=_output/macos-signing/$zip" >> "$GITHUB_ENV"
+      - name: Upload corresponding sources and provenance separately
+        uses: actions/upload-artifact@v4
         with:
-          name: ${{ inputs.artifact_name }}
-          path: _output/ci-macos-release/
+          name: ${{ inputs.artifact_name }}-sources
+          path: |
+            _output/releases/*/*.tar.gz
+            _output/releases/*/SHA256SUMS
+            _output/releases/*/build-metadata.json
           if-no-files-found: error
-          overwrite: true
-          compression-level: 0
+          retention-days: 14
+      - name: Upload the exact ZIP without an outer archive
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ env.CCBOX_SIGNING_ZIP }}
+          archive: false
+          if-no-files-found: error
           retention-days: 14

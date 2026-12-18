@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build, notarize, and package a Developer ID distribution. No installation.
+# Default delivery is a single-app ZIP for external signing. No installation.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 node scripts/check-ccbox-brand.mjs
@@ -11,12 +11,12 @@ case "$(uname -s)-$machine" in
     arch=amd64; chip='an Intel Mac with VT-x'; chip_zh='Intel Mac（需支持 VT-x 硬件虚拟化）' ;;
   *) echo 'The supported release targets are Apple Silicon and Intel macOS 14+.' >&2; exit 1 ;;
 esac
-case "${1:-}" in ''|--from-notarized-app|--unsigned-preview) ;; *) echo 'Usage: scripts/package-macos.sh [--from-notarized-app | --unsigned-preview]' >&2; exit 2 ;; esac
-# An unsigned preview is ad-hoc signed and not notarized. Gatekeeper asks the
-# user to allow it in System Settings, and in-app updates stay unavailable.
-preview=0
-if [[ "${1:-}" == --unsigned-preview ]]; then
-  preview=1
+case "${1:-}" in
+  ''|--signing-zip|--unsigned-preview) preview=1 ;;
+  --developer-id|--from-notarized-app) preview=0 ;;
+  *) echo 'Usage: scripts/package-macos.sh [--signing-zip | --developer-id | --from-notarized-app]' >&2; exit 2 ;;
+esac
+if [[ $preview == 1 ]]; then
   export CAGE_SIGNING_IDENTITY=-
   unset CAGE_PROVISIONING_PROFILE
 else
@@ -70,6 +70,26 @@ node scripts/guest-os/collect-macos-sshfs-sources.mjs verify "$guest_materials" 
 # helper hash. Packaging must not substitute newer Homebrew source material.
 cp "$guest_materials" "$release/$guest_source"
 
+# Distribute corresponding sources separately from the MacSign input.
+core_version="$(sed -n 's/^version=//p' scripts/fetch-proxy-core.sh)"
+core_source="mihomo-$core_version-source.tar.gz"
+curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 \
+  "https://github.com/MetaCubeX/mihomo/archive/refs/tags/$core_version.tar.gz" \
+  -o "$release/$core_source.part"
+mv "$release/$core_source.part" "$release/$core_source"
+tar -tzf "$release/$core_source" > /dev/null
+
+if [[ $preview == 1 ]]; then
+  bash scripts/macos-signing-zip.sh --app "$arch"
+  case "$arch" in arm64) label=AppleSilicon ;; amd64) label=Intel ;; esac
+  zip="CCBox-$version-macOS-$label-MacSign.zip"
+  (cd _output/macos-signing && shasum -a 256 "$zip") > "$release/SHA256SUMS"
+  (cd "$release" && shasum -a 256 "$core_source" "$guest_source") >> "$release/SHA256SUMS"
+  printf 'MacSign input: %s/_output/macos-signing/%s\n' "$PWD" "$zip"
+  exit 0
+fi
+
+# Only explicit Developer ID packaging uses the local notarization and DMG path.
 stage="$(mktemp -d "$PWD/_output/dmg-stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 ditto "$bundle" "$stage/ccBox.app"
@@ -110,14 +130,6 @@ if [[ $preview == 0 ]]; then
   spctl --assess --type open --context context:primary-signature --verbose=2 "$release/$artifact"
 fi
 
-# Distribute the corresponding unmodified Mihomo source beside its executable.
-core_version="$(sed -n 's/^version=//p' scripts/fetch-proxy-core.sh)"
-core_source="mihomo-$core_version-source.tar.gz"
-curl --fail --location --retry 2 --connect-timeout 15 --max-time 180 \
-  "https://github.com/MetaCubeX/mihomo/archive/refs/tags/$core_version.tar.gz" \
-  -o "$release/$core_source.part"
-mv "$release/$core_source.part" "$release/$core_source"
-tar -tzf "$release/$core_source" > /dev/null
 (cd "$release" && shasum -a 256 "$artifact" "$core_source" "$guest_source" > SHA256SUMS)
 # Keep the legacy updater URL and offer an explicit chip name for manual delivery.
 delivery="$PWD/_output/CCBox-$version-desktop"

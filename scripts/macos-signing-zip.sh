@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Run on macOS. Keep the exact signed contents and symlinks of the preview.
+# Run on macOS. Package the original .app directly, or recover one from a legacy DMG.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ $(uname -s) == Darwin ]]
-directory=${1:?Expected the release artifact directory}
+directory=${1:?Expected --app or the legacy release artifact directory}
 arch=${2:?Expected arm64 or amd64}
 case "$arch" in
   arm64) machine=arm64; chip=AppleSilicon ;;
@@ -15,16 +15,26 @@ base="CCBox-$version-macos-$arch"
 image="$directory/$base.dmg"
 out="$PWD/_output/macos-signing/CCBox-$version-macOS-$chip-MacSign.zip"
 mkdir -p "$(dirname "$out")"
-[[ -f "$image" && ! -e "$out" ]]
-(cd "$directory" && shasum -a 256 --check SHA256SUMS)
-grep -E '^[[:xdigit:]]{64}  ' "$directory/SHA256SUMS" | cut -c 67- | grep -Fx "$base.dmg"
+[[ ! -e "$out" && ! -L "$out" ]] || { echo "Refusing to overwrite $out" >&2; exit 1; }
 work=$(mktemp -d)
 mount="$work/mount"
-mkdir "$mount"
-trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
-hdiutil verify "$image"
-hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image" >/dev/null
-app="$mount/ccBox.app"
+cleanup() {
+  if [[ -d "$mount" ]]; then
+    hdiutil detach "$mount" >/dev/null 2>&1 || return
+  fi
+  rm -rf "$work"
+}
+trap cleanup EXIT
+if [[ "$directory" == --app ]]; then
+  app="$PWD/_output/ccBox.app"
+else
+  (cd "$directory" && shasum -a 256 --check SHA256SUMS)
+  grep -E '^[[:xdigit:]]{64}  ' "$directory/SHA256SUMS" | cut -c 67- | grep -Fx "$base.dmg"
+  mkdir "$mount"
+  hdiutil verify "$image"
+  hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$image" >/dev/null
+  app="$mount/ccBox.app"
+fi
 [[ -d "$app" && ! -L "$app" ]]
 [[ $(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist") == org.ccbox.desktop ]]
 [[ $(/usr/libexec/PlistBuddy -c 'Print :CageVersion' "$app/Contents/Info.plist") == "$version" ]]
@@ -61,3 +71,4 @@ if dict(tree(Path(sys.argv[1]))) != dict(tree(Path(sys.argv[2]))):
     raise SystemExit('App changed during ZIP round trip')
 PY
 mv "$work/input.zip" "$out"
+printf 'Verified single-app ZIP: %s\n' "$out"
