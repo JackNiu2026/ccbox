@@ -2,7 +2,10 @@ package workbench
 
 import (
 	"bytes"
+	"crypto/ed25519"
+	"encoding/binary"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"os"
@@ -20,6 +23,7 @@ import (
 	"github.com/sylvinus/agent-vm/internal/limaembed"
 	"github.com/sylvinus/agent-vm/internal/state"
 	"github.com/sylvinus/agent-vm/internal/vm"
+	"golang.org/x/crypto/ssh"
 )
 
 var migrationPass = []byte("migration archive test")
@@ -149,7 +153,7 @@ func TestColdMigrationLimaIdentityAndCustomStorage(t *testing.T) {
 func TestColdMigrationUnsupportedSources(t *testing.T) {
 	root, src, instance := makeColdProfile(t)
 	cfg := filepath.Join(src, "config.json")
-	for _, p := range []string{"container.json", "windows-guest.json", "environment-storage-pending.json", "guest-install.json", "proxy/managed-process.json"} {
+	for _, p := range []string{"container.json", "remote-instance.json", "windows-guest.json", "environment-storage-pending.json", "guest-install.json", "proxy/managed-process.json", "state/lima/_config/override.yaml", "state/lima/_config/default.yaml"} {
 		path := filepath.Join(src, p)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)
@@ -164,7 +168,7 @@ func TestColdMigrationUnsupportedSources(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, config := range []string{"mounts: []", "networks: [{lima: shared}]", "additionalDisks: [extra]", "arch: armv7l"} {
+	for _, config := range []string{"mounts: []", "networks: [{lima: shared}]", "additionalDisks: [extra]", "arch: armv7l", "copyToHost: [{guest: /tmp/test, host: /tmp/old}]"} {
 		path := filepath.Join(instance, "lima.yaml")
 		old, err := os.ReadFile(path)
 		if err != nil {
@@ -189,12 +193,123 @@ func TestColdMigrationUnsupportedSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err = f.WriteAt([]byte{1}, 15); err != nil {
+	if _, err = f.WriteAt([]byte("QFI\xfb\x00\x00\x00\x03\x00\x00\x00\x00\x00\x00\x00\x01"), 0); err != nil {
 		t.Fatal(err)
 	}
 	f.Close()
 	if _, _, err = coldSource(t.Context(), cfg); err == nil {
 		t.Fatal("accepted backing disk")
+	}
+}
+
+func TestColdMigrationRejectsMalformedDisks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "disk")
+	for _, magic := range []string{"QFI\xfb\x00\x00\x00\x03", "vhdxfile", "KDMV", "# Disk DescriptorFile", "conectix"} {
+		data := make([]byte, 4096)
+		copy(data, magic)
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if checkColdDisk(path) == nil {
+			t.Errorf("accepted unsupported or incomplete disk %q", magic)
+		}
+	}
+	// A plausible header with tables outside the actual image.
+	data := make([]byte, 65536)
+	copy(data, "QFI\xfb\x00\x00\x00\x03")
+	binary.BigEndian.PutUint32(data[20:], 16)
+	binary.BigEndian.PutUint64(data[24:], 1<<30)
+	binary.BigEndian.PutUint32(data[36:], 2)
+	binary.BigEndian.PutUint64(data[40:], 2<<16)
+	binary.BigEndian.PutUint64(data[48:], 1<<16)
+	binary.BigEndian.PutUint32(data[56:], 1)
+	binary.BigEndian.PutUint32(data[100:], 104)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if checkColdDisk(path) == nil {
+		t.Fatal("accepted truncated QCOW2 tables")
+	}
+}
+
+func TestColdMigrationPasswordlessAccount(t *testing.T) {
+	root, src, _ := makeColdProfile(t)
+	config := filepath.Join(src, "config.json")
+	devices := t.TempDir()
+	if err := os.Rename(filepath.Join(src, "account.json"), filepath.Join(root, "fixture-account")); err != nil {
+		t.Fatal(err)
+	}
+	a, err := loadLocalAccount(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = a.trustedLogin("create", "", devices); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = coldSource(t.Context(), config); err == nil || !strings.Contains(err.Error(), "密码") {
+		t.Fatal("device-only account would be locked out", err)
+	}
+	if err = a.trustedLogin("protect", "first-password", devices); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.trustedLogin("enable", "first-password", devices); err != nil {
+		t.Fatal(err)
+	}
+	file, target := filepath.Join(root, "archive.ccbox"), filepath.Join(root, "B")
+	if err = ExportColdVM(t.Context(), config, file, migrationPass); err != nil {
+		t.Fatal(err)
+	}
+	if err = ImportColdVM(t.Context(), file, target, migrationPass); err != nil {
+		t.Fatal(err)
+	}
+	b, err := loadLocalAccount(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.trustedLogin("resume", "", devices) == nil || b.unlock("first-password") != nil || !bytes.Equal(a.key, b.key) {
+		t.Fatal("invalid local unlock behavior on destination")
+	}
+}
+
+func TestColdMigrationChecksIdentityAndKeys(t *testing.T) {
+	_, src, instance := makeColdProfile(t)
+	_, other, _ := makeColdProfile(t)
+	cfg := filepath.Join(src, "config.json")
+	m, files, err := coldSource(t.Context(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	yaml := filepath.Join(instance, "lima.yaml")
+	if err = os.WriteFile(yaml, files["vm/lima.yaml"].replacement, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = m.checkProfile(src, cfg, true); err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"guest-profile.json", "state/lima/_config/user.pub"} {
+		path := filepath.Join(src, file)
+		original, e := os.ReadFile(path)
+		if e != nil {
+			t.Fatal(e)
+		}
+		replacement, e := os.ReadFile(filepath.Join(other, file))
+		if e != nil {
+			t.Fatal(e)
+		}
+		if err = os.WriteFile(path, replacement, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if m.checkProfile(src, cfg, true) == nil {
+			t.Errorf("restored mismatched %s", file)
+		}
+		if file != "guest-profile.json" {
+			if _, _, err = coldSource(t.Context(), cfg); err == nil {
+				t.Error("exported mismatched keypair")
+			}
+		}
+		if err = os.WriteFile(path, original, 0600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
@@ -234,14 +349,26 @@ func makeColdProfile(t *testing.T) (root, profile, instance string) {
 	instance = filepath.Join(profile, "state", "lima", name)
 	raw, _ := json.Marshal(id)
 	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
-	data := append([]byte("QFI\xfb\x00\x00\x00\x03"), make([]byte, 3<<20)...)
+	pub, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	private, err := ssh.MarshalPrivateKey(key, "lima")
+	if err != nil {
+		t.Fatal(err)
+	}
+	public, err := ssh.NewPublicKey(pub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := make([]byte, 3<<20)
 	data = append(data, "private guest disk"...)
 	for rel, b := range map[string][]byte{
 		"state/lima/" + name + "/lima.yaml":  []byte("arch: " + arch + "\nvmType: qemu\nmounts:\n  - location: /old/share\nguestIdentity: " + string(raw) + "\n"),
 		"state/lima/" + name + "/disk":       data,
 		"state/lima/" + name + "/ssh.config": []byte("host-specific"),
-		"state/lima/_config/user":            []byte("test-only private key"),
-		"state/lima/_config/user.pub":        []byte("test-only public key"),
+		"state/lima/_config/user":            pem.EncodeToMemory(private),
+		"state/lima/_config/user.pub":        ssh.MarshalAuthorizedKey(public),
 		"state/" + state.BuiltByOf + name:    []byte("1.2.8"),
 		"online-account.json":                []byte("host-only"),
 		"control.json":                       []byte("expired"),

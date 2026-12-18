@@ -15,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
-	"github.com/lima-vm/lima/v2/pkg/osutil"
 	"github.com/sylvinus/agent-vm/internal/cage"
 	"github.com/sylvinus/agent-vm/internal/coldmove"
 	"github.com/sylvinus/agent-vm/internal/host"
@@ -29,13 +28,14 @@ import (
 // No archive-supplied paths are extracted. Slots are mapped to a fixed list
 // on both hosts, including the original instance's version markers.
 type coldManifest struct {
-	Version     string
-	Platform    string
-	Arch        string
-	Instance    string
-	IdentityDir string
-	System      string
-	Files       []coldFile
+	Version        string
+	Platform       string
+	Arch           string
+	Instance       string
+	IdentityDir    string
+	IdentitySHA256 [sha256.Size]byte
+	System         string
+	Files          []coldFile
 }
 type coldFile struct {
 	Slot string
@@ -46,7 +46,7 @@ func (m coldManifest) slots() map[string]string {
 	slots := map[string]string{}
 	for _, p := range []string{
 		"config.json", "account.json", "guest-profile.json", "dns.json", "password-vault.json",
-		"favorites.json", "workbench.json", "claude-accounts.json", "resource-limits.json",
+		"favorites.json", "workbench.json", "appearance.json", "claude-accounts.json", "resource-limits.json",
 		"proxy/sources.json", "state/lima/_config/user", "state/lima/_config/user.pub",
 	} {
 		slots[p] = p
@@ -87,6 +87,8 @@ func (m coldManifest) validate() error {
 	for _, file := range m.Files {
 		limit := int64(64 << 20)
 		switch file.Slot {
+		case "state/lima/_config/user", "state/lima/_config/user.pub":
+			limit = 64 << 10
 		case "vm/disk":
 			limit = 16 << 40
 		case "vm/kernel", "vm/initrd", "vm/cage-opencore.img", "vm/vz-aux":
@@ -134,7 +136,7 @@ func ExportColdVM(ctx context.Context, config, archive string, password []byte) 
 		return errors.New("请先停止环境并完全退出 CCBox")
 	}
 	defer unlockController(control)
-	for _, p := range []string{"container.json", "windows-guest.json", "macos-install-recovery.json"} {
+	for _, p := range []string{"container.json", "remote-instance.json", "windows-guest.json", "macos-install-recovery.json"} {
 		if _, err = os.Lstat(filepath.Join(profile, p)); !os.IsNotExist(err) {
 			return fmt.Errorf("当前环境或未完成安装不支持 Lima 冷迁移（%s）", p)
 		}
@@ -300,7 +302,7 @@ func readColdVM(ctx context.Context, archive, target string, password []byte) er
 			return err
 		}
 		if target != "" {
-			if len(filepath.Join(target, "state", "lima", m.Instance, filenames.LongestSock)) >= osutil.UnixPathMax {
+			if len(m.Instance) > int(vmname.HomeLimit(filepath.Join(target, "state", "lima"), false)) {
 				return errors.New("目标路径过长，无法保留原虚拟机名称，请选择更短的路径")
 			}
 			stage, err = os.MkdirTemp(filepath.Dir(target), ".ccbox-import-*")

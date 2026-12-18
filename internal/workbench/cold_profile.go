@@ -23,6 +23,7 @@ import (
 	"github.com/sylvinus/agent-vm/internal/hostimage"
 	"github.com/sylvinus/agent-vm/internal/version"
 	"github.com/sylvinus/agent-vm/internal/vm"
+	"golang.org/x/crypto/ssh"
 )
 
 type coldInput struct {
@@ -87,7 +88,11 @@ func coldSource(ctx context.Context, config string) (coldManifest, map[string]co
 			return m, nil, err
 		}
 	}
-	dir := filepath.Join(profile, "state", "lima", m.Instance)
+	home := filepath.Join(profile, "state", "lima")
+	if len(vm.LimaOverrides(home)) != 0 {
+		return m, nil, vm.ErrLimaOverrides
+	}
+	dir := filepath.Join(home, m.Instance)
 	if err = cage.AllowDiskResizeStart(dir, ""); err != nil {
 		return m, nil, err
 	}
@@ -144,8 +149,10 @@ func coldSource(ctx context.Context, config string) (coldManifest, map[string]co
 			if a.record == nil {
 				return m, nil, errors.New("原账户缺失")
 			}
+			if a.record.TrustedDevice != "" {
+				return m, nil, errors.New("原账户仅支持本机免密解锁，请在原电脑的 CCBox 设置 → 账户中设置密码后重新导出")
+			}
 			a.record.Devices = nil
-			a.record.TrustedDevice = ""
 			a.record.TrustedUnlock = nil
 			f.replacement, err = json.Marshal(a.record)
 		case "workbench.json":
@@ -171,7 +178,7 @@ func coldSource(ctx context.Context, config string) (coldManifest, map[string]co
 	return m, files, m.validate()
 }
 
-func (m coldManifest) checkProfile(profile, config string, restored bool) error {
+func (m *coldManifest) checkProfile(profile, config string, restored bool) error {
 	cfg, err := cage.Load(config)
 	if err != nil {
 		return err
@@ -191,6 +198,20 @@ func (m coldManifest) checkProfile(profile, config string, restored bool) error 
 	if y.GuestIdentity == nil || y.GuestIdentity.Validate() != nil {
 		return errors.New("缺少有效的持久虚拟机身份，不会生成新身份")
 	}
+	// Compare the parsed identity before and after rewriting the host
+	// mounts. File hashes alone only cover the rewritten YAML.
+	identity, err := json.Marshal([]any{y.GuestIdentity, cfg.GuestProfile})
+	if err != nil {
+		return err
+	}
+	sum := sha256.Sum256(identity)
+	if restored && sum != m.IdentitySHA256 {
+		return errors.New("客机硬件身份或浏览器环境与源端不一致")
+	}
+	m.IdentitySHA256 = sum
+	if err = checkColdKeyPair(filepath.Join(profile, "state", "lima", "_config")); err != nil {
+		return err
+	}
 	if restored && len(y.Mounts) != 0 {
 		return errors.New("请在目标主机重新授权共享目录")
 	}
@@ -208,6 +229,9 @@ func (m coldManifest) checkProfile(profile, config string, restored bool) error 
 	if len(y.AdditionalDisks) > 0 {
 		return errors.New("存在外部数据盘，无法生成独立迁移包")
 	}
+	if len(y.CopyToHost) > 0 {
+		return errors.New("存在自动写入原主机的规则，无法安全迁移")
+	}
 	arch := map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
 	if y.Arch != nil && *y.Arch != "default" && *y.Arch != arch {
 		return errors.New("虚拟机架构与主机不匹配")
@@ -222,7 +246,7 @@ func (m coldManifest) checkProfile(profile, config string, restored bool) error 
 	}
 	if m.Instance == "mac" {
 		mac, err := guestos.LoadMacOSProfile(profile)
-		if err != nil || mac == nil {
+		if err != nil || mac == nil || mac.SetupID != "" {
 			return errors.New("macOS 客机绑定验证失败")
 		}
 	} else {
@@ -232,6 +256,27 @@ func (m coldManifest) checkProfile(profile, config string, restored bool) error 
 		}
 	}
 	return checkColdDisk(filepath.Join(dir, filenames.Disk))
+}
+
+func checkColdKeyPair(dir string) error {
+	key, err := os.ReadFile(filepath.Join(dir, filenames.UserPrivateKey))
+	if err != nil {
+		return err
+	}
+	defer clear(key)
+	private, err := ssh.ParsePrivateKey(key)
+	if err != nil {
+		return errors.New("无法验证原 Lima 私钥")
+	}
+	data, err := os.ReadFile(filepath.Join(dir, filenames.UserPublicKey))
+	if err != nil {
+		return err
+	}
+	pub, _, _, tail, err := ssh.ParseAuthorizedKey(data)
+	if err != nil || len(bytes.TrimSpace(tail)) != 0 || !bytes.Equal(pub.Marshal(), private.PublicKey().Marshal()) {
+		return errors.New("Lima 密钥不匹配，无法安全接续原虚拟机")
+	}
+	return nil
 }
 
 func checkColdDisk(path string) error {
@@ -244,12 +289,34 @@ func checkColdDisk(path string) error {
 	if _, err = io.ReadFull(f, h[:]); err != nil {
 		return err
 	}
-	if string(h[:4]) == "QFI\xfb" {
-		v := binary.BigEndian.Uint32(h[4:])
-		if v != 2 && v != 3 || binary.BigEndian.Uint64(h[8:]) != 0 || binary.BigEndian.Uint32(h[16:]) != 0 ||
-			v == 3 && binary.BigEndian.Uint64(h[72:])&7 != 0 {
-			return errors.New("QCOW2 包含外部依赖、未完成写入或不支持的格式")
+	for _, magic := range []string{"vhdxfile", "conectix", "KDMV", "COWD", "# Disk DescriptorFile", "<<< Oracle VM VirtualBox"} {
+		if bytes.HasPrefix(h[:], []byte(magic)) {
+			return errors.New("仅支持独立 QCOW2 或原始磁盘")
 		}
+	}
+	if string(h[:4]) != "QFI\xfb" {
+		return nil // raw disk
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	u32 := func(off int) uint64 { return uint64(binary.BigEndian.Uint32(h[off:])) }
+	u64 := func(off int) uint64 { return binary.BigEndian.Uint64(h[off:]) }
+	version, bits := u32(4), u32(20)
+	if version != 2 && version != 3 || u64(8) != 0 || u32(16) != 0 || u32(32) != 0 ||
+		version == 3 && u64(72)&^0x18 != 0 {
+		return errors.New("QCOW2 包含外部依赖、未完成写入或不支持的格式")
+	}
+	// Validate cluster geometry and metadata extents without opening a
+	// backing file or following any image-supplied locations.
+	cluster, length := uint64(1)<<bits, uint64(info.Size())
+	valid := func(offset, size uint64) bool {
+		return size > 0 && offset >= cluster && offset%cluster == 0 && offset <= length && size <= length-offset
+	}
+	if bits < 9 || bits > 21 || u64(24) == 0 || version == 3 && (u32(100) < 104 || u32(100) > cluster) ||
+		!valid(u64(40), u32(36)*8) || !valid(u64(48), u32(56)*cluster) || u64(40) == u64(48) {
+		return errors.New("QCOW2 磁盘头或元数据范围无效，可能已截断")
 	}
 	return nil
 }
