@@ -247,8 +247,10 @@ static void publish_visibility(void) {
 static void restore_tray_window(GtkStatusIcon *icon, gpointer data) {
     (void)icon; (void)data;
     app.in_tray = FALSE;
-    gtk_widget_show(app.window);
+    // Clear the saved iconified state *before* mapping. Otherwise the WM can
+    // re-emit ICONIFIED on remap and the event handler hides the window again.
     gtk_window_deiconify(GTK_WINDOW(app.window));
+    gtk_widget_show(app.window);
     gtk_window_present(GTK_WINDOW(app.window));
     publish_visibility();
 }
@@ -273,6 +275,7 @@ static gboolean visibility_changed(GtkWidget *widget, GdkEvent *event, gpointer 
         gtk_widget_get_visible(widget) && app.tray && gtk_status_icon_is_embedded(app.tray)) {
         app.in_tray = TRUE;
         gtk_widget_hide(widget);
+        gtk_window_deiconify(GTK_WINDOW(widget));
     }
     publish_visibility();
     return FALSE;

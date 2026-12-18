@@ -42,6 +42,7 @@ int main(int argc, char **argv) {
             g_assert_no_error(error);
         }
         settle();
+        g_print("restore %d: embedded=%d hidden=%d visible=%d\n", i, gtk_status_icon_is_embedded(app.tray), app.in_tray, gtk_widget_get_visible(app.window));
         g_assert_false(app.in_tray);
         g_assert_true(gtk_widget_get_visible(app.window));
         g_assert_false(gdk_window_get_state(gtk_widget_get_window(app.window)) & GDK_WINDOW_STATE_ICONIFIED);
