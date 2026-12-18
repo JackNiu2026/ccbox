@@ -2,11 +2,12 @@
 import type { HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
 const { copy: c, ui, published, platforms } = Astro.props.ctx;
+const releaseURL = published.releaseURL ?? platforms.find(p => p.notes?.startsWith('https://ccbox.org/downloads/'))?.notes;
 ---
 <section id="download" class="wrap section center">
   <h2 data-reveal>{ui.finish[0]}<br />{ui.finish[1]}</h2>
   <a class="button large" href="#download" data-download-open aria-haspopup="dialog">{ui.download}</a>
   <p class="note">CCBox · v{published.version}</p>
-  {published.releaseURL && <a class="link" href={published.releaseURL}>{c.releaseNotesLabel}</a>}
-  <noscript>{platforms.map(platform => <p><a class="link" href={platform.url || platform.guideURL} download={platform.downloadName}>{platform.name} · {platform.localBuild ? c.buildGuideLabel : platform.preview || (platform.url ? platform.format : c.installGuideLabel)}</a></p>)}</noscript>
+  {releaseURL && <a class="link" href={releaseURL}>{c.releaseNotesLabel}</a>}
+  <noscript>{platforms.map(platform => <p><a class="link" href={platform.url || platform.guideURL} download={platform.downloadName}>{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name} · {platform.localBuild ? c.buildGuideLabel : platform.preview || (platform.url ? platform.format : c.installGuideLabel)}</a></p>)}</noscript>
 </section>

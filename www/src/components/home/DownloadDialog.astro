@@ -2,7 +2,7 @@
 import type { HomeContext } from '../../lib/home';
 import Icon from '../Icon.astro';
 interface Props { ctx: HomeContext }
-const { base, copy: c, platforms, ui, published } = Astro.props.ctx;
+const { base, copy: c, platforms, ui } = Astro.props.ctx;
 const groups = [
   { title: '', items: platforms.filter(p => !p.mobile) },
   { title: ui.mobile, items: platforms.filter(p => p.mobile) },
@@ -29,7 +29,8 @@ const groups = [
             <p class="platform-status" data-preview={platform.preview ? '' : undefined}><bdi>{platform.localBuild ? c.localBuildLabel : platform.preview || (platform.url ? platform.format : c.unavailableLabel)}</bdi>{platform.version && <bdi dir="ltr"> · v{platform.version}</bdi>}</p>
             <a class:list={['button', { outline: !platform.url }]} href={platform.url || platform.guideURL} download={platform.downloadName}>{platform.localBuild ? c.buildGuideLabel : platform.url ? c.downloadLabel : c.installGuideLabel} ↗</a>
             {platform.url && <div class="platform-links">
-              {platform.name === 'Linux' && published.linuxDownloadURL && <a class="text-link" href={published.linuxDownloadURL + '.sig'} download>Ed25519 .sig</a>}
+              {platform.name === 'Linux' && !platform.preview && <a class="text-link" href={platform.url + '.sig'} download>Ed25519 .sig</a>}
+              {platform.publicKeyURL && <a class="text-link" href={platform.publicKeyURL} download>ccbox-linux.pem</a>}
               {platform.notes && <a class="text-link" href={platform.notes}>{c.releaseNotesLabel} ↗</a>}
               <a class="text-link" href={platform.guideURL}>{c.installGuideLabel} ↗</a>
             </div>}

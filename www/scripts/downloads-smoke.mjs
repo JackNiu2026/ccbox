@@ -45,13 +45,18 @@ try {
     assert.equal(await dialog.locator('#platform-title').evaluate(el => el === document.activeElement), true);
     for (const [platform, target] of Object.entries(expected)) {
       const option = dialog.locator(`[data-platform="${platform}"]`);
-      await option.getByRole('heading', { name: platform, exact: true }).waitFor();
+      const heading = platform === 'macOS' ? 'macOS Apple Silicon' : platform;
+      await option.getByRole('heading', { name: heading, exact: true }).waitFor();
       assert.equal(await option.locator('a.button').getAttribute('href'), target);
       assert.doesNotMatch(target, /github\.com|github\.io/i);
       const response = await page.request.head(new URL(target, origin).href);
       assert.equal(response.status(), 200, `${platform} destination is unavailable`);
     }
-    if (!release.windowsDownloadURL && release.windowsPreview?.downloadURL) {
+    if (release.hostedStatus?.Windows === 'previewManual') {
+      const status = await dialog.locator('[data-platform="Windows"] .platform-status').textContent();
+      const label = { '': '预览版 · 手动安装', 'zh-TW/': '預覽版 · 手動安裝', 'en/': 'Preview · manual install' }[route];
+      assert.equal(status.trim(), label + ' · v' + release.version);
+    } else if (!release.windowsDownloadURL && release.windowsPreview?.downloadURL) {
       const status = await dialog.locator('[data-platform="Windows"] .platform-status').textContent();
       assert.ok(status.trim() && !status.trim().startsWith('.exe'), 'unsigned Windows requires an explicit label');
       if (!route) assert.match(status, /未签名/);

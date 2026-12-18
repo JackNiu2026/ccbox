@@ -191,8 +191,18 @@ for (const code of codes) {
   for (const platform of ["macOS", "Windows", "Linux"]) {
     assert.ok(html.includes(`data-download-open="${platform}"`), `${code}: missing ${platform} shortcut`);
   }
-  if (published.linuxDownloadURL && compareVersions(version, '1.2.7') >= 0) {
-    assert.ok(html.includes(`href="${published.linuxDownloadURL}.sig"`), `${code}: Linux signature link missing`);
+  const linuxURL = platformURLs.find(([platform, url]) => platform === 'Linux' && url)?.[1];
+  if (linuxURL && !published.linuxPreview && compareVersions(version, '1.2.7') >= 0) {
+    assert.ok(html.includes(`href="${linuxURL}.sig"`), `${code}: Linux signature link missing`);
+    if (published.hostedLinuxPublicKey) {
+      const keyURL = new URL('ccbox-linux.pem', linuxURL).href;
+      assert.ok(html.includes(`href="${keyURL}"`), `${code}: Linux public key missing`);
+    }
+  }
+  if (published.hostedStatus?.Windows === 'previewManual') {
+    const label = { zh: '预览版 · 手动安装', 'zh-TW': '預覽版 · 手動安裝', en: 'Preview · manual install' }[code];
+    const windows = html.match(/<article\b[^>]*data-platform="Windows"[^>]*>([\s\S]*?)<\/article>/)?.[1];
+    assert.ok(windows?.includes(label), `${code}: Windows manual preview label missing`);
   }
   const installerLinks = [...html.matchAll(/href="([^"]+\.(?:dmg|exe|deb|apk))"/g)].map(match => match[1]);
   for (const [platform, url] of platformURLs) {

@@ -13,6 +13,7 @@ export type ReleaseMetadata = PlatformRelease & {
 export type Platform = {
   name: string; icon: string; requirements: string; guideURL: string;
   downloadName?: string;
+  publicKeyURL?: string;
   format?: string; url?: string; version?: string; notes?: string; preview?: string; localBuild?: boolean; mobile?: boolean;
 };
 
@@ -38,12 +39,12 @@ function platformRelease(download: string | undefined, preview: PlatformRelease 
 }
 
 export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: string): Platform[] {
-  const [notarized, preview, debug] = previewLabels(locale);
+  const [unnotarized, preview, debug] = previewLabels(locale);
   const install = `${base}docs/installation/`;
   const mobile = `${base}docs/mobile/`;
-  const intel = platformRelease(published.macosIntelDownloadURL, published.macosIntelPreview, notarized);
+  const intel = platformRelease(published.macosIntelDownloadURL, published.macosIntelPreview, unnotarized);
   const platforms: Platform[] = [
-    { name: 'macOS', icon: 'apple', requirements: 'Apple Silicon · macOS 14+', format: '.dmg', ...platformRelease(published.downloadURL, published.macosPreview, notarized), guideURL: install },
+    { name: 'macOS', icon: 'apple', requirements: 'Apple Silicon · macOS 14+', format: '.dmg', ...platformRelease(published.downloadURL, published.macosPreview, unnotarized), guideURL: install },
     { name: 'macOS Intel', icon: 'apple', requirements: 'Intel · macOS 14+', format: '.dmg', ...intel, guideURL: install },
     { name: 'Windows', icon: 'windows', requirements: 'Windows 10 22H2 / 11 · x64', format: '.exe', ...platformRelease(published.windowsDownloadURL, published.windowsPreview, unsignedLabel), guideURL: install },
     { name: 'Linux', icon: 'linux', requirements: 'Debian 12 / Ubuntu 22.04 / 24.04 · x86_64', format: '.deb', ...platformRelease(published.linuxDownloadURL, published.linuxPreview, preview), guideURL: install },
@@ -54,6 +55,13 @@ export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: s
   // Staged releases always own their full list, even when a platform is missing.
   if (published === releaseData) {
     const hosted: Record<string, string> = releaseData.hosted;
+    const statuses: Record<string, string> = releaseData.hostedStatus;
+    const [notarizedManual, previewManual] = {
+      zh: ['已公证 · 手动安装', '预览版 · 手动安装'],
+      'zh-TW': ['已公證 · 手動安裝', '預覽版 · 手動安裝'],
+      en: ['Notarized · manual install', 'Preview · manual install'],
+    }[locale];
+    const labels: Record<string, string> = { notarizedManual, previewManual, unnotarized };
     const prefix = `https://ccbox.org/downloads/${published.version}/`;
     for (const platform of platforms) {
       const filename = hosted[platform.name];
@@ -61,8 +69,10 @@ export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: s
       platform.url = prefix + filename;
       platform.version = published.version;
       platform.notes = prefix + 'release-notes.txt';
-      if (platform.icon === 'apple') platform.preview = notarized;
-      if (platform.icon === 'windows') platform.preview = unsignedLabel;
+      platform.preview = labels[statuses[platform.name]];
+      if (platform.name === 'Linux' && releaseData.hostedLinuxPublicKey) {
+        platform.publicKeyURL = prefix + 'ccbox-linux.pem';
+      }
     }
   }
   // Keep published asset URLs stable for installed updaters.
