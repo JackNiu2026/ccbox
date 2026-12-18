@@ -101,7 +101,14 @@ jobs:
           # uv's setup step runs as root; its cache and managed Python must not
           # leak into ordinary-user tests, including tests that isolate HOME.
           runuser -u cage -- uv python install 3.11
-          runuser -u cage -- go test ./internal/... ./cmd/...
+          # Retain per-test pass and skip evidence without logging successful test output.
+          report=$(mktemp)
+          trap 'rm -f "$report"' EXIT
+          if ! runuser -u cage -- go test -v ./internal/... ./cmd/... >"$report" 2>&1; then
+            cat "$report"
+            exit 1
+          fi
+          grep -E '^(--- (PASS|SKIP): |ok[[:space:]]|\?[[:space:]])' "$report"
           runuser -u cage -- go vet ./internal/managedproxy ./internal/workbench ./cmd/cage
           runuser -u cage -- uv run --no-project --python 3.11 internal/cage/desktop-downloads.test.py
           runuser -u cage -- uv run --no-project --python 3.11 internal/cage/display-governor.test.py

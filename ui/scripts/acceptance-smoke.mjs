@@ -69,7 +69,15 @@ try {
   await page.getByRole("button",{name:"Claude 账号管理",exact:true}).click();
   const section=page.locator(".claude-profiles");
   await section.locator(".claude-detected").waitFor();
-  await section.getByRole("checkbox",{name:"隐藏邮箱"}).check();
+  const privacy=section.getByRole("checkbox",{name:"隐藏邮箱"});
+  const group=section.locator(".claude-handoff-group input");
+  await group.fill("draft@example.test");
+  await section.getByRole("button",{name:"修改 first 的备注"}).click();
+  await section.getByRole("textbox",{name:"账号备注"}).fill("draft@example.test");
+  await privacy.check();
+  expect(await group.isEditable(), "a missing saved group stays editable in privacy mode");
+  expect(!(await section.locator("input").evaluateAll(inputs=>inputs.some(input=>input.value.includes("@example.test")))),
+    "hiding email conceals any unsaved addresses in form fields");
   expect(!/[\w.]+@example\.test/.test(await section.innerHTML()), "detected organization and titles respect email privacy");
   const search=section.getByRole("searchbox");
   await search.fill("no-match");

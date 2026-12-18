@@ -55,14 +55,19 @@ for (const platform of ["darwin", "windows", "linux"]) {
 
     // A new attachment can be waiting for login. It must become interactive
     // without channel readiness, and the user can reveal it immediately.
+    const firstSocket = terminalSocket;
     terminalSocket.close();
     await page.getByRole("button", { name: "重新连接", exact: true }).click();
     await page.getByText("正在准备 Claude 会话…", { exact: true }).waitFor();
+    // The loading panel can render before the replacement socket is connected.
+    for (let n = 0; n < 100 && terminalSocket === firstSocket; n++) await page.waitForTimeout(20);
+    assert.notEqual(terminalSocket, firstSocket, "the reconnected terminal must receive the login prompt");
     terminalSocket.send(Buffer.from("\x1b[2J\x1b[HSelect login method\r\n1. Claude account"));
     await page.clock.fastForward(8100);
     await page.clock.resume();
     await page.locator(".terminal-host").waitFor({ state: "visible" });
-    assert.ok((await page.locator(".xterm-rows").textContent()).includes("Select login method"));
+    // Visibility and xterm's next animation frame are separate events.
+    await page.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent.includes("Select login method"), null, { timeout: 2000 });
     terminalSocket.close();
     await page.getByRole("button", { name: "重新连接", exact: true }).click();
     await page.getByText("正在准备 Claude 会话…", { exact: true }).waitFor();

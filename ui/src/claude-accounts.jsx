@@ -221,8 +221,8 @@ function ProfileCard({ hide, profile, environment, usageEnvironment, busy, activ
   const [label, setLabel] = useState("");
   const [group, setGroup] = useState(profile.handoff_group || "");
   const displayName = maskedAccount(profile.label || profile.email, hide);
-  const privateGroup = hide && maskedAccount(profile.handoff_group, true) !== profile.handoff_group;
-  const privateLabel = hide && profile.label !== profile.email && maskedAccount(profile.label, true) !== profile.label;
+  const privateGroup = hide && !!profile.handoff_group && maskedAccount(profile.handoff_group, true) !== profile.handoff_group;
+  const privateLabel = hide && !!profile.label && profile.label !== profile.email && maskedAccount(profile.label, true) !== profile.label;
 
   const fromTerminal = profile.source === "default";
   const savedLabel = label.trim() || profile.email;
@@ -417,8 +417,8 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
     <div className="claude-list-heading">
       <h4>账号列表 <span>{filtering && matches ? matches.length + " / " + visibleProfiles.length : visibleProfiles?.length ?? "—"}</span></h4>
       {requestingUsage || checking ? <small role="status">{requestingUsage ? "正在请求账号用量…" : "正在查询账号用量…"}</small> :
-        filtering ? <button type="button" className="text-button" onClick={()=>setQuery("")}>{tr("清除搜索")}</button> :
-        accounts?.length > 0 && <small>{accounts.filter((a) => a.enabled).length} 个启用调度</small>}
+        !filtering && accounts?.length > 0 && <small>{accounts.filter((a) => a.enabled).length} 个启用调度</small>}
+      {filtering && <button type="button" className="text-button" onClick={()=>setQuery("")}>{tr("清除搜索")}</button>}
     </div>
     <div className="claude-profile-list" role="region" aria-label="账号列表" tabIndex={0}>
       {accounts === null && !error && <p role="status">正在读取账号…</p>}
@@ -430,7 +430,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
         {detected && match(detected) && <DetectedProfile key={detected.identity} profile={detected} hide={hide} usageEnvironment={usageEnvironment} busy={busy || environmentBusy || !!environment}
           perform={perform} change={load}
           join={() => perform(joinDetected)} />}
-        {accounts?.filter(match).map((profile) => <ProfileCard hide={hide} key={profile.id} profile={profile} environment={environment} usageEnvironment={usageEnvironment}
+        {accounts?.filter(match).map((profile) => <ProfileCard hide={hide} key={profile.id + ":" + hide} profile={profile} environment={environment} usageEnvironment={usageEnvironment}
           busy={busy || environmentBusy} perform={perform} change={load} login={login} cancelDraft={cancelDraft} remove={remove}
           active={activeCounts.get(profile.id)?.all || 0} defaultActive={activeCounts.get(profile.id)?.fromDefault || 0} />)}
       </QuotaClock>
