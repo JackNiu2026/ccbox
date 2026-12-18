@@ -63,7 +63,7 @@ try {
   await page.getByRole("button", { name: "应用代理", exact: true }).click();
   await page.getByText("CCBox 自带核心运行中", { exact: false }).waitFor();
   await page.waitForFunction(() => !document.querySelector(".proxy-progress"));
-  await page.getByText("没有未保存的修改", { exact: true }).waitFor();
+  await page.locator(".settings-footer").waitFor({state:"hidden"});
   async function state() { return proxyState(page); }
   let p = await state(); assert.equal(p.running, true); assert.equal(p.active, true); assert.equal(p.port, port);
   const firstRevision = p.revision;
@@ -87,7 +87,7 @@ try {
   await page.getByRole("button", { name: "编辑 nodes", exact: true }).click();
   await page.getByLabel("来源名称", { exact: true }).fill("QA imported");
   await page.getByRole("button", { name: "保存来源", exact: true }).click();
-  await page.getByText("QA imported", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "编辑 QA imported", exact: true }).waitFor();
   await page.reload();
   await openTestWorkspace(page, profile);
   await page.getByRole("button", { name: /^设置/ }).click();
@@ -117,7 +117,10 @@ try {
     const sourceName = path.basename(process.env.CAGE_QA_REAL_CONFIG, path.extname(process.env.CAGE_QA_REAL_CONFIG));
     await page.getByRole("button", { name: "导入并验证", exact: true }).click();
     await page.waitForFunction(() => !document.querySelector(".proxy-progress"));
-    const importedJob = await page.evaluate(() => fetch("/api/status").then((r) => r.json()).then((s) => s.job));
+    const importedJob = await page.evaluate(async () => {
+      const {connection_id} = await (await fetch("/api/client/context")).json();
+      return (await (await fetch("/api/status", {headers: {"X-Cage-Connection": connection_id}})).json()).job;
+    });
     assert.equal(importedJob.error || "", "", "real node import rejected: " + (importedJob.error || ""));
     await page.getByText(sourceName, { exact: true }).waitFor();
     const imported = (await state()).sources.find((s) => s.name === sourceName);
@@ -138,7 +141,7 @@ try {
   const p = browser?.contexts()[0]?.pages()[0];
   if (p) {
     console.log("UI alerts", await p.getByRole("alert").allTextContents());
-    console.log("UI", (await p.locator("body").innerText()).slice(-230));
+    console.log("Current operation", await p.locator(".proxy-notice").allTextContents());
   }
   throw err;
 } finally {
