@@ -35,7 +35,8 @@ jobs:
         run: |
           set -euo pipefail
           export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright-core"
-          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          export CAGE_TEST_BROWSER_PATH
           export CAGE_SUBSCRIPTION_QA_EXECUTABLE="$PWD/_output/linux-deps/cage"
           export CAGE_SUBSCRIPTION_QA_OUTPUT="$RUNNER_TEMP/subscription"
           # The real onboarding screen verifies /dev/kvm. Scope access to
@@ -45,6 +46,7 @@ jobs:
           docker run -d --name test-upstreams --read-only --cap-drop ALL --user node \
             -v "$PWD/ui/scripts/proxy-test-upstream.mjs:/test.mjs:ro" node:24-alpine node /test.mjs
           trap 'docker stop test-upstreams' EXIT
-          export CCBOX_TEST_UPSTREAM="$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' test-upstreams)"
+          CCBOX_TEST_UPSTREAM="$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' test-upstreams)"
+          export CCBOX_TEST_UPSTREAM
           curl --retry 5 --retry-connrefused -fsS "http://$CCBOX_TEST_UPSTREAM:18101/"
           sg kvm -c 'node ui/scripts/proxy-smoke.mjs'
