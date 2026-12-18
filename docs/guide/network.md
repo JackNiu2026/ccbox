@@ -8,7 +8,7 @@ keywords: Clash Mihomo YAML VLESS REALITY ML-KEM SOCKS5 SSH 私钥 住宅 IP DNS
 
 ## 导入自己的代理
 
-点击左侧栏「线路」。上方的「订阅」用于添加、更新和编辑来源，下方的「节点」用于搜索、按地区筛选、测速和选择最终出口。点击「添加来源」，选择适合的导入方式。
+点击左侧栏「线路」。上方的「订阅」用于添加、更新和编辑来源，下方的「节点」用于搜索、按地区筛选、测速和选择最终出口。没有订阅时，页面会直接显示导入表单。已有来源时，点击「添加来源」。
 
 <figure class="guide-shot">
   <a href="../../www/public/lines-preview.jpg" target="_blank" rel="noopener"><img src="../../www/public/lines-preview.jpg" alt="线路管理中的订阅与节点，图中为示例数据。" width="1640" height="1025" loading="lazy" decoding="async" /></a>
@@ -21,7 +21,7 @@ keywords: Clash Mihomo YAML VLESS REALITY ML-KEM SOCKS5 SSH 私钥 住宅 IP DNS
 | 本地 YAML | 拖入或点击选择导出的 YAML、YML、JSON 文件（单个不超过 8 MiB），也可直接粘贴 Clash/Mihomo YAML 内容。读取后可编辑，点击“导入并验证”完成导入。 |
 | 手动节点 | 选择 HTTP、SOCKS5 或 SSH，填写服务器、端口和认证信息。SSH 默认端口为 22，用户名必填；可选择密码或私钥认证。私钥认证须粘贴完整私钥内容，加密私钥还需填写私钥口令。 |
 
-点击「导入并验证」，回到同页的节点区选择最终出口，再点「应用代理」。“保存设置”用于其他设置，不能替代应用代理。未应用的选择只是草稿。
+点击「导入并验证」，回到同页的节点区选择最终出口，再点「应用代理」。“保存设置”用于其他设置，不能替代应用代理。切换已有线路时，核对当前节点和目标节点，点击「确认切换线路」。显示「尚未生效」时，原线路仍然有效。离开页面前选择「返回继续编辑」可保留草稿。
 
 “导入并验证”检查节点格式和核心配置，成功后仍需验证实际连接与出口：
 

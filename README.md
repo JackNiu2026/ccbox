@@ -30,7 +30,7 @@ CCBox 让你在熟悉的系统里与 Claude 一起工作：Mac 上用 macOS 虚�
 ## 你可以用它做什么
 
 - **在一个窗口里完成工作。** 用终端运行 Claude Code，用编辑器查看改动，用 CCBox 浏览器预览服务和完成登录。
-- **快速设置。** 首次使用时，确认推荐的客机系统和存储目录，再选择自己的线路。已有环境沿用原来的虚拟磁盘。 [选择客机系统](docs/guide/guest-systems.md)
+- **快速设置。** 首次使用时，确认推荐系统与存储目录即可进入工作台。首次打开启动开关时再选择线路。已有环境沿用原来的虚拟磁盘。 [选择客机系统](docs/guide/guest-systems.md)
 - **控制共享范围。** 只共享默认工作区和明确打开的项目文件夹；主机的 Claude 登录、浏览器配置和 SSH 密钥不会自动导入。
 - **一键启动。** 在工作台右上角启动环境，查看线路、出口和 11 项检查的进度。关键检查未通过时保持离线，代理不可用时不会回退到直连。
 - **下次继续使用。** 工具、文件和登录状态保存在虚拟磁盘里，关闭窗口可以保留后台任务。
@@ -52,24 +52,24 @@ CCBox 让你在熟悉的系统里与 Claude 一起工作：Mac 上用 macOS 虚�
 
 ## 下载与安装
 
-**CCBox 1.2.5** · [官网下载](https://ccbox.org/#download) · [版本说明](https://ccbox.org/downloads/1.2.5/release-notes.txt) · [SHA-256 校验清单](https://ccbox.org/downloads/1.2.5/SHA256SUMS)
+**CCBox 1.2.6** · [官网下载](https://ccbox.org/#download) · [版本说明](https://ccbox.org/downloads/1.2.6/release-notes.txt) · [SHA-256 校验清单](https://ccbox.org/downloads/1.2.6/SHA256SUMS)
 
-| 主机平台 | 1.2.5 安装包 | 系统要求 |
+| 主机平台 | 1.2.6 安装包 | 系统要求 |
 | --- | --- | --- |
-| Windows x64 | [下载 EXE](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-windows-amd64-setup.exe) | Windows 10 22H2 或 Windows 11，预览版未签名 |
-| Mac · Apple Silicon | [下载 DMG](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-macos-arm64.dmg) | macOS 14 及以上，预览版未经 Apple 公证 |
-| Mac · Intel | [下载 DMG](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-macos-amd64.dmg) | macOS 14 及以上，需 VT-x，预览版未经 Apple 公证 |
-| Linux x86_64 | [下载 DEB](https://ccbox.org/downloads/1.2.5/CCBox-1.2.5-linux-amd64.deb) | Debian 12、Ubuntu 22.04 或 24.04，本地虚拟机需要 KVM |
+| Windows x64 | [下载 EXE](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-windows-amd64-setup.exe) | Windows 10 22H2 或 Windows 11，预览版未签名 |
+| Mac · Apple Silicon | [下载 DMG](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-macos-arm64.dmg) | macOS 14 及以上，预览版未经 Apple 公证 |
+| Mac · Intel | [下载 DMG](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-macos-amd64.dmg) | macOS 14 及以上，需 VT-x，预览版未经 Apple 公证 |
+| Linux x86_64 | [下载 DEB](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-linux-amd64.deb) | Debian 12、Ubuntu 22.04 或 24.04，本地虚拟机需要 KVM |
 
-首次使用请按[安装指南](docs/guide/installation.md)核对文件的 SHA-256、安装应用并配置线路。Windows ARM64 和 Linux ARM64 暂不支持。运行 Windows 11 客机需要支持 Hyper-V 的 Windows 11 专业版、企业版或教育版主机。
+首次使用请按[安装指南](docs/guide/installation.md)核对文件的 SHA-256、安装应用。首次启动环境时再配置线路。Windows ARM64 和 Linux ARM64 暂不支持。运行 Windows 11 客机需要支持 Hyper-V 的 Windows 11 专业版、企业版或教育版主机。
 
 安装包随附工作台和代理核心，无需先安装 Go、Node.js、Docker 或 Clash。首次创建环境时选择客机系统与存储位置，再准备对应的官方系统镜像和开发工具。macOS、Windows 系统按各自许可使用；CCBox 不提供系统授权、代理服务或 Claude 账户。
 
-### 从旧版升级到 1.2.5
+### 从旧版升级到 1.2.6
 
-1. 支持官网更新通道的旧版桌面客户端会在检查更新时提示新版本。看到「CCBox 1.2.5 可更新」后，点击「下载安装包」，也可以选「明天提醒」。没有提示时，直接从上表下载。
+1. 支持官网更新通道的旧版桌面客户端会在检查更新时提示新版本。看到「CCBox 1.2.6 可更新」后，点击「下载安装包」，也可以选「明天提醒」。没有提示时，直接从上表下载。
 2. 核对安装包的 SHA-256，保存工作，停止环境并退出 CCBox。
-3. 手动在原位置升级。Windows 沿用原安装目录，Mac 在「应用程序」中替换 CCBox，Linux 在下载目录运行 `sudo apt install ./CCBox-1.2.5-linux-amd64.deb`。
+3. 手动在原位置升级。Windows 沿用原安装目录，Mac 在「应用程序」中替换 CCBox，Linux 在下载目录运行 `sudo apt install ./CCBox-1.2.6-linux-amd64.deb`。
 
 本次更新只替换主机应用。保留原有配置、虚拟磁盘和数据目录（包括 `BoxData`、旧版 `CageData` 及自定义目录）。若升级后意外出现首次设置，请先检查原数据盘和路径，避免重新创建环境。[升级与卸载](docs/guide/maintenance.md)
 
@@ -77,15 +77,15 @@ CCBox 让你在熟悉的系统里与 Claude 一起工作：Mac 上用 macOS 虚�
 
 ### 1. 确认环境和存储位置
 
-安装与你的电脑匹配的版本。首次打开时，按引导完成账户设置，在「快速设置 CCBox」确认系统和存储目录。[安装与首次启动](docs/guide/installation.md)
+安装与你的电脑匹配的版本。首次打开时，按引导完成账户设置，在「快速设置 CCBox」确认系统和存储目录，点击「保存并进入工作台」。[安装与首次启动](docs/guide/installation.md)
 
-### 2. 选择线路并应用代理
+### 2. 打开启动开关，选择线路
 
-导入订阅、本地配置或手动节点，选择最终出口，点击「应用代理」。安装后可在侧栏「线路」更新订阅、搜索节点和测速。[网络与代理](docs/guide/network.md)
+点击工作台右上角的开关，导入订阅、本地配置或手动节点，选择最终出口，点击「应用代理」。安装后可在侧栏「线路」更新订阅、搜索节点和测速。[网络与代理](docs/guide/network.md)
 
 ### 3. 启动环境，打开 Claude
 
-首次点击「开始安装」，检查通过后进入工作台。以后用右上角的开关启动，首页可直接打开 Claude 网页版、Claude Desktop 或 Claude Code。[工作台使用指南](docs/guide/workbench.md)
+点击「创建并启动环境」。检查通过后，从首页打开 Claude 网页版、Claude Desktop 或 Claude Code。最小化可收起窗口并继续运行。需要关闭环境时，点击「停止环境」。[工作台使用指南](docs/guide/workbench.md)
 
 ## 使用前了解这些边界
 

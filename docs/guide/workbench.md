@@ -7,14 +7,16 @@ keywords: 项目 Claude Code 编辑器 code-server Git 提交 推送 文件 复�
 ---
 ## 从工作台启动
 
-配置好线路后，打开右上角的开关。首页会显示当前线路、出口和延迟，下方逐项显示 11 项环境检测。点击「检查详情」查看结果。环境就绪后，可直接打开 Claude 网页版、Claude Desktop 或 Claude Code。
+首次打开右上角的开关，按提示选择并应用线路。已有环境可直接使用开关启动。首页会显示当前线路、出口和延迟，下方逐项显示 11 项环境检测。点击「检查详情」查看结果。环境就绪后，可直接打开 Claude 网页版、Claude Desktop 或 Claude Code。
 
 <figure class="guide-shot">
   <a href="../../www/public/workbench-preview.jpg" target="_blank" rel="noopener"><img src="../../www/public/workbench-preview.jpg" alt="CCBox 工作台首页，图中为示例数据。" width="1440" height="900" loading="lazy" decoding="async" /></a>
   <figcaption>CCBox 工作台首页，图中为示例数据。</figcaption>
 </figure>
 
-在左侧栏打开「线路」或「Claude 账号管理」，右侧切换到对应页面。使用右上角的开关可暂停联网，再次打开会重新检测。需要彻底停止环境时，点击窗口底部的「停止环境」。
+在左侧栏打开「线路」或「Claude 账号管理」，右侧切换到对应页面。使用右上角的开关可暂停联网，再次打开会重新检测。需要彻底停止环境时，点击开关下方的「停止环境」，保存工作后确认。
+
+最小化只收起窗口。Windows 和 Linux 可点击托盘图标恢复，Mac 可从菜单栏选择「显示主界面」。Linux 桌面未提供系统托盘时，使用任务栏恢复。
 
 ## 打开项目与编辑文件
 
