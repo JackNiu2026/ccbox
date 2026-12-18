@@ -30,7 +30,7 @@ else
 fi
 version="$(tr -d '\n\r' < VERSION)"
 release="$PWD/_output/releases/$version"
-bundle="$PWD/_output/ccBox.app"
+bundle="${CAGE_BUILD_OUTPUT:-$PWD/_output/CCBox.app}"
 mkdir -p "$release"
 if [[ $preview == 1 ]]; then
   bash scripts/build-app.sh

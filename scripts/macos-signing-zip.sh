@@ -25,8 +25,14 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+input=''
 if [[ "$directory" == --app ]]; then
-  app="$PWD/_output/ccBox.app"
+  # ditto --keepParent uses the on-disk spelling even on case-insensitive APFS.
+  # Preserve the shipped folder spelling without renaming the source bundle.
+  input="${CAGE_BUILD_OUTPUT:-$PWD/_output/CCBox.app}"
+  [[ -d "$input" && ! -L "$input" ]]
+  app="$work/ccBox.app"
+  ditto "$input" "$app"
 else
   (cd "$directory" && shasum -a 256 --check SHA256SUMS)
   grep -E '^[[:xdigit:]]{64}  ' "$directory/SHA256SUMS" | cut -c 67- | grep -Fx "$base.dmg"
@@ -54,7 +60,7 @@ PY
 ditto -x -k "$work/input.zip" "$work/check"
 copy="$work/check/ccBox.app"
 codesign --verify --deep --strict "$copy"
-python3 - "$app" "$copy" <<'PY'
+python3 - "${input:-$app}" "$copy" <<'PY'
 from pathlib import Path
 import hashlib, os, stat, sys
 def tree(root):

@@ -74,6 +74,9 @@ jobs:
         env:
           CAGE_SIGNING_IDENTITY: '-'
         run: bash scripts/build-app.sh
+      - name: Validate direct MacSign ZIP packaging on the native app
+        if: ${{ !inputs.release }}
+        run: bash scripts/macos-signing-zip.sh --app "$CCBOX_MACOS_ARCH"
       - name: Verify and expose the bundled Intel QEMU for Lima tests
         if: inputs.architecture == 'amd64'
         run: |
@@ -122,9 +125,6 @@ jobs:
           _output/ccBox.app/Contents/Resources/mihomo -v
           case "$CCBOX_MACOS_ARCH" in arm64) machine=arm64 ;; amd64) machine=x86_64 ;; esac
           [[ "$(lipo -archs _output/ccBox.app/Contents/MacOS/Cage)" == "$machine" ]]
-      - name: Validate direct MacSign ZIP packaging on the native app
-        if: ${{ !inputs.release }}
-        run: bash scripts/macos-signing-zip.sh --app "$CCBOX_MACOS_ARCH"
       - name: Archive a complete development App with executable permissions
         if: ${{ !inputs.release }}
         run: |
