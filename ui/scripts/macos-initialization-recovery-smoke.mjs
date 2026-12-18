@@ -8,6 +8,7 @@ for (const mode of ["project-approval", "legacy", "guest-login", "filesystem-per
   let connected = false, checks = 0, starts = 0, stopped = false, stopFinished = false;
   const workspace = "/preview/shared-workspace";
   const fixture = await createWorkbench({ initialization: { required: true, tracked: true, started: true, prepared: true }, beforeNavigate: async (page, state) => {
+    await page.route("**/api/desktop-license", route => route.fulfill({ json: { state: "active" } }));
     Object.assign(state.account, { guest_system: "macos" });
     state.settings.workspace = workspace;
     Object.assign(state.status, { guest_system: "macos", ready: true, vm_running: true, workspace, environment_directory: "/preview/other-directory", safety: { gate: { mode: "closed" }, error: "工作区访问尚未允许", report: { checks: [{ id: "filesystem_boundary", title: "共享文件与宿主私有目录", state: "unknown", evidence: "客机文件夹授权未完成", remedy: "允许访问工作区后继续" }] } }, network_error: "内置代理未就绪；外网保持关闭", job: { id: "failed-check", kind: "safety", running: false, message: "检查联网条件失败", error: "请在 CCBox 显示的客机授权窗口中允许此项目，然后验证授权。", ...(mode === "legacy" ? {} : { recovery: mode === "restart" ? "environment-restart" : mode, workspace }) }, project_errors: [] });
@@ -44,7 +45,7 @@ for (const mode of ["project-approval", "legacy", "guest-login", "filesystem-per
     await details.getByText("请在 CCBox 显示的客机授权窗口中允许此项目，然后验证授权。", { exact: true }).waitFor();
     await details.getByText("客机文件夹授权未完成", { exact: true }).waitFor();
     await details.getByRole("button", { name: "关闭面板" }).click();
-    if (mode === "guest-login") await page.getByRole("button", { name: "登录客机账户", exact: true }).waitFor();
+    if (mode === "guest-login") await page.getByRole("button", { name: "查看客机登录界面", exact: true }).waitFor();
     if (mode === "filesystem-permission") await page.getByRole("button", { name: "打开客机授权设置", exact: true }).waitFor();
     if (["project-approval", "legacy"].includes(mode)) {
       const action = mode === "project-approval" ? "打开工作区授权" : "连接工作区并继续检查";

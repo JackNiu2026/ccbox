@@ -1,0 +1,47 @@
+name: Isolated desktop proxy integration
+on:
+  push:
+    branches: ['codex/release/tray-*']
+    paths: ['ui/**', '.github/workflows/proxy-integration.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Build the real controller, web assets and pinned proxy core
+        run: |
+          set -euo pipefail
+          npm ci --prefix ui
+          npm run build --prefix ui
+          bash scripts/fetch-linux-proxy-core.sh
+          go build -o _output/linux-deps/cage ./cmd/cage
+          npm install --prefix "$RUNNER_TEMP/browser" --no-audit --no-fund --ignore-scripts playwright-core@1.56.1
+      - name: Verify import, upstream changes, port conflicts and shutdown
+        run: |
+          set -euo pipefail
+          export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/browser/node_modules/playwright-core"
+          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          export CAGE_SUBSCRIPTION_QA_EXECUTABLE="$PWD/_output/linux-deps/cage"
+          export CAGE_SUBSCRIPTION_QA_OUTPUT="$RUNNER_TEMP/subscription"
+          node ui/scripts/subscription-import-smoke.mjs
+          docker run -d --name test-upstreams --read-only --cap-drop ALL --user node \
+            -v "$PWD/ui/scripts/proxy-test-upstream.mjs:/test.mjs:ro" node:24-alpine node /test.mjs
+          trap 'docker stop test-upstreams' EXIT
+          export CCBOX_TEST_UPSTREAM="$(docker inspect -f '{{.NetworkSettings.Networks.bridge.IPAddress}}' test-upstreams)"
+          curl --retry 5 --retry-connrefused -fsS "http://$CCBOX_TEST_UPSTREAM:18101/"
+          node ui/scripts/proxy-smoke.mjs

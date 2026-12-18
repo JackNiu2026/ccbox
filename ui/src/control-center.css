@@ -109,6 +109,37 @@
   transition: background .18s;
 }
 .cc-power b { font-weight: 550; font-size: .95rem; }
+.cc-power-group { display: grid; justify-items: center; gap: 4px; flex: none; }
+.cc-home .cc-stop { color: var(--ink); font-size: .9rem; padding: 6px 12px; }
+.cc-home .cc-stop:hover:not(:disabled) { color: var(--danger); }
+.cc-home button.cc-add-route {
+  background: var(--strong); color: var(--paper);
+  padding: 12px 16px; border-radius: 12px; font-weight: 600;
+}
+.cc-home button.cc-add-route:hover:not(:disabled) { background: var(--ink); }
+.cc-home .cc-recovery {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  border-radius: 10px; padding: 12px; margin-bottom: 8px;
+  background: color-mix(in srgb, var(--danger) 7%, var(--paper));
+}
+.cc-recovery div { flex: 1 1 230px; }
+.cc-recovery strong { color: var(--danger); }
+.cc-recovery p { margin: 4px 0 0; font-size: .92rem; line-height: 1.5; }
+.cc-home .cc-recovery button { border: 1px solid var(--line); background: var(--paper); min-height: 36px; }
+.cc-home .cc-assessment header { flex-wrap: wrap; gap: 6px; }
+.cc-home .cc-assessment h2 { flex-wrap: wrap; }
+.cc-home .cc-assessment .cc-check small, .cc-home .cc-assessment h2 small,
+.cc-home .cc-apps button:not(:disabled) small, .cc-lines .proxy-route-actions span {
+  color: color-mix(in srgb, var(--ink) 70%, var(--muted));
+}
+.cc-lines .proxy-route-actions span { overflow-wrap: anywhere; min-width: 0; }
+.cc-lines .proxy-route-actions small { display: block; font-size: .92rem; margin-top: 3px; }
+.cc-lines .proxy-refresh-options summary, .cc-image-help summary,
+.cc-diagnostic-help summary { cursor: pointer; font-size: .95rem; padding-block: 6px; color: var(--ink); }
+.cc-diagnostic-help { margin-top: 16px; }
+.cc-disk-hint { color: var(--ink); }
+.cc-home button:focus-visible, .cc-lines button:focus-visible,
+.initialization button:focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
 .cc-power .cc-track {
   box-sizing: border-box;
   display: flex;

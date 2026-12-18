@@ -111,7 +111,10 @@ export function GuestSystemPicker({ system, onChange, preserveOnUnmount = false,
         <option value="windows-11" disabled={view.system !== "windows-11" || !view.available}>Windows 11{view.system === "windows-11" ? view.available ? "" : "（暂不可用）" : "（需要 Windows 11 与 Hyper-V）"}</option>
       </InlineSelect>}
       {system.clone && !system.activate && (deferMatch ? <small className="guest-install-fields">CCBox 会检测本机系统版本，在下一步显示匹配的官方镜像、下载量与空间要求。</small> : <HostCloneSummary pending={system.pending} onChange={onChange} />)}
-      {!system.activate && <small className="guest-install-fields">{tr("系统镜像通过主机网络下载，遵循主机系统代理或 TUN 设置，不使用 CCBox 的客机代理。使用 Clash 等软件时，请先开启系统代理或 TUN；代理规则决定镜像网站的实际出口。")}</small>}
+      {!system.activate && <details className="guest-install-fields cc-image-help">
+        <summary>{tr("了解系统镜像下载方式")}</summary>
+        <small>{tr("系统镜像通过主机网络下载，遵循主机系统代理或 TUN 设置，不使用 CCBox 的客机代理。使用 Clash 等软件时，请先开启系统代理或 TUN；代理规则决定镜像网站的实际出口。")}</small>
+      </details>}
       {!system.clone && os !== "debian-13" && !system.activate && <div className="guest-install-fields">
         {os === "ubuntu-22.04" ? <>
           <small>从 Ubuntu 官方源下载 Ubuntu 22.04 LTS 镜像，并校验 SHA-256。CCBox 按主机架构选择 ARM64 或 x86_64。</small>

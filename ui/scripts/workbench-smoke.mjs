@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { join } from "node:path";
 import { smokeCaptureDirectory } from "./smoke-captures.mjs";
-import { createWorkbench } from "./workbench-fixture.mjs";
+import { createWorkbench, chooseInline } from "./workbench-fixture.mjs";
 
 const output = await smokeCaptureDirectory("workbench");
 const { browser, page, state, errors } = await createWorkbench();
@@ -14,6 +14,10 @@ const settings = async () => {
   await page.getByRole("navigation", { name: "设置分组" }).getByRole("button", { name: "通用", exact: true }).click();
 };
 const tabs = () => page.getByRole("tablist", { name: "浏览器标签页" });
+const openEditor = async project => {
+  await page.getByLabel(project + " · 项目操作", { exact: true }).click();
+  await page.getByRole("button", { name: "打开编辑器", exact: true }).click();
+};
 try {
   await shot("main");
   const navigation = page.getByRole("navigation", { name: "主导航" });
@@ -28,18 +32,13 @@ try {
     .getByRole("button", { name: "添加项目", exact: true })
     .click();
   await page.getByRole("button", { name: "添加本机项目…", exact: true }).click();
-  await page.waitForFunction(
-    (path) => document.getElementById("project-path")?.value === path,
-    state.chosenFolder,
-  );
-  assert.equal(
-    await page.getByLabel("新项目文件夹", { exact: true }).inputValue(),
-    state.chosenFolder,
-  );
+  const boundFolder = page.getByRole("list", { name: "已绑定文件夹" }).getByText(state.chosenFolder, { exact: true });
+  await boundFolder.waitFor();
+  assert.equal(await page.getByLabel("项目名称", { exact: true }).inputValue(), "design-lab");
   state.failJob = true;
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "打开项目", exact: true })
+    .getByRole("button", { name: "创建项目", exact: true })
     .click();
 
   await page
@@ -47,15 +46,12 @@ try {
     .getByRole("alert")
     .filter({ hasText: "项目文件夹连接失败" })
     .waitFor();
-  assert.equal(
-    await page.getByLabel("新项目文件夹", { exact: true }).inputValue(),
-    state.chosenFolder,
-  );
+  assert.ok(await boundFolder.isVisible());
   assert.ok(state.settings.workspace.endsWith(".ccbox-workspace"));
   state.failJob = false;
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "打开项目", exact: true })
+    .getByRole("button", { name: "创建项目", exact: true })
     .click();
 
   await page.getByRole("dialog").waitFor({ state: "hidden" });
@@ -129,7 +125,7 @@ try {
     .click({ button: "right" });
   await page.getByRole("menuitem", { name: "置顶标签", exact: true }).click();
   assert.equal(await tabs().getByRole("tab").first().innerText(), "本地预览");
-  await page.getByRole("button", { name: "打开 design-lab 的编辑器", exact: true }).click();
+  await openEditor("design-lab");
   await page
     .getByRole("tab", { name: "文件 · design-lab", exact: true })
     .waitFor();
@@ -207,26 +203,27 @@ try {
   await settings();
   await page.getByRole("heading", { name: "通用", exact: true }).waitFor();
   await shot("settings");
-  await page.getByRole("radio", { name: /^原生 Linux/ }).check();
+  await page.getByRole("radio", { name: /^客机原生快捷键/ }).check();
   await page
     .getByRole("button", { name: "返回工作台", exact: true })
     .first()
     .click();
   await page.getByRole("dialog", { name: "放弃尚未保存的修改？" }).waitFor();
+  assert.equal(await page.evaluate(() => document.activeElement?.textContent), "返回继续编辑");
   await page
     .getByRole("dialog")
     .last()
-    .getByRole("button", { name: "取消", exact: true })
+    .getByRole("button", { name: "返回继续编辑", exact: true })
     .click();
   assert.equal(
-    await page.getByRole("radio", { name: /^原生 Linux/ }).isChecked(),
+    await page.getByRole("radio", { name: /^客机原生快捷键/ }).isChecked(),
     true,
   );
   state.failSave = true;
   await page.getByRole("button", { name: "保存设置", exact: true }).click();
   await page.getByRole("alert").filter({ hasText: "保存失败" }).waitFor();
   assert.equal(
-    await page.getByRole("radio", { name: /^原生 Linux/ }).isChecked(),
+    await page.getByRole("radio", { name: /^客机原生快捷键/ }).isChecked(),
     true,
   );
   state.failSave = false;
@@ -238,12 +235,12 @@ try {
   assert.equal(state.terminalConnections, connections);
   await settings();
   assert.equal(
-    await page.getByRole("radio", { name: /^原生 Linux/ }).isChecked(),
+    await page.getByRole("radio", { name: /^客机原生快捷键/ }).isChecked(),
     true,
   );
   await page.getByRole("button", { name: "时区与语言", exact: true }).click();
   await page.getByRole("switch", { name: /跟随出口 IP 的时区/ }).uncheck();
-  await page.getByLabel("系统时区", { exact: true }).fill("Etc/UTC");
+  await chooseInline(page.getByLabel("系统时区", { exact: true }), "Etc/UTC");
   await page.getByRole("button", { name: "保存并重启", exact: true }).click();
   await page.getByRole("dialog", { name: "应用设置并重启环境？" }).waitFor();
   await page
@@ -266,17 +263,18 @@ try {
   await page.getByRole("button", { name: "时区与语言", exact: true }).click();
   await shot("settings-region-minimum");
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "放弃修改", exact: true }).click();
+  await page.getByRole("button", { name: "放弃并离开", exact: true }).click();
+  const originalFolder = state.chosenFolder;
+  state.chosenFolder = "/Users/shihao/Projects/another-project";
   await page
     .getByRole("button", { name: "添加项目", exact: true })
     .click();
   await page.getByRole("button", { name: "添加本机项目…", exact: true }).click();
-  await page
-    .getByLabel("新项目文件夹", { exact: true })
-    .fill("/Users/shihao/Projects/another-project");
+  await page.getByRole("list", { name: "已绑定文件夹" }).getByText(state.chosenFolder, { exact: true }).waitFor();
+  state.chosenFolder = originalFolder;
   await page
     .getByRole("dialog")
-    .getByRole("button", { name: "打开项目", exact: true })
+    .getByRole("button", { name: "创建项目", exact: true })
     .click();
   await page.getByRole("dialog").waitFor({ state: "hidden" });
   assert.equal(
@@ -321,9 +319,9 @@ try {
     3,
   );
   assert.equal(await tabs().getByRole("tab").count(), 2);
-  await page.getByRole("button", { name: "打开 another-project 的编辑器", exact: true }).click();
+  await openEditor("another-project");
   await tabs().getByRole("tab", { name: "文件 · another-project", exact: true }).waitFor();
-  await page.getByRole("button", { name: "打开 design-lab 的编辑器", exact: true }).click();
+  await openEditor("design-lab");
   await tabs()
     .getByRole("tab", { name: "文件 · design-lab", exact: true })
     .waitFor();
@@ -339,7 +337,8 @@ try {
   const confirmClose = page.getByRole("dialog", { name: "关闭这个终端会话？" });
   await confirmClose.getByRole("button", { name: "取消" }).click();
   assert.equal(state.terminals.length, 3);
-  await deleteTab.hover();
+  await confirmClose.waitFor({ state: "hidden" });
+  await deleteTab.focus();
   await remove.click();
   await confirmClose.getByRole("button", { name: "关闭终端" }).click();
   await deleteTab.waitFor({ state: "detached" });
@@ -351,8 +350,9 @@ try {
   await page.reload();
   await page.getByRole("button", { name: "展开侧栏", exact: true }).waitFor();
   await page.setViewportSize({ width: 375, height: 812 });
-  await page.keyboard.press("Meta+t");
-  await tabs().waitFor();
+  await page.getByRole("button", { name: "打开 Claude 网页版", exact: true }).click();
+  await page.getByLabel("网页地址或搜索").waitFor();
+  assert.equal(state.tabs.filter(t => t.url === "https://claude.ai/").length, 1);
   await shot("compact-workspace");
   assert.equal(
     await page.evaluate(

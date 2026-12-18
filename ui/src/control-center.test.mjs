@@ -28,6 +28,11 @@ test("first use opens line setup, paused sessions check without restarting", () 
   assert.equal(view(off).action,"start");
   assert.equal(view(off,{setupProxy:true}).action, "lines");
   assert.equal(view(off,{activate:true,setupProxy:true}).action, "activate");
+  const fresh = {firstLaunch:true, setupProxy:true};
+  assert.equal(view(off, fresh).action, "first");
+  assert.equal(view(off, {...fresh, disconnected:true}).action, null);
+  assert.equal(view({...off, job:{running:true,kind:"start"}}, fresh).action, null);
+  assert.equal(view({}, fresh).action, "pause");
   assert.equal(view({safety:{gate:{mode:"closed"}}},{setupProxy:true}).action,"lines");
   assert.equal(view({}, {setupProxy:true}).action,"pause");
 });
@@ -91,6 +96,10 @@ test("the green shield requires a complete report and an open live gate", () => 
   assert.equal(assess([...passed, passed[0]]).healthy,false);
   assert.equal(assess([...passed.slice(1),{...passed[0],state:"failed"}]).healthy,false);
   assert.equal(assess(passed,undefined,{network_error:"error"}).healthy,false);
+  const failed = [{...passed[0], state:"failed"}, ...passed.slice(1)];
+  assert.equal(assess(failed, {mode:"closed"}).rows[0].state, "failed");
+  assert.equal(assess(failed, {mode:"closed", check_id:"later"}).rows[0].state, "stale");
+  assert.equal(assess(failed, {mode:"closed"}, {vm_running:false}).rows[0].state, "stale");
   for (const gate of [{mode:"closed"},{...status.safety.gate,until:new Date(now).toISOString()}]) {
     const paused = assess(passed,gate);
     assert.equal(paused.healthy,false);

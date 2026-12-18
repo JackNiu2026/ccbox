@@ -51,9 +51,10 @@ try {
   if (evidence) await page.screenshot({ path:path.join(evidence,"local-ssh-sidebar.png") });
   await page.getByRole("button",{name:"返回工作台侧栏"}).click();
   assert.equal(new URL(page.url()).hash, "", "launch ticket was not removed");
-  await page.getByRole("button", { name: "下一步：选择线路", exact: true }).click();
+  await page.getByRole("button", { name: "保存并进入工作台", exact: true }).click();
+  await page.getByRole("button", { name: "首次启动 CCBox 环境", exact: true }).click();
   await page.getByRole("heading",{name:"选择你的线路",exact:true}).waitFor();
-  assert.ok(await page.getByRole("button",{name:"开始安装",exact:true}).isDisabled(), "proxy must be applied before installation");
+  assert.equal(await page.getByRole("button",{name:"创建并启动环境",exact:true}).count(), 0, "proxy must be applied before installation");
   await page.getByRole("region", { name: "导入节点", exact: true }).getByLabel("订阅链接", { exact: true }).waitFor();
   if(evidence) await page.screenshot({ path:path.join(evidence,"initialization-proxy.png") });
   assert.deepEqual(errors, []);

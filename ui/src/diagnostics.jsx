@@ -70,9 +70,9 @@ export class DiagnosticBoundary extends React.Component {
     if (!this.state.failed) return this.props.children;
     return <main style={{ padding: 32 }}>
       <h2>工作台显示遇到异常</h2>
-      <p>后台任务仍可继续运行。可以导出诊断包，再重新加载界面。</p>
-      <DiagnosticSettings />
+      <p>后台任务可能仍在运行。请先重新加载界面，若问题重复出现，可导出诊断包。</p>
       <button className="primary-button" onClick={() => location.reload()}>重新加载界面</button>
+      <details className="cc-diagnostic-help"><summary>日志与诊断 · 导出诊断包</summary><DiagnosticSettings /></details>
     </main>;
   }
 }

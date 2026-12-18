@@ -35,9 +35,7 @@ const enter = async()=>{
 };
 const idle = ()=>page.waitForFunction(()=>!document.querySelector('.proxy-progress'));
 try {
- await page.getByRole('button',{name:'CCBox 环境 网络检查',exact:true}).click();
- await page.getByRole('button',{name:'出口规则',exact:true}).click();
- await page.getByRole('heading',{name:'内置代理',exact:true}).waitFor();
+ await enter();
  await page.getByRole('region',{name:'IP 变化规则',exact:true}).waitFor();
  await page.getByRole('button',{name:'链式代理',exact:true}).click();
  assert.equal(await page.getByRole('button',{name:'应用代理',exact:true}).isDisabled(),true);
@@ -62,11 +60,11 @@ try {
  await page.getByText('代理修改待应用，请点击「应用代理」',{exact:true}).waitFor();
  await page.getByRole('button',{name:'返回工作台',exact:true}).last().click();
  await page.getByRole('dialog',{name:'放弃尚未保存的修改？',exact:true}).waitFor();
- await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'返回继续编辑',exact:true}).click();
  assert.equal(await page.locator('.proxy-route-hop').count(),2);
  await page.getByRole('button',{name:'通用',exact:true}).click();
  await page.getByRole('dialog',{name:'放弃尚未应用的代理修改？',exact:true}).waitFor();
- await page.getByRole('dialog').getByRole('button',{name:'取消',exact:true}).click();
+ await page.getByRole('dialog').getByRole('button',{name:'返回继续编辑',exact:true}).click();
  assert.equal(await page.locator('.proxy-route-hop').count(),2);
  assert.equal(await page.getByRole('button',{name:'选择节点 🇺🇸 USA Los Angeles 02',exact:true}).isDisabled(),true,'transit can also be selected as exit');
  await page.getByLabel('加密 DNS',{exact:true}).fill('https://dns.google/dns-query');
@@ -78,7 +76,7 @@ try {
  await page.locator('.settings-content').evaluate(el=>el.scrollTop=0);
  await page.screenshot({path:path.join(output,'chain-draft.png')});
  await page.getByRole('button',{name:'应用代理',exact:true}).click(); await idle();
- await page.getByText('当前配置已应用',{exact:true}).waitFor();
+ await page.getByText('线路已保存，外网未开启',{exact:true}).waitFor();
  await page.getByRole('button',{name:'重新应用',exact:true}).waitFor();
  assert.deepEqual(saved.route,['entry','exit']);
  assert.deepEqual(submissions[0],{node_ids:['entry','exit'],port:17896});
@@ -97,7 +95,7 @@ try {
  await page.screenshot({path:path.join(output,'failed-apply.png')});
  failRoute=false;
  await page.getByRole('button',{name:'应用代理',exact:true}).click(); await idle();
- await page.getByText('当前配置已应用',{exact:true}).waitFor();
+ await page.getByText('线路已保存，外网未开启',{exact:true}).waitFor();
  assert.deepEqual(saved.route,['entry','extra','exit']);
  await page.getByRole('button',{name:'移除中转节点 2',exact:true}).click();
  await page.getByRole('button',{name:'撤销修改',exact:true}).click();
@@ -105,14 +103,14 @@ try {
  await page.getByRole('button',{name:'单节点',exact:true}).click();
  assert.equal(await page.locator('.proxy-route-hop').count(),1);
  await page.getByRole('button',{name:'应用代理',exact:true}).click(); await idle();
- await page.getByText('当前配置已应用',{exact:true}).waitFor();
+ await page.getByText('线路已保存，外网未开启',{exact:true}).waitFor();
  assert.deepEqual(saved.route,['exit']);
  // A changed backend list cannot silently shorten a pending route.
  saved.sources[0].nodes=saved.sources[0].nodes.filter(n=>n.id!=='extra');
  await page.getByRole('button',{name:'链式代理',exact:true}).click();
  await chooseInline(page.getByRole('combobox',{name:'中转节点',exact:true}),'entry');
  await page.getByRole('button',{name:'应用代理',exact:true}).click(); await idle();
- await page.getByText('当前配置已应用',{exact:true}).waitFor();
+ await page.getByText('线路已保存，外网未开启',{exact:true}).waitFor();
  await page.locator('.settings-content').evaluate(el=>el.scrollTop=0);
  await page.waitForFunction(()=>[...document.querySelectorAll('.proxy-route-hop')].every(el=>getComputedStyle(el).opacity==='1'));
  await page.screenshot({path:path.join(output,'chain-applied.png')});
@@ -131,5 +129,5 @@ try {
  await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
  await page.screenshot({path:path.join(output,'dark.png'),animations:'disabled'});
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({passed:true,submissions:submissions.length,checks:['network-check exit-rules entry','cross-source route draft','floating options keep layout fixed','keyboard selection and focus','explicit atomic apply','reload persistence','failed apply keeps draft','retry','multiple transit nodes','undo','leave and section-change confirmation','saving DNS preserves route draft','single-node mode','narrow viewport'],browserErrors:errors}));
+ console.log(JSON.stringify({passed:true,submissions:submissions.length,checks:['settings exit-rules entry','cross-source route draft','floating options keep layout fixed','keyboard selection and focus','explicit atomic apply','reload persistence','failed apply keeps draft','retry','multiple transit nodes','undo','leave and section-change confirmation','saving DNS preserves route draft','single-node mode','narrow viewport'],browserErrors:errors}));
 } finally {await browser.close();}

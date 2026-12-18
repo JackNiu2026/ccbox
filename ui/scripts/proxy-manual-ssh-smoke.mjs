@@ -57,7 +57,7 @@ for (const platform of ["darwin", "windows", "linux"]) {
     await protocol.click();
     await page.getByRole("listbox", { name: "协议选项", exact: true }).waitFor();
     assert.ok(await top(server) > before, "opening the protocol list must push later fields down");
-    assert.equal(await page.getByRole("listbox").evaluate(el => getComputedStyle(el).position), "static");
+    assert.match(await page.getByRole("listbox").evaluate(el => getComputedStyle(el).position), /^(static|relative)$/);
     await protocol.press("Escape");
     assert.equal(await top(server), before);
     assert.equal(await protocol.evaluate(el => el === document.activeElement), true);

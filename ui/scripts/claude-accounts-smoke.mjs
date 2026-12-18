@@ -259,7 +259,7 @@ try {
   assert.equal(profiles.length, 1);
   await draft.getByRole("button", { name: "撤销添加" }).click();
   await confirmation.getByRole("button", { name: "撤销添加", exact: true }).click();
-  await page.getByText("尚无已加入调度的账号。").waitFor();
+  await page.getByText("还没有添加 Claude Code 账号。").waitFor();
   await page.getByText(/普通终端尚未登录 Claude 订阅/).waitFor();
   await back();
   await launchClaude();
@@ -268,7 +268,7 @@ try {
 
   await openAccounts();
   assert.equal(await page.getByRole("textbox", { name: "账号名称" }).count(), 0);
-  await page.getByRole("button", { name: "登录新账号", exact: true }).click();
+  await page.getByRole("button", { name: "添加 Claude Code 账号", exact: true }).click();
   await page.getByRole("tab", { name: "终端 2 · 新账号登录", exact: true }).waitFor();
   assert.deepEqual(starts[1], { workspace: state.settings.workspace, kind: "claude-login" });
   assert.equal(profiles.length, 0, "opening a login terminal must not create a pool account");

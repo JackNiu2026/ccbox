@@ -62,7 +62,7 @@ try {
   await page.getByRole("button", { name: "重新连接项目", exact: true }).click();
   const project = page.getByRole("dialog", { name: "打开项目", exact: true });
   await project.waitFor();
-  assert.equal(await project.getByRole("textbox", { name: "新项目文件夹", exact: true }).inputValue(), state.settings.workspace);
+  assert.equal(await project.getByRole("radio", { checked: true }).inputValue(), state.settings.workspace);
   await project.getByRole("button", { name: "打开项目", exact: true }).click();
   const permission = page.getByRole("dialog", { name: "允许客机访问所选项目", exact: true });
   await permission.waitFor();
@@ -110,14 +110,21 @@ try {
   const f = await createWorkbench({
     initialization: { required: true, tracked: true, started: true, prepared: true },
     async beforeNavigate(page, state) {
+      await page.route("**/api/desktop-license", route => route.fulfill({ json: { state: "active" } }));
       state.account.guest_system = "macos";
       Object.assign(state.status, {
         guest_system: "macos", ready: true, vm_running: true,
         job: { kind: "safety", running: true, message: "正在检查客机网络" },
-        safety: { gate: { mode: "open", until: new Date(Date.now() + 3600000).toISOString() } },
+        safety: { gate: { mode: "closed" } },
         project_errors: [{ path: state.status.environment_directory, recovery: "project-approval" }],
       });
       const image = await page.evaluate(() => document.createElement("canvas").toDataURL().split(",")[1]);
+      await page.route("**/api/safety/check", route => {
+        assert.equal(approved, true);
+        state.status.safety.gate = { mode: "open", until: new Date(Date.now() + 3600000).toISOString() };
+        state.status.job = { id: "verified", kind: "safety", running: false };
+        return route.fulfill({ json: state.status.job });
+      });
       await page.route("**/api/projects/open", route => {
         const request = route.request().postDataJSON();
         assert.deepEqual(request, { workspace: state.status.environment_directory, add: false, activate: false });
@@ -138,24 +145,23 @@ try {
     },
   });
   try {
-    const region = f.page.getByRole("region", { name: "默认工作区访问" });
-    const open = region.getByRole("button", { name: "查看并授权" });
+    const region = f.page.getByRole("region", { name: "完成安装检查" });
+    const open = region.getByRole("button", { name: "打开工作区授权" });
     const dialog = f.page.getByRole("dialog", { name: "允许客机访问所选项目" });
     const enter = f.page.getByRole("button", { name: "进入工作台", exact: true });
+    await f.page.getByRole("heading", { name: "正在准备你的环境" }).waitFor();
+    assert.equal(await open.count(), 0, "do not start approval while another job runs");
+    f.state.status.job.running = false;
     await open.waitFor();
     await region.getByText(f.state.status.environment_directory, { exact: true }).waitFor();
     assert.equal(await dialog.count(), 0);
     assert.equal(generation, 0, "polling must not open the guest dialog");
     await open.click();
-    await dialog.getByText("当前客机操作结束后，会显示项目授权窗口。").waitFor();
-    assert.equal(generation, 0);
-    f.state.status.job.running = false;
     await dialog.getByRole("img").waitFor();
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await dialog.waitFor({ state: "hidden" });
     assert.equal(grant, "");
-    await enter.waitFor();
-    assert.ok(await enter.isEnabled(), "optional project approval cannot gate workbench entry");
+    assert.equal(await enter.count(), 0, "cancelling must not open a closed network gate");
     await open.click();
     await dialog.getByRole("img").waitFor();
     grant = "";

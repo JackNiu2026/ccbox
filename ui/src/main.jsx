@@ -71,7 +71,7 @@ import { connectionView } from "./control-center.mjs";
 import { useSSHNavigation } from "./remote-hosts";
 import "./control-center.css";
 
-function App() {
+function App({ firstLaunch }) {
   const { account } = useAccount();
   const [, refreshClientPreferences] = useState(0);
   useEffect(() => {
@@ -174,6 +174,7 @@ function App() {
   const clipboardAvailable = guestCapability(status, "clipboard");
   const desktopAvailable = guestCapability(status, "desktop");
   const current = tabs.find((t) => t.id === active),
+    claudePage = tabs.find(tab => tab.kind === "web" && !tab.incognito && !tab.login && /^https:\/\/claude\.ai(?:\/|$)/i.test(tab.url)),
     terminal = !desktopOpen && current?.kind === "terminal",
     busy = Boolean(status?.job?.running),
     showHome = storageRecovery || !desktopOpen && (home || !status?.vm_running || !current);
@@ -701,6 +702,7 @@ function App() {
     }
   };
   const switchNetwork = async (action) => {
+    if (action === "first") return firstLaunch.start();
     if (action === "lines") return openSettings("lines");
     if (action === "activate") {
       await api("/environment/guest-systems/activate", {});
@@ -1435,13 +1437,13 @@ function App() {
           onClose={dialog.pending ? undefined : () => finishDialog(false)}
           footer={
             <>
-              <button disabled={dialog.pending} onClick={() => finishDialog(false)}>{tr("取消")}</button>
+              <button data-safe-action={dialog.discard || undefined} className={dialog.discard ? "primary" : undefined} disabled={dialog.pending} onClick={() => finishDialog(false)}>{tr(dialog.discard ? "返回继续编辑" : "取消")}</button>
               {dialog.secondary && (
                 <button disabled={dialog.pending} onClick={() => finishDialog("secondary")}>
                   {dialog.secondary}
                 </button>
               )}
-              <button className="primary" disabled={dialog.pending} onClick={() => finishDialog(true)}>
+              <button className={dialog.discard ? undefined : "primary"} disabled={dialog.pending} onClick={() => finishDialog(true)}>
                 {dialog.pending ? dialog.pendingLabel : dialog.confirm}
               </button>
             </>
@@ -1522,7 +1524,7 @@ function App() {
         {dialogs}
       </>
     );
-  const connectionOptions = { setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };
+  const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
   const titles = { tailscale: "Tailscale", "claude-accounts": "Claude 账号管理", ssh: "SSH 主机" };
@@ -1767,15 +1769,16 @@ function App() {
                   </> : <ControlCenter status={status} proxy={proxy} settings={settings}
                     guest={guestSystem} view={connection} options={connectionOptions}
                     startDisabled={(!account?.guest_system && status.local_vm_storage && !isRemoteClient() && guestSystem === undefined) || !validGuestChoice(guestSystem)}
-                    onSwitch={switchNetwork} onSafety={() => setSafetyOpen(true)}
+                    onStop={stop} onEditSetup={firstLaunch?.edit} onSwitch={switchNetwork} onSafety={() => setSafetyOpen(true)}
                     onLines={() => openSettings("lines")}
                     browserAvailable={browserAvailable} codeAvailable={!openingCode && guestCapability(status, "claude-cli")}
                     desktopAvailable={system !== "windows-remote"}
-                    onBrowser={() => openBrowserPage("https://claude.ai/", false)}
+                    resumeWeb={Boolean(claudePage)}
+                    onBrowser={() => claudePage ? select(claudePage.id) : openBrowserPage("https://claude.ai/", false)}
                     onDesktop={openClaudeDesktop} onCode={openClaudeCode}
-                    onWorkspace={enterWorkspace} workspaceLabel={current ? "继续工作" : "进入工作台"}
+                    onWorkspace={enterWorkspace} workspaceLabel={current ? "继续上次工作" : browserAvailable ? "进入浏览器" : "开始终端会话"}
                     expandSidebar={sidebarButton()}>
-                    {!busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
+                    {!firstLaunch && !busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
                       <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} />}
                     {running && <div className="cc-tools">
                       {macGuest && <MacOSLogin disabled={!status.ready || busy} />}
@@ -1787,7 +1790,7 @@ function App() {
                         <FolderOpen size={15}/>{tr("打开项目")}</button>}
                       {terminalMenuAt("shortcuts")}
                     </div>}
-                    {!running && !nativeGuestLabel && status.local_vm_storage && !isRemoteClient() &&
+                    {!firstLaunch && !running && !nativeGuestLabel && status.local_vm_storage && !isRemoteClient() &&
                       <button disabled={busy} className="cc-storage" onClick={() => openSettings("project")}>{tr("选择环境存储位置")}</button>}
                   </ControlCenter>}
                   {status.project_error && (
@@ -1895,7 +1898,7 @@ function App() {
                 <MoreHorizontal size={15} />
               </button>
             )}
-            <button
+            {!(dashboard && running && !busy && !connectionError) && <button
               onClick={stop}
               disabled={
                 Boolean(startRequest) || (!running && !busy) || (status?.job?.kind === "stop" && busy)
@@ -1904,7 +1907,7 @@ function App() {
             >
               <Power size={12} />
               <span>{tr("停止环境")}</span>
-            </button>
+            </button>}
           </footer>
         </div>
       </div>
@@ -2054,5 +2057,5 @@ function App() {
 export default function Workbench() {
   useInterfaceLanguage();
   useEffect(restoreInterfaceLanguage, []);
-  return <AccountProvider><AppearanceProvider><AccountGate><InitializationGate><App /></InitializationGate></AccountGate></AppearanceProvider></AccountProvider>;
+  return <AccountProvider><AppearanceProvider><AccountGate><InitializationGate renderFirstHome={firstLaunch => <App firstLaunch={firstLaunch} />}><App /></InitializationGate></AccountGate></AppearanceProvider></AccountProvider>;
 }

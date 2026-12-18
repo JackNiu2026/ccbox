@@ -357,9 +357,9 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
   };
   return <section className="claude-profiles" aria-label="Claude 账号管理">
     <div className="section-title">
-      <p>将普通终端已登录的订阅加入调度，或单独登录一个新账号。新建 Claude 终端时自动分配。</p>
+      <p>这里管理新建 Claude Code 终端使用的账号。网页版与 Claude Desktop 请在各自应用中登录。</p>
     </div>
-    <details className="claude-scheduling">
+    {accounts?.length > 1 && <details className="claude-scheduling">
       <summary>调度设置 · {store.scheduling.mode === "sequential" ? "顺序优先" : "均衡分配"}</summary>
       <label>新会话分配<InlineSelect inline aria-label="新会话分配" value={store.scheduling.mode} disabled={busy}
         onValueChange={mode => perform(() => load({action:"scheduling",scheduling:{...store.scheduling,mode}}))}>
@@ -377,10 +377,10 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
             perform(() => load({action:"scheduling",scheduling:store.scheduling,order}));
           }}>上移</button></div>)}
       </div>}
-    </details>
+    </details>}
     <div className="claude-add-profile">
       <button className="primary" disabled={busy || environmentBusy || !!environment}
-        onClick={() => perform(() => login())}><Plus size={16} />登录新账号</button>
+        onClick={() => perform(() => login())}><Plus size={16} />{accounts?.length ? "登录新账号" : "添加 Claude Code 账号"}</button>
     </div>
     {(actionError || error) && <p className="account-error" role="alert">{actionError || error}</p>}
     {loginNotice && <p className="claude-profile-note" role="status">{loginNotice}</p>}
@@ -397,7 +397,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
     <div className="claude-profile-list" role="region" aria-label="账号列表" tabIndex={0}>
       {accounts === null && !error && <p role="status">正在读取账号…</p>}
       {accounts?.length === 0 && !detected && <div className="claude-profile-empty">
-        <img src={crabIcon} alt="" /><p>尚无已加入调度的账号。</p><small>加入第一个账号前，新终端沿用环境原有的登录。</small>
+        <img src={crabIcon} alt="" /><p>还没有添加 Claude Code 账号。</p><small>暂时不添加也可以使用，新终端将沿用环境中的登录。</small>
       </div>}
       <QuotaClock accounts={visibleProfiles}>
         {detected && <DetectedProfile key={detected.identity} profile={detected} usageEnvironment={usageEnvironment} busy={busy || environmentBusy || !!environment}

@@ -16,11 +16,22 @@ func TestStorageFirstSelectionAndMigrationThroughWorkbench(t *testing.T) {
 	query := func() cage.StorageLocation {
 		t.Helper()
 		r := request(s, "GET", endpoint, s.origin, "", true)
-		var loc cage.StorageLocation
+		var loc struct {
+			cage.StorageLocation
+			FreeGiB      *int `json:"free_gib"`
+			DiskLimitGiB int  `json:"disk_limit_gib"`
+		}
 		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &loc) != nil {
 			t.Fatalf("%d %s", r.Code, r.Body.String())
 		}
-		return loc
+		if loc.HasEnvironment {
+			if loc.FreeGiB != nil || loc.DiskLimitGiB != 0 {
+				t.Fatal("setup estimates should not be offered for an existing disk")
+			}
+		} else if loc.DiskLimitGiB != cage.DefaultDiskGiB || (loc.FreeGiB != nil && *loc.FreeGiB < 0) {
+			t.Fatalf("invalid new environment disk estimates: %s", r.Body.String())
+		}
+		return loc.StorageLocation
 	}
 	previous := query()
 	if previous.HasEnvironment {

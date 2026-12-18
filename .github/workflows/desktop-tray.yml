@@ -2,6 +2,7 @@ name: Native CCBox tray checks
 on:
   push:
     branches: ['codex/release/tray-*']
+    paths: ['desktop/**', '.github/workflows/desktop-tray.yml']
   workflow_dispatch:
 permissions:
   contents: read

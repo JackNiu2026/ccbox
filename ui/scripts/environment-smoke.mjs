@@ -135,6 +135,16 @@ try {
   await checks.waitFor();
   assert.equal(await checks.locator(".cc-shield").count(), 0);
   assert.equal(await list.locator('[data-result="passed"]').count(), 0);
+  assert.match(await checks.innerText(), /恢复联网后复检 11 项/);
+  assert.doesNotMatch(await checks.innerText(), /0\s*\/\s*11/);
+  assert.ok(await page.getByRole("button", { name: "停止环境", exact: true }).isVisible());
+  state.status.safety.report.checks.find(item => item.id === "proxy_transport").state = "failed";
+  state.status.safety.error = "代理连接失败";
+  await checks.getByRole("button", { name: "更换线路" }).waitFor();
+  await checks.getByRole("button", { name: "重新检测" }).waitFor();
+  state.status.safety.report.checks.find(item => item.id === "proxy_transport").state = "passed";
+  delete state.status.safety.error;
+  await checks.getByRole("alert").waitFor({ state: "hidden" });
   await shot("offline");
   state.status.ready = false;
   state.status.vm_running = false;

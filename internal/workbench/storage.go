@@ -12,6 +12,7 @@ import (
 	"github.com/sylvinus/agent-vm/internal/containerenv"
 	"github.com/sylvinus/agent-vm/internal/diagnostics"
 	"github.com/sylvinus/agent-vm/internal/guestos"
+	"github.com/sylvinus/agent-vm/internal/host"
 )
 
 func (s *Server) localVMStorage() bool {
@@ -162,10 +163,28 @@ func (s *Server) environmentStorage(w http.ResponseWriter, r *http.Request) {
 				suggested = cage.InitialStorageDirectory(s.exe)
 			}
 		}
+		var free *int
+		var diskLimit int
+		// Report only the existing or suggested volume. Never probe a path supplied
+		// by a browser query, or change the installation policy based on this hint.
+		if !location.HasEnvironment {
+			dir := location.Directory
+			if suggested != "" {
+				dir = suggested
+			}
+			if dir != "" {
+				if available, ok := host.FreeGiB(dir); ok {
+					free = &available
+				}
+			}
+			diskLimit, _ = cage.ConfiguredDiskLimit(s.configPath)
+		}
 		jsonReply(w, struct {
 			cage.StorageLocation
+			FreeGiB            *int   `json:"free_gib,omitempty"`
+			DiskLimitGiB       int    `json:"disk_limit_gib,omitempty"`
 			SuggestedDirectory string `json:"suggested_directory,omitempty"`
-		}{location, suggested})
+		}{location, free, diskLimit, suggested})
 		return
 	}
 

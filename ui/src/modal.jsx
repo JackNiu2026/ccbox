@@ -37,7 +37,7 @@ export function Modal({ title, children, onClose, wide = false, footer, anchor }
   }, [anchor]);
   useEffect(() => {
     const previous = anchor || document.activeElement;
-    const first = panel.current.querySelector(
+    const first = panel.current.querySelector("[data-safe-action=true]") || panel.current.querySelector(
       "input:not([disabled]),button:not([disabled]),select:not([disabled])",
     );
     first?.focus();

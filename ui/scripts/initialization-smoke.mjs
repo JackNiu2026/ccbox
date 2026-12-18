@@ -158,7 +158,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
           state.status.job = { id: "storage-default", kind: "storage", running: false };
           return route.fulfill({ json: state.status.job });
         }
-        return route.fulfill({ json: { directory, has_environment: false, suggested_directory: directory === "/preview/cage-state" ? initialDirectory : undefined } });
+        return route.fulfill({ json: { directory, free_gib: 82, disk_limit_gib: 24, has_environment: false, suggested_directory: directory === "/preview/cage-state" ? initialDirectory : undefined } });
       });
       await page.route("**/api/environment/guest-systems", route => route.fulfill({ json: { fresh: true, available: true, system: hostSystem, host_match_only: platform === "darwin", linux_systems: ["ubuntu-22.04"] } }));
       await page.route("**/api/start", route => {
@@ -183,7 +183,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     assert.equal(await page.getByRole("complementary", { name: "项目与终端" }).count(), 0);
     const guest = page.locator(".guest-system-picker");
     const storage = page.getByRole("region", { name: "环境存储目录" });
-    await storage.getByLabel("存储目录", { exact: true }).waitFor();
+    await storage.getByText("82 GiB", {exact:true}).waitFor();
     assert.equal(await storage.getByLabel("存储目录", { exact: true }).inputValue(), initialDirectory);
     await storage.getByText("系统镜像和虚拟磁盘保存在这里。建议沿用默认目录，或选择本地磁盘上的专用空文件夹。").waitFor();
     assert.equal(await storage.getByText("当前环境目录", { exact: true }).count(), 0);
@@ -195,14 +195,24 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     });
     assert.match(await guest.innerText(), /Debian 13/);
     assert.equal(await guest.getByRole("combobox", { name: "客户机系统" }).count(), 0);
+    if (evidence) await page.screenshot({ path: `${evidence}/${platform}-setup.png`, fullPage: true });
+    await page.getByText("了解系统镜像下载方式").click();
     await page.getByText(/系统镜像通过主机网络下载.*系统代理或 TUN/).waitFor();
     if (evidence) await page.screenshot({ path: `${evidence}/${platform}-system.png`, fullPage: true });
-    await page.getByRole("button", { name: "下一步：选择线路" }).click();
+    await page.getByRole("button", { name: "保存并进入工作台" }).click();
+    await page.getByRole("heading", { name: "准备启动 CCBox" }).waitFor();
+    if (evidence) await page.screenshot({ path: `${evidence}/${platform}-home.png`, fullPage: true, animations: "disabled" });
+    assert.equal(await page.getByLabel("订阅链接", { exact: true }).count(), 0);
+    await page.getByRole("button", { name: "首次启动 CCBox 环境" }).click();
     await page.getByRole("heading", { name: "选择你的线路" }).waitFor();
     await page.getByRole("button", { name: "上一步", exact: true }).click();
+    await page.getByRole("button", { name: "更改环境设置" }).click();
     await guest.getByText("Debian 13", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "下一步：选择线路" }).click();
-    await page.getByRole("button", { name: "开始安装", exact: true }).click();
+    await page.getByRole("button", { name: "保存并进入工作台" }).click();
+    await page.getByRole("heading", { name: "准备启动 CCBox" }).waitFor();
+    assert.equal(await page.getByLabel("订阅链接", { exact: true }).count(), 0);
+    await page.getByRole("button", { name: "首次启动 CCBox 环境" }).click();
+    await page.getByRole("button", { name: "创建并启动环境", exact: true }).click();
     const progress = page.getByRole("region", { name: "环境安装进度" });
     await progress.getByText("25 MiB / 100 MiB", { exact: true }).waitFor();
     assert.equal(await progress.getByRole("progressbar").getAttribute("aria-valuenow"), "25");
@@ -273,19 +283,23 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
   } });
   try {
     const input = f.page.getByLabel("存储目录", { exact: true });
+    await f.page.waitForFunction(() => document.getElementById("initialization-directory")?.value === "/preview/default-state");
     assert.equal(await input.inputValue(), "/preview/default-state");
     await input.fill("/preview/chosen-state");
     assert.equal(writes, 0, "editing must not save before Next");
-    await f.page.getByRole("button", { name: "下一步：选择线路" }).click();
+    await f.page.getByRole("button", { name: "保存并进入工作台" }).click();
     await f.page.getByRole("alert").filter({ hasText: "请选择专用空文件夹" }).waitFor();
     assert.equal(await input.inputValue(), "/preview/chosen-state");
     assert.equal(await f.page.getByRole("heading", { name: "选择你的线路" }).count(), 0);
     fail = false;
-    await f.page.getByRole("button", { name: "下一步：选择线路" }).click();
+    await f.page.getByRole("button", { name: "保存并进入工作台" }).click();
+    await f.page.getByRole("button", { name: "首次启动 CCBox 环境" }).click();
     await f.page.getByRole("heading", { name: "选择你的线路" }).waitFor();
     assert.equal(location.directory, "/preview/chosen-state");
     assert.equal(writes, 2);
     await f.page.getByRole("button", { name: "上一步", exact: true }).click();
+    await f.page.getByRole("button", { name: "更改环境设置" }).click();
+    await input.waitFor();
     assert.equal(await input.inputValue(), "/preview/chosen-state");
     assert.deepEqual(f.errors, []);
     console.log("PASS storage: one default-filled directory, save on Next, rejected path preserved, retry and back navigation");
@@ -294,8 +308,14 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
 
 for (const mode of ["manual", "subscription", "yaml"]) {
   let imported = false, applied = false;
+  const prematureActions = [];
   const inputName = mode === "subscription" ? "proxy.example.invalid" : "本机测试代理";
   const f = await createWorkbench({ initialization: { required: true, tracked: true }, beforeNavigate: async (page, state) => {
+    page.on("request", req => {
+      const path = new URL(req.url()).pathname;
+      if (req.method() === "POST" && /^\/api\/(start|proxy(?:\/.*)?|environment\/initialization)$/.test(path))
+        prematureActions.push(path);
+    });
     state.status.local_vm_storage = true;
     await page.route("**/api/environment/storage", route => route.fulfill({ json: { directory: "/preview/cage-state", has_environment: false } }));
     await page.route("**/api/environment/guest-systems", route => route.fulfill({ json: { fresh: true, available: true, system: "macos" } }));
@@ -316,16 +336,21 @@ for (const mode of ["manual", "subscription", "yaml"]) {
   } });
   try {
     const { page } = f;
-    await page.getByRole("button", { name: "下一步：选择线路" }).click();
+    await page.getByRole("button", { name: "保存并进入工作台" }).click();
+    await page.getByRole("heading", { name: "准备启动 CCBox" }).waitFor();
+    assert.equal(await page.getByLabel("订阅链接", { exact: true }).count(), 0);
+    assert.deepEqual(prematureActions, []);
+    await page.getByRole("button", { name: "首次启动 CCBox 环境" }).click();
     const importer = page.getByRole("region", { name: "导入节点", exact: true });
     const config = page.getByRole("region", { name: "配置代理", exact: true });
     await importer.waitFor();
     await config.waitFor();
+    assert.deepEqual(prematureActions, []);
     assert.equal(await page.getByRole("tablist", { name: "代理管理" }).count(), 0);
     assert.equal(await page.getByRole("heading", { name: "可用节点", exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "日志与诊断", exact: true }).count(), 0);
-    const start = page.getByRole("button", { name: "开始安装", exact: true });
-    assert.ok(await start.isDisabled());
+    const start = page.getByRole("button", { name: "创建并启动环境", exact: true });
+    assert.equal(await start.count(), 0);
     if (mode === "manual") {
       await importer.getByRole("button", { name: "手动节点", exact: true }).click();
       await importer.getByLabel("节点名称", { exact: true }).fill("本机测试代理");
@@ -349,7 +374,7 @@ for (const mode of ["manual", "subscription", "yaml"]) {
     if (evidence && mode === "yaml") await page.screenshot({ path: `${evidence}/windows-proxy-config-narrow.png`, fullPage: true });
     await config.getByRole("button", { name: "应用代理", exact: true }).click();
     await page.getByText("已完成", { exact: true }).waitFor();
-    await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '开始安装' && !button.disabled));
+    await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '创建并启动环境' && !button.disabled));
     assert.deepEqual(f.errors, []);
     console.log(`PASS first proxy (${mode}): two on-page steps, selection and direct apply unlock installation`);
   } finally { await f.browser.close(); }

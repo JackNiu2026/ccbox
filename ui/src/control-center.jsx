@@ -3,12 +3,13 @@ import { ArrowUpRight, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
   Globe2, LoaderCircle, Monitor, Power, Shield, ShieldAlert, ShieldCheck, SquareTerminal } from "lucide-react";
 import { translate as tr } from "./message-catalog.mjs";
 import { assessment, connectionView, maskedExit, selectedRoute } from "./control-center.mjs";
+import { api } from "./api";
 import { NetworkLatency } from "./network-latency";
 import { SafetyMessage } from "./safety-message";
 import claudeLogo from "./claude-logo.svg";
 
 const actions = {
-  start: "启动 CCBox 环境", activate: "打开工作台", lines: "配置网络与代理",
+  first: "首次启动 CCBox 环境", start: "启动 CCBox 环境", activate: "打开工作台", lines: "配置网络与代理",
   check: "检测并恢复联网", restart: "重启并检查", pause: "暂停联网",
 };
 
@@ -26,7 +27,7 @@ const descriptions = {
   unknown: "未确认", stale: "待复检",
 };
 
-function Assessment({ status, options, timezone, onDetails }) {
+function Assessment({ status, options, timezone, onDetails, onLines, onRetry, canRetry }) {
   const { rows, checking, healthy, run } = assessment(status, options);
   const list = useRef(null);
   const follow = useRef(true);
@@ -47,6 +48,8 @@ function Assessment({ status, options, timezone, onDetails }) {
   const current = next || (checking && rows.find(row => row.state === "waiting")?.id);
   const finished = healthy && !next;
   const failed = rows.some(row => row.state === "failed");
+  const problem = rows.find(row => row.state === "failed");
+  const blocked = status.vm_running && (problem || (!checking && (status.safety?.error || status.network_error)));
   const count = passed.filter(id => shownIds.includes(id)).length;
 
   useEffect(() => {
@@ -65,18 +68,31 @@ function Assessment({ status, options, timezone, onDetails }) {
   }, [current, run]);
 
   const Badge = finished ? ShieldCheck : failed ? ShieldAlert : checking || next ? LoaderCircle : Shield;
+  const summary = options.disconnected ? tr("等待重新连接") :
+    checking || next ? tr("检测中") + " · " + count + " / " + rows.length :
+    failed ? rows.filter(row => row.state === "failed").length + " " + tr("项未通过") :
+    !status.vm_running ? tr("启动后检查") + " " + rows.length + " " + tr("项") :
+    !run ? tr("恢复联网后复检") + " " + rows.length + " " + tr("项") :
+    finished ? count + " / " + rows.length + " " + tr("通过") : tr("等待确认") + " · " + count + " / " + rows.length;
   return <section className="cc-surface cc-assessment" aria-label={tr("环境检测")}>
     <header>
       <h2 id="cc-assessment-title">
         <Badge className={finished ? "cc-shield" : failed ? "cc-failure" : checking || next ? "spin" : ""}
           size={23} aria-hidden="true" />
         {tr("环境检测")}
-        <small role="status" aria-atomic="true">{count} / {rows.length}<span> {tr("通过")}</span></small>
+        <small role="status" aria-atomic="true">{summary}</small>
       </h2>
       <button type="button" className="cc-inspect" onClick={onDetails} aria-haspopup="dialog">
         <ClipboardList size={15}/>{tr("检查详情")}
       </button>
     </header>
+    {blocked && !checking && !options.disconnected && <div className="cc-recovery" role="alert">
+      <div><strong>{problem ? tr(problem.title) + " · " + tr("未通过") : tr("网络需要检查")}</strong>
+        <p>{tr("请查看检查详情，处理后重新检测。")}</p></div>
+      {canRetry && <button type="button" onClick={onRetry}>{tr("重新检测")}</button>}
+      {(!problem || ["proxy_transport", "dns_transport", "exit_consistency", "fail_closed"].includes(problem.id)) &&
+        <button type="button" onClick={onLines}>{tr("更换线路")}</button>}
+    </div>}
     <ol ref={list} className="cc-check-list" tabIndex={0} aria-label={tr("环境检测清单")}
       onWheel={stopFollowing} onTouchStart={stopFollowing} onPointerDown={stopFollowing} onKeyDown={stopFollowing}>
       {rows.map(({ id, title, state }) => {
@@ -96,13 +112,23 @@ function Assessment({ status, options, timezone, onDetails }) {
 }
 
 export function ControlCenter({ status, proxy, settings, view, options, guest,
-  startDisabled, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode,
-  onWorkspace, browserAvailable, codeAvailable, desktopAvailable, workspaceLabel,
+  startDisabled, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode,
+  onWorkspace, browserAvailable, resumeWeb, codeAvailable, desktopAvailable, workspaceLabel,
   expandSidebar, children }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
   const { disconnected } = options;
+  const [desktop, setDesktop] = useState(null);
+  const inspectDesktop = status.ready && !disconnected && desktopAvailable && !status.job?.running;
+  useEffect(() => {
+    let live = true;
+    setDesktop(null);
+    if (inspectDesktop) api("/claude-desktop").then(info => {
+      if (live && typeof info?.installed === "boolean") setDesktop(info);
+    }).catch(() => {}); // Optional label only. Opening Desktop performs the authoritative check.
+    return () => { live = false; };
+  }, [inspectDesktop, status.guest_system]);
   const { connected, action, ready } = view;
   const canWork = status.ready && !status.job?.running && !disconnected;
   const line = selectedRoute(proxy);
@@ -114,9 +140,10 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
   const hint = disconnected ? "请重新连接工作台，确认外网状态"
     : status.job?.running ? status.job.message
     : action === "lines" ? "导入订阅或节点后即可启动"
+    : action === "first" ? "首次启动时选择线路并创建独立环境"
     : action === "start" ? "打开开关，启动环境并检查网络"
-    : action === "pause" && ready ? "网络检查通过" : status.network_error || status.safety?.error ||
-      (action === "check" ? "文件和终端仍可使用" : "");
+    : action === "pause" && ready ? "环境运行中 · 网络检查通过" : status.network_error || status.safety?.error ||
+      (action === "check" ? "环境仍在运行，文件和终端仍可使用" : "");
   async function toggle() {
     if (lock.current || !action) return;
     // Don't invert an expired authorization while waiting for the next status poll.
@@ -144,22 +171,28 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
             </div>
             <h1>{tr(view.title)}</h1>
             <div className="cc-chips">
-              <button className="cc-route-link" title={line || tr("选择线路")} onClick={onLines}>
+              {onEditSetup && <button type="button" onClick={onEditSetup}>{tr("更改环境设置")}</button>}
+              {action !== "lines" && (!onEditSetup || line) && <button className="cc-route-link" title={line || tr("选择线路")} onClick={onLines}>
                 <Globe2 size={15} /><b>{location || line || tr(proxy?.active ? "自备线路" : "选择线路")}</b>
                 {location && line && <span>{line}</span>}<ChevronRight size={13} />
-              </button>
+              </button>}
               {exit && <span>{tr("出口")} <b dir="ltr">{exit}</b></span>}
               {connected && <NetworkLatency key={proxy?.selected + ":" + proxy?.revision}
                 selected={proxy?.selected} revision={proxy?.revision} enabled={ready && !status.job?.running} />}
             </div>
           </div>
+          <div className="cc-power-group">
+          {action === "lines" ? <button type="button" className="cc-add-route" disabled={pending} onClick={toggle}>{tr("添加第一条线路")}</button> :
           <button type="button" className="cc-power" onClick={toggle}
             aria-pressed={connected} aria-label={tr(switchLabel)} title={tr(switchLabel)}
             disabled={!action || pending || (action === "start" && startDisabled)}>
             <span className="cc-track"><span>{working ? <LoaderCircle className="spin" size={19}/> : <Power size={19}/>}</span></span>
-            <b>{tr(working ? "处理中" : action === "start" ? guest?.pending ? "继续安装" : "一键启动" :
-              action === "lines" ? "配置线路" : action === "check" ? "恢复联网" : action === "pause" ? "已连接" : switchLabel)}</b>
-          </button>
+            <b>{tr(working ? "处理中" : action === "first" ? "一键启动" : action === "start" ? guest?.pending ? "继续安装" : "一键启动" :
+              action === "check" ? "恢复联网" : switchLabel)}</b>
+          </button>}
+          {status.vm_running && !status.job?.running && !disconnected &&
+            <button type="button" className="cc-stop" disabled={pending} onClick={onStop}>{tr("停止环境")}</button>}
+          </div>
         </div>
         {error && <p className="cc-notice" role="alert"><SafetyMessage message={error} /></p>}
         <div className="cc-path">
@@ -171,14 +204,14 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
       </div>
       {children}
       <div className="cc-apps" role="group" aria-label={tr("快捷启动")}>
-        <AppLink icon={Globe2} title="Claude 网页版" subtitle="在内置浏览器打开"
+        <AppLink icon={Globe2} title="Claude 网页版" subtitle={resumeWeb ? "继续浏览" : "在内置浏览器打开"}
           disabled={!ready || !canWork || !browserAvailable} onClick={onBrowser}/>
-        <AppLink icon={Monitor} title="Claude Desktop" subtitle="安装或打开桌面应用"
+        <AppLink icon={Monitor} title="Claude Desktop" subtitle={!desktop ? "安装或打开桌面应用" : desktop.running ? "返回桌面应用" : desktop.installed ? "打开桌面应用" : "安装桌面应用"}
           disabled={!canWork || !desktopAvailable} onClick={onDesktop}/>
-        <AppLink icon={SquareTerminal} title="Claude Code" subtitle="在项目中开始编程"
+        <AppLink icon={SquareTerminal} title="Claude Code" subtitle={!codeAvailable ? "等待环境就绪" : "在项目中开始编程"}
           disabled={!canWork || !codeAvailable} onClick={onCode}/>
       </div>
-      <Assessment status={status} timezone={settings.timezone} onDetails={onSafety}
+      <Assessment onLines={onLines} onRetry={toggle} canRetry={!pending && action === "check"} status={status} timezone={settings.timezone} onDetails={onSafety}
         options={{ disconnected, starting: pending && ["start", "check"].includes(action) }} />
     </div>
   </section>;

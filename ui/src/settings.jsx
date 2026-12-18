@@ -137,8 +137,8 @@ export function SettingsPanel({
   };
   const confirmDiscard = () => (!changed && !accountDirty && !proxyDirty && !resourceDirty) || onConfirm({
     title: "放弃尚未保存的修改？",
-    body: "未保存的修改将丢失。",
-    confirm: "放弃修改",
+    body: typeof proxyDirty === "string" ? proxyDirty : "离开后不会保存本次编辑。",
+    discard: true, confirm: "放弃并离开",
   });
   const canLeave = () => !submitting && (
     (status.job?.running && Boolean(jobId)) || confirmDiscard()
@@ -270,7 +270,7 @@ export function SettingsPanel({
                   aria-current={section === id ? "page" : undefined}
                   onClick={async () => {
                     if (id !== section && accountDirty && !(await onConfirm({ title: "放弃尚未保存的修改？", body: "已保存的资料和密码保持不变。", confirm: "放弃修改" }))) return;
-                    if (id !== section && proxyDirty && !(await onConfirm({ title: "放弃尚未应用的代理修改？", body: "当前代理仍按已应用的链路运行。离开会丢弃这次节点选择。", confirm: "放弃修改" }))) return;
+                    if (id !== section && proxyDirty && !(await onConfirm({ title: "放弃尚未应用的代理修改？", body: typeof proxyDirty === "string" ? proxyDirty : "离开后不会保存本次编辑。", discard: true, confirm: "放弃并离开" }))) return;
                     setSection(id);
                   }}
                 >

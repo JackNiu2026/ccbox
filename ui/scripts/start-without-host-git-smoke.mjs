@@ -21,8 +21,9 @@ for (const platform of ["darwin", "windows", "linux"]) {
     try {
       const { page, state, errors } = f;
       if (install) {
-        await page.getByRole("button", { name: "下一步：选择线路" }).click();
-        await page.getByRole("button", { name: "开始安装", exact: true }).click();
+        await page.getByRole("button", { name: "保存并进入工作台" }).click();
+        await page.getByRole("button", { name: "首次启动 CCBox 环境" }).click();
+        await page.getByRole("button", { name: "创建并启动环境", exact: true }).click();
       } else {
         await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).click();
       }
