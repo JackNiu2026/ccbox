@@ -1,0 +1,76 @@
+.cold-migration fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.cold-migration .migration-actions {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 28px;
+  border-radius: 10px;
+  background: var(--hover);
+}
+.cold-migration .migration-actions button {
+  flex: 1;
+  height: auto;
+  min-height: var(--s-control);
+  padding: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: var(--s-sm);
+  white-space: normal;
+}
+.cold-migration .migration-actions button[aria-pressed="true"] {
+  background: var(--paper);
+  border-color: var(--line);
+  color: var(--strong);
+  box-shadow: 0 1px 2px #0001;
+}
+.cold-migration .migration-path,
+.cold-migration .migration-stop,
+.cold-migration .migration-passwords {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.cold-migration .migration-path {
+  margin-top: -14px;
+}
+.cold-migration .migration-path input,
+.cold-migration .migration-passwords label {
+  flex: 1;
+  min-width: 0;
+}
+.cold-migration .migration-path button,
+.cold-migration .migration-stop button {
+  flex-shrink: 0;
+  height: var(--s-control);
+}
+.cold-migration .migration-passwords {
+  flex-wrap: wrap;
+  row-gap: 0;
+  margin-bottom: -24px;
+}
+.cold-migration .migration-passwords label {
+  flex-basis: min(100%, 220px);
+}
+.cold-migration .migration-stop,
+.cold-migration .migration-result {
+  padding: 16px;
+  border-radius: 10px;
+  background: var(--hover);
+  font-size: var(--s-sm);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.cold-migration .migration-stop { justify-content: space-between; }
+.cold-migration .migration-stop p { margin: 0; }
+.cold-migration .migration-result { margin-top: 20px; }
+.cold-migration .migration-result code { display: block; user-select: text; }
+@media (max-width: 680px) {
+  .cold-migration .migration-actions button { flex-direction: column; }
+  .cold-migration .migration-stop { align-items: flex-start; flex-direction: column; }
+}

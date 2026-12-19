@@ -1,4 +1,5 @@
 import { translate as tr } from "./message-catalog.mjs";
+import { createPortal } from "react-dom";
 import { ArchivedSessions } from "./cli-sessions";
 import { KeyRound } from "lucide-react";
 import { InlineSelect } from "./inline-select";
@@ -12,6 +13,7 @@ import {
   Check,
   LoaderCircle,
   RotateCcw,
+  ArrowLeftRight,
   ArrowLeft,
   Settings,
   Palette,
@@ -31,6 +33,7 @@ import { ExitPolicyFields } from "./exit-policy";
 import { canonicalExitPolicy } from "./safety-state.mjs";
 import { EnvironmentVersions } from "./environment-versions";
 import { EnvironmentStorage } from "./environment-storage";
+import { ColdMigration } from "./cold-migration";
 import { EnvironmentDeviceReset } from "./environment-device-reset";
 import { InterfaceLanguageControl } from "./interface-language-control";
 import { EnvironmentCache } from "./environment-cache";
@@ -53,6 +56,7 @@ const sections = [
   ["network", "网络与代理", Globe2],
   ["region", "时区与语言", Clock3],
   ["project", "环境与恢复", RotateCcw],
+  ["cold-migration", "冷迁移", ArrowLeftRight],
   ["about", "关于", Info],
 ];
 // Display grouping only; every section keeps its id and content.
@@ -60,7 +64,7 @@ const sectionGroups = [
   ["个人", ["account", "license", "archived-sessions"]],
   ["工作台", ["keyboard", "appearance", "terminal-notifications"]],
   ["网络", ["network"]],
-  ["系统", ["region", "project", "about"]],
+  ["系统", ["region", "project", "cold-migration", "about"]],
 ];
 export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, disabled }) {
   return <header className="management-header">
@@ -72,18 +76,23 @@ export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, d
 }
 
 export function SettingsPanel({
+  settingsSidebar,
+  migrationJob,
+  onMigrationJob,
   updates,
   current,
   status,
   onClose,
   onSaved,
   onConfirm,
+  onStop,
   onQuit,
   initialSection = "keyboard",
   beforeLeaveRef,
   expandSidebar,
 }) {
   const lines = initialSection === "lines";
+  const migrationAvailable = status.local_vm_storage && !isRemoteClient() && status.guest_system !== "windows-remote";
   const [localKeyboard, setLocalKeyboard] = useState(() => clientKeyboard(current.keyboard));
   const [accountDirty, setAccountDirty] = useState(false);
   const [proxyDirty, setProxyDirty] = useState(false);
@@ -260,14 +269,18 @@ export function SettingsPanel({
         <nav aria-label={tr("设置分组")}>
           {sectionGroups.map(([group, ids]) => {
             const items = sections.filter(([id, label]) => ids.includes(id) && (id !== "license" || !isRemoteClient()) &&
+              (id !== "cold-migration" || migrationAvailable) &&
               (!sectionQuery.trim() || tr(label).toLowerCase().includes(sectionQuery.trim().toLowerCase()) || tr(group).toLowerCase().includes(sectionQuery.trim().toLowerCase())));
             if (!items.length) return null;
             return <div className="settings-nav-group" key={group} role="group" aria-label={tr(group)}>
               <span className="settings-nav-heading">{tr(group)}</span>
-              {items.map(([id, label, Icon]) => (
-                <button
+              {items.map(([id, label, Icon]) => {
+                // In the control center the settings nav is horizontal. Keep
+                // the migration entry on the left unless collapsed or searching.
+                const onLeft = id === "cold-migration" && settingsSidebar && !sectionQuery.trim();
+                const entry = <button
                   key={id}
-                  className={section === id ? "selected" : ""}
+                  className={(onLeft ? "sidebar-link " : "") + (section === id ? "selected" : "")}
                   aria-current={section === id ? "page" : undefined}
                   onClick={async () => {
                     if (id !== section && accountDirty && !(await onConfirm({ title: "放弃尚未保存的修改？", body: "已保存的资料和密码保持不变。", confirm: "放弃修改" }))) return;
@@ -277,8 +290,9 @@ export function SettingsPanel({
                 >
                   <Icon size={17} />
                   {tr(label)}
-                </button>
-              ))}
+                </button>;
+                return onLeft ? createPortal(entry, settingsSidebar, id) : entry;
+              })}
             </div>;
           })}
         </nav>
@@ -295,6 +309,9 @@ export function SettingsPanel({
           {section === "archived-sessions" && <ArchivedSessions ready={status.ready && !busy} />}
           {section === "account" && <AccountSettings busy={busy} onDirty={setAccountDirty} onConfirm={onConfirm} />}
           {section === "license" && <DesktopLicenseSettings />}
+          {section === "cold-migration" && migrationAvailable &&
+            <ColdMigration status={status} busy={busy} onConfirm={onConfirm} onStop={onStop}
+              lastJob={migrationJob} onJob={onMigrationJob} />}
           <fieldset className="settings-fields" disabled={busy && !(section === "project" && status.storage_recovery?.required)}>
             {section === "network" && (
               <>

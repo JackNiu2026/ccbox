@@ -713,6 +713,25 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
                 guard response == .OK, let url = panel.url else { replyHandler(["canceled":true],nil); return }
                 self.fileCommand(["share-project", "--json", "--connection", connection, mode, url.path], reply: replyHandler)
             }
+        case "chooseMigrationPath":
+            guard !nativeFilePanelOpen else { replyHandler(nil,"请先完成当前文件窗口"); return }
+            let operation = body["operation"] as? String
+            let panel: NSSavePanel
+            if operation == "export" {
+                panel = NSSavePanel()
+                panel.nameFieldStringValue = "CCBox.ccbox"
+            } else {
+                let open = NSOpenPanel()
+                open.canChooseDirectories = operation == "target"
+                open.canChooseFiles = operation != "target"
+                open.message = operation == "target" ? "选择新环境的父目录" : "选择迁移包"
+                panel = open
+            }
+            nativeFilePanelOpen = true
+            panel.beginSheetModal(for: window) { response in
+                self.nativeFilePanelOpen = false
+                replyHandler(response == .OK ? (panel.url?.path ?? "") : "", nil)
+            }
         case "chooseFolder":
             let panel = NSOpenPanel(); panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true; panel.allowsMultipleSelection = false
             let storage = (body["purpose"] as? String) == "environmentStorage"

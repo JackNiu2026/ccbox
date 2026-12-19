@@ -1125,6 +1125,14 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
             } else reply_json(reply,context,"{\"canceled\":true}");
             g_free(path);
         }
+    } else if (!strcmp(name, "chooseMigrationPath")) {
+        const char *operation = text_member(request, "operation");
+        gboolean save = !strcmp(operation, "export"), target = !strcmp(operation, "target");
+        char *path = choose_file(save ? GTK_FILE_CHOOSER_ACTION_SAVE :
+            target ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
+            save ? "保存迁移包" : target ? "选择新环境的父目录" : "选择迁移包", save ? "CCBox.ccbox" : NULL);
+        reply_string(reply, context, path ? path : "");
+        g_free(path);
     } else if (!strcmp(name, "chooseFolder")) {
         if (app.picker_open) reply_error(reply, "请先完成当前文件选择。");
         else {

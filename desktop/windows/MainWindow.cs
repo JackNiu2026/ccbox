@@ -497,6 +497,22 @@ internal sealed class MainWindow : Form
                     if (response.Exit != 0) throw new IOException(response.Data.Text("message"));
                     result = response.Data; break;
                 }
+                case "chooseMigrationPath":
+                {
+                    var operation = request.Text("operation");
+                    if (operation == "target")
+                    {
+                        using var folder = new FolderBrowserDialog { Description = "选择新环境的父目录", UseDescriptionForTitle = true };
+                        result = folder.ShowDialog(this) == DialogResult.OK ? folder.SelectedPath : "";
+                        break;
+                    }
+                    using FileDialog picker = operation == "export"
+                        ? new SaveFileDialog { FileName = "CCBox.ccbox", DefaultExt = "ccbox", OverwritePrompt = false }
+                        : new OpenFileDialog();
+                    picker.Filter = "CCBox (*.ccbox)|*.ccbox|所有文件 (*.*)|*.*";
+                    result = picker.ShowDialog(this) == DialogResult.OK ? picker.FileName : "";
+                    break;
+                }
                 case "chooseFolder":
                     using (var picker = new FolderBrowserDialog { Description = request.Text("purpose") == "environmentStorage" ? "请选择用于保存镜像和虚拟磁盘的空文件夹。" : "仅此文件夹会与 CCBox 共享。请选择具体项目。", UseDescriptionForTitle = true, ShowNewFolderButton = true })
                     {
@@ -705,7 +721,7 @@ internal sealed class MainWindow : Form
           const fileActions = new Set([
             'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',
             'saveBrowserDownload', 'browserDownloadAction', 'desktopFileAction', 'exportDiagnostics',
-            'importTheme', 'exportTheme', 'shareLocalProject', 'chooseFolder', 'chooseGuestMedia',
+            'importTheme', 'exportTheme', 'shareLocalProject', 'chooseFolder', 'chooseGuestMedia', 'chooseMigrationPath',
           ]);
           chrome.webview.addEventListener('message', ({data}) => {
             const item = pending.get(data.id); if (!item) return;

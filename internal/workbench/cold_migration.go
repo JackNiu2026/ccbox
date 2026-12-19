@@ -136,6 +136,14 @@ func ExportColdVM(ctx context.Context, config, archive string, password []byte) 
 		return errors.New("请先停止环境并完全退出 CCBox")
 	}
 	defer unlockController(control)
+	return exportColdVMLocked(ctx, config, archive, password)
+}
+
+// The CLI holds the controller lock above. The local desktop controller
+// already owns it and serializes this job with VM startup through Server.op.
+func exportColdVMLocked(ctx context.Context, config, archive string, password []byte) error {
+	profile := filepath.Dir(config)
+	var err error
 	for _, p := range []string{"container.json", "remote-instance.json", "windows-guest.json", "macos-install-recovery.json"} {
 		if _, err = os.Lstat(filepath.Join(profile, p)); !os.IsNotExist(err) {
 			return fmt.Errorf("当前环境或未完成安装不支持 Lima 冷迁移（%s）", p)
