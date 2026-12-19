@@ -225,11 +225,13 @@ func (s *Server) macOSLifecycleCommand(action string) error {
 }
 
 func (s *Server) startMacOSGuest() error {
+	s.startingService("environment")
 	if !s.vmRunning() {
 		if err := s.macOSLifecycleCommand("start"); err != nil {
 			return err
 		}
 	}
+	s.startingService("attach")
 	if err := s.syncMacGuestPassword(s.operationContext()); err != nil {
 		return err
 	}
@@ -280,9 +282,13 @@ func (s *Server) stopMacOSGuest() error {
 	s.macSetupSharingAttempt = time.Time{}
 	s.macSetupSharingStatus = macOSScreenSharingStatus{}
 	s.mu.Unlock()
+	s.stoppingService("browser")
 	s.closeMacOSScreenSharing()
 	s.closeWindowsBrowser()
+	s.stoppingService("terminals")
 	s.terminals.closeAll()
+	s.stoppingService("shares")
 	s.closeProjectShares()
+	s.stoppingService("environment")
 	return s.macOSLifecycleCommand("stop")
 }

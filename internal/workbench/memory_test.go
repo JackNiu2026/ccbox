@@ -426,8 +426,17 @@ func TestMemoryLegacyAndPause(t *testing.T) {
 	}
 	pause()
 	_, check, err = s.memorySettings(ctx)
+	if err != nil || check.LastFailure {
+		t.Fatal("legacy pause flag bypassed disabled automatic backups", err)
+	}
+	p.Enabled = true
+	if err = base.saveSettings(p); err != nil {
+		t.Fatal(err)
+	}
+	pause()
+	_, check, err = s.memorySettings(ctx)
 	if err != nil || !check.LastFailure {
-		t.Fatal("pause did not trigger backup independently", err)
+		t.Fatal("pause did not trigger an enabled backup", err)
 	}
 	if _, err = os.Stat(p.Directory); !os.IsNotExist(err) {
 		t.Fatal("fallback directory created")

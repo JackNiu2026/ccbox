@@ -253,8 +253,10 @@ func waitWindowsBoot(ctx context.Context, interval time.Duration, attach func(co
 
 func (s *Server) startWindowsGuest() error {
 	if s.windowsGuest.Remote() {
+		s.startingService("attach")
 		return s.attachWindowsGuest()
 	}
+	s.startingService("prepare")
 	if err := s.requireStorageReady(); err != nil {
 		return err
 	}
@@ -284,9 +286,11 @@ func (s *Server) startWindowsGuest() error {
 			}
 		}
 	}
+	s.startingService("environment")
 	if err := guestos.WindowsVMAction(ctx, s.profile, "start"); err != nil {
 		return err
 	}
+	s.startingService("attach")
 	s.setMessage("正在等待 Windows 客机启动并连接账户…")
 	bootCtx, finishBoot := context.WithTimeout(ctx, 90*time.Second)
 	err = waitWindowsBoot(bootCtx, 2*time.Second, s.attachWindowsGuestContext)
@@ -294,6 +298,7 @@ func (s *Server) startWindowsGuest() error {
 	if err != nil {
 		return err
 	}
+	s.startingService("proxy")
 	proxy, err := managedproxy.Load(s.profile)
 	if err != nil {
 		return err
@@ -314,12 +319,16 @@ func (s *Server) stopWindowsGuest() error {
 	s.mu.Lock()
 	s.ready = false
 	s.mu.Unlock()
+	s.stoppingService("terminals")
 	s.terminals.closeAll()
+	s.stoppingService("browser")
 	s.closeWindowsBrowser()
 	s.closeWindowsNetwork()
+	s.stoppingService("shares")
 	s.closeProjectShares()
 	if s.windowsGuest.Remote() {
 		// The remote broker outlives this controller. Revoke its grant on detach.
+		s.stoppingService("disconnect")
 		err := s.revokeNetworkNow("正在停止 Windows 云端环境", false)
 		s.mu.Lock()
 		s.windowsState = windowsGuestState{}
@@ -331,6 +340,7 @@ func (s *Server) stopWindowsGuest() error {
 	}
 	ctx, cancel := context.WithTimeout(s.operationContext(), 5*time.Minute)
 	defer cancel()
+	s.stoppingService("environment")
 	err := guestos.WindowsVMAction(ctx, s.profile, "stop")
 	if err == nil {
 		s.mu.Lock()

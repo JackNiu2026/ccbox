@@ -4,7 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
 const output = new URL(
-  "../../docs/test-reports/2026-10-31-environment/",
+  process.env.CAGE_ENVIRONMENT_REPORT || "../../docs/test-reports/2026-10-31-environment/",
   import.meta.url,
 );
 await fs.mkdir(output, { recursive: true });
@@ -16,9 +16,10 @@ const shot = (name) =>
   });
 try {
   assert.equal(
-    await page.getByRole("button", { name: "添加项目", exact: true }).isDisabled(),
+    await page.getByRole("button", { name: "管理项目", exact: true }).isEnabled(),
     true,
   );
+  assert.equal(await page.getByRole("button", { name: "添加项目", exact: true }).count(), 0);
   assert.equal(
     await page.getByRole("button", { name: /^打开浏览器/ }).isDisabled(),
     true,
@@ -29,7 +30,7 @@ try {
   await page
     .getByRole("button", { name: "启动 CCBox 环境", exact: true })
     .click();
-  await page.getByRole("heading", { name: "CCBox 环境已就绪" }).waitFor();
+  await page.getByRole("heading", { name: "等待检测确认" }).waitFor();
   const checks = page.getByRole("region", { name: "环境检测", exact: true });
   const list = checks.getByRole("list", { name: "环境检测清单" });
   assert.equal(await list.getByRole("listitem").count(), 11);
@@ -42,6 +43,7 @@ try {
   state.status.safety.report = { id: "fixture", created_at: new Date().toISOString(),
     checks: ids.map(id => ({ id, title: id, critical: true, state: "passed" })) };
   await checks.locator(".cc-shield").waitFor();
+  await page.getByRole("heading", { name: "CCBox 环境已就绪" }).waitFor();
   assert.equal(await list.locator('[data-result="passed"]').count(), 11);
   await checks.getByRole("button", { name: "检查详情" }).click();
   await page.getByRole("dialog", { name: "网络与隔离检查" }).waitFor();
@@ -55,7 +57,7 @@ try {
   assert.match(links[1], /线路/);
   assert.ok(!links.some(link => link.includes('环境检测')));
   assert.ok(links.some(link => link.includes("浏览器")));
-  assert.equal(await page.getByRole("button", { name: "暂停联网" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await page.getByRole("button", { name: "停止环境", exact: true }).getAttribute("aria-pressed"), "true");
   await shot("running");
   // Desktop navigation must keep the same live sidebar, including its scroll position.
   const sidebar = page.locator(".workbench-shell > .workspace-sidebar");
@@ -75,7 +77,14 @@ try {
     ["设置", "设置"], ["线路", "线路管理"], ["工作台", "CCBox 环境已就绪"],
   ]) {
     await sidebar.getByRole("button", { name, exact: typeof name === "string" }).click();
-    await page.getByRole("heading", { name: title, exact: true, level: 1 }).waitFor();
+    if (name === "设置") {
+      await page.getByRole("navigation", {name:"设置分组"}).waitFor();
+      assert.equal(await sidebar.isVisible(), false);
+      await page.getByRole("button", {name:"返回工作台", exact:true}).first().click();
+      await sidebar.waitFor();
+    } else {
+      await page.getByRole("heading", { name: title, exact: true, level: 1 }).waitFor();
+    }
     assert.ok(await original.evaluate(node => node.isConnected), title);
     assert.deepEqual(await layout(), baseline, title);
     if (name === "线路") {

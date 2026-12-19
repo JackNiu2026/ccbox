@@ -37,7 +37,8 @@ try {
   const interval = pane.getByRole("spinbutton", { name: "备份间隔" });
   assert.equal(await interval.inputValue(), "2");
   assert.equal(await pane.getByRole("button", { name: "虚拟机内" }).getAttribute("aria-pressed"), "true");
-  assert.equal(await pane.getByRole("switch", { name: /关闭首页总开关/ }).isChecked(), true);
+  assert.equal(await pane.getByRole("switch").count(), 1);
+  assert.equal(await pane.getByRole("switch").isChecked(), true);
   if (process.env.CAGE_MEMORY_SCREENSHOT) await page.screenshot({path:process.env.CAGE_MEMORY_SCREENSHOT});
   await interval.fill("4");
   await pane.getByRole("button", {name:"保存间隔"}).click();
@@ -47,8 +48,10 @@ try {
   assert.equal(index.options.location, "host");
   await pane.getByRole("button", {name:"虚拟机内"}).click();
   await pane.getByText(guestFolder, {exact:true}).waitFor();
-  const toggle = pane.getByRole("switch", {name:/定时备份/});
+  const toggle = pane.getByRole("switch", {name:/自动备份/});
   await toggle.click();
+  await page.waitForFunction(() => document.querySelector('.memory-plan [role="switch"]')?.checked === false);
+  assert.equal(index.options.on_pause, false);
   await toggle.click();
   await pane.getByRole("button", { name: /网页端记忆/ }).click();
   assert.equal(await toggle.isChecked(), true);

@@ -409,6 +409,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 	if err != nil {
 		return err
 	}
+	s.startingService("proxy")
 	if err = cfg.RequireManagedProxy(s.profile); err != nil {
 		_ = s.closeProxyGate(err.Error())
 		return err
@@ -439,6 +440,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		}
 	}
 
+	s.startingService("inspect")
 	attachErr := s.attach()
 	startCommand := "up"
 	if errors.Is(attachErr, errGuestUpdateRequired) && !containerenv.Configured(s.profile) {
@@ -456,6 +458,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 			if e == nil {
 				if state.Mode == cage.GateOpen && state.Report != nil && state.Report.Authorizes(state.RunID, cfg.Fingerprint(), time.Now()) == nil {
 					s.publishGate(state)
+					s.powerStep("start", "network", "done")
 					return nil
 				}
 				return s.checkNetworkIfWanted()
@@ -470,6 +473,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 	preferences := s.preferences
 	auto := preferences.AutoTimezone || preferences.AutoLanguage
 	s.mu.Unlock()
+	s.startingService("exit")
 	s.setMessage("正在验证代理出口…")
 	loc, probeErr := probeEnvironmentLocation(s.operationContext(), cfg, preferences)
 	if s.operationContext().Err() != nil {
@@ -509,9 +513,11 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 			}
 		}
 	} else if probeErr != nil {
+		s.powerStep("start", "exit", "warning")
 		s.setMessage("代理出口无法通过检查，正在启动离线环境…")
 	}
 	if !containerenv.Configured(s.profile) && !s.environmentPrepared() {
+		s.startingService("setup")
 		s.setMessage("首次准备 Linux 环境与开发工具，可能需要数分钟…")
 		job := s.jobs.execution()
 		job.setSetupProgress(&SetupProgress{Phase: "image", System: linuxSystem, Label: "正在准备 " + guestProgressName(linuxSystem) + " 镜像"})
@@ -521,6 +527,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		job.setSetupProgress(&SetupProgress{Phase: "services", Label: "正在启动浏览器和编辑器"})
 		defer job.setSetupProgress(nil)
 	}
+	s.startingService("services")
 	s.setMessage("正在启动浏览器、编辑器与共享文件…")
 	if err = s.runCage(startCommand); err != nil {
 		if attachErr := s.attach(); errors.Is(attachErr, errGuestUpdateRequired) {
@@ -528,6 +535,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		}
 		return err
 	}
+	s.startingService("attach")
 	for i := 0; i < 8; i++ {
 		if s.operationContext().Err() != nil {
 			return s.operationContext().Err()
@@ -548,19 +556,12 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 	}
 	return errors.New("环境已启动，但浏览器连接尚未就绪。请重试连接或查看操作详情。")
 }
-func (s *Server) stopEnvironment() (returned error) {
+func (s *Server) stopEnvironment() error {
 	s.notifications.stopWatcher()
 	s.desktopStatus.invalidate()
 	defer s.desktopStatus.invalidate()
-	explicitStop := s.jobs.snapshot().Kind == "stop"
-	if explicitStop {
-		s.flushMemory()
-	}
-	defer func() {
-		if explicitStop && returned == nil {
-			returned = managedproxy.Stop(s.profile)
-		}
-	}()
+	job := s.jobs.snapshot()
+	explicitStop := job.Kind == "stop" && job.ID == s.jobs.execution().id
 	if s.windowsGuest != nil {
 		return s.stopWindowsGuest()
 	}
@@ -586,14 +587,16 @@ func (s *Server) stopEnvironment() (returned error) {
 	s.macComponentsChecked = false
 	s.safety.Error = ""
 	s.mu.Unlock()
+	s.stoppingService("terminals")
 	s.terminals.closeAll()
 	s.mobileCLI.stopAll()
+	s.stoppingService("shares")
 	s.closeProjectShares()
+	s.stoppingService("environment")
 	if _, err := os.Stat(filepath.Join(s.instanceDir(), "lima.yaml")); !containerenv.Configured(s.profile) && os.IsNotExist(err) {
 		return nil
 	}
-	// Internal restarts keep the already validated core alive. Explicit stop
-	// releases it above only after the environment has stopped successfully.
+	// Internal restarts keep the core alive. shutdownEnvironment releases it after a successful stop.
 	if err := s.runCage("stop", "--keep-proxy"); err != nil {
 		return err
 	}

@@ -13,6 +13,7 @@ import (
 )
 
 type Job struct {
+	Power         *powerProgress `json:"power,omitempty"`
 	Canceled      bool           `json:"canceled,omitempty"`
 	SettingsSaved bool           `json:"settings_saved,omitempty"`
 	SetupProgress *SetupProgress `json:"setup_progress,omitempty"`
@@ -158,6 +159,7 @@ func (m *jobManager) finishLocked(execution *jobExecution, err error) {
 	if err == nil && m.afterSuccess != nil {
 		err = m.afterSuccess()
 	}
+	m.state.finishPower(err)
 	m.cancel, m.afterSuccess = nil, nil
 	m.state.Running = false
 	switch {

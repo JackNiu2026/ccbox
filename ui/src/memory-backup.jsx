@@ -21,10 +21,10 @@ function MemorySettings({ index, pending, configure, choose }) {
   return <>
     <div className="memory-plan">
       <label className="toggle-row">
-        <span><strong>{tr("定时备份 Claude Code")}</strong>
-          <small>{tr("环境运行且已解锁时按间隔检查，关闭窗口时也会补存。")}</small></span>
+        <span><strong>{tr("自动备份 Claude Code")}</strong>
+          <small>{tr("运行并解锁后定时备份。关闭首页总开关、暂停联网或关闭窗口时也会备份。")}</small></span>
         <input type="checkbox" role="switch" checked={opt.enabled} disabled={pending}
-          onChange={e => configure({ enabled: e.target.checked })} />
+          onChange={e => configure({ enabled: e.target.checked, on_pause: e.target.checked })} />
       </label>
       <div className="memory-interval">
         <span>{tr("备份间隔")}</span>
@@ -45,12 +45,6 @@ function MemorySettings({ index, pending, configure, choose }) {
       </div>
       {!valid && opt.enabled && <p role="alert">{tr("请输入整数，间隔范围为 1 分钟到 7 天。")}</p>}
     </div>
-    <label className="toggle-row">
-      <span><strong>{tr("关闭首页总开关时备份")}</strong>
-        <small>{tr("暂停联网后立即备份，无需等待下次定时检查。")}</small></span>
-      <input type="checkbox" role="switch" checked={opt.on_pause} disabled={pending}
-        onChange={e => configure({ on_pause: e.target.checked })} />
-    </label>
     <div className="memory-location">
       <div className="memory-tools">
         <strong>{tr("备份位置")}</strong>

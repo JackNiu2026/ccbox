@@ -118,8 +118,7 @@ func (s *Server) desktopLocalControl(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		job, err := s.jobs.submit(&s.op, "stop", s.safety.pauseVersion, nil, nil, func() error {
-			_ = s.pauseNetworkNow("正在停止本机环境")
-			return s.stopEnvironment()
+			return s.shutdownEnvironment(s.pauseNetworkNow("正在停止本机环境"))
 		})
 		s.mu.Unlock()
 		if err != nil {

@@ -156,7 +156,7 @@ function App({ firstLaunch }) {
     [settingsOpen, setSettingsOpen] = useState(false),
     [migrationJob, setMigrationJob] = useState(null),
     [guestSystem, setGuestSystem] = useState(undefined),
-    [startRequest, setStartRequest] = useState(null),
+    [powerRequest, setPowerRequest] = useState(null),
     [settingsSection, setSettingsSection] = useState("keyboard"),
     [home, setHome] = useState(true),
     [sidebarCollapsed, setSidebarCollapsed] = useState(
@@ -180,10 +180,11 @@ function App({ firstLaunch }) {
     [details, setDetails] = useState(false),
     [safetyOpen, setSafetyOpen] = useState(false),
     [quitting, setQuitting] = useState(null);
-  // Keep feedback continuous until polling observes the accepted start job.
+  // Keep power feedback continuous until polling observes the accepted job.
   const clientStatus = serverStatus && { ...serverStatus, keyboard: clientKeyboard(serverStatus.keyboard) };
-  const status = clientStatus && startRequest
-    ? { ...clientStatus, job: { running: true, kind: "start", message: "正在启动 CCBox 环境…" } }
+  const status = clientStatus && powerRequest
+    ? { ...clientStatus, job: { running: true, kind: powerRequest.kind,
+        message: powerRequest.kind === "stop" ? "正在请求停止环境…" : "正在启动 CCBox 环境…" } }
     : clientStatus;
   const system = status?.guest_system || account?.guest_system;
   const canFlushMemory = memoryAvailable(status, isRemoteClient()) && status?.ready;
@@ -238,7 +239,7 @@ function App({ firstLaunch }) {
     if (storageRecovery) {
       setDesktopOpen(false);
       setHome(true);
-      setStartRequest(null);
+      setPowerRequest(null);
     }
   }, [storageRecovery]);
   const other = tabs.find(tab => tab.id === layout.other);
@@ -493,10 +494,10 @@ function App({ firstLaunch }) {
   const startEnvironment = async (options = {}) => {
     if (starting.current) return;
     starting.current = true;
-    setStartRequest({ id: null });
+    setPowerRequest({ id: null, kind: "start" });
     try {
       const result = await action("/start", options, AbortSignal.timeout(30000));
-      setStartRequest(result?.id ? { id: result.id, previous: serverStatus?.job?.id, accepted: Date.now() } : null);
+      setPowerRequest(result?.id ? { kind: "start", id: result.id, previous: serverStatus?.job?.id, accepted: Date.now() } : null);
       if (result) refreshStatus.current?.();
     } finally {
       starting.current = false;
@@ -771,6 +772,9 @@ function App({ firstLaunch }) {
       return native("reconnect");
     }
     if (action === "start") {
+      // Keep newly discovered guest tabs from covering startup progress.
+      browserDismissed.current = true;
+      setHome(true);
       if (!guestSystem) return startEnvironment();
       const { guest_system, media, sha256, clone_key, editor_terms, clone } = guestSystem;
       return startEnvironment(guest_system === "debian-13" && !clone ? { guest_system }
@@ -810,14 +814,21 @@ function App({ firstLaunch }) {
   };
   const dashboard = showHome && !managementPage && !storageRecovery && !setupProgress;
   const stop = async () => {
+    const cancelStart = busy && status.job.kind === "start" && !setupProgress;
     if (
       await confirm({
-        title: setupProgress ? "停止安装环境？" : "停止当前环境？",
-        body: setupProgress ? "当前安装任务会停止。下次启动环境时可以继续安装。" : "请先保存文件。当前终端会话会结束，浏览器登录和项目文件会保留。",
-        confirm: setupProgress ? "停止安装" : "停止环境",
+        title: setupProgress ? "停止安装环境？" : cancelStart ? "取消启动并停止环境？" : "停止当前环境？",
+        body: setupProgress ? "当前安装任务会停止。下次启动环境时可以继续安装。" :
+          canFlushMemory ? "请先保存文件。CCBox 会断开外网，按设置备份本机记忆，再结束终端会话并停止环境。浏览器登录和项目文件会保留。" :
+          "请先保存文件。当前终端会话会结束，浏览器登录和项目文件会保留。",
+        confirm: setupProgress ? "停止安装" : cancelStart ? "取消启动" : "停止环境",
       })
-    )
-      await action("/stop");
+    ) {
+      setPowerRequest({ id: null, kind: "stop" });
+      const result = await action("/stop", {}, AbortSignal.timeout(30000));
+      setPowerRequest(result?.id ? { kind: "stop", id: result.id, previous: serverStatus?.job?.id, accepted: Date.now() } : null);
+      if (result) refreshStatus.current?.();
+    }
   };
   const trayState = trayStatus(status, connectionError);
   useEffect(() => {
@@ -964,10 +975,10 @@ function App({ firstLaunch }) {
         const next = await api("/status", undefined, undefined, {}, {signal:AbortSignal.timeout(15000)});
         if (!live) return;
         jobRunning = next.job.running;
-        checking = next.safety?.gate?.mode === "checking";
+        checking = next.safety?.gate?.mode === "checking" || (jobRunning && ["start", "stop"].includes(next.job.kind));
         setStatus(next);
         watchLease(next);
-        setStartRequest(pending => startObservation(pending, next.job));
+        setPowerRequest(pending => startObservation(pending, next.job));
         setConnectionError("");
         if (
           !next.job.running &&
@@ -1006,7 +1017,7 @@ function App({ firstLaunch }) {
         if (live) {
           sessionRead?.controller.abort();
           sessionRead = null;
-          setStartRequest(pending => startObservation(pending, null));
+          setPowerRequest(pending => startObservation(pending, null));
           setConnectionError(e.message);
         }
       } finally {
@@ -2010,10 +2021,10 @@ function App({ firstLaunch }) {
                 <MoreHorizontal size={15} />
               </button>
             )}
-            {!(dashboard && running && !busy && !connectionError) && <button
+            {!dashboard && <button
               onClick={stop}
               disabled={
-                Boolean(startRequest) || (!running && !busy) || (status?.job?.kind === "stop" && busy)
+                Boolean(powerRequest) || (!running && !busy) || (status?.job?.kind === "stop" && busy)
               }
               title={tr("停止当前环境")}
             >

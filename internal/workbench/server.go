@@ -968,6 +968,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.launch(w, "start", func() error {
+		s.startingService("prepare")
 		if err := s.prepareGuestProfile(input.GuestProfile, input.System); err != nil {
 			return err
 		}
@@ -995,18 +996,19 @@ func (s *Server) requestStop(w http.ResponseWriter, logout bool) {
 	if jobID != "" {
 		_ = cage.RequestJobStop(s.profile, jobID)
 	}
+	var disconnectErr error
 	if s.macosGuest != nil {
 		// Stopping the guest revokes its current grant. A user's saved pause
 		// remains distinct so the next Mac start can honor the same intent.
-		_ = s.revokeNetworkNow("正在停止环境", false)
+		disconnectErr = s.revokeNetworkNow("正在停止环境", false)
 	} else if s.windowsGuest == nil {
-		_ = s.pauseNetworkNow("正在停止环境")
+		disconnectErr = s.pauseNetworkNow("正在停止环境")
 	}
 	kind := "stop"
 	if logout {
 		kind = "logout"
 	}
-	s.launch(w, kind, s.stopEnvironment)
+	s.launch(w, kind, func() error { return s.shutdownEnvironment(disconnectErr) })
 }
 
 func (s *Server) cookieName() string { u, _ := url.Parse(s.origin); return cookieName + "_" + u.Port() }

@@ -1,13 +1,25 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { trayStatus, startObservation, safeRoute, connectionView, assessment, maskedExit, selectedRoute, storageDefault, suggestRoute } from "./control-center.mjs";
+import { trayStatus, startObservation, powerAction, safeRoute, connectionView, assessment, maskedExit, selectedRoute, storageDefault, suggestRoute } from "./control-center.mjs";
 
 const now = Date.parse("2026-12-18T10:00:00Z");
 const status = { vm_running: true, ready: true, safety: {
   gate: { mode: "open", until: new Date(now + 5000).toISOString() },
 } };
 const view = (overrides = {}, options = {}) => connectionView({ ...status, ...overrides }, options, now);
+
+test("one master switch stops a running environment regardless of network status", () => {
+  const power = (options = {}, disconnected = false) =>
+    powerAction({ ...status, ...options }, view(options, { disconnected }), disconnected);
+  assert.equal(power(), "stop");
+  assert.equal(power({ safety: { gate: { mode: "closed" } } }), "stop");
+  assert.equal(power({ ready: false, safety: {} }), "stop");
+  assert.equal(power({ vm_running: false, ready: false, safety: {} }), "start");
+  assert.equal(power({ job: { kind: "stop", running: true, id: "stop" } }), null);
+  assert.equal(power({ job: { kind: "start", running: true } }), null);
+  assert.equal(power({}, true), null);
+});
 
 test("connection follows the live gate and never uses VM readiness alone", () => {
   assert.equal(view().ready, false);

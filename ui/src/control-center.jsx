@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
+import { ArrowUpRight, CheckCircle2, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
   Globe2, LoaderCircle, Monitor, Power, Shield, ShieldAlert, ShieldCheck, SquareTerminal } from "lucide-react";
 import { translate as tr } from "./message-catalog.mjs";
-import { assessment, connectionView, maskedExit, selectedRoute } from "./control-center.mjs";
+import { assessment, connectionView, maskedExit, powerAction, selectedRoute } from "./control-center.mjs";
 import { api } from "./api";
 import { NetworkLatency } from "./network-latency";
 import { SafetyMessage } from "./safety-message";
@@ -10,8 +10,61 @@ import claudeLogo from "./claude-logo.svg";
 
 const actions = {
   first: "首次启动 CCBox 环境", start: "启动 CCBox 环境", activate: "打开工作台", lines: "配置网络与代理",
-  check: "检测并恢复联网", restart: "重启并检查", pause: "暂停联网",
+  check: "检测并恢复联网", restart: "重启并检查", stop: "停止环境",
 };
+
+const serviceNames = {
+  start: {
+    prepare: "准备环境", proxy: "启动代理", inspect: "检查环境状态", exit: "验证代理出口",
+    setup: "准备系统镜像", services: "启动浏览器、编辑器与文件共享",
+    environment: "启动环境", attach: "连接客机服务", network: "检查联网条件",
+  },
+  stop: {
+    disconnect: "断开外网", memory: "备份记忆", watcher: "停止通知监听", browser: "关闭远程视图",
+    terminals: "关闭终端会话", shares: "断开文件共享", environment: "停止环境", proxy: "停止代理",
+  },
+};
+const serviceStates = {
+  running: "处理中", done: "已完成", skipped: "已跳过", partial: "部分未备份",
+  warning: "未完成", failed: "失败", canceled: "已取消",
+};
+
+function PowerProgress({ job, disconnected }) {
+  const names = serviceNames[job?.kind];
+  const steps = job?.power?.steps;
+  const [dismissed, setDismissed] = useState(null);
+  const complete = !job?.running && steps?.length && steps.every(step => step.state === "done");
+  useEffect(() => {
+    if (!complete || !job.id) return;
+    const timer = setTimeout(() => setDismissed(job.id), 12000);
+    return () => clearTimeout(timer);
+  }, [complete, job?.id]);
+  if (!names || (!job.running && !steps?.length) || (complete && job.id === dismissed)) return null;
+  const stopping = job.kind === "stop";
+  const title = stopping ? "关闭服务" : "启动服务";
+  return <div className="cc-progress" role="status" aria-label={tr(title)}>
+    <strong>{tr(title)}</strong>
+    <ol>
+      {!steps?.length && <li data-state="running">
+        {!disconnected && <LoaderCircle className="spin" size={15} />}
+        {tr(disconnected ? "等待重新连接" : stopping ? "正在请求停止环境…" : "正在启动 CCBox 环境…")}
+      </li>}
+      {steps?.map(({ id, state }, index) => {
+        const active = state === "running";
+        const paused = active && disconnected;
+        const Icon = paused || state === "skipped" ? CircleDashed : active ? LoaderCircle :
+          state === "done" ? CheckCircle2 : CircleAlert;
+        const label = paused ? "等待重新连接" : id === "memory" && state === "skipped" ? "自动备份已关闭" :
+          id === "disconnect" && state === "warning" ? "未确认" : serviceStates[state];
+        return <li key={id} data-state={paused ? "skipped" : state} title={tr(label)} style={{ "--step": Math.min(index, 6) }}>
+          <Icon aria-hidden="true" className={active && !paused ? "spin" : ""} size={15} />
+          {tr(names[id] || id)}
+          <span className={!paused && (active || state === "done") ? "cc-progress-sr" : ""}>{tr(label)}</span>
+        </li>;
+      })}
+    </ol>
+  </div>;
+}
 
 function AppLink({ icon: Icon, title, subtitle, onClick, disabled, ...props }) {
   return <button type="button" className="cc-app-link" onClick={onClick}
@@ -35,7 +88,7 @@ const descriptions = {
   unknown: "未确认", stale: "待复检",
 };
 
-function Assessment({ status, options, timezone, onDetails, onLines, onRetry, canRetry }) {
+function Assessment({ status, options, timezone, onDetails, onLines, onRetry, recovery }) {
   const { rows, checking, healthy, run, duration } = assessment(status, options);
   const list = useRef(null);
   const follow = useRef(true);
@@ -98,10 +151,12 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, ca
         <ClipboardList size={15}/>{tr("检查详情")}
       </button>
     </header>
+    {recovery && (!blocked || recovery !== "check") &&
+      <button type="button" className="cc-inspect" onClick={onRetry}>{tr(actions[recovery])}</button>}
     {blocked && !checking && !options.disconnected && <div className="cc-recovery" role="alert">
       <div><strong>{problem ? tr(problem.title) + " · " + tr("未通过") : tr("网络需要检查")}</strong>
         <p>{problem?.remedy ? <SafetyMessage message={problem.remedy} /> : tr("请查看检查详情，处理后重新检测。")}</p></div>
-      {canRetry && <button type="button" onClick={onRetry}>{tr("重新检测")}</button>}
+      {recovery === "check" && <button type="button" onClick={onRetry}>{tr("重新检测")}</button>}
       {(!problem || ["proxy_transport", "dns_transport", "exit_consistency", "fail_closed"].includes(problem.id)) &&
         <button type="button" onClick={onLines}>{tr("更换线路")}</button>}
     </div>}
@@ -142,33 +197,38 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
     }).catch(() => {}); // Optional label only. Opening Desktop performs the authoritative check.
     return () => { live = false; };
   }, [inspectDesktop, status.guest_system]);
-  const { connected, action, ready } = view;
+  const { connected, ready } = view;
+  const action = powerAction(status, view, disconnected);
+  const recovery = !pending && status.vm_running && !status.job?.running &&
+    ["check", "restart", "lines"].includes(view.action) ? view.action : null;
   const canWork = status.ready && !status.job?.running && !disconnected;
   const line = selectedRoute(proxy);
   const exit = connected && !status.network_error ? maskedExit(status.safety?.exit_ip || status.location?.ip) : "";
   const location = exit && (!status.safety?.exit_ip || status.safety.exit_ip === status.location?.ip)
     ? [status.location?.country, status.location?.city].filter(Boolean).join(" · ") : "";
   const waiting = disconnected ? "等待重新连接" : !canWork ? "等待环境就绪" : "";
-  const working = pending || (!action && !disconnected);
-  const switchLabel = pending ? "正在处理…" : actions[action] || view.label;
+  const working = pending || status.job?.running || (!action && !disconnected);
+  const cancelStart = action === "stop" && status.job?.running && status.job.kind === "start";
+  const stopping = status.job?.running && status.job.kind === "stop";
+  const switchLabel = pending ? "正在处理…" : cancelStart ? "取消启动" : actions[action] || view.label;
   const hint = disconnected ? "请重新连接工作台，确认外网状态"
     : status.job?.running ? status.job.message
     : action === "lines" ? "导入订阅或节点后即可启动"
     : action === "first" ? "首次启动时选择线路并创建独立环境"
     : action === "start" ? "打开开关，启动环境并检查网络"
-    : action === "pause" && ready ? "环境运行中 · 网络检查通过" : status.network_error || status.safety?.error ||
-      (action === "check" ? "环境仍在运行，文件和终端仍可使用" : "");
-  async function toggle() {
-    if (lock.current || !action) return;
-    // Don't invert an expired authorization while waiting for the next status poll.
-    if (connectionView(status, options).action !== action) {
+    : ready ? "环境运行中 · 网络检查通过" : status.network_error || status.safety?.error ||
+      (view.action === "check" ? "环境仍在运行，文件和终端仍可使用" : "");
+  async function toggle(target) {
+    if (lock.current || !target) return;
+    const current = connectionView(status, options);
+    if ((target === action ? powerAction(status, current, disconnected) : current.action) !== target) {
       setError("网络状态已变化，请确认后重试");
       return;
     }
     lock.current = true;
     setPending(true);
     setError("");
-    try { await onSwitch(action); }
+    try { await (target === "stop" ? onStop() : onSwitch(target)); }
     catch (e) { setError(e.message); }
     finally { lock.current = false; setPending(false); }
   }
@@ -195,19 +255,16 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
                 selected={proxy?.selected} revision={proxy?.revision} enabled={ready && !status.job?.running} />}
             </div>
           </div>
-          <div className="cc-power-group">
-          {
-          <button type="button" className="cc-power" onClick={toggle}
-            aria-pressed={connected} aria-label={tr(switchLabel)} title={tr(switchLabel)}
+          <button type="button" className="cc-power" onClick={() => toggle(action)}
+            aria-pressed={Boolean(status.vm_running)} aria-label={tr(switchLabel)} title={tr(switchLabel)}
             disabled={!action || pending || (action === "start" && startDisabled)}>
             <span className="cc-track"><span>{working ? <LoaderCircle className="spin" size={19}/> : <Power size={19}/>}</span></span>
-            <b>{tr(working ? "处理中" : ["lines", "first"].includes(action) ? "一键启动" : action === "start" ? guest?.pending ? "继续安装" : "一键启动" :
-              action === "check" ? status.safety?.error || status.network_error || status.safety?.report?.checks?.some(c => c.critical && c.state === "failed") ? "重新检测" : "恢复联网" : switchLabel)}</b>
-          </button>}
-          {status.vm_running && !status.job?.running && !disconnected &&
-            <button type="button" className="cc-stop" disabled={pending} onClick={onStop}>{tr("停止环境")}</button>}
-          </div>
+            <b>{tr(stopping ? "停止中" : action === "stop" && !pending ? switchLabel : working ? "处理中" :
+              action === "start" && guest?.pending ? "继续安装" :
+              ["lines", "first", "start"].includes(action) ? "一键启动" : switchLabel)}</b>
+          </button>
         </div>
+        <PowerProgress job={status.job} disconnected={disconnected} />
         {error && <p className="cc-notice" role="alert"><SafetyMessage message={error} /></p>}
         <div className="cc-path">
           <button onClick={onWorkspace} disabled={!canWork}>
@@ -225,8 +282,8 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
         <AppLink icon={SquareTerminal} title="Claude Code" subtitle={waiting || (!codeAvailable ? "暂不可用" : "在项目中开始编程")}
           disabled={!canWork || !codeAvailable} onClick={onCode}/>
       </div>
-      <Assessment onLines={onLines} onRetry={toggle} canRetry={!pending && action === "check"} status={status} timezone={settings.timezone} onDetails={onSafety}
-        options={{ disconnected, starting: pending && ["start", "check"].includes(action) }} />
+      <Assessment onLines={onLines} onRetry={() => toggle(recovery)} recovery={recovery} status={status} timezone={settings.timezone} onDetails={onSafety}
+        options={{ disconnected, starting: pending && action === "start" }} />
     </div>
   </section>;
 }

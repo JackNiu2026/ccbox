@@ -1,7 +1,19 @@
 import { networkState, networkStartAction } from "./safety-state.mjs";
 
-// The gate is authoritative. A ready browser, a successful ping or an old
-// report must never turn the switch on.
+// The master switch controls the environment, including when its gate is closed.
+// Keep network authorization separate from power and never use a retry to stop.
+export function powerAction(status, view, disconnected) {
+  if (disconnected) return null;
+  const job = status.job;
+  if (job?.running) {
+    if (!job.id || job.kind === "stop" || (job.kind === "start" && !job.power)) return null;
+    return "stop";
+  }
+  if (status.vm_running) return "stop";
+  return ["first", "start", "activate", "lines"].includes(view.action) ? view.action : null;
+}
+
+// Only the gate can establish connectivity.
 export function connectionView(status, { setupProxy, disconnected, activate, firstLaunch } = {}, now = Date.now()) {
   const { mode } = networkState(status, now);
   const job = status.job;

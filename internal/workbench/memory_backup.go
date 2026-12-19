@@ -201,9 +201,13 @@ type memoryTrigger string
 const (
 	memoryManual   memoryTrigger = "backup"
 	memoryFlush    memoryTrigger = "flush"
+	memoryShutdown memoryTrigger = "shutdown"
 	memoryPause    memoryTrigger = "pause"
 	memoryPeriodic memoryTrigger = "timer"
 )
+
+var errMemoryDisabled = errors.New("自动备份已关闭")
+var errMemoryPartial = errors.New("部分记忆文件未备份")
 
 func (s *Server) backupMemory(ctx context.Context, trigger memoryTrigger, start time.Time) error {
 	if !s.memoryLocal() || !s.memoryReady() {
@@ -236,8 +240,13 @@ func (s *Server) backupMemory(ctx context.Context, trigger memoryTrigger, start 
 	}
 	switch trigger {
 	case memoryPause:
-		if !p.OnPause {
+		// The former pause preference can veto, but never override, the master setting.
+		if !p.Enabled || !p.OnPause {
 			return nil
+		}
+	case memoryShutdown:
+		if !p.Enabled {
+			return errMemoryDisabled
 		}
 	case memoryFlush:
 		if !p.Enabled {
@@ -277,6 +286,9 @@ func (s *Server) backupMemory(ctx context.Context, trigger memoryTrigger, start 
 	}
 	if saveErr := base.saveSettings(p); saveErr != nil {
 		return saveErr
+	}
+	if trigger == memoryShutdown && err == nil && m.index.Skipped > 0 {
+		return errMemoryPartial
 	}
 	return err
 }
