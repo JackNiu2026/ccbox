@@ -21,7 +21,7 @@ const root = await mkdtemp(join(tmpdir(), 'cage-linux-smoke-'));
 // native windows register their own owners in addition to this test process.
 const env = { ...process.env, CCBOX_CONFIG: join(root, 'profile', 'config.json'), CAGE_DESKTOP_OWNER_PID: String(process.pid) };
 let clean = false;
-let result = 1;
+let verified;
 
 function execute(executable, args, timeout = 190000) {
   return new Promise((resolvePromise, reject) => {
@@ -164,12 +164,13 @@ try {
   for (const directory of ['webkit', 'webkit/data', 'webkit/cache']) {
     if ((await stat(join(root, 'profile', directory))).mode & 0o077) throw new Error('WebKit profile storage is not private.');
   }
-  result = 0;
-  console.log(JSON.stringify({ success: true, report: output, screenshot: output + '.png', version: evidence.version }));
+  verified = { report: output, screenshot: output + '.png', version: evidence.version };
 } catch (error) {
   console.error(error.message);
 } finally {
   try {
+    // Both native windows have exited. This process still owns the gateway.
+    // Require a successful handoff even when all UI checks have passed.
     const cleanupRun = await execute(backend, ['prepare-update', '--json']);
     if (cleanupRun.code !== 0) {
       // prepare-update returns only status/message. Never log desktop's
@@ -189,6 +190,7 @@ try {
     // Preserve the fixture until a remaining controller can be stopped.
   }
   if (clean) await rm(root, { recursive: true, force: true });
-  else { console.error(`Cleanup incomplete; isolated profile retained at ${root}`); result = 1; }
+  else console.error(`Cleanup incomplete; isolated profile retained at ${root}`);
 }
-process.exitCode = result;
+if (verified && clean) console.log(JSON.stringify({ success: true, ...verified, controllerStopped: true }));
+else process.exitCode = 1;

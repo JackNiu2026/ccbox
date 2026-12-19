@@ -891,10 +891,10 @@ static void smoke_report(char *evidence) {
 static void smoke_stopped(JsonObject *object, const GError *error, gpointer data) {
     if (error || g_strcmp0(text_member(object, "status"), "prepared") != 0) {
         // Report only fixed categories. Backend output can contain private paths.
-        const char *status = object ? text_member(object, "status") : NULL;
+        const char *status = text_member(object, "status");
         g_printerr("Linux smoke: controller cleanup failed (status=%s, error domain=%s, code=%d).\n",
-            !status ? "missing" : !strcmp(status, "stop_required") ? "stop_required" :
-            !strcmp(status, "failed") ? "failed" : "unexpected",
+            !*status ? "missing" : !strcmp(status, "stop_required") ? "stop_required" :
+            !strcmp(status, "error") ? "error" : "unexpected",
             error ? g_quark_to_string(error->domain) : "none", error ? error->code : 0);
         g_free(data);
         g_application_quit(G_APPLICATION(app.application));
@@ -908,7 +908,10 @@ static void smoke_snapshot(GObject *source, GAsyncResult *result, gpointer data)
     gboolean saved = surface && cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS;
     if (surface) cairo_surface_destroy(surface);
     g_free(path); g_clear_error(&error);
-    if (saved && g_strcmp0(app.storage_phase, "seed") == 0) smoke_report(report);
+    // The two-phase storage test owns its gateway across both windows. Its
+    // driver waits for WebKit to exit before requesting controller handoff,
+    // so the active window can't issue new requests during shutdown.
+    if (saved && app.storage_phase) smoke_report(report);
     else if (saved) backend("prepare-update", NULL, smoke_stopped, report);
     else {
         g_printerr("Linux smoke: could not capture rendered workbench.\n");
