@@ -73,7 +73,8 @@ esac
 			}
 			run := func() ([]byte, error) {
 				cmd := exec.Command("bash", "-c", script)
-				cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FIXTURE="+dir, "MODE="+mode, "CAGE_APT_CONFIG="+filepath.Join(dir, "apt.conf"))
+				cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+					"FIXTURE="+filepath.ToSlash(dir), "MODE="+mode, "CAGE_APT_CONFIG="+filepath.ToSlash(filepath.Join(dir, "apt.conf")))
 				return cmd.CombinedOutput()
 			}
 			out, err := run()
