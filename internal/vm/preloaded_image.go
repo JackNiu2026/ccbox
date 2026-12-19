@@ -1,0 +1,78 @@
+package vm
+
+import (
+	"crypto/sha512"
+	"encoding/hex"
+	"io"
+	"os"
+	"path"
+	"path/filepath"
+	"runtime"
+	"strings"
+
+	"github.com/lima-vm/lima/v2/pkg/limatype"
+	"github.com/opencontainers/go-digest"
+)
+
+// Set only when building a client for a reviewed, architecture-specific
+// artifact. A checksum shipped next to an arbitrary file is never trusted.
+var baseImageSHA512 string
+
+func baseLocations() []string {
+	var dirs []string
+	if exe, err := os.Executable(); err == nil {
+		dirs = append(dirs, filepath.Join(filepath.Dir(exe), "base-images"))
+	}
+	if config := os.Getenv("CCBOX_CONFIG"); filepath.IsAbs(config) {
+		dirs = append(dirs, filepath.Join(filepath.Dir(config), "state", "guest-media", "debian-13"))
+	}
+	return dirs
+}
+
+func validBase(path string, hash digest.Digest) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	h := sha512.New()
+	_, err = io.Copy(h, f)
+	return err == nil && hex.EncodeToString(h.Sum(nil)) == hash.Encoded()
+}
+
+func preloadImages(img limatype.Image, arch, pin string, dirs []string) []limatype.Image {
+	if arch != "amd64" && arch != "arm64" || string(img.Arch) != map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[arch] {
+		return nil
+	}
+	var result []limatype.Image
+	addLocal := func(name string, expected digest.Digest) {
+		for _, dir := range dirs {
+			candidate := img
+			candidate.Location = filepath.Join(dir, name)
+			candidate.Digest = expected
+			if validBase(candidate.Location, expected) {
+				result = append(result, candidate)
+				break
+			}
+		}
+	}
+	sum, err := hex.DecodeString(pin)
+	if err == nil && len(sum) == sha512.Size && pin == strings.ToLower(pin) {
+		name := "ccbox-base-debian13-" + arch + ".qcow2"
+		candidate := img
+		candidate.Digest = digest.Digest("sha512:" + pin)
+		addLocal(name, candidate.Digest)
+		candidate.Location = "https://ccbox.org/downloads/images/" + pin + "/" + name
+		result = append(result, candidate)
+	}
+	addLocal(path.Base(img.Location), img.Digest)
+	return result
+}
+
+func desktopPreloads(img limatype.Image) []limatype.Image {
+	return preloadImages(img, runtime.GOARCH, baseImageSHA512, baseLocations())
+}

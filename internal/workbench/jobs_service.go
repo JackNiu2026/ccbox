@@ -10,9 +10,22 @@ func (s *Server) busy() bool { return s.jobs.snapshot().Running }
 // submitJob keeps network intent and account policy in the workbench. The
 // manager owns admission, execution, cancellation and published job state.
 func (s *Server) submitJob(kind string, run func() error) (Job, error) {
-	if kind == "start" || kind == "guest-install" || kind == "restore" || kind == "device-reset" || kind == "device-reset-restore" {
+	if kind == "start" || kind == "guest-install" {
+		if err := s.admitStartup(); err != nil {
+			return Job{}, err
+		}
+	} else if kind == "restore" || kind == "device-reset" || kind == "device-reset-restore" {
 		if err := s.requireLicense(); err != nil {
 			return Job{}, err
+		}
+	}
+	if kind == "start" || kind == "safety" || kind == "guest-install" {
+		operation := run
+		run = func() error {
+			if err := operation(); err != nil {
+				return err
+			}
+			return s.completeTrial(s.operationContext())
 		}
 	}
 	s.mu.Lock()

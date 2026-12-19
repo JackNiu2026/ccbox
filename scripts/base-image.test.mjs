@@ -1,0 +1,35 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { spawnSync } from "node:child_process";
+
+test("installer copies only a build-pinned local image", t=>{
+  const dir=mkdtempSync(join(tmpdir(),"ccbox-preload-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const file=join(dir,"source");
+  writeFileSync(file,"sample");
+  const pin=createHash("sha512").update("sample").digest("hex");
+  const stage=sha=>spawnSync(process.execPath,["scripts/stage-base-image.mjs",dir,"amd64"],{
+    env:{...process.env,CCBOX_BASE_IMAGE_FILE:file,CCBOX_BASE_IMAGE_SHA512:sha}
+  }).status;
+  assert.notEqual(stage(""),0);
+  assert.notEqual(stage("0".repeat(128)),0);
+  assert.equal(stage(pin),0);
+  assert.equal(readFileSync(join(dir,"base-images/ccbox-base-debian13-amd64.qcow2"),"utf8"),"sample");
+});
+test("both CPU images keep runtime identities and Claude out of the image",()=>{
+  const source=readFileSync("scripts/base-image/build.sh","utf8");
+  assert.match(source,/sha512sum/);
+  assert.match(source,/virt-sysprep/);
+  assert.match(source,/machine-id/);
+  const guest=readFileSync("scripts/base-image/provision.sh","utf8");
+  assert.match(guest,/chromium-l10n/);
+  assert.match(guest,/code-server/);
+  assert.doesNotMatch(guest,/claude-code|\.ssh\/id_/);
+  const setup=readFileSync("agent-vm.setup.sh","utf8");
+  assert.match(setup,/cage_install_tool code-server prefetch/);
+  assert.match(setup,/cage_install_tool claude/);
+});

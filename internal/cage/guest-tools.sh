@@ -104,6 +104,10 @@ cage_install_mise() (
   set -euo pipefail
   local wanted="$1" arch="$2" release_url="$3" release_sum="$4" cache="$5"
   local archive="$cache/mise.tar.gz" member=mise/bin/mise npm_arch=x64
+  # Copy only into the locked cache. The regular installer verifies the hash.
+  if [ ! -f "$archive" ] && [ -f "/usr/local/share/ccbox/$release_sum.tar.gz" ]; then
+    cp "/usr/local/share/ccbox/$release_sum.tar.gz" "$archive"
+  fi
   local npm_sum="$CAGE_MISE_NPM_AMD64_SHA256" npm_url npm_archive stage
   if [ "$arch" = arm64 ]; then
     npm_arch=arm64
@@ -217,6 +221,7 @@ cage_install_tool() (
     exit $?
   fi
   cage_download_tool "$url" "$checksum" "$cache/$artifact" sha256sum "$mirror"
+  if [ "${2:-}" = prefetch ]; then exit 0; fi
   if [ "${CAGE_SETUP_PROGRESS:-}" = 1 ]; then printf 'Installing %s...\n' "$tool"; fi
   sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get -o Acquire::Retries=3 install -y --no-install-recommends "$cache/$artifact" </dev/null
 )

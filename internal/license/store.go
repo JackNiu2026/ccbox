@@ -64,6 +64,7 @@ type batchRecord struct {
 }
 
 type ledger struct {
+	Trials  []Trial                `json:"trials,omitempty"`
 	Codes   map[string]codeRecord  `json:"codes"`
 	Expires map[string]int64       `json:"expires"`
 	Batches map[string]batchRecord `json:"batches,omitempty"`

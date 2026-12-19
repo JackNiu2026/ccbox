@@ -180,6 +180,15 @@ apt_get install -y --no-install-recommends \
 # language preinstall is disabled. Keep standalone agent-vm choices intact.
 if [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
   apt_get install -y --no-install-recommends python3
+  # Only fetch independent pinned archives. Keep APT transactions serial.
+  if [[ "$INSTALL_CODE_SERVER" == 1 ]] && ! command -v code-server >/dev/null; then
+    cage_install_tool code-server prefetch </dev/null >/dev/null 2>&1 &
+    ccbox_editor_prefetch=$!
+  fi
+  if [[ "$INSTALL_GH" == 1 ]] && ! command -v gh >/dev/null; then
+    cage_install_tool gh prefetch </dev/null >/dev/null 2>&1 &
+    ccbox_gh_prefetch=$!
+  fi
 fi
 
 # sshfs 3.7.6 (and Debian's 3.7.3-1.2~deb13u1) refuses symlinks whose target
@@ -278,7 +287,10 @@ if [[ "$INSTALL_DOCKER" == "1" ]]; then
   sudo usermod -aG docker "$(whoami)"
 fi
 
-if [[ "$INSTALL_NODE" == "1" ]]; then
+if [[ "$INSTALL_NODE" == "1" && "${CLAUDE_CAGE:-}" == 1 && -f /usr/local/share/ccbox/preinstalled-packages ]] &&
+   command -v npm >/dev/null && [[ "$(node --version)" == v24.* ]]; then
+  echo "Using preinstalled Node.js 24."
+elif [[ "$INSTALL_NODE" == "1" ]]; then
   # Install Node.js 24 LTS (needed for MCP servers and Codex CLI)
   # The NodeSource repo is set up by hand, as their setup_24.x script does,
   # rather than piping that script to a root shell: it also installs gnupg
@@ -323,6 +335,7 @@ fi
 
 if [[ "$INSTALL_GH" == "1" ]]; then
   if [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
+    if [[ -n "${ccbox_gh_prefetch:-}" ]]; then wait "$ccbox_gh_prefetch" || true; fi
     cage_install_tool gh
   else
     # Install GitHub CLI from official repo
@@ -529,6 +542,7 @@ if [[ "$INSTALL_CODE_SERVER" == "1" ]]; then
   # is a copy of this disk, so each one makes its own on first use.
   echo "Installing code-server..."
   if [[ "${CLAUDE_CAGE:-}" == "1" ]]; then
+    if [[ -n "${ccbox_editor_prefetch:-}" ]]; then wait "$ccbox_editor_prefetch" || true; fi
     cage_install_tool code-server
   else
     curl -fsSL https://code-server.dev/install.sh | sh

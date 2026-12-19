@@ -111,6 +111,7 @@ func registerAccountAPI(mux *http.ServeMux, store *license.Store) {
 	mux.HandleFunc("POST /v1/auth/logout", a.handle(false, a.logout))
 	mux.HandleFunc("POST /v1/auth/reset", a.handle(false, a.reset))
 	mux.HandleFunc("POST /v1/account", a.handle(true, a.account))
+	mux.HandleFunc("POST /v1/account/trial", a.handle(true, a.trial))
 	mux.HandleFunc("POST /v1/account/grant", a.handle(true, a.grant))
 	mux.HandleFunc("POST /v1/account/redeem", a.handle(true, a.redeem))
 	mux.HandleFunc("POST /v1/account/devices/remove", a.handle(true, a.removeDevice))
@@ -323,6 +324,17 @@ func (a *accountAPI) account(_ *http.Request, input accountRequest, token string
 		return nil, err
 	}
 	return map[string]any{"account": info}, nil
+}
+
+func (a *accountAPI) trial(_ *http.Request, input accountRequest, token string) (any, error) {
+	if input.Target != "check" && input.Target != "start" {
+		return nil, reject(http.StatusBadRequest, "invalid", "请选择试用操作")
+	}
+	signed, err := a.store.TrialGrant(token, input.Device, input.Target == "start", a.now())
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"token": signed}, nil
 }
 
 func (a *accountAPI) grant(_ *http.Request, input accountRequest, token string) (any, error) {

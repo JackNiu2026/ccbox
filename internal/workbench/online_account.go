@@ -271,6 +271,7 @@ func (s *Server) storeGrant(token string) (licenseView, error) {
 	} else {
 		grant = old
 	}
+	s.clearTrial()
 	return licenseView{State: "active", Device: device, Expires: grant.Expires}, nil
 }
 

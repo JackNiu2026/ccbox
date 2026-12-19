@@ -36,6 +36,9 @@ LDFLAGS := -s -w \
 ifneq ($(strip $(CCBOX_LICENSE_PUBLIC_KEY)),)
 LDFLAGS += -X github.com/sylvinus/agent-vm/internal/workbench.licensePublicKey=$(CCBOX_LICENSE_PUBLIC_KEY)
 endif
+ifneq ($(strip $(CCBOX_BASE_IMAGE_SHA512)),)
+LDFLAGS += -X github.com/sylvinus/agent-vm/internal/vm.baseImageSHA512=$(CCBOX_BASE_IMAGE_SHA512)
+endif
 ifeq ($(CCBOX_LICENSE_LOCAL_TEST),1)
 LDFLAGS += -X github.com/sylvinus/agent-vm/internal/workbench.licenseEndpoint=http://127.0.0.1:8791/v1/redeem
 endif
