@@ -1,5 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUpRight, CheckCircle2, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
   Globe2, LoaderCircle, Monitor, Power, Shield, ShieldAlert, ShieldCheck, SquareTerminal } from "lucide-react";
 import { translate as tr } from "./message-catalog.mjs";
 import { assessment, connectionView, maskedExit, powerAction, selectedRoute } from "./control-center.mjs";
@@ -24,21 +24,71 @@ const serviceNames = {
     terminals: "关闭终端会话", shares: "断开文件共享", environment: "停止环境", proxy: "停止代理",
   },
 };
-function powerFeedback(job, disconnected) {
+
+function stepResult({ id, state }) {
+  if (id === "disconnect" && state === "warning") return tr("未确认");
+  if (id === "memory" && state === "skipped") return tr("自动备份已关闭");
+  return tr(({ running: "处理中", done: "已完成", skipped: "已跳过", warning: "未完成",
+    partial: "部分未备份", failed: "失败", canceled: "已取消" })[state] || state);
+}
+
+function powerWarning(job) {
   const names = serviceNames[job?.kind];
-  if (!names || disconnected) return {};
+  if (!names || job.running) return "";
+  return (job.power?.steps || []).filter(step => ["warning", "partial", "failed"].includes(step.state))
+    .map(step => tr(names[step.id] || step.id) + " · " + stepResult(step)).join(" / ");
+}
+
+function PowerProgress({ job, disconnected }) {
+  const list = useRef(null);
+  const names = serviceNames[job.kind];
   const steps = job.power?.steps || [];
-  // Each poll contains the whole history. Only the live step belongs under the switch.
-  const active = job.running && steps.find(step => step.state === "running");
-  const label = active && tr(names[active.id] || active.id);
-  const progress = active?.id === "services" ? tr("启动应用服务") : label;
-  const warnings = steps.filter(step => ["warning", "partial", "failed"].includes(step.state))
-    .map(({ id, state }) => {
-      const result = state === "partial" ? "部分未备份" : state === "failed" ? "失败" :
-        id === "disconnect" ? "未确认" : "未完成";
-      return tr(names[id] || id) + " · " + tr(result);
-    });
-  return { progress, label, warning: warnings.join(" / ") };
+  const title = tr(job.kind === "stop" ? "关闭服务" : "启动服务");
+  // Follow newly reported steps without scrolling the page or resetting manual
+  // scrolling on every status poll.
+  useLayoutEffect(() => {
+    const row = list.current;
+    const markOverflow = () => {
+      row.classList.toggle("cc-overflow-start", row.scrollLeft > 1);
+      row.classList.toggle("cc-overflow-end", row.scrollLeft + row.clientWidth < row.scrollWidth - 1);
+    };
+    const follow = () => {
+      row.scrollLeft = row.scrollWidth;
+      markOverflow();
+    };
+    row.addEventListener("scroll", markOverflow);
+    follow();
+    const resize = new ResizeObserver(follow);
+    resize.observe(row);
+    return () => {
+      resize.disconnect();
+      row.removeEventListener("scroll", markOverflow);
+    };
+  }, [steps.length, disconnected]);
+
+  return <section className="cc-path cc-progress" role="status" aria-label={title}>
+    <strong>{title}</strong>
+    <ol ref={list} tabIndex={0} aria-label={title}>
+      {!steps.length && <li data-state={disconnected ? "paused" : "running"}>
+        {!disconnected && <LoaderCircle className="spin" size={16} aria-hidden="true" />}
+        {disconnected ? tr("等待重新连接") : <SafetyMessage message={job.message || tr("处理中")} />}
+      </li>}
+      {steps.map(step => {
+        const { id, state } = step;
+        const paused = disconnected && state === "running";
+        const active = !paused && state === "running";
+        const Icon = paused || state === "skipped" ? CircleDashed : active ? LoaderCircle :
+          state === "done" ? CheckCircle2 : CircleAlert;
+        const label = tr(names[id] || id);
+        const result = paused ? tr("等待重新连接") : stepResult(step);
+        return <li key={id} data-state={paused ? "paused" : state} title={label + " · " + result}>
+          <Icon size={16} className={active ? "spin" : ""} aria-label={result} />
+          {id === "services" ? tr("启动应用服务") : label}
+          {!active && state !== "done" && <span>{result}</span>}
+        </li>;
+      })}
+    </ol>
+  </section>;
 }
 
 function AppLink({ icon: Icon, title, subtitle, onClick, disabled, ...props }) {
@@ -186,9 +236,10 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
   const cancelStart = action === "stop" && status.job?.running && status.job.kind === "start";
   const stopping = status.job?.running && status.job.kind === "stop";
   const switchLabel = pending ? "正在处理…" : cancelStart ? "取消启动" : actions[action] || view.label;
-  const { progress, label, warning } = powerFeedback(status.job, disconnected);
+  const progress = status.job?.running && serviceNames[status.job.kind];
+  const warning = !disconnected && powerWarning(status.job);
   const hint = disconnected ? "请重新连接工作台，确认外网状态"
-    : status.job?.running ? progress ? "" : status.job.message
+    : progress ? "" : status.job?.running ? status.job.message
     : action === "lines" ? "导入订阅或节点后即可启动"
     : action === "first" ? "首次启动时选择线路并创建独立环境"
     : action === "start" ? "打开开关，启动环境并检查网络"
@@ -232,27 +283,23 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
                 selected={proxy?.selected} revision={proxy?.revision} enabled={ready && !status.job?.running} />}
             </div>
           </div>
-          <div className="cc-power-area">
-            <button type="button" className="cc-power" onClick={() => toggle(action)}
-              aria-pressed={Boolean(status.vm_running)} aria-label={tr(switchLabel)} title={tr(switchLabel)}
-              disabled={!action || pending || (action === "start" && startDisabled)}>
-              <span className="cc-track"><span>{working ? <LoaderCircle className="spin" size={19}/> : <Power size={19}/>}</span></span>
-              <b>{tr(stopping ? "停止中" : action === "stop" && !pending ? switchLabel : working ? "处理中" :
-                action === "start" && guest?.pending ? "继续安装" :
-                ["lines", "first", "start"].includes(action) ? "一键启动" : switchLabel)}</b>
-            </button>
-            {progress && <span className="cc-progress" role="status" aria-atomic="true" title={label}>
-              {progress}
-            </span>}
-          </div>
+          <button type="button" className="cc-power" onClick={() => toggle(action)}
+            aria-pressed={Boolean(status.vm_running)} aria-label={tr(switchLabel)} title={tr(switchLabel)}
+            disabled={!action || pending || (action === "start" && startDisabled)}>
+            <span className="cc-track"><span>{working ? <LoaderCircle className="spin" size={19}/> : <Power size={19}/>}</span></span>
+            <b>{tr(stopping ? "停止中" : action === "stop" && !pending ? switchLabel : working ? "处理中" :
+              action === "start" && guest?.pending ? "继续安装" :
+              ["lines", "first", "start"].includes(action) ? "一键启动" : switchLabel)}</b>
+          </button>
         </div>
         {error && <p className="cc-notice" role="alert"><SafetyMessage message={error} /></p>}
-        <div className="cc-path">
-          <button onClick={onWorkspace} disabled={!canWork}>
-            <img src={claudeLogo} alt=""/>{tr(workspaceLabel)}<ChevronRight size={15}/>
-          </button>
-          <div aria-label={tr("连接路径")}><span>{tr("独立环境")}</span><i/><span>{tr("自备线路")}</span><i/><span>Claude</span></div>
-        </div>
+        {progress ? <PowerProgress job={status.job} disconnected={disconnected} /> :
+          <div className="cc-path">
+            <button onClick={onWorkspace} disabled={!canWork}>
+              <img src={claudeLogo} alt=""/>{tr(workspaceLabel)}<ChevronRight size={15}/>
+            </button>
+            <div aria-label={tr("连接路径")}><span>{tr("独立环境")}</span><i/><span>{tr("自备线路")}</span><i/><span>Claude</span></div>
+          </div>}
       </div>
       {children}
       <div className="cc-apps" role="group" aria-label={tr("快捷启动")}>

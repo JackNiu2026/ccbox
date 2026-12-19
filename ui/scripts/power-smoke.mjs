@@ -3,16 +3,23 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 
 const { browser, page, state, errors } = await createWorkbench();
 const power = page.locator(".cc-power");
-const progress = page.locator(".cc-power-area .cc-progress");
-const currentStep = async text => {
-  await progress.filter({ hasText: text }).waitFor();
-  assert.equal(await page.locator(".cc-progress").count(), 1);
-  assert.equal((await progress.textContent()).trim(), text);
-  const button = await power.boundingBox();
-  const note = await progress.boundingBox();
-  assert.ok(note.y >= button.y + button.height && note.y - button.y - button.height <= 10);
-  assert.ok(Math.abs(button.x + button.width / 2 - note.x - note.width / 2) < 1);
-  assert.equal(await progress.evaluate(el => el.scrollWidth <= el.clientWidth), true);
+const row = page.locator(".cc-overview > .cc-path");
+const progress = row.locator("ol");
+const workspace = row.locator("button");
+const currentStep = async (text, completed = 0) => {
+  const active = progress.locator('[data-state="running"]');
+  await active.filter({ hasText: text }).waitFor();
+  assert.equal(await row.count(), 1);
+  assert.equal(await workspace.count(), 0);
+  assert.equal(await row.getByLabel("连接路径").count(), 0);
+  assert.equal(await active.count(), 1);
+  assert.equal(await progress.locator('[data-state="done"]').count(), completed);
+  assert.ok(await active.evaluate(el => {
+    const item = el.getBoundingClientRect();
+    const list = el.parentElement.getBoundingClientRect();
+    return item.left >= list.left - 1 && item.right <= list.right + 1 &&
+      [...el.parentElement.children].every(step => Math.abs(step.getBoundingClientRect().top - item.top) < 2);
+  }), "steps stay on one line with the current step visible");
 };
 const step = (id, state = "done") => ({ id, state });
 const job = (kind, steps, running = true) => ({
@@ -36,8 +43,12 @@ try {
     assert.equal(await page.locator('.cc-stop, .status-bar button[title="停止当前环境"]').count(), 0);
   };
   await single();
+  await workspace.waitFor();
+  const idleHeight = (await row.boundingBox()).height;
   await power.click();
-  await currentStep("验证代理出口");
+  await currentStep("验证代理出口", 3);
+  assert.equal((await row.boundingBox()).height, idleHeight);
+  assert.equal(await row.locator("strong").textContent(), "启动服务");
   await single();
   assert.equal(await power.getAttribute("aria-label"), "取消启动");
   assert.equal(await page.locator(".cc-signal").getByText(/验证代理出口/).count(), 0);
@@ -48,12 +59,14 @@ try {
   await page.waitForTimeout(600);
   if (process.env.CAGE_START_SCREENSHOT) await page.screenshot({path:process.env.CAGE_START_SCREENSHOT});
   state.status.job = job("start", [step("exit"), step("services","running")]);
-  await currentStep("启动应用服务");
-  assert.equal(await progress.getAttribute("title"), "启动浏览器、编辑器与文件共享");
+  await currentStep("启动应用服务", 1);
+  assert.match(await progress.locator('[data-state="running"]').getAttribute("title"), /启动浏览器、编辑器与文件共享/);
   Object.assign(state.status, { vm_running: true, ready: true, local_vm_storage: true,
     safety: { gate: { mode: "closed" } }, job: job("start", [step("services"), step("attach"), step("network","skipped")], false) });
   await page.getByRole("heading", { name: "外网已暂停" }).waitFor();
   assert.equal(await progress.count(), 0);
+  assert.equal(await workspace.isEnabled(), true);
+  await row.getByLabel("连接路径").waitFor();
   assert.equal(await power.getAttribute("aria-pressed"), "true");
   await page.getByRole("button", { name: "检测并恢复联网" }).waitFor();
   const dialog = page.getByRole("dialog", {name:"停止当前环境？"});
@@ -66,27 +79,34 @@ try {
   await dialog.getByRole("button", { name: "停止环境", exact:true }).click();
   await currentStep("断开外网");
   state.status.job = job("stop", [step("disconnect"), step("memory", "running")]);
-  await currentStep("备份记忆");
+  await currentStep("备份记忆", 1);
+  assert.equal(await row.locator("strong").textContent(), "关闭服务");
   if (process.env.CAGE_BACKUP_SCREENSHOT) await page.screenshot({path:process.env.CAGE_BACKUP_SCREENSHOT});
   await single();
   assert.equal(await power.isDisabled(), true);
   const finished = ["disconnect","memory","watcher","terminals","shares"].map(id => step(id));
   state.status.ready = false;
   state.status.job = job("stop", [...finished, step("environment","running")]);
-  await currentStep("停止环境");
+  await currentStep("停止环境", 5);
   if (process.env.CAGE_POWER_SCREENSHOT) {
     await page.waitForTimeout(600);
     await page.screenshot({path:process.env.CAGE_POWER_SCREENSHOT});
   }
   await page.setViewportSize({width:740,height:720});
-  await currentStep("停止环境");
+  await currentStep("停止环境", 5);
+  await page.getByRole("button", {name:"收起侧栏"}).click();
+  await page.setViewportSize({width:375,height:812});
+  await currentStep("停止环境", 5);
+  if (process.env.CAGE_NARROW_SCREENSHOT) await page.screenshot({path:process.env.CAGE_NARROW_SCREENSHOT});
+  await page.setViewportSize({width:1280,height:850});
   state.status.vm_running = false;
   state.status.job = job("stop", [...finished, step("environment"), step("proxy")], false);
   await progress.waitFor({state:"detached"});
+  assert.equal(await workspace.isDisabled(), true);
   assert.equal(await page.locator(".cc-power-warning").count(), 0);
   state.status.job = job("stop", [step("memory","partial"), step("proxy","running")]);
   await currentStep("停止代理");
-  await page.locator(".cc-power-warning").filter({hasText:"部分未备份"}).waitFor();
+  await progress.locator('[data-state="partial"]').filter({hasText:"部分未备份"}).waitFor();
   state.status.job = job("stop", [step("memory","partial"), step("proxy","failed")], false);
   state.status.job.error = "测试代理未能停止";
   await page.locator(".cc-power-warning").filter({hasText:"停止代理"}).waitFor();
