@@ -220,6 +220,8 @@
   "失败": "Failed",
   "已取消": "Canceled",
   "关闭服务": "Shutdown",
+  "启动应用服务": "Start apps",
+  "未确认": "Unconfirmed",
   "启动服务": "Startup",
   "正在请求停止环境…": "Requesting shutdown…",
   "正在启动 CCBox 环境…": "Starting CCBox…",

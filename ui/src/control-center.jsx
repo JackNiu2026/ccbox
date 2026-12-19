@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUpRight, CheckCircle2, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
+import { ArrowUpRight, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
   Globe2, LoaderCircle, Monitor, Power, Shield, ShieldAlert, ShieldCheck, SquareTerminal } from "lucide-react";
 import { translate as tr } from "./message-catalog.mjs";
 import { assessment, connectionView, maskedExit, powerAction, selectedRoute } from "./control-center.mjs";
@@ -24,46 +24,21 @@ const serviceNames = {
     terminals: "关闭终端会话", shares: "断开文件共享", environment: "停止环境", proxy: "停止代理",
   },
 };
-const serviceStates = {
-  running: "处理中", done: "已完成", skipped: "已跳过", partial: "部分未备份",
-  warning: "未完成", failed: "失败", canceled: "已取消",
-};
-
-function PowerProgress({ job, disconnected }) {
+function powerFeedback(job, disconnected) {
   const names = serviceNames[job?.kind];
-  const steps = job?.power?.steps;
-  const [dismissed, setDismissed] = useState(null);
-  const complete = !job?.running && steps?.length && steps.every(step => step.state === "done");
-  useEffect(() => {
-    if (!complete || !job.id) return;
-    const timer = setTimeout(() => setDismissed(job.id), 12000);
-    return () => clearTimeout(timer);
-  }, [complete, job?.id]);
-  if (!names || (!job.running && !steps?.length) || (complete && job.id === dismissed)) return null;
-  const stopping = job.kind === "stop";
-  const title = stopping ? "关闭服务" : "启动服务";
-  return <div className="cc-progress" role="status" aria-label={tr(title)}>
-    <strong>{tr(title)}</strong>
-    <ol>
-      {!steps?.length && <li data-state="running">
-        {!disconnected && <LoaderCircle className="spin" size={15} />}
-        {tr(disconnected ? "等待重新连接" : stopping ? "正在请求停止环境…" : "正在启动 CCBox 环境…")}
-      </li>}
-      {steps?.map(({ id, state }, index) => {
-        const active = state === "running";
-        const paused = active && disconnected;
-        const Icon = paused || state === "skipped" ? CircleDashed : active ? LoaderCircle :
-          state === "done" ? CheckCircle2 : CircleAlert;
-        const label = paused ? "等待重新连接" : id === "memory" && state === "skipped" ? "自动备份已关闭" :
-          id === "disconnect" && state === "warning" ? "未确认" : serviceStates[state];
-        return <li key={id} data-state={paused ? "skipped" : state} title={tr(label)} style={{ "--step": Math.min(index, 6) }}>
-          <Icon aria-hidden="true" className={active && !paused ? "spin" : ""} size={15} />
-          {tr(names[id] || id)}
-          <span className={!paused && (active || state === "done") ? "cc-progress-sr" : ""}>{tr(label)}</span>
-        </li>;
-      })}
-    </ol>
-  </div>;
+  if (!names || disconnected) return {};
+  const steps = job.power?.steps || [];
+  // Each poll contains the whole history. Only the live step belongs under the switch.
+  const active = job.running && steps.find(step => step.state === "running");
+  const label = active && tr(names[active.id] || active.id);
+  const progress = active?.id === "services" ? tr("启动应用服务") : label;
+  const warnings = steps.filter(step => ["warning", "partial", "failed"].includes(step.state))
+    .map(({ id, state }) => {
+      const result = state === "partial" ? "部分未备份" : state === "failed" ? "失败" :
+        id === "disconnect" ? "未确认" : "未完成";
+      return tr(names[id] || id) + " · " + tr(result);
+    });
+  return { progress, label, warning: warnings.join(" / ") };
 }
 
 function AppLink({ icon: Icon, title, subtitle, onClick, disabled, ...props }) {
@@ -211,8 +186,9 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
   const cancelStart = action === "stop" && status.job?.running && status.job.kind === "start";
   const stopping = status.job?.running && status.job.kind === "stop";
   const switchLabel = pending ? "正在处理…" : cancelStart ? "取消启动" : actions[action] || view.label;
+  const { progress, label, warning } = powerFeedback(status.job, disconnected);
   const hint = disconnected ? "请重新连接工作台，确认外网状态"
-    : status.job?.running ? status.job.message
+    : status.job?.running ? progress ? "" : status.job.message
     : action === "lines" ? "导入订阅或节点后即可启动"
     : action === "first" ? "首次启动时选择线路并创建独立环境"
     : action === "start" ? "打开开关，启动环境并检查网络"
@@ -241,7 +217,8 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
           <div className="cc-lead">
             <div className="cc-signal" role="status">
               <strong><i />{tr(view.label)}</strong>
-              <span>{hint && <SafetyMessage message={hint} />}</span>
+              {warning ? <span className="cc-power-warning" role="alert">{warning}</span> :
+                hint && <span><SafetyMessage message={hint} /></span>}
             </div>
             <h1>{tr(view.title)}</h1>
             <div className="cc-chips">
@@ -255,16 +232,20 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
                 selected={proxy?.selected} revision={proxy?.revision} enabled={ready && !status.job?.running} />}
             </div>
           </div>
-          <button type="button" className="cc-power" onClick={() => toggle(action)}
-            aria-pressed={Boolean(status.vm_running)} aria-label={tr(switchLabel)} title={tr(switchLabel)}
-            disabled={!action || pending || (action === "start" && startDisabled)}>
-            <span className="cc-track"><span>{working ? <LoaderCircle className="spin" size={19}/> : <Power size={19}/>}</span></span>
-            <b>{tr(stopping ? "停止中" : action === "stop" && !pending ? switchLabel : working ? "处理中" :
-              action === "start" && guest?.pending ? "继续安装" :
-              ["lines", "first", "start"].includes(action) ? "一键启动" : switchLabel)}</b>
-          </button>
+          <div className="cc-power-area">
+            <button type="button" className="cc-power" onClick={() => toggle(action)}
+              aria-pressed={Boolean(status.vm_running)} aria-label={tr(switchLabel)} title={tr(switchLabel)}
+              disabled={!action || pending || (action === "start" && startDisabled)}>
+              <span className="cc-track"><span>{working ? <LoaderCircle className="spin" size={19}/> : <Power size={19}/>}</span></span>
+              <b>{tr(stopping ? "停止中" : action === "stop" && !pending ? switchLabel : working ? "处理中" :
+                action === "start" && guest?.pending ? "继续安装" :
+                ["lines", "first", "start"].includes(action) ? "一键启动" : switchLabel)}</b>
+            </button>
+            {progress && <span className="cc-progress" role="status" aria-atomic="true" title={label}>
+              {progress}
+            </span>}
+          </div>
         </div>
-        <PowerProgress job={status.job} disconnected={disconnected} />
         {error && <p className="cc-notice" role="alert"><SafetyMessage message={error} /></p>}
         <div className="cc-path">
           <button onClick={onWorkspace} disabled={!canWork}>
