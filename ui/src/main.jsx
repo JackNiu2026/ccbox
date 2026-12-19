@@ -42,6 +42,7 @@ import { BrowserUploads } from "./browser-uploads";
 import { BrowserSettingsPage } from "./browser-settings";
 import { AudioControls, MicrophoneControl, useAudioOutput } from "./audio";
 import { EnvironmentClock } from "./environment-clock";
+import { FileShares } from "./file-shares";
 import { ProjectDialog } from "./project-dialog";
 import {
   readLocal,
@@ -795,14 +796,14 @@ function App({ firstLaunch }) {
     await refreshStatus.current?.();
   };
   const [openingCode, setOpeningCode] = useState(false);
-  const openClaudeCode = async () => {
+  const openClaudeCode = async (path = contentWorkspace) => {
     if (openingCode) return;
-    if (!contentWorkspace && system !== "windows-remote") {
+    if (!path && system !== "windows-remote") {
       setProjectDialog({ path: "" });
       return;
     }
     setOpeningCode(true);
-    try { await createTerminal(contentWorkspace || "", "claude"); }
+    try { await createTerminal(path || "", "claude"); }
     catch (error) { notify(error.message); }
     finally { setOpeningCode(false); }
   };
@@ -1643,7 +1644,7 @@ function App({ firstLaunch }) {
   const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
-  const titles = { tailscale: "Tailscale", "claude-accounts": "Claude 账号管理", ssh: "SSH 主机" };
+  const titles = { shares: "共享文件管理", tailscale: "Tailscale", "claude-accounts": "Claude 账号管理", ssh: "SSH 主机" };
   const safetyProps = {
     status: connectionError ? {
       ...status, safety: { ...status.safety, gate: null, error: "控制服务连接中断，无法确认当前外网状态" },
@@ -1762,6 +1763,11 @@ function App({ firstLaunch }) {
                 disabled={managementPage === "ssh" && ssh.busy} />
               <div className="management-content">
                 {managementPage === "ssh" && ssh.page}
+                {managementPage === "shares" && <FileShares status={status} groups={groups}
+                  disabled={busy || Boolean(connectionError)} dialogOpen={Boolean(projectDialog)}
+                  onProject={setProjectDialog} canManage={canManageProjects}
+                  onCode={!openingCode && guestCapability(status, "claude-cli") ? openClaudeCode : null}
+                  onConfirm={confirm} onSettings={() => openSettings("project")} />}
                 {managementPage === "tailscale" && <TailscalePanel status={status}
                   onOpenBrowser={async url => Boolean(await openBrowserPage(url, false))}
                   onOpenLogin={async (value) => {
@@ -1897,7 +1903,8 @@ function App({ firstLaunch }) {
                     desktopAvailable={system !== "windows-remote"}
                     resumeWeb={Boolean(claudePage)}
                     onBrowser={() => claudePage ? select(claudePage.id) : openBrowserPage("https://claude.ai/", false)}
-                    onDesktop={openClaudeDesktop} onCode={openClaudeCode}
+                    onDesktop={openClaudeDesktop} onCode={() => openClaudeCode()}
+                    onShares={status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" ? () => setManagementPage("shares") : null}
                     onWorkspace={enterWorkspace} workspaceLabel={current ? "继续上次工作" : browserAvailable ? "进入浏览器" : "开始终端会话"}
                     expandSidebar={sidebarButton()}>
                     {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={()=>openSettings("license")} />}
@@ -1918,7 +1925,7 @@ function App({ firstLaunch }) {
                   </ControlCenter>}
                   {status.project_error && (
                     <div className="start-error" role="alert">
-                      <strong>{tr("部分项目文件夹尚未连接")}</strong>
+                      <strong>{tr("部分共享文件夹尚未连接")}</strong>
                       <p>{tr("环境和浏览器可继续使用。")}</p>
                       {status.project_errors?.length ? (
                         <ul className="project-connection-errors">
@@ -1928,7 +1935,8 @@ function App({ firstLaunch }) {
                               <span className="project-error-path">{path}</span>
                               <p>{message}</p>
                               <ProjectRecovery recovery={recovery} disabled={!status.ready || busy}
-                                onRetry={() => setProjectDialog({ path })} onSettings={() => openSettings("project")} />
+                                onRetry={() => status.local_vm_storage && !isRemoteClient() && !groups.some(group => group.folders.includes(path))
+                                  ? setManagementPage("shares") : setProjectDialog({ path })} onSettings={() => openSettings("project")} />
                             </li>
                           ))}
                         </ul>
@@ -2041,6 +2049,8 @@ function App({ firstLaunch }) {
           status={status}
           initialPath={projectDialog.path}
           editOnly={projectDialog.editOnly}
+          create={projectDialog.create}
+          removeOnly={projectDialog.removeOnly}
           onClose={() => setProjectDialog(null)}
           onSettings={() => { setProjectDialog(null); openSettings("project"); }}
           onOpened={openedProject}
@@ -2052,6 +2062,7 @@ function App({ firstLaunch }) {
           onRemoved={async (removed, workspace) => {
             await refreshSettings();
             await refreshStatus.current?.();
+            if (projectDialog.removeOnly) setProjectDialog(null);
             if ((groups.find(group => group.workspace === removed)?.folders || [removed]).includes(selectedProject)) setSelectedProject(workspace);
           }}
         />

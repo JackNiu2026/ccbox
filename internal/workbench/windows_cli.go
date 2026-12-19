@@ -295,6 +295,11 @@ func (s *Server) createWindowsCLITerminal(input terminalRequest) (*terminalSessi
 				if folder == workspace {
 					continue
 				}
+				if _, e := s.fileAccess(folder, false); errors.Is(e, errShareDisabled) {
+					continue
+				} else if e != nil {
+					return nil, e
+				}
 				binding, err := s.windowsProjectForHost(folder)
 				if err != nil {
 					return nil, err

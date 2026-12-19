@@ -70,7 +70,7 @@ async function until(predicate) {
 }
 try {
   const failures = page.locator(".project-connection-errors");
-  await failures.getByRole("button", { name: "登录客机账户", exact: true }).click();
+  await failures.getByRole("button", { name: "查看客机登录界面", exact: true }).click();
   const login = page.getByRole("dialog", { name: "登录虚拟 Mac", exact: true });
   await login.getByAltText("Apple 客机登录屏幕").waitFor();
   await login.getByLabel(/^客机登录键盘/).press("Enter");
@@ -99,7 +99,7 @@ try {
   assert(calls.filter(call => call.mode === "maintenance" && ["select-all", "fill-password"].includes(call.action))
     .every(call => call.geometry === "maintenance-frame-a" && call.session === "maintenance-fixture"));
   assert(!calls.some(call => call.mode === "maintenance" && call.action === "key" && call.code === 36), "password fill submitted authorization without the user");
-  await page.screenshot({ path: fileURLToPath(new URL("../../docs/test-reports/2026-11-09-architecture-fixes/evidence/mac-maintenance-ui.png", import.meta.url)) });
+  await page.screenshot({ path: fileURLToPath(new URL("../../_output/mac-maintenance-ui.png", import.meta.url)) });
 
   geometry = "maintenance-frame-b";
   await page.waitForFunction(() => document.querySelector('[data-mode="maintenance"] img')?.naturalWidth === 480);

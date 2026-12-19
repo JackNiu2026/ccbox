@@ -284,6 +284,10 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, "通知仅发送到本机 CCBox 窗口", http.StatusForbidden)
 		return true
 	}
+	if remote && r.URL.Path == "/api/projects/shares" {
+		http.Error(w, "共享文件管理仅限本机 CCBox 窗口", http.StatusForbidden)
+		return true
+	}
 	if remote && r.URL.Path == "/api/memory" {
 		http.Error(w, "记忆备份仅限本机 CCBox 窗口", http.StatusForbidden)
 		return true

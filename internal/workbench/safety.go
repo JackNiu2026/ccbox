@@ -869,23 +869,24 @@ func (s *Server) runSafetyCheck() (returned error) {
 		defer os.Remove(private.Name())
 		defer private.Close()
 		shareRoot := s.environmentDir()
-		noHostProjects := false
+		noHostProjects, readOnlyRoot := false, false
 		if s.macosGuest != nil {
-			shareRoot = s.workspace()
-			projects, e := s.projectPaths()
+			plan, e := s.filePlan()
 			if e != nil {
 				return e
 			}
-			if shareRoot == "" || isClientMountPath(shareRoot) {
-				shareRoot = ""
-				for _, project := range projects {
-					if !isClientMountPath(project) {
-						shareRoot = project
-						break
-					}
+			var selected *fileGrant
+			current := s.workspace()
+			for i := range plan.Folders {
+				f := &plan.Folders[i]
+				if f.Mode == shareOff || plan.Paused || f.Internal {
+					continue
+				}
+				if selected == nil || f.Path == current {
+					selected = f
 				}
 			}
-			noHostProjects = shareRoot == ""
+			noHostProjects = selected == nil
 			if noHostProjects {
 				s.mu.Lock()
 				shares = shares && len(s.projectShares) == 0
@@ -894,11 +895,9 @@ func (s *Server) runSafetyCheck() (returned error) {
 				// and the absence of project transports without requiring a project.
 				shareRoot = s.environmentDir()
 			} else {
-				approved, e := s.projectWorkspace(shareRoot)
-				if e != nil || isClientMountPath(approved) {
-					return errors.New("请先连接已添加的主机项目，再验证文件边界")
-				}
-				if e = s.ensureProjectShare(approved); e != nil {
+				approved := selected.Path
+				readOnlyRoot = selected.Mode == shareRead
+				if e = s.ensureFolder(approved, !selected.Project); e != nil {
 					set("filesystem_boundary", cage.CheckUnknown, e.Error(), "先完成客机登录、文件系统扩展或工作区访问授权，再重新运行检查")
 					var failure *projectShareError
 					if errors.As(e, &failure) {
@@ -970,7 +969,9 @@ func (s *Server) runSafetyCheck() (returned error) {
 			sharedData, _ := io.ReadAll(io.LimitReader(shared, 256))
 			if noHostProjects && filesystemBoundaryVerified(shares, boundary, string(sharedData), challenge, true) {
 				set("filesystem_boundary", cage.CheckPassed, "未授权主机项目，未建立项目共享；宿主私有目录探针不可读；虚拟机无基础目录挂载", "")
-			} else if !noHostProjects && filesystemBoundaryVerified(shares, boundary, string(sharedData), challenge, false) {
+			} else if readOnlyRoot && shares && boundary.PrivateFile == "unreachable" && boundary.SharedFile && string(sharedData) == challenge {
+				set("filesystem_boundary", cage.CheckPassed, "只读目录探针读取成功、写入被拒绝，宿主私有目录探针不可读", "")
+			} else if !readOnlyRoot && !noHostProjects && filesystemBoundaryVerified(shares, boundary, string(sharedData), challenge, false) {
 				set("filesystem_boundary", cage.CheckPassed, "共享读写探针往返成功；宿主私有目录探针不可读；环境基础共享目录与明确打开的项目使用受目录约束的传输，项目内允许 Git 读写", "")
 			} else {
 				set("filesystem_boundary", cage.CheckFailed, "共享读写、私有目录探针或挂载范围未符合预期", "检查共享目录；不要共享主目录或 CCBox 配置目录")

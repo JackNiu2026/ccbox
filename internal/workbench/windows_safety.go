@@ -95,19 +95,23 @@ func (s *Server) windowsVMLayout() (bool, bool) {
 	}
 	vm := report.VM
 	network := vm.NetworkAdapterCount == 0 && vm.Generation == 2 && vm.SecureBoot && vm.VirtualTPM
-	projects, err := s.projectPaths()
+	plan, err := s.filePlan()
 	if err != nil {
 		return false, network
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	allowed := make(map[string]bool, len(projects))
-	allowed[s.environmentDir()] = true // Internal download and boundary transport.
-	for _, path := range projects {
-		allowed[path] = true
+	allowed := make(map[string]bool)
+	if !plan.Paused {
+		for _, f := range plan.Folders {
+			if f.Mode != shareOff {
+				allowed[f.Path] = f.Mode == shareRead
+			}
+		}
 	}
+	allowed[s.environmentDir()] = false // Internal download and boundary transport.
 	for path, share := range s.projectShares {
-		if share == nil || share.windowsProject == nil || !allowed[path] {
+		if readOnly, ok := allowed[path]; share == nil || share.windowsProject == nil || !ok || readOnly != share.readOnly {
 			return false, network
 		}
 		select {

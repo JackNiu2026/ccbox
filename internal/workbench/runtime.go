@@ -622,6 +622,17 @@ func (s *Server) apply(v savedProfile, validate bool) error {
 		wasReady = macOSInstanceRunning(s.instanceDir(), s.macosGuest.Backend)
 	}
 	s.mu.Unlock()
+	// An unchanged selection may be deliberately paused. Saving unrelated
+	// settings must not remount it or turn an ordinary grant into a project.
+	connectWorkspace := v.Preferences.Workspace != ""
+	if connectWorkspace {
+		if _, accessErr := s.fileAccess(v.Preferences.Workspace, false); accessErr != nil {
+			if !errors.Is(accessErr, errShareDisabled) || v.Preferences.Workspace != oldPrefs.Workspace {
+				return accessErr
+			}
+			connectWorkspace = false
+		}
+	}
 	changed := old != v.Config || oldPrefs.AutoTimezone != v.Preferences.AutoTimezone || oldPrefs.AutoLanguage != v.Preferences.AutoLanguage
 	if changed && validate && old.RequireManagedProxy(s.profile) == nil {
 		s.setMessage("正在验证新出口，现有环境保持运行…")
@@ -676,7 +687,7 @@ func (s *Server) apply(v savedProfile, validate bool) error {
 		}
 	}
 	// A project is a live directory grant in the same VM, never a lifecycle change.
-	if v.Preferences.Workspace != "" && s.vmRunning() {
+	if connectWorkspace && s.vmRunning() {
 		s.setMessage("正在连接项目文件夹…")
 		if _, err = s.connectProject(v.Preferences.Workspace, true); err != nil {
 			return err

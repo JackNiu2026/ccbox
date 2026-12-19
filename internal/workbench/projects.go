@@ -10,11 +10,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
 	"github.com/lima-vm/sshocker/pkg/reversesshfs"
+	"github.com/sylvinus/agent-vm/internal/paths"
 )
 
 // connectProject is the shared project entry point. Callers hold the lifecycle
@@ -27,9 +29,19 @@ func (s *Server) connectProject(path string, add bool) (string, error) {
 	if isClientMountPath(path) {
 		return s.clientMountWorkspace(path)
 	}
+	original := path
 	path, err := validateWorkspace(path, s.profile)
 	if err != nil {
 		return "", err
+	}
+	if !paths.Equal(original, path) {
+		p, err := s.filePlan()
+		if err != nil {
+			return "", err
+		}
+		if p.find(original) != nil {
+			return "", errors.New("文件夹路径已变化，请重新授权")
+		}
 	}
 	if !add {
 		if path, err = s.projectWorkspace(path); err != nil {
@@ -46,7 +58,7 @@ func (s *Server) connectProject(path string, add bool) (string, error) {
 		}
 		for _, folder := range folders {
 			if folder != path {
-				if err := s.ensureProjectShare(folder); err != nil {
+				if err := s.ensureProjectShare(folder); err != nil && !errors.Is(err, errShareDisabled) {
 					return "", err
 				}
 			}
@@ -122,6 +134,7 @@ type projectTransport struct {
 func (p projectTransport) Close() error { _ = p.ReadCloser.Close(); return p.WriteCloser.Close() }
 
 type projectShare struct {
+	readOnly       bool
 	cmd            *exec.Cmd
 	transport      projectTransport
 	done           chan struct{}
@@ -159,7 +172,7 @@ func (p *projectShare) close() {
 
 // The local SFTP server owns the host authorization boundary for both macOS
 // and Linux mounts. The remote shell receives only that directory's byte stream.
-func startProjectTransport(cmd *exec.Cmd, path string) (*projectShare, error) {
+func startProjectTransport(cmd *exec.Cmd, path string, readOnly bool) (*projectShare, error) {
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -169,14 +182,14 @@ func startProjectTransport(cmd *exec.Cmd, path string) (*projectShare, error) {
 		_ = output.Close()
 		return nil, err
 	}
-	share := &projectShare{cmd: cmd, transport: projectTransport{output, input}, done: make(chan struct{})}
+	share := &projectShare{readOnly: readOnly, cmd: cmd, transport: projectTransport{output, input}, done: make(chan struct{})}
 	if err = cmd.Start(); err != nil {
 		_ = share.transport.Close()
 		return nil, err
 	}
 	go func() {
 		defer close(share.done)
-		_ = reversesshfs.ServeConfined(share.transport, path, false, nil)
+		_ = reversesshfs.ServeConfined(share.transport, path, readOnly, nil)
 		share.stop()
 		_ = cmd.Wait()
 	}()
@@ -185,14 +198,26 @@ func startProjectTransport(cmd *exec.Cmd, path string) (*projectShare, error) {
 
 // Called under the lifecycle lock. Each SFTP server is rooted in exactly the
 // directory the user opened; switching projects keeps existing mounts alive.
-func (s *Server) ensureProjectShare(path string) (returned error) {
+func (s *Server) ensureProjectShare(path string) error {
+	return s.ensureFolder(path, false)
+}
+
+func (s *Server) ensureFolder(path string, ordinary bool) (returned error) {
 	s.mu.Lock()
 	closing := s.closing
 	s.mu.Unlock()
 	if closing {
 		return errJobsClosed
 	}
+	original := path
 	path, err := validateWorkspace(path, s.profile)
+	if err != nil {
+		return err
+	}
+	if !paths.Equal(original, path) {
+		return errors.New("文件夹路径已变化，请重新授权")
+	}
+	readOnly, err := s.fileAccess(path, ordinary)
 	if err != nil {
 		return err
 	}
@@ -204,11 +229,17 @@ func (s *Server) ensureProjectShare(path string) (returned error) {
 		}
 		s.setProjectError(path, returned)
 	}()
+	s.mu.Lock()
+	existing := s.projectShares[path]
+	s.mu.Unlock()
+	if existing != nil && existing.readOnly != readOnly {
+		s.detachProjectFolders([]string{path})
+	}
 	if s.windowsGuest != nil {
-		return s.ensureWindowsProjectShare(path)
+		return s.ensureWindowsProjectShare(path, readOnly)
 	}
 	if s.macosGuest != nil {
-		return s.ensureMacOSProjectShare(path)
+		return s.mountMacOSProject(path, readOnly)
 	}
 	if path == s.environmentDir() {
 		return nil
@@ -252,8 +283,11 @@ func (s *Server) ensureProjectShare(path string) (returned error) {
 	cache := s.preferences.ProjectFileCache
 	s.mu.Unlock()
 	script := "exec sshfs " + shellescape.Quote(":"+filepath.ToSlash(path)) + " " + quoted + " -o " + projectShareOptions(cache)
+	if readOnly {
+		script += ",ro"
+	}
 	cmd := s.sshCommand(s.lifetimeContext(), "-T", s.sshTarget(), "--", script)
-	share, err := startProjectTransport(cmd, path)
+	share, err := startProjectTransport(cmd, path, readOnly)
 	if err != nil {
 		return err
 	}
@@ -327,8 +361,11 @@ func (s *Server) refreshProjectFiles(w http.ResponseWriter, r *http.Request) {
 }
 
 type sharedProjects struct {
-	Paths  []string       `json:"paths"`
-	Groups []projectGroup `json:"groups,omitempty"`
+	Access  map[string]string `json:"access,omitempty"`
+	Folders []sharedFolder    `json:"folders,omitempty"`
+	Paused  bool              `json:"paused,omitempty"`
+	Paths   []string          `json:"paths"`
+	Groups  []projectGroup    `json:"groups,omitempty"`
 }
 
 type projectShareError struct {
@@ -400,13 +437,20 @@ func (s *Server) projectWorkspace(path string) (string, error) {
 	if isClientMountPath(path) {
 		return s.clientMountWorkspace(path)
 	}
-	paths, err := s.projectPaths()
+	grants, err := s.projectPaths()
 	if err != nil {
 		return "", errors.New("无法读取项目列表，请检查项目配置")
 	}
-	for _, authorized := range paths {
+	for _, authorized := range grants {
 		if path == authorized {
-			return validateWorkspace(path, s.profile)
+			if _, err := s.fileAccess(path, false); err != nil {
+				return "", err
+			}
+			resolved, err := validateWorkspace(path, s.profile)
+			if err == nil && !paths.Equal(path, resolved) {
+				return "", errors.New("文件夹路径已变化，请重新授权")
+			}
+			return resolved, err
 		}
 	}
 	return "", errors.New("请先通过打开项目添加该文件夹")
@@ -448,10 +492,23 @@ func (s *Server) restoreProjectShares() {
 	}
 	var failures []projectShareError
 	for _, path := range saved.Paths {
+		if _, err := s.fileAccess(path, false); errors.Is(err, errShareDisabled) {
+			continue
+		}
 		if err := s.ensureProjectShare(path); err != nil {
 			failures = append(failures, projectShareFailure(path, err))
 		} else if err := s.rememberSharedProject(path); err != nil {
 			failures = append(failures, projectShareError{Path: path, Message: "项目已连接，但未能保存项目记录：" + err.Error()})
+		}
+	}
+	if p, err := s.filePlan(); err == nil && !p.Paused {
+		for _, f := range p.Folders {
+			if f.Project || f.Mode == shareOff {
+				continue
+			}
+			if err := s.ensureFolder(f.Path, true); err != nil {
+				failures = append(failures, projectShareFailure(f.Path, err))
+			}
 		}
 	}
 	s.mu.Lock()
@@ -463,6 +520,10 @@ func (s *Server) closeProjectShares() {
 	s.mu.Lock()
 	shares := s.projectShares
 	s.projectShares = nil
+	for _, f := range s.sessionFolders {
+		s.projectErrors = slices.DeleteFunc(s.projectErrors, func(e projectShareError) bool { return e.Path == f.Path })
+	}
+	s.sessionFolders = nil
 	s.mu.Unlock()
 	for _, share := range shares {
 		share.stop()

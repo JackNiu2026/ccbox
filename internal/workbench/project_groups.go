@@ -174,6 +174,9 @@ func (s *Server) projectAdditionalDirectories(workspace string) ([]string, error
 			continue
 		}
 		if _, err := s.projectWorkspace(folder); err != nil {
+			if errors.Is(err, errShareDisabled) {
+				continue
+			}
 			return nil, err
 		}
 		directory := s.cliWorkspace(folder)
@@ -350,6 +353,9 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) {
 	}()
 	for _, folder := range folders {
 		if err := s.ensureProjectShare(folder); err != nil {
+			if errors.Is(err, errShareDisabled) && previous != nil && slices.Contains(previous.Folders, folder) {
+				continue
+			}
 			approving = errors.Is(err, errMacOSProjectApproval)
 			s.projectConnectionError(w, err, folder)
 			return
@@ -361,6 +367,9 @@ func (s *Server) saveProject(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		requestError(w, err)
 		return
+	}
+	for _, folder := range removed {
+		delete(saved.Access, folder)
 	}
 	saved.Paths = slices.DeleteFunc(paths, func(p string) bool { return isClientMountPath(p) || slices.Contains(removed, p) })
 	for _, folder := range folders {

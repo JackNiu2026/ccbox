@@ -14,6 +14,8 @@ export function ProjectDialog({
   initialPath = "",
   activate = true,
   editOnly = false,
+  create = false,
+  removeOnly = false,
   onClose,
   onOpened,
   onEdited,
@@ -26,8 +28,8 @@ export function ProjectDialog({
   const projects = groups.map(group => group.workspace);
   const initialGroup = groups.find(group => group.folders.includes(initialPath));
   const editGroup = editOnly ? initialGroup : null;
-  const [adding, setAdding] = useState(Boolean(editGroup || (initialPath && !initialGroup)) || projects.length === 0);
-  const [path, setPath] = useState(editGroup ? "" : initialGroup?.workspace || initialPath || groups.find(group => group.folders.includes(status.workspace))?.workspace || projects[0] || "");
+  const [adding, setAdding] = useState(Boolean(create || editGroup || (initialPath && !initialGroup)) || projects.length === 0);
+  const [path, setPath] = useState(create || editGroup ? "" : initialGroup?.workspace || initialPath || groups.find(group => group.folders.includes(status.workspace))?.workspace || projects[0] || "");
   const [editing, setEditing] = useState(editGroup?.workspace || "");
   const [name, setName] = useState(editGroup?.name || "");
   const [folders, setFolders] = useState(editGroup?.folders || []);
@@ -35,7 +37,7 @@ export function ProjectDialog({
   const [recovery, setRecovery] = useState("");
   const [pending, setPending] = useState(null);
   const [submitting, setSubmitting] = useState(false);
-  const [removeTarget, setRemoveTarget] = useState("");
+  const [removeTarget, setRemoveTarget] = useState(removeOnly ? initialGroup?.workspace || "" : "");
   const [removed, setRemoved] = useState([]);
   const [directories, setDirectories] = useState(null);
   const [browsing, setBrowsing] = useState(false);
@@ -148,7 +150,7 @@ export function ProjectDialog({
         setPending({ workspace: saved.workspace, grant: saved.approval });
         return;
       }
-      if (editOnly) {
+      if (editOnly || create) {
         await onEdited?.();
         return;
       }
@@ -247,7 +249,7 @@ export function ProjectDialog({
           {removeTarget && <section className="project-picker-list" aria-label="确认移除项目">
             <p>移除“{displayName(removeTarget)}”将解除所有绑定文件夹的共享。原文件和会话历史保留，重新添加相同目录后可继续使用历史。</p>
             <p className="field-help">请先保存文件，并关闭此项目的终端、运行中会话和编辑器。移除当前项目后选中剩余项目；移除最后一个项目后，可重新添加文件夹。</p>
-            <button type="button" disabled={busy} onClick={() => { setRemoveTarget(""); setError(""); }}>取消移除</button>
+            <button type="button" disabled={busy} onClick={() => { if (removeOnly) onClose(); else { setRemoveTarget(""); setError(""); } }}>取消移除</button>
             <button type="button" disabled={busy} onClick={remove}>确认移除项目</button>
           </section>}
           <button type="button" className="quiet-button project-picker-add" onClick={add} disabled={busy || Boolean(removeTarget) || !canOpen}><Plus size={16} />{remote ? "添加云端项目…" : "添加本机项目…"}</button>
@@ -295,9 +297,9 @@ export function ProjectDialog({
             <button type="button" disabled={browsing || !directories.selectable} onClick={() => { appendFolder(directories.path); setDirectories(null); }}>选择此云端文件夹</button>
           </section>}
         </>}
-        {adding && !manageOnly && <p className="field-help">Claude 从默认文件夹启动，并可读写其余绑定文件夹。修改绑定后，新建或重新打开会话生效。{editing && "默认文件夹用于关联会话历史，需保留。解绑前请关闭项目的终端、运行中会话和编辑器。"}</p>}
+        {adding && !manageOnly && <p className="field-help">Claude 从默认文件夹启动，按共享权限访问其余绑定文件夹。修改绑定后，新建或重新打开会话生效。{editing && "默认文件夹用于关联会话历史，需保留。解绑前请关闭项目的终端、运行中会话和编辑器。"}</p>}
         {!manageOnly && <p className="field-help project-picker-note">
-          <span>{remote ? "云端项目保存在服务器上。" : "绑定文件夹中的改动会直接写入本机。"}</span>
+          <span>{remote ? "云端项目保存在服务器上。" : "读写目录中的改动会直接写入本机。"}</span>
           <span>所有项目共用 CCBox 环境，已有终端和网页会保持运行。</span>
         </p>}
         {!canOpen && projectList.length > 0 && <p className="field-help">环境就绪后可添加或打开项目。已有项目仍可从列表移除。</p>}

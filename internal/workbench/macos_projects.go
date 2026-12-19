@@ -50,7 +50,7 @@ func macOSProjectPrepareError(err error) error {
 	return &projectShareError{Recovery: "project-retry", Message: "工作台暂时无法连接客机项目服务。连接恢复后会自动重试，也可以重新连接项目。"}
 }
 
-func (s *Server) ensureMacOSProjectShare(hostDir string) error {
+func (s *Server) mountMacOSProject(hostDir string, readOnly bool) error {
 	ctx, cancel := context.WithTimeout(s.operationContext(), 18*time.Second)
 	defer cancel()
 	guestDir := macOSProjectPath(s.macosGuest.User, hostDir)
@@ -67,7 +67,7 @@ func (s *Server) ensureMacOSProjectShare(hostDir string) error {
 	}
 	if share == nil {
 		var err error
-		share, err = s.startMacOSProjectShare(ctx, hostDir, guestDir)
+		share, err = s.startMacOSProjectShare(ctx, hostDir, guestDir, readOnly)
 		if err != nil {
 			return err
 		}
@@ -104,7 +104,7 @@ func (s *Server) ensureMacOSProjectShare(hostDir string) error {
 	return err
 }
 
-func (s *Server) startMacOSProjectShare(ctx context.Context, hostDir, guestDir string) (*projectShare, error) {
+func (s *Server) startMacOSProjectShare(ctx context.Context, hostDir, guestDir string, readOnly bool) (*projectShare, error) {
 	folder := shellescape.Quote(guestDir)
 
 	prepare := `set -e; ` + macProjectLoginCheck + ` || exit 73
@@ -129,7 +129,7 @@ func (s *Server) startMacOSProjectShare(ctx context.Context, hostDir, guestDir s
 	cmd := s.sshCommand(s.lifetimeContext(), "-T", s.sshTarget(), "--", command)
 	stderr := &fileControlStderr{}
 	cmd.Stderr = stderr
-	conn, err := startProjectTransport(cmd, hostDir)
+	conn, err := startProjectTransport(cmd, hostDir, readOnly)
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +267,13 @@ func (s *Server) retryMacOSProjectShares(ctx context.Context) {
 	if waitingForFilesystem && s.checkMacOSSetupProjects(s.lifetimeContext()) != nil {
 		return
 	}
+	plan, err := s.filePlan()
+	if err != nil || plan.Paused {
+		return
+	}
 	for path := range pending {
-		_ = s.ensureProjectShare(path)
+		if f := plan.find(path); f != nil && f.Mode != shareOff {
+			s.setProjectError(path, s.ensureFolder(path, !f.Project))
+		}
 	}
 }

@@ -17,6 +17,15 @@ import (
 )
 
 func TestWindowsProjectTransportIsLiveAndConfined(t *testing.T) {
+	testWindowsProjectTransport(t, false)
+}
+
+func TestWindowsProjectTransportReadOnly(t *testing.T) {
+	testWindowsProjectTransport(t, true)
+}
+
+func testWindowsProjectTransport(t *testing.T, readOnly bool) {
+	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	folder := t.TempDir()
@@ -32,8 +41,11 @@ func TestWindowsProjectTransportIsLiveAndConfined(t *testing.T) {
 	receipt := filepath.Join(t.TempDir(), "complete")
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestWindowsProjectRelayHelper$")
 	cmd.Env = append(os.Environ(), "CAGE_WINDOWS_PROJECT_RPC_TEST="+receipt)
+	if readOnly {
+		cmd.Env = append(cmd.Env, "CCBOX_TEST_READONLY=1")
+	}
 	binding := windowsProjectBinding{ID: strings.Repeat("a", 16), Grant: strings.Repeat("b", 64)}
-	share, err := startWindowsProjectTransport(cmd, folder, binding)
+	share, err := startWindowsProjectTransport(cmd, folder, binding, readOnly)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,6 +57,15 @@ func TestWindowsProjectTransportIsLiveAndConfined(t *testing.T) {
 	}
 	if data, err := os.ReadFile(receipt); err != nil || string(data) != "ok" {
 		t.Fatalf("SFTP guest assertions failed: %q %v", data, err)
+	}
+	if readOnly {
+		if data, err := os.ReadFile(filepath.Join(folder, "hello.txt")); err != nil || string(data) != "live" {
+			t.Fatal("read-only file changed", err)
+		}
+		if data, err := os.ReadFile(filepath.Join(folder, ".git", "config")); err != nil || string(data) != "protected" {
+			t.Fatal("read-only Git metadata changed", err)
+		}
+		return
 	}
 	if data, err := os.ReadFile(filepath.Join(folder, "saved.txt")); err != nil || string(data) != "atomic" {
 		t.Fatalf("atomic host save failed: %q %v", data, err)
@@ -90,6 +111,22 @@ func TestWindowsProjectRelayHelper(t *testing.T) {
 	root, err := client.RealPath(".")
 	if err != nil || root != "/" {
 		os.Exit(2)
+	}
+	if os.Getenv("CCBOX_TEST_READONLY") == "1" {
+		if _, err = client.Create("/new.txt"); err == nil {
+			os.Exit(2)
+		}
+		if _, err = client.OpenFile("/.git/config", os.O_WRONLY|os.O_TRUNC); err == nil {
+			os.Exit(2)
+		}
+		if client.Remove("/hello.txt") == nil || client.Rename("/hello.txt", "/other.txt") == nil || client.Mkdir("/new") == nil {
+			os.Exit(2)
+		}
+		if os.WriteFile(receipt, []byte("ok"), 0600) != nil {
+			os.Exit(2)
+		}
+		client.Close()
+		os.Exit(0)
 	}
 	if err = exerciseProjectGitWrites(client, ""); err != nil {
 		os.Exit(2)

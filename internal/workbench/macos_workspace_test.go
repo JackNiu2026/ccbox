@@ -295,7 +295,7 @@ func TestMacOSProjectOpenWithRequiresSSHFSCapability(t *testing.T) {
 				return 0, false
 			})
 			guest.approved.Store(true)
-			if err := guest.s.ensureMacOSProjectShare(guest.hostPath); err != nil {
+			if err := guest.s.ensureProjectShare(guest.hostPath); err != nil {
 				t.Fatal(err)
 			}
 			command := <-mounts
@@ -345,7 +345,7 @@ func TestMacOSLegacyFSKitCleanupPinsRegistryIdentity(t *testing.T) {
 		return 0, false
 	})
 	guest.approved.Store(true)
-	if err := guest.s.ensureMacOSProjectShare(guest.hostPath); err != nil {
+	if err := guest.s.ensureProjectShare(guest.hostPath); err != nil {
 		t.Fatal(err)
 	}
 	guest.s.closeProjectShares()

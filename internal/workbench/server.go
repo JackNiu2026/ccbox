@@ -122,6 +122,7 @@ type Server struct {
 	audioClients                                     int
 	audioInputClients                                int
 	projectShares                                    map[string]*projectShare
+	sessionFolders                                   []sharedFolder
 	projectErrors                                    []projectShareError
 	clientMounts                                     map[string]*guestClientMount
 	clientWorkspace                                  string
@@ -405,6 +406,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/client/notifications", s.notificationPreferences)
 	mux.HandleFunc("POST /api/client/notifications", s.notificationPreferences)
 	mux.HandleFunc("GET /api/notifications/events", s.notificationEvents)
+	mux.HandleFunc("GET /api/projects/shares", s.fileSharesHTTP)
+	mux.HandleFunc("POST /api/projects/shares", s.fileSharesHTTP)
 	mux.HandleFunc("POST /api/projects/open", s.openProject)
 	mux.HandleFunc("POST /api/projects/save", s.saveProject)
 	mux.HandleFunc("POST /api/projects/metadata", s.projectMetadata)

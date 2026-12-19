@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ArrowUpRight, CheckCircle2, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
-  Globe2, LoaderCircle, Monitor, Power, Shield, ShieldAlert, ShieldCheck, SquareTerminal } from "lucide-react";
+  FolderLock, Globe2, LoaderCircle, Monitor, Power, Shield, ShieldAlert, ShieldCheck, SquareTerminal } from "lucide-react";
 import { translate as tr } from "./message-catalog.mjs";
 import { assessment, connectionView, maskedExit, powerAction, selectedRoute } from "./control-center.mjs";
 import { api } from "./api";
@@ -205,7 +205,7 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, re
 }
 
 export function ControlCenter({ status, proxy, settings, view, options, guest,
-  startDisabled, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode,
+  startDisabled, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode, onShares,
   onWorkspace, browserAvailable, resumeWeb, codeAvailable, desktopAvailable, workspaceLabel,
   expandSidebar, children }) {
   const [pending, setPending] = useState(false);
@@ -307,8 +307,10 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
           disabled={!ready || !canWork || !browserAvailable} onClick={onBrowser}/>
         <AppLink icon={Monitor} title="Claude Desktop" subtitle={waiting || (!desktopAvailable ? "当前系统不支持" : !desktop ? "安装或打开桌面应用" : desktop.running ? "返回桌面应用" : desktop.installed ? "打开桌面应用" : "安装桌面应用")}
           disabled={!canWork || !desktopAvailable} onClick={onDesktop}/>
+        {onShares ? <AppLink icon={FolderLock} title="共享文件管理" subtitle="管理项目与本机文件夹权限"
+          disabled={disconnected || status.job?.running} onClick={onShares}/> :
         <AppLink icon={SquareTerminal} title="Claude Code" subtitle={waiting || (!codeAvailable ? "暂不可用" : "在项目中开始编程")}
-          disabled={!canWork || !codeAvailable} onClick={onCode}/>
+          disabled={!canWork || !codeAvailable} onClick={onCode}/>}
       </div>
       <Assessment onLines={onLines} onRetry={() => toggle(recovery)} recovery={recovery} status={status} timezone={settings.timezone} onDetails={onSafety}
         options={{ disconnected, starting: pending && action === "start" }} />

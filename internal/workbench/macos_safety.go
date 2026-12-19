@@ -138,6 +138,7 @@ func (s *Server) checkMacOSSharedFile(ctx context.Context, shared, challenge str
 	s.mu.Lock()
 	share := s.projectShares[host]
 	approved := share != nil && share.detach != nil
+	readOnly := approved && share.readOnly
 	s.mu.Unlock()
 	if !approved {
 		return false
@@ -153,6 +154,11 @@ func (s *Server) checkMacOSSharedFile(ctx context.Context, shared, challenge str
 	}
 	dir := macOSProjectPath(s.macosGuest.User, host)
 	op := `p=` + shellescape.Quote(name) + `; if test -f "$p" && test ! -L "$p" && test "$(cat "$p")" = ` + shellescape.Quote(challenge) + `; then printf %s ` + shellescape.Quote(challenge+":guest") + ` > "$p"; fi; exit`
+	if readOnly {
+		// Do not put the challenge in the command. A terminal echo cannot
+		// satisfy this check. Require both a successful read and a denied write.
+		op = `p=` + shellescape.Quote(name) + `; if test -f "$p" && test ! -L "$p" && v="$(cat "$p")" && ! (printf x > "$p") 2>/dev/null; then printf 'CCBOX_READ=%s\n' "$v"; fi; exit`
+	}
 	cmd := s.macOSSSHCommand(ctx, "-tt", s.sshTarget(), "--", "exec /usr/local/libexec/cage-macos-terminal "+shellescape.Quote(dir))
 	tty, err := startTerminal(cmd, 80, 24)
 	if err != nil {
@@ -176,6 +182,33 @@ func (s *Server) checkMacOSSharedFile(ctx context.Context, shared, challenge str
 	}
 	if _, err := tty.Write([]byte(op + "\r")); err != nil {
 		return false
+	}
+	if readOnly {
+		proof := make(chan bool, 1)
+		go func() {
+			var output bytes.Buffer
+			var b [1024]byte
+			for output.Len() < 16384 {
+				n, err := tty.Read(b[:])
+				output.Write(b[:n])
+				if bytes.Contains(output.Bytes(), []byte("CCBOX_READ="+challenge)) {
+					proof <- true
+					return
+				}
+				if err != nil {
+					break
+				}
+			}
+			proof <- false
+		}()
+		select {
+		case ok := <-proof:
+			return ok
+		case <-ctx.Done():
+			return false
+		case <-time.After(6 * time.Second):
+			return false
+		}
 	}
 	timer := time.NewTimer(6 * time.Second)
 	defer timer.Stop()
