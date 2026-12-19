@@ -67,7 +67,7 @@ func (c *windowsBrowserClient) viewer(parent context.Context) (*windowsBrowserCl
 }
 
 var windowsBrowserRoutes = map[string]bool{
-	"tailnet": true, "health": true, "tabs": true, "events": true, "frame": true, "new": true, "activate": true, "close": true,
+	"assist": true, "tailnet": true, "health": true, "tabs": true, "events": true, "frame": true, "new": true, "activate": true, "close": true,
 	"navigate": true, "back": true, "forward": true, "reload": true, "homepage": true, "resize": true,
 	"insert-text": true, "copy-context": true, "ime": true, "copy": true, "cut": true, "paste": true, "select-all": true,
 	"key": true, "pointer": true, "click": true, "wheel": true, "input": true, "editor": true, "editor-restart": true,

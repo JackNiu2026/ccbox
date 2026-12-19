@@ -13,6 +13,7 @@ const { applyWindowsEditorHTMLDefault, checkedBrowserURL, checkedLoopbackProxy, 
 import { fixtureZip } from "./windows-browser-fixtures.mjs";
 import { serveMacOSBrowser } from "../macos-browser-service.mjs";
 const moduleURL = file => process.env.CAGE_BROWSER_TEST_MODULE_DIRECTORY ? pathToFileURL(path.join(process.env.CAGE_BROWSER_TEST_MODULE_DIRECTORY, file)) : new URL("../../../internal/cage/" + file, import.meta.url);
+const { assist } = await import(moduleURL("browser-assist.mjs"));
 const { BrowserClipboard } = await import(moduleURL("browser-clipboard.mjs"));
 const { UploadManager } = await import(moduleURL("browser-uploads.mjs"));
 const { DownloadManager } = await import(moduleURL("browser-downloads.mjs"));
@@ -71,7 +72,7 @@ async function fixture(t, configured = {}, overrides = {}) {
     platform: process.env.CAGE_BROWSER_TEST_PLATFORM,
     testing: true, headless: process.env.CAGE_BROWSER_TEST_HEADED !== "1", directory: path.join(root, "controller"), downloadDirectory: path.join(root, "saved"), executablePath,
     chromium: { launchPersistentContext: async (directory, options) => { launchOptions = options; return browserContext = await chromium.launchPersistentContext(directory, options); } },
-    modules: { BrowserClipboard, UploadManager, DownloadManager, browserCookies, BrowserVault, ...(process.env.CAGE_BROWSER_TEST_EXTENSIONS === "1" ? { BrowserExtensions } : {}) }, displayScale: 2,
+    modules: { assist, BrowserClipboard, UploadManager, DownloadManager, browserCookies, BrowserVault, ...(process.env.CAGE_BROWSER_TEST_EXTENSIONS === "1" ? { BrowserExtensions } : {}) }, displayScale: 2,
     splitDirectory: process.env.CAGE_BROWSER_TEST_SPLIT_DIRECTORY,
     editor: async workspace => ({ url: `http://${workspace.slice(0, 16)}.cage-editor.localhost:${server.address().port}/editor-` + workspace }),
     ...overrides,
@@ -98,6 +99,20 @@ async function fixture(t, configured = {}, overrides = {}) {
     return call("tabs", {}, "GET");
   } };
 }
+
+integration("CCBox browser assist binds commands to the current ordinary document", async t => {
+  const f = await fixture(t);
+  const { id, page } = await f.open();
+  await page.route("https://example.org/**", route => route.fulfill({ contentType:"text/html", body:"<h1>Sample</h1><button>Continue</button>" }));
+  await page.goto("https://example.org/test");
+  const tab = (await f.call("tabs", {}, "GET")).tabs.find(item => item.id === id);
+  const input = { id, url:tab.url, document:tab.document, op:"snapshot" };
+  const snapshot = JSON.parse((await f.call("assist", input)).text);
+  assert.match(snapshot.content, /Sample/);
+  await assert.rejects(f.call("assist", { ...input, document:"expired" }));
+  await f.open("/other", true);
+  await assert.rejects(f.call("assist", input));
+});
 
 integration("native new-tab pages use the configured homepage without replacing ordinary pages", async t => {
   const f = await fixture(t);

@@ -1,0 +1,108 @@
+package workbench
+
+import (
+	"context"
+	"encoding/json"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestBrowserAssistBoundaries(t *testing.T) {
+	s := &Server{}
+	w := httptest.NewRecorder()
+	s.browserAssist(w, httptest.NewRequest("POST", "/api/browser/assist", strings.NewReader("{}")))
+	if w.Code != 403 {
+		t.Fatal("untrusted client admitted")
+	}
+	if s.phoneSurfaceNetwork(context.Background()) {
+		t.Fatal("stopped environment must fail closed")
+	}
+	target := assistTarget{ID: "a", Document: "d", URL: "https://example.org/"}
+	if !target.valid() {
+		t.Fatal("expected ordinary document")
+	}
+	for _, url := range []string{"file:///tmp", "chrome://settings", "http://localhost:18080/", "https://127.0.0.1/", "https://a:b@example.org/", "https://claude.ai/"} {
+		target.URL = url
+		if target.valid() {
+			t.Fatalf("unsafe target: %s", url)
+		}
+	}
+}
+func TestBrowserAssistApprovals(t *testing.T) {
+	task := assistTask{Request: "85aacb88-7850-4516-8eea-01ad333b15e3", Op: "click", Ref: "1-fad"}
+	if !task.valid() || task.passive() {
+		t.Fatal("click needs approval")
+	}
+	digest := task.fingerprint()
+	task.Ref = "2-ffe"
+	if task.fingerprint() == digest {
+		t.Fatal("changed selection reused approval")
+	}
+	for _, op := range []string{"cookies", "eval", "paste", "editor", "upload", "preview", "navigate", "file-read"} {
+		task.Op = op
+		if task.valid() {
+			t.Fatalf("unexpected operation %s", op)
+		}
+	}
+	task.Op = "snapshot"
+	task.Ref = ""
+	if !task.valid() || !task.passive() {
+		t.Fatal("authorized snapshot")
+	}
+	task.Data = "secret"
+	if task.valid() {
+		t.Fatal("unexpected file content")
+	}
+}
+func TestBrowserAssistOptIn(t *testing.T) {
+	var in terminalRequest
+	if json.Unmarshal([]byte(`{"kind":"claude"}`), &in) != nil || in.BrowserAssist {
+		t.Fatal("enabled by default")
+	}
+	term := newTerminalSession(nil)
+	term.kind = "claude"
+	term.connectionID = "id"
+	term.assistCLI = "session"
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	lease := &assistGrant{ctx: ctx, terminal: term}
+	if !lease.alive() {
+		t.Fatal("new terminal unavailable")
+	}
+	s := &Server{}
+	if s.assistNetwork(context.Background(), lease) {
+		t.Fatal("grant survived a stopped guest")
+	}
+	term.conversationEnded = true
+	if lease.alive() {
+		t.Fatal("terminal ended")
+	}
+	term.conversationEnded = false
+	cancel()
+	if lease.alive() {
+		t.Fatal("revoked grant")
+	}
+}
+
+func TestBrowserAssistGateEpoch(t *testing.T) {
+	s, _, gate := windowsPhoneDesktopFixture(t)
+	status := gate.Status()
+	s.publishGate(status)
+	lease := &assistGrant{ctx: t.Context(), runID: status.RunID, terminal: newTerminalSession(nil)}
+	if !s.assistNetwork(t.Context(), lease) {
+		t.Fatal("a verified local environment should be available")
+	}
+	s.mu.Lock()
+	s.safety.pauseVersion++
+	s.mu.Unlock()
+	if s.assistNetwork(t.Context(), lease) {
+		t.Fatal("old grant survived network pause and recovery")
+	}
+	lease.pauseVersion++
+	lease.runID = "other"
+	if s.assistNetwork(t.Context(), lease) {
+		t.Fatal("old grant survived a guest restart")
+	}
+}

@@ -113,6 +113,7 @@ type Server struct {
 	networkIntentError                               string
 	credentials                                      guestCredentials
 	terminals                                        terminalManager
+	assist                                           *assistGrant
 	notifications                                    notificationHub
 	mobileCLI                                        mobileCLIStore
 	conversationMu                                   sync.Mutex
@@ -464,6 +465,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/client/browser-extensions", s.localBrowserExtensions)
 	mux.HandleFunc("GET /api/browser/history", s.localBrowserHistory)
 	mux.HandleFunc("DELETE /api/browser/history", s.localBrowserHistory)
+	mux.HandleFunc("POST /api/browser/assist", s.browserAssist)
 	mux.HandleFunc("POST /api/browser/{action}", s.browser)
 	mux.HandleFunc("POST /api/input/image", s.imageInput)
 	mux.HandleFunc("POST /api/input/text", s.textInput)
