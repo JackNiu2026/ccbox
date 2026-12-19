@@ -22,7 +22,7 @@ func HideCommandWindow(cmd *exec.Cmd) {
 	cmd.SysProcAttr.CreationFlags |= windows.CREATE_NO_WINDOW
 }
 
-// ConfigureWindowsRuntime uses only the runtime shipped next to cage.exe.
+// ConfigureWindowsRuntime uses only the runtime shipped next to ccbox-core.exe.
 // The install does not modify the user's system PATH or SSH configuration.
 func ConfigureWindowsRuntime() error {
 	// These describe an OpenSSH ancestor's private descriptors. Forwarding

@@ -42,6 +42,9 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
+	memoryMu sync.Mutex
+	trial    trialSession
+
 	// safetyProbeControl stands in for the guest safety probe's SSH command in tests.
 	safetyProbeControl func(context.Context, string) ([]byte, error)
 
@@ -113,6 +116,7 @@ type Server struct {
 	networkIntentError                               string
 	credentials                                      guestCredentials
 	terminals                                        terminalManager
+	assist                                           *assistGrant
 	notifications                                    notificationHub
 	mobileCLI                                        mobileCLIStore
 	conversationMu                                   sync.Mutex
@@ -120,6 +124,7 @@ type Server struct {
 	audioClients                                     int
 	audioInputClients                                int
 	projectShares                                    map[string]*projectShare
+	sessionFolders                                   []sharedFolder
 	projectErrors                                    []projectShareError
 	clientMounts                                     map[string]*guestClientMount
 	clientWorkspace                                  string
@@ -403,6 +408,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/client/notifications", s.notificationPreferences)
 	mux.HandleFunc("POST /api/client/notifications", s.notificationPreferences)
 	mux.HandleFunc("GET /api/notifications/events", s.notificationEvents)
+	mux.HandleFunc("GET /api/projects/shares", s.fileSharesHTTP)
+	mux.HandleFunc("POST /api/projects/shares", s.fileSharesHTTP)
 	mux.HandleFunc("POST /api/projects/open", s.openProject)
 	mux.HandleFunc("POST /api/projects/save", s.saveProject)
 	mux.HandleFunc("POST /api/projects/metadata", s.projectMetadata)
@@ -427,6 +434,9 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/environment/storage", s.environmentStorage)
 	mux.HandleFunc("POST /api/environment/storage", s.environmentStorage)
 	mux.HandleFunc("POST /api/environment/storage/recover", s.recoverEnvironmentStorage)
+	mux.HandleFunc("POST /api/environment/migration", s.coldMigration)
+	mux.HandleFunc("GET /api/memory", s.memoryHTTP)
+	mux.HandleFunc("POST /api/memory", s.memoryHTTP)
 	mux.HandleFunc("GET /api/environment/resources", s.resourceStatus)
 	mux.HandleFunc("POST /api/environment/resources", s.applyResources)
 	mux.HandleFunc("POST /api/environment/update", s.updateEnvironment)
@@ -464,6 +474,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/client/browser-extensions", s.localBrowserExtensions)
 	mux.HandleFunc("GET /api/browser/history", s.localBrowserHistory)
 	mux.HandleFunc("DELETE /api/browser/history", s.localBrowserHistory)
+	mux.HandleFunc("POST /api/browser/assist", s.browserAssist)
 	mux.HandleFunc("POST /api/browser/{action}", s.browser)
 	mux.HandleFunc("POST /api/input/image", s.imageInput)
 	mux.HandleFunc("POST /api/input/text", s.textInput)
@@ -668,6 +679,10 @@ func (s *Server) handler() http.Handler {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
+		}
+		if s.trialBlocked(r.URL.Path, r.Method) {
+			http.Error(w, errLicenseRequired.Error(), http.StatusPaymentRequired)
+			return
 		}
 		mux.ServeHTTP(w, r)
 	})
@@ -963,6 +978,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.launch(w, "start", func() error {
+		s.startingService("prepare")
 		if err := s.prepareGuestProfile(input.GuestProfile, input.System); err != nil {
 			return err
 		}
@@ -990,18 +1006,19 @@ func (s *Server) requestStop(w http.ResponseWriter, logout bool) {
 	if jobID != "" {
 		_ = cage.RequestJobStop(s.profile, jobID)
 	}
+	var disconnectErr error
 	if s.macosGuest != nil {
 		// Stopping the guest revokes its current grant. A user's saved pause
 		// remains distinct so the next Mac start can honor the same intent.
-		_ = s.revokeNetworkNow("正在停止环境", false)
+		disconnectErr = s.revokeNetworkNow("正在停止环境", false)
 	} else if s.windowsGuest == nil {
-		_ = s.pauseNetworkNow("正在停止环境")
+		disconnectErr = s.pauseNetworkNow("正在停止环境")
 	}
 	kind := "stop"
 	if logout {
 		kind = "logout"
 	}
-	s.launch(w, kind, s.stopEnvironment)
+	s.launch(w, kind, func() error { return s.shutdownEnvironment(disconnectErr) })
 }
 
 func (s *Server) cookieName() string { u, _ := url.Parse(s.origin); return cookieName + "_" + u.Port() }

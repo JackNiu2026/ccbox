@@ -180,6 +180,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
   });
   const { page, state, errors, browser } = fixture;
   try {
+    await page.getByRole("button", {name:"更改环境设置"}).click();
     assert.equal(await page.getByRole("complementary", { name: "项目与终端" }).count(), 0);
     const guest = page.locator(".guest-system-picker");
     const storage = page.getByRole("region", { name: "环境存储目录" });
@@ -282,6 +283,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     });
   } });
   try {
+    await f.page.getByRole("button", {name:"更改环境设置"}).click();
     const input = f.page.getByLabel("存储目录", { exact: true });
     await f.page.waitForFunction(() => document.getElementById("initialization-directory")?.value === "/preview/default-state");
     assert.equal(await input.inputValue(), "/preview/default-state");
@@ -335,6 +337,7 @@ for (const mode of ["manual", "subscription", "yaml"]) {
     });
   } });
   try {
+    await f.page.getByRole("button", {name:"更改环境设置"}).click();
     const { page } = f;
     await page.getByRole("button", { name: "保存并进入工作台" }).click();
     await page.getByRole("heading", { name: "准备启动 CCBox" }).waitFor();

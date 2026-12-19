@@ -1,5 +1,7 @@
 name: CCBox core review
 on:
+  schedule:
+    - cron: '17 3 * * 1'
   workflow_dispatch:
     inputs:
       tag:
@@ -16,7 +18,7 @@ permissions:
   contents: read
 jobs:
   report:
-    if: github.event_name == 'workflow_dispatch'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'schedule'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -35,10 +37,19 @@ jobs:
           set -euo pipefail
           BASE=$(node -p 'require("./scripts/ccbox-sync.json").upstreamTag')
           FROM=$(node -p 'require("./scripts/ccbox-sync.json").upstreamCommit')
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            TAG=$(git ls-remote --tags --refs https://github.com/Lee-xeo/Claude-Cage.git |
+              awk -F/ '$NF ~ /^v[0-9]+\.[0-9]+\.[0-9]+$/ {print $NF}' | sort -V | tail -1)
+            if [[ "$TAG" == "$BASE" ]]; then
+              echo "Upstream still at $BASE" >> "$GITHUB_STEP_SUMMARY"
+              echo '{"changes":[],"status":"current"}' > cage-review.json
+              exit 0
+            fi
+          fi
           for tag in "$BASE" "$TAG"; do
             [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           done
-          [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]
+          if [[ "$GITHUB_EVENT_NAME" != schedule ]]; then [[ "$TARGET" =~ ^[0-9a-f]{40}$ ]]; fi
           [[ "$TAG" != "$BASE" ]]
           [[ "$(printf '%s\n' "$BASE" "$TAG" | sort -V | head -1)" == "$BASE" ]]
           REPO="$RUNNER_TEMP/cage.git"
@@ -46,13 +57,20 @@ jobs:
           git --git-dir="$REPO" fetch --no-tags --depth=1 https://github.com/Lee-xeo/Claude-Cage.git \
             "refs/tags/$BASE:refs/tags/$BASE" "refs/tags/$TAG:refs/tags/$TAG"
           [[ "$(git --git-dir="$REPO" rev-parse "refs/tags/$BASE^{commit}")" == "$FROM" ]]
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then TARGET=$(git --git-dir="$REPO" rev-parse "refs/tags/$TAG^{commit}"); fi
           [[ "$(git --git-dir="$REPO" rev-parse "refs/tags/$TAG^{commit}")" == "$TARGET" ]]
           node scripts/ccbox-sync.mjs report --repo "$REPO" --to "$TARGET" > cage-review.json
           node -e 'const r = require("./cage-review.json"); console.log(r.from, "→", r.to, JSON.stringify(r.counts))' >> "$GITHUB_STEP_SUMMARY"
+      - name: Validate review policy and create a draft review checklist
+        run: |
+          node --test scripts/ccbox-sync.test.mjs
+          node scripts/review-checklist.mjs cage-review.json > cage-review.md
       - uses: actions/upload-artifact@v4
         with:
           name: cage-review
-          path: cage-review.json
+          path: |
+            cage-review.json
+            cage-review.md
           if-no-files-found: error
   scope:
     if: github.event_name == 'pull_request' && (startsWith(github.head_ref, 'codex/ccbox-sync-') || startsWith(github.head_ref, 'codex/cage-sync-'))

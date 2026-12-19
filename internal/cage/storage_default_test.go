@@ -9,9 +9,9 @@ import (
 func TestWindowsInitialDataDirectoryAndApplicationBoundary(t *testing.T) {
 	profile, root := newStorageFixture(t)
 	app := filepath.Join(root, "CCBox")
-	backend := filepath.Join(app, "resources", "cage.exe")
+	backend := filepath.Join(app, "resources", "ccbox-core.exe")
 	writeStorageFixture(t, backend, []byte("backend"))
-	writeStorageFixture(t, filepath.Join(app, "Cage.exe"), []byte("launcher"))
+	writeStorageFixture(t, filepath.Join(app, "CCBox.exe"), []byte("launcher"))
 	if got := initialStorageDirectory(backend, "windows"); got != "" {
 		t.Fatalf("unmarked build default=%s", got)
 	}
@@ -27,6 +27,12 @@ func TestWindowsInitialDataDirectoryAndApplicationBoundary(t *testing.T) {
 	data := filepath.Join(app, "BoxData")
 	if got := initialStorageDirectory(backend, "windows"); got != data {
 		t.Fatalf("default=%s want=%s", got, data)
+	}
+	legacy := filepath.Join(root, "older installation")
+	writeStorageFixture(t, filepath.Join(legacy, "ccBox.install-id"), []byte("org.ccbox.desktop"))
+	writeStorageFixture(t, filepath.Join(legacy, "Cage.exe"), []byte("legacy"))
+	if got := initialStorageDirectory(filepath.Join(legacy, "resources", "cage.exe"), "windows"); got != filepath.Join(legacy, "BoxData") {
+		t.Fatalf("existing installation lost its default data directory: %s", got)
 	}
 	for _, platform := range []string{"darwin", "linux"} {
 		if got := initialStorageDirectory(backend, platform); got != "" {

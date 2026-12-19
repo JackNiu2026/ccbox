@@ -46,7 +46,13 @@ internal static class UpdateInstaller
             Directory.SetCurrentDirectory(AppUpdater.Root);
             if (File.ReadAllText(Path.Combine(plan.Target, "ccBox.install-id")).Trim() != "org.ccbox.desktop")
                 throw new IOException("请先使用 CCBox 安装程序安装应用，再自动更新");
-            var original = Path.Combine(plan.Target, "Cage.exe");
+            using var parent = Process.GetProcessById(plan.ParentPid);
+            var original = UpdateRecovery.LauncherPath(plan.Target);
+            // Older pinned shortcuts can still start the compatibility copy.
+            // Authenticate the exact image, start time and publisher below.
+            var legacy = Path.Combine(plan.Target, "Cage.exe");
+            if (string.Equals(parent.MainModule?.FileName, legacy, StringComparison.OrdinalIgnoreCase))
+                original = legacy;
             var ownPublisher = Authenticode.Publisher(Environment.ProcessPath!);
             if (plan.Publisher != ownPublisher) throw new IOException("安装计划发布者不匹配");
             Authenticode.SamePublisher(original, ownPublisher);
@@ -57,7 +63,6 @@ internal static class UpdateInstaller
             // installer exits. Another process cannot swap it after verification.
             await using var archiveLock = new FileStream(plan.Archive, FileMode.Open, FileAccess.Read, FileShare.Read);
             VerifyArchive(plan.Archive, plan.Digest, plan.Version, ownPublisher);
-            using var parent = Process.GetProcessById(plan.ParentPid);
             if (parent.StartTime.ToUniversalTime().Ticks != plan.ParentStartTicks ||
                 !string.Equals(parent.MainModule?.FileName, original, StringComparison.OrdinalIgnoreCase))
                 throw new IOException("更新请求进程身份不匹配");
@@ -86,12 +91,14 @@ internal static class UpdateInstaller
                 if (installer.ExitCode != 0) throw new IOException($"Windows 安装程序未完成安装（退出码 {installer.ExitCode}）");
             }
             EnsureInstallationComplete(plan.Target);
-            Authenticode.SamePublisher(original, ownPublisher);
-            if (FileVersionInfo.GetVersionInfo(original).ProductVersion != plan.Version)
+            var installed = Path.Combine(plan.Target, "CCBox.exe");
+            Authenticode.SamePublisher(installed, ownPublisher);
+            Authenticode.SamePublisher(Path.Combine(plan.Target, "resources", "ccbox-core.exe"), ownPublisher);
+            if (FileVersionInfo.GetVersionInfo(installed).ProductVersion != plan.Version)
                 throw new IOException("安装后版本不匹配");
             var marker = Path.Combine(AppUpdater.Root, "launch-" + plan.Confirmation + ".json");
             if (File.Exists(marker)) File.Delete(marker);
-            var launch = new ProcessStartInfo(original) { UseShellExecute = false, WorkingDirectory = plan.Target };
+            var launch = new ProcessStartInfo(installed) { UseShellExecute = false, WorkingDirectory = plan.Target };
             launch.Environment["CAGE_UPDATE_CONFIRMATION"] = plan.Confirmation;
             launched = Process.Start(launch) ?? throw new IOException("新版 CCBox 无法启动");
             var deadline = DateTime.UtcNow.AddSeconds(120);
@@ -134,9 +141,10 @@ internal static class UpdateInstaller
                     EnsureInstallationComplete(plan.Target);
                     if (UpdateRecovery.OriginalIntact(plan.Target, backup))
                     {
-                        Authenticode.SamePublisher(Path.Combine(plan.Target, "Cage.exe"), plan.Publisher);
+                        var intact = UpdateRecovery.LauncherPath(plan.Target);
+                        Authenticode.SamePublisher(intact, plan.Publisher);
                         Result(false, "更新未完成，原应用已保留：" + detail);
-                        Process.Start(new ProcessStartInfo(Path.Combine(plan.Target, "Cage.exe")) { UseShellExecute = false, WorkingDirectory = plan.Target });
+                        Process.Start(new ProcessStartInfo(intact) { UseShellExecute = false, WorkingDirectory = plan.Target });
                         UpdateRecovery.CleanupDirectory(backup); backup = null;
                         return 1;
                     }
@@ -175,7 +183,9 @@ internal static class UpdateInstaller
                     EnsureInstallationComplete(plan.Target);
                     UpdateRecovery.CleanupDirectory(backup); backup = null;
                     Result(false, "更新未完成，已恢复原应用：" + detail);
-                    Process.Start(new ProcessStartInfo(Path.Combine(plan.Target, "Cage.exe")) { UseShellExecute = false, WorkingDirectory = plan.Target });
+                    var previous = UpdateRecovery.LauncherPath(plan.Target);
+                    Authenticode.SamePublisher(previous, plan.Publisher);
+                    Process.Start(new ProcessStartInfo(previous) { UseShellExecute = false, WorkingDirectory = plan.Target });
                     return 1;
                 }
                 catch (Exception recovery)
@@ -295,7 +305,7 @@ internal static class UpdateInstaller
             }
             catch (Exception error) when (error is IOException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException) { }
         }
-        if (owned == null || !owned.Contains("Cage.exe") || !owned.Contains("resources/cage.exe") || !owned.Contains("Uninstall.exe"))
+        if (owned == null || !UpdateRecovery.CompleteManifest(owned) || !owned.Contains("Uninstall.exe"))
             throw new IOException("当前程序文件清单不完整，无法安全自动更新。请使用 CCBox 完整安装包原位升级。");
         Directory.CreateDirectory(target);
         long size = 0; var count = 0;

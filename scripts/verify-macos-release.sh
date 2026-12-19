@@ -62,6 +62,10 @@ verify_archive() {
   (cd "$directory" && shasum -a 256 --check "$checksum_input")
   if [[ $preview == 0 ]]; then
     codesign --verify --strict --verbose=2 "$archive"
+    if [[ -n "${CCBOX_SIGNING_INPUTS:-}" ]]; then
+      [[ "${CCBOX_EXPECTED_TEAM:-}" =~ ^[A-Z0-9]{10}$ ]]
+      codesign --verify --strict -R="anchor apple generic and certificate leaf[subject.OU] = \"$CCBOX_EXPECTED_TEAM\"" "$archive"
+    fi
     validate_ticket "$archive"
     spctl --assess --type open --context context:primary-signature --verbose=2 "$archive"
   fi
@@ -87,8 +91,16 @@ verify_archive() {
     done
   fi
   cmp "$guest_source" "$bundle/Contents/Resources/guest-os/sources/$embedded_guest"
-  node "$script_dir/guest-os/collect-macos-sshfs-sources.mjs" verify "$guest_source" \
-    "$bundle/Contents/Resources/guest-os/project/cage-sshfs" "$version"
+  local helper="$bundle/Contents/Resources/guest-os/project/cage-sshfs"
+  if [[ "$preview" == 0 && -n "${CCBOX_SIGNING_INPUTS:-}" ]]; then
+    # A signing provider may re-sign nested binaries. Prove the helper matches
+    # the trusted input after removing only the signature from temporary copies.
+    local label=AppleSilicon
+    if [[ "$arch" == amd64 ]]; then label=Intel; fi
+    bash "$script_dir/verify-macos-signing-return.sh" "$CCBOX_SIGNING_INPUTS" "$label" "$version" "$bundle" "$guest_source"
+  else
+    node "$script_dir/guest-os/collect-macos-sshfs-sources.mjs" verify "$guest_source" "$helper" "$version"
+  fi
   hdiutil detach "$mount" >/dev/null
   rmdir "$mount"
   mount=''

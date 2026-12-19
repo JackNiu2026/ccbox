@@ -1525,6 +1525,15 @@ export function createNativeBrowserService(options = {}) {
       return cookieActions(cdp, async id => tabs.get(id)?.session, { targetId: tab.id, url: tab.page.url(), browserContextId: tab.browserContextId, incognito: tab.incognito, login: tab.login }, input);
     }
     if (action === "ime") return ime(input);
+    if (action === "assist") {
+      if (mac || options.remoteHeadless || split || !input.id) throw failure("invalid_input", "Browser unavailable");
+      await syncNativeFrontTab();
+      const tab = target(input);
+      const { assist } = options.modules?.assist ? options.modules : await import("./modules/browser-assist.mjs");
+      return assist((method, params) => cdp(method, params, tab.session),
+        () => !split && active === tab.id && tabs.get(tab.id) === tab ?
+          { ...tab, url: tab.page.url() } : null, input);
+    }
     if (action === "frame") await syncNativeFrontTab();
     const tab = target(input, !["activate", "close", "navigate", "reload", "back", "forward"].includes(action), action === "close"), page = tab.page;
     if (action === "frame") {

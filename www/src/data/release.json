@@ -11,5 +11,74 @@
     "macOS": "notarizedManual",
     "macOS Intel": "unnotarized",
     "Windows": "previewManual"
-  }
+  },
+  "updateAssets": [
+    {
+      "name": "CCBox-1.2.7-macos-arm64.dmg",
+      "size": 189228618,
+      "browser_download_url": "https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-macos-arm64.dmg",
+      "state": "uploaded",
+      "manual": true,
+      "digest": "sha256:54613d2a0b76faa375ea3876a9a454477a294604efaedf8c29c706ec38c09e67"
+    },
+    {
+      "name": "CCBox-1.2.7-macos-amd64.dmg",
+      "size": 420595509,
+      "browser_download_url": "https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-macos-amd64.dmg",
+      "state": "uploaded",
+      "manual": true,
+      "digest": "sha256:46fd309017139193c87214a5b932f1357b70322c7d68994bf84c8b4fdc8d31d2"
+    },
+    {
+      "name": "CCBox-1.2.7-windows-amd64-setup.exe",
+      "size": 493102880,
+      "browser_download_url": "https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-windows-amd64-setup.exe",
+      "state": "uploaded",
+      "manual": true,
+      "digest": "sha256:a7c1be7cd66740decb16cd00fd8b332afef81d1a1d064f61a76331b97306e8a1"
+    },
+    {
+      "name": "CCBox-1.2.7-linux-amd64.deb",
+      "size": 120284926,
+      "browser_download_url": "https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-linux-amd64.deb",
+      "state": "uploaded",
+      "manual": true,
+      "digest": "sha256:4dacc5b1c57d37f94dcca8b17280a9b7ac3abd16890ef8e30ab899b55eb9a9c4"
+    },
+    {
+      "name": "SHA256SUMS",
+      "size": 1265,
+      "browser_download_url": "https://ccbox.org/downloads/1.2.7/SHA256SUMS",
+      "state": "uploaded"
+    }
+  ],
+  "channelVersions": {
+    "Windows": "1.2.6",
+    "macOS": "1.2.7",
+    "macOS Intel": "1.2.7",
+    "Linux": "1.2.7"
+  },
+  "previousChannels": [
+    {
+      "tag_name": "v1.2.6",
+      "assets": [
+        {
+          "name": "CCBox-1.2.6-windows-amd64-setup.exe",
+          "size": 493062539,
+          "browser_download_url": "https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-windows-amd64-setup.exe",
+          "state": "uploaded",
+          "manual": true,
+          "digest": "sha256:0d2f0bec09a44aac4f13bf503c0dfd5bd4ab0809167f3f15138698e0f5b28444"
+        },
+        {
+          "name": "SHA256SUMS",
+          "size": 1167,
+          "browser_download_url": "https://ccbox.org/downloads/1.2.6/SHA256SUMS",
+          "state": "uploaded"
+        }
+      ]
+    }
+  ],
+  "summary": "改进了启动时的连接反馈、重试和诊断入口。环境停止时也能管理项目，账户锁定后及时刷新状态。",
+  "platformNotes": "Apple Silicon 版附公证票据。Intel 版为未经公证的预览版。Linux 版附 Ed25519 签名。Windows 手动预览版请先阅读发行说明。"
 }

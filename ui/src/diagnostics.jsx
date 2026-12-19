@@ -5,6 +5,7 @@ import { api, native, nativeAvailable, writeClipboard } from "./api";
 import { reportDiagnostic } from "./diagnostics.mjs";
 import { isRemoteClient, runtimeURL } from "./client-context.mjs";
 import { DeviceChecks } from "./device-checks";
+import { healthSummary } from "./service-state.mjs";
 import { reportForSharing } from "./safety-state.mjs";
 
 export function DiagnosticSettings({ status } = {}) {
@@ -47,7 +48,16 @@ export function DiagnosticSettings({ status } = {}) {
     } catch { setError("无法写入本机剪贴板，请检查浏览器的剪贴板权限。"); }
   };
   return <section className="settings-group" aria-label="日志与诊断">
-    <h3>日志与诊断</h3>
+    <h3>{tr("日志与诊断")}</h3>
+    {status && <details className="cc-service-block">
+      <summary>{tr("预览脱敏摘要")}</summary>
+      <p>{tr("仅包含运行状态和最近一次检测计数，不包含账号、地址或文件路径。")}</p>
+      <pre>{JSON.stringify(healthSummary(status), null, 2)}</pre>
+      <button type="button" onClick={async () => {
+        try { await writeClipboard(JSON.stringify(healthSummary(status),null,2)); setNotice(tr("已复制摘要")); }
+        catch { setError(tr("无法写入剪贴板")); }
+      }}>{tr("复制给客服")}</button>
+    </details>}
     <p className="footnote">自动记录应用故障并脱敏，保留 14 天。每个后台日志上限 40 MiB，环境服务预算 10 MiB。诊断包会同时收集桌面连接与当前环境的记录，最大 96 MiB。采集范围限于故障日志与运行状态。</p>
     {info && <p className="footnote">{remote ? "服务器" : "本机"}日志 {(info.bytes / 1024 / 1024).toFixed(1)} MiB · {info.files} 个文件</p>}
     <button className="secondary-button" disabled={busy} onClick={save}>

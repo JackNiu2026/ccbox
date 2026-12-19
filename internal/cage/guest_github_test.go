@@ -68,7 +68,8 @@ func TestGeneratedVMPromptMigrationPreservesUserSettings(t *testing.T) {
 		}
 		for range 2 {
 			cmd := exec.Command("python3", "-c", script)
-			cmd.Env = append(os.Environ(), "HOME="+dir)
+			// Path.home() uses USERPROFILE with native Windows Python.
+			cmd.Env = append(os.Environ(), "HOME="+dir, "USERPROFILE="+dir)
 			if out, err := cmd.CombinedOutput(); err != nil {
 				t.Fatalf("%v: %s", err, out)
 			}

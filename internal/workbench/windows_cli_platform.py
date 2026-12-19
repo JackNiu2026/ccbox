@@ -220,7 +220,7 @@ def launch_ccs_parent(request, channel):
     context = {'id':connection, 'session_id':sid, 'profile':profile, 'folder':str(root),
                'binary':_controller_context['CAGE_CLI_BINARY'], 'python':sys.executable,
                'helper':str(Path(channel['__file__']).resolve()), 'main':_controller_context['CAGE_CCS_MAIN'],
-               'resume':bool(request.get('resume'))}
+               'resume':bool(request.get('resume')), 'browser_assist':request.get('browser_assist') is True}
     channel['save'](root / 'ccs-launch.json', context)
     env = dict(os.environ, CAGE_CCS_LAUNCH_FILE=str(root / 'ccs-launch.json'))
     args = [env['CAGE_CCS_NODE'], '--require', env['CAGE_CCS_PRELOAD'], env['CAGE_CCS_MAIN'], profile,
@@ -306,7 +306,7 @@ def launch_ccs_live(filename, channel):
                 entries.append({'hooks':[handler.copy()]})
             snapshot.seek(0); snapshot.truncate(); snapshot.write(json.dumps(settings,ensure_ascii=False).encode('utf-8'))
             snapshot.flush()
-            argv = runtime['command'](channel['__file__'], ['serve', connection])
+            argv = runtime['command'](channel['__file__'], ['serve', connection] + (['browser'] if context.get('browser_assist') else []))
             channel['save'](folder/'mcp.json', {'mcpServers':{connection:{'command':argv[0],'args':argv[1:]}}})
             args += ['--mcp-config',runtime['path'](folder/'mcp.json'),'--dangerously-load-development-channels','server:' + connection]
             disabled = identity['shared_channels_disabled']()
@@ -334,3 +334,87 @@ def launch_ccs_live(filename, channel):
                 state['closed'] = True; state['busy'] = False
     finally:
         snapshot.close(); Path(snapshot.name).unlink(missing_ok=True)
+
+
+# Windows CPython may not provide AF_UNIX. An opted-in local terminal can
+# exchange bounded JSON messages via session-local memory instead. Never
+# publish a TCP port, serialize Python objects or persist request bodies.
+def _channel_memory(connection):
+    import mmap
+    return mmap.mmap(-1, (1 << 20) + 32, tagname="Local\\CCBox-CLI-" + connection)
+
+
+def local_request(connection, request):
+    import json
+    data = json.dumps(request, ensure_ascii=False).encode()
+    if len(data) > 72 << 10:
+        raise ValueError("Message too large")
+    deadline = time.monotonic() + 5
+    with open("rpc-client.lock", "a") as client, _channel_memory(connection) as buf:
+        FileLock.flock(client, FileLock.LOCK_EX)
+        nonce = os.urandom(16)
+        sent = False
+        while time.monotonic() < deadline:
+            with open("rpc-data.lock", "a") as lock:
+                FileLock.flock(lock, FileLock.LOCK_EX)
+                if not sent and buf[0] in (1, 3):
+                    buf[1:17] = nonce
+                    struct.pack_into("<I", buf, 17, len(data))
+                    buf[21:21+len(data)] = data
+                    buf[0] = 2
+                    sent = True
+                elif sent and buf[0] == 3 and buf[1:17] == nonce:
+                    length, = struct.unpack_from("<I", buf, 17)
+                    result = buf[21:21+length]
+                    buf[21:21+length] = bytes(len(result))
+                    buf[0] = 1
+                    return json.loads(result)
+                elif buf[0] == 0:
+                    raise ValueError("Session unavailable")
+            time.sleep(.025)
+    raise TimeoutError("Session unavailable")
+
+
+class LocalChannel:
+    def __init__(self, connection, dispatch):
+        import threading
+        self.dispatch = dispatch
+        self.memory = _channel_memory(connection)
+        self.stop = threading.Event()
+
+    def __enter__(self):
+        with open("rpc-data.lock", "a") as lock:
+            FileLock.flock(lock, FileLock.LOCK_EX)
+            if self.memory[0]:
+                self.memory.close()
+                raise ValueError("Session already active")
+            self.memory[0] = 1
+        return self
+
+    def serve_forever(self):
+        import json
+        buf = self.memory
+        while not self.stop.wait(.05):
+            if buf[0] != 2:
+                continue
+            with open("rpc-data.lock", "a") as lock:
+                FileLock.flock(lock, FileLock.LOCK_EX)
+                length, = struct.unpack_from("<I", buf, 17)
+                data = buf[21:21+min(length,72 << 10)]
+                buf[21:21+len(data)] = bytes(len(data))
+                result = json.dumps(self.dispatch(data)).encode()
+                if len(result) > 1 << 20:
+                    result = b'{"error":"Message too large"}'
+                struct.pack_into("<I", buf, 17, len(result))
+                buf[21:21+len(result)] = result
+                buf[0] = 3
+
+    def shutdown(self):
+        self.stop.set()
+
+    def __exit__(self, *exc):
+        self.shutdown()
+        with open("rpc-data.lock", "a") as lock:
+            FileLock.flock(lock, FileLock.LOCK_EX)
+            self.memory[0] = 0
+            self.memory.close()

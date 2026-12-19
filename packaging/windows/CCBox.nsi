@@ -48,7 +48,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Cage contributors"
 !endif
 
 !define MUI_ABORTWARNING
-!define MUI_FINISHPAGE_RUN "$INSTDIR\Cage.exe"
+!define MUI_FINISHPAGE_RUN "$INSTDIR\CCBox.exe"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_TEXT "$(CageFinishText)"
 !insertmacro MUI_PAGE_WELCOME
@@ -204,6 +204,7 @@ LangString CageUninstallFilesInUse ${LANG_SIMPCHINESE} "部分程序文件正在
 LangString CageUninstallFilesInUse ${LANG_TRADCHINESE} "部分應用程式檔案正在使用或無法讀取，解除安裝未完成。個人檔案已保留，請關閉使用這些檔案的程式後再試。"
 
 Var UpdateMode
+Var RegisteredLauncher
 Var StageDir
 Var BackupDir
 Var ExistingInstall
@@ -499,6 +500,7 @@ FunctionEnd
 
 Function CheckDestination
   Call RequireRegisteredUpgradeDirectory
+  StrCpy $RegisteredLauncher "CCBox.exe"
   ${GetRoot} "$INSTDIR" $0
   ${If} $0 == ""
   ${OrIf} $INSTDIR == $0
@@ -526,8 +528,19 @@ Function CheckDestination
       Goto foreign
     ${EndIf}
     StrCpy $ExistingInstall "1"
+    ; A pre-rename automatic updater may roll back after NSIS returns.
+    ; Its backup has only Cage.exe. Use the compatible path for this
+    ; transition so shortcuts still work on both sides of the transaction.
+    ${If} $UpdateMode == "1"
+    ${AndIfNot} ${FileExists} "$INSTDIR\CCBox.exe"
+    ${AndIf} ${FileExists} "$INSTDIR\Cage.exe"
+    ${AndIf} ${FileExists} "$INSTDIR\resources\cage.exe"
+      StrCpy $RegisteredLauncher "Cage.exe"
+    ${EndIf}
     ; Never stop processes by their name or force-close user workloads.
+    !insertmacro CheckStopped "CCBox.exe"
     !insertmacro CheckStopped "Cage.exe"
+    !insertmacro CheckStopped "resources\ccbox-core.exe"
     !insertmacro CheckStopped "resources\cage.exe"
     !insertmacro CheckStopped "resources\mihomo.exe"
     !insertmacro CheckStopped "resources\runtime\qemu\qemu-system-x86_64.exe"
@@ -758,18 +771,18 @@ Section "CCBox" Main
   WriteRegStr HKCU "${UNINSTALL_KEY}" "InstallLocation" "$INSTDIR"
   WriteRegStr HKCU "${UNINSTALL_KEY}" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'
   WriteRegStr HKCU "${UNINSTALL_KEY}" "QuietUninstallString" '$\"$INSTDIR\Uninstall.exe$\" /S'
-  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\Cage.exe,0"
+  WriteRegStr HKCU "${UNINSTALL_KEY}" "DisplayIcon" "$INSTDIR\$RegisteredLauncher,0"
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "NoRepair" 1
   SetOutPath "$INSTDIR"
   ${If} $DesktopShortcut == 1
-    CreateShortcut "$DESKTOP\CCBox.lnk" "$INSTDIR\Cage.exe"
+    CreateShortcut "$DESKTOP\CCBox.lnk" "$INSTDIR\$RegisteredLauncher"
   ${Else}
     Delete "$DESKTOP\CCBox.lnk"
   ${EndIf}
   ${If} $StartMenuShortcuts == 1
     CreateDirectory "$SMPROGRAMS\CCBox"
-    CreateShortcut "$SMPROGRAMS\CCBox\CCBox.lnk" "$INSTDIR\Cage.exe"
+    CreateShortcut "$SMPROGRAMS\CCBox\CCBox.lnk" "$INSTDIR\$RegisteredLauncher"
     CreateShortcut "$SMPROGRAMS\CCBox\Uninstall CCBox.lnk" "$INSTDIR\Uninstall.exe"
   ${Else}
     Delete "$SMPROGRAMS\CCBox\CCBox.lnk"
@@ -804,7 +817,9 @@ Function un.onInit
     Abort "$(CageInvalidInstallFolder)"
   ${EndIf}
   !insertmacro UninstallPhase "checking_stopped_processes"
+  !insertmacro CheckStopped "CCBox.exe"
   !insertmacro CheckStopped "Cage.exe"
+  !insertmacro CheckStopped "resources\ccbox-core.exe"
   !insertmacro CheckStopped "resources\cage.exe"
   !insertmacro CheckStopped "resources\mihomo.exe"
   !insertmacro CheckStopped "resources\runtime\qemu\qemu-system-x86_64.exe"

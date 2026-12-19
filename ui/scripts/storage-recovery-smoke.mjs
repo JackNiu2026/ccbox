@@ -1,3 +1,4 @@
+import { assessment } from "../src/control-center.mjs";
 import assert from "node:assert/strict";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
@@ -90,7 +91,11 @@ try {
   assert.equal(await retry.count(), 0);
   await page.getByRole("button", { name: "返回工作台", exact: true }).first().click();
   await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).click();
-  await page.waitForFunction(() => document.querySelector(".welcome h1")?.textContent === "CCBox 环境已就绪");
+  await page.getByRole("heading",{name:"等待检测确认",exact:true}).waitFor();
+  const checks = assessment({}).rows.map(({id})=>({id,critical:true,state:"passed"}));
+  state.status.safety.report = {id:"current",checks};
+  await page.getByRole("heading",{name:"CCBox 环境已就绪",exact:true}).waitFor();
+  await page.locator(".cc-assessment").getByText(/11 \/ 11 通过/).waitFor();
   assert.equal(state.requests.filter(request => request.path === "/start").length, 1);
   assert.deepEqual(errors, []);
   console.log(`Storage recovery login, settings, failure cause, duplicate rejection, diagnostics, repair, preparation and normal start passed (${page.viewportSize().width}px)`);

@@ -31,3 +31,8 @@
 .desktop-license-form details { max-width: 100%; margin-top: 8px; }
 .desktop-license-form summary { cursor: pointer; }
 .desktop-license-form code { overflow-wrap: anywhere; user-select: all; }
+
+.status-bar .cc-trial-time { color: var(--ink); font-size: 12px; font-variant-numeric: tabular-nums; padding: 0 8px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.status-bar .cc-trial-time.urgent { color: #c75d19; font-weight: 600; }
+.cc-first-install { background: var(--chrome); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; margin-block: 12px; }
+.cc-first-install > button { margin-inline-start: 12px; }

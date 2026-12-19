@@ -97,9 +97,25 @@ func TestToolDownloadWithRealCurlAndTLS(t *testing.T) {
 		t.Fatal(err)
 	}
 	hash := sha256.Sum256([]byte(data))
-	cmd := exec.Command("bash", "-c", "set -euo pipefail\n"+ToolInstallPrelude()+`cage_download_tool "$DOWNLOAD_URL" "$DOWNLOAD_HASH" "$HOME/package"
-cage_download_tool "$DOWNLOAD_URL" "$DOWNLOAD_HASH" "$HOME/package"`)
-	cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "CURL_CA_BUNDLE="+ca, "DOWNLOAD_URL="+s.URL, fmt.Sprintf("DOWNLOAD_HASH=%x", hash), "NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1")
+	// The guest prelude exceeds Windows' command-line limit. Use a real
+	// script file so curl and the verification tools keep their normal stdin.
+	script := "set -euo pipefail\n" + ToolInstallPrelude() + `cage_download_tool "$DOWNLOAD_URL" "$DOWNLOAD_HASH" "$HOME/package"
+cage_download_tool "$DOWNLOAD_URL" "$DOWNLOAD_HASH" "$HOME/package"`
+	filename := filepath.Join(dir, "download.sh")
+	if err := os.WriteFile(filename, []byte(script), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("bash", filepath.ToSlash(filename))
+	cmd.Env = append(os.Environ(), "HOME="+filepath.ToSlash(dir), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "CURL_CA_BUNDLE="+filepath.ToSlash(ca), "DOWNLOAD_URL="+s.URL, fmt.Sprintf("DOWNLOAD_HASH=%x", hash), "NO_PROXY=127.0.0.1", "no_proxy=127.0.0.1")
+	if runtime.GOOS == "windows" {
+		// Windows curl uses Schannel and ignores CURL_CA_BUNDLE. Pin the
+		// fixture's CA in this subprocess only, including Python's curl calls.
+		config := "cacert = \"" + filepath.ToSlash(ca) + "\"\n"
+		if err := os.WriteFile(filepath.Join(dir, ".curlrc"), []byte(config), 0600); err != nil {
+			t.Fatal(err)
+		}
+		cmd.Env = append(cmd.Env, "CURL_HOME="+filepath.ToSlash(dir))
+	}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v %s", err, out)
 	}
@@ -539,8 +555,7 @@ printf 206
 		}
 	}
 	run := func() ([]byte, error) {
-		cmd := exec.Command("bash", "-c", ToolInstallPrelude()+`cage_download_tool https://example.invalid/tool pinned "$HOME/package"`)
-		cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"))
+		cmd := guestToolShell(t, dir, ToolInstallPrelude(), `cage_download_tool https://example.invalid/tool pinned "$HOME/package"`)
 		return cmd.CombinedOutput()
 	}
 	if out, err := run(); err == nil || !strings.Contains(string(out), "partial data is saved") {

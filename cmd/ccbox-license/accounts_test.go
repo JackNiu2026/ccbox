@@ -127,6 +127,17 @@ func TestAccountEndpoints(t *testing.T) {
 	}
 	token := registered.Token
 	session := map[string]string{"device": device}
+	for _, action := range []string{"check", "start"} {
+		input := map[string]string{"device": device, "target": action}
+		if code, _ := call("/v1/account/trial", "", input); code != 401 {
+			t.Fatal("unauthenticated trial", code)
+		}
+		code, response := call("/v1/account/trial", token, input)
+		grant, e := license.VerifyTrial(pub, response.Token, device, registered.Account.ID)
+		if code != 200 || e != nil || (action == "check" && grant.State != "eligible") || (action == "start" && grant.State != "trial") {
+			t.Fatal(action, code, grant, e)
+		}
+	}
 	if status, reply := call("/v1/account/grant", token, session); status != http.StatusForbidden || reply.Code != "no_entitlement" {
 		t.Fatalf("grant without term: %d %+v", status, reply)
 	}

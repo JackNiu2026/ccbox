@@ -32,4 +32,9 @@
   <Target Name="RemoveUnusedWebView2WpfReference" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup><Reference Remove="@(Reference)" Condition="'%(Reference.Filename)' == 'Microsoft.Web.WebView2.Wpf'" /></ItemGroup>
   </Target>
+  <!-- Keep the managed assembly identity and resource names. Only the
+       published single-file Windows apphost needs the new filename. -->
+  <Target Name="PublishCCBoxLauncher" AfterTargets="Publish" Condition="'$(PublishSingleFile)' == 'true'">
+    <Move SourceFiles="$(PublishDir)$(AssemblyName).exe" DestinationFiles="$(PublishDir)CCBox.exe" />
+  </Target>
 </Project>

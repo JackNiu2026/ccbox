@@ -50,6 +50,7 @@ import (
 // limaembed.Run).
 type Lima struct {
 	stateDir string
+	editMu   sync.Mutex
 
 	once  sync.Once
 	share *limaembed.Share
@@ -379,8 +380,8 @@ func (l *Lima) Create(ctx context.Context, name, template string, s Settings, lo
 	})
 }
 
-// All three locations must supply the exact release pinned by the embedded
-// template. In particular, never accept an unpinned daily image on fallback.
+// Try verified local materials and the optional build-pinned image before
+// the original three release mirrors. Never use an unpinned daily image.
 func cageDebianImages(images []limatype.Image) ([]byte, error) {
 	upstream := debianImageMirrors[0].base
 	var candidates []limatype.Image
@@ -389,6 +390,7 @@ func cageDebianImages(images []limatype.Image) ([]byte, error) {
 		if !ok || img.Variant != "genericcloud" || img.Digest.Validate() != nil || img.Digest.Algorithm() != "sha512" {
 			continue
 		}
+		candidates = append(candidates, desktopPreloads(img)...)
 		for _, mirror := range debianImageMirrors {
 			candidate := img
 			candidate.Location = mirror.base + suffix
@@ -534,6 +536,13 @@ func (l *Lima) RotateIdentity(ctx context.Context, name string, next *guestident
 // Edit applies s as `limactl edit` does: the same checks, and nothing is
 // written when one fails.
 func (l *Lima) Edit(ctx context.Context, name string, s Settings) error {
+	// Serialize the whole read/validate/replace cycle. Parallel edits can lose
+	// unrelated settings and Windows cannot replace a file another edit holds.
+	l.editMu.Lock()
+	defer l.editMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	inst, err := l.inspect(ctx, name)
 	if err != nil {
 		return err

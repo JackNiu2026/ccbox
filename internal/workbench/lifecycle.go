@@ -35,6 +35,13 @@ func (s *Server) startMonitors() {
 	}
 	ctx := s.lifetimeContextLocked()
 	s.monitors.Add(4)
+	if s.memoryLocal() {
+		s.monitors.Add(1)
+		go func() {
+			defer s.monitors.Done()
+			s.monitorMemory(ctx)
+		}()
+	}
 	if s.macosGuest == nil && s.windowsGuest == nil && s.localVMStorage() {
 		s.monitors.Add(1)
 		go func() {
@@ -102,6 +109,12 @@ func (s *Server) beginClose() {
 		s.monitorCancel()
 	}
 	s.mu.Unlock()
+	s.trial.mu.Lock()
+	if s.trial.timer != nil {
+		s.trial.timer.Stop()
+		s.trial.timer = nil
+	}
+	s.trial.mu.Unlock()
 }
 
 // Wait outside the operation lock: a cancelled job may still need that lock

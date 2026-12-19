@@ -3,6 +3,9 @@ CCBox for Windows 10 and Windows 11 (x64)
 Install CCBox for the current Windows user. On the Shortcuts page, choose a
 desktop shortcut and Start menu entries. Both are selected on a fresh install.
 Upgrades remember the selection. Open CCBox from either selected location.
+The launcher is CCBox.exe and the backend is resources\ccbox-core.exe.
+Upgrades from earlier versions also retain compatible copies at the old
+paths for existing shortcuts, update helpers and command-line scripts.
 For a first installation, the default is D:\CCBox when D: is a local fixed
 drive, or %LOCALAPPDATA%\Programs\CCBox otherwise. Upgrades keep the existing
 installation folder. You can choose another location in the installer.

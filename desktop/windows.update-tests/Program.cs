@@ -18,7 +18,7 @@ if (args is ["--test-program-backup", var temporaryRoot])
 {
     var source = Path.Combine(temporaryRoot, "installed");
     var backup = Path.Combine(temporaryRoot, "backup");
-    string[] program = ["Cage.exe", "Uninstall.exe", "resources/cage.exe"];
+    string[] program = ["CCBox.exe", "Uninstall.exe", "resources/ccbox-core.exe"];
     string[] personal = ["BoxData/vm/disk.vhdx", "CageData/vm/disk.vhdx", "my-project/work.txt"];
     foreach (var relative in program.Concat(personal))
     {

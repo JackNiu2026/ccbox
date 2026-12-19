@@ -136,6 +136,13 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 			err = writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Started: true})
 		}
 	case "complete":
+		if err = s.completeTrial(r.Context()); err != nil {
+			break
+		}
+		if s.licenseEnabled() && s.trialView().State == "eligible" {
+			err = errors.New("未能确认试用资格或网络检查，请重试")
+			break
+		}
 		err = s.finishInitialization()
 	default:
 		err = errors.New("未知的初始化操作")

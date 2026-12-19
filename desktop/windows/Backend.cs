@@ -11,7 +11,7 @@ internal static class Backend
         Environment.GetEnvironmentVariable("CCBOX_CONFIG") is { Length: > 0 } configured
             ? configured : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".ccbox", ClientOnly ? "client" : "", "config.json"));
     public static string Root => Path.GetDirectoryName(ConfigPath)!;
-    public static string Executable => Path.Combine(AppContext.BaseDirectory, "resources", "cage.exe");
+    public static string Executable => Path.Combine(AppContext.BaseDirectory, "resources", "ccbox-core.exe");
 
     public static List<Process> CaptureSmokeControllers()
     {

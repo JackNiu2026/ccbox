@@ -12,11 +12,13 @@ import {
   Check,
   LoaderCircle,
   RotateCcw,
+  ArrowLeftRight,
   ArrowLeft,
   Settings,
   Palette,
   UserRound,
   Archive,
+  BookOpen,
   Info,
   Search,
   Power,
@@ -31,6 +33,9 @@ import { ExitPolicyFields } from "./exit-policy";
 import { canonicalExitPolicy } from "./safety-state.mjs";
 import { EnvironmentVersions } from "./environment-versions";
 import { EnvironmentStorage } from "./environment-storage";
+import { ColdMigration } from "./cold-migration";
+import { MemoryBackup } from "./memory-backup.jsx";
+import { memoryAvailable } from "./memory-backup.mjs";
 import { EnvironmentDeviceReset } from "./environment-device-reset";
 import { InterfaceLanguageControl } from "./interface-language-control";
 import { EnvironmentCache } from "./environment-cache";
@@ -53,6 +58,8 @@ const sections = [
   ["network", "网络与代理", Globe2],
   ["region", "时区与语言", Clock3],
   ["project", "环境与恢复", RotateCcw],
+  ["cold-migration", "冷迁移", ArrowLeftRight],
+  ["memory", "记忆备份", BookOpen],
   ["about", "关于", Info],
 ];
 // Display grouping only; every section keeps its id and content.
@@ -60,7 +67,7 @@ const sectionGroups = [
   ["个人", ["account", "license", "archived-sessions"]],
   ["工作台", ["keyboard", "appearance", "terminal-notifications"]],
   ["网络", ["network"]],
-  ["系统", ["region", "project", "about"]],
+  ["系统", ["region", "project", "cold-migration", "memory", "about"]],
 ];
 export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, disabled }) {
   return <header className="management-header">
@@ -72,17 +79,24 @@ export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, d
 }
 
 export function SettingsPanel({
+  migrationJob,
+  onMigrationJob,
+  assistEnabled,
+  onAssistChange,
+  updates,
   current,
   status,
   onClose,
   onSaved,
   onConfirm,
+  onStop,
   onQuit,
   initialSection = "keyboard",
   beforeLeaveRef,
   expandSidebar,
 }) {
   const lines = initialSection === "lines";
+  const migrationAvailable = status.local_vm_storage && !isRemoteClient() && status.guest_system !== "windows-remote";
   const [localKeyboard, setLocalKeyboard] = useState(() => clientKeyboard(current.keyboard));
   const [accountDirty, setAccountDirty] = useState(false);
   const [proxyDirty, setProxyDirty] = useState(false);
@@ -259,6 +273,8 @@ export function SettingsPanel({
         <nav aria-label={tr("设置分组")}>
           {sectionGroups.map(([group, ids]) => {
             const items = sections.filter(([id, label]) => ids.includes(id) && (id !== "license" || !isRemoteClient()) &&
+              (id !== "cold-migration" || migrationAvailable) &&
+              (id !== "memory" || memoryAvailable(status, isRemoteClient())) &&
               (!sectionQuery.trim() || tr(label).toLowerCase().includes(sectionQuery.trim().toLowerCase()) || tr(group).toLowerCase().includes(sectionQuery.trim().toLowerCase())));
             if (!items.length) return null;
             return <div className="settings-nav-group" key={group} role="group" aria-label={tr(group)}>
@@ -289,11 +305,16 @@ export function SettingsPanel({
       <div className="settings-main">
         <div className={section === "archived-sessions" ? "settings-content settings-content--archives" : "settings-content"} ref={contentRef}>
           {section === "appearance" && <AppearanceSettings />}
-          {section === "about" && <AboutSettings />}
+          {section === "about" && <AboutSettings updates={updates} />}
           {section === "terminal-notifications" && <TerminalNotificationSettings />}
           {section === "archived-sessions" && <ArchivedSessions ready={status.ready && !busy} />}
           {section === "account" && <AccountSettings busy={busy} onDirty={setAccountDirty} onConfirm={onConfirm} />}
           {section === "license" && <DesktopLicenseSettings />}
+          {section === "memory" && memoryAvailable(status, isRemoteClient()) &&
+            <MemoryBackup ready={status.ready && !busy} onConfirm={onConfirm} />}
+          {section === "cold-migration" && migrationAvailable &&
+            <ColdMigration status={status} busy={busy} onConfirm={onConfirm} onStop={onStop}
+              lastJob={migrationJob} onJob={onMigrationJob} />}
           <fieldset className="settings-fields" disabled={busy && !(section === "project" && status.storage_recovery?.required)}>
             {section === "network" && (
               <>
@@ -557,6 +578,14 @@ export function SettingsPanel({
                   />
                 </label>
                 <p className="field-help">{tr("选择“Claude 终端”后，在所选项目中运行此命令，例如 claude --continue。 留空使用 claude；保存后仅影响新建的 Claude 终端，退出 Claude 后可继续使用 shell。")}</p>
+                {onAssistChange && <label className="toggle-row">
+                  <span>
+                    <strong>{tr("Claude 浏览器协作")}</strong>
+                    <small>{tr("开启后新建 Claude 终端，在客机浏览器授权当前页。点击、输入、截图和文件操作需逐次确认。")}</small>
+                  </span>
+                  <input type="checkbox" role="switch" checked={assistEnabled}
+                    onChange={event => onAssistChange(event.target.checked)} />
+                </label>}
                 {typeof current.balanced_display === "boolean" && <label className="toggle-row">
                   <span>
                     <strong>{tr("优先流畅")}</strong>

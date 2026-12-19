@@ -8,8 +8,10 @@ for (const system of ["debian-13", "windows-11", "macos"]) {
     beforeNavigate: async (page, state) => {
       state.account.guest_system = system;
       state.status.guest_system = system;
+      state.status.local_vm_storage = true;
       state.status.vm_running = state.status.ready = true;
       const status = { installed: true, running: true, native_user_session: true, version: "4.0", screen: false, input: false };
+      await page.route("**/api/proxy/delay", route => route.fulfill({ json: { delay: 32 } }));
       await page.route("**/api/claude-desktop", route => route.fulfill({json:status}));
       await page.route("**/api/macos/claude/window", route => route.fulfill({json:status}));
     },
@@ -18,6 +20,7 @@ for (const system of ["debian-13", "windows-11", "macos"]) {
   try {
     const nav = page.getByRole("navigation", { name: "主导航" });
     await nav.getByRole("button", { name: "工作台", exact: true }).waitFor();
+    await page.getByRole("button", { name: "打开 共享文件管理", exact: true }).waitFor();
     const labels = await nav.getByRole("button").allTextContents();
     if (system === "debian-13") baseline = labels;
     else assert.deepEqual(labels, baseline, system);
@@ -29,7 +32,7 @@ for (const system of ["debian-13", "windows-11", "macos"]) {
     await page.getByRole("option", {name:"125%"}).click();
     assert.match(await zoom.innerText(), /125%/);
     await nav.getByRole("button", {name:"打开浏览器"}).click();
-    await page.locator(".address-bar input").first().waitFor();
+    await page.locator(system === "macos" ? ".browser-lane .mac-claude-frame" : ".address-bar input").first().waitFor();
     assert.ok(state.requests.some(r => r.path === "/browser/new"));
     await nav.getByRole("button", {name:"工作台", exact:true}).click();
     await page.locator('[data-terminal-location="shortcuts"]').click();

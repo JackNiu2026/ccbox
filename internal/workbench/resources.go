@@ -264,8 +264,10 @@ func (s *Server) checkNetworkIfWanted() error {
 	paused := s.networkPaused
 	s.mu.Unlock()
 	if paused || s.macSetupPending() {
+		s.powerStep("start", "network", "skipped")
 		return nil
 	}
+	s.startingService("network")
 	var err error
 	if s.macosGuest != nil {
 		err = s.checkMacOSNetwork()

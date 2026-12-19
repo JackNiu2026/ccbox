@@ -1,5 +1,6 @@
+import { clientStorageKey, getClientContext } from "./client-context.mjs";
 import { translate as tr } from "./message-catalog.mjs";
-import { suggestRoute } from "./control-center.mjs";
+import { safeRoute, suggestRoute } from "./control-center.mjs";
 import { InlineSelect } from "./inline-select";
 import React, { useEffect, useRef, useState } from "react";
 import {
@@ -177,7 +178,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
   useEffect(() => {
     if (!windowVisible) return;
     const tick = async () => {
-      if (loading.current) return;
+      if (loading.current || pending) return;
       loading.current = true;
       try {
         await reload();
@@ -190,7 +191,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
     tick();
     const timer = setInterval(tick, 4000);
     return () => clearInterval(timer);
-  }, [windowVisible]);
+  }, [windowVisible, pending]);
   useEffect(() => {
     if (!windowVisible || (tab !== "connections" && tab !== "diagnostics")) return;
     let cancelled = false;
@@ -252,7 +253,10 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
       portDirty.current = false;
       const updated = await reload();
       await onApplied();
-      if (current.error) throw new Error(current.error);
+      if (current.error) {
+        if (alive.current && action === "route") setRouteDraft(null);
+        throw new Error(current.error);
+      }
       if (alive.current) {
         if (sourceFormAction) closeImport();
         if (action === "route" || action === "select") setRouteDraft(null);
@@ -290,6 +294,13 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
       setPending("");
     }
   };
+  // Keep identifiers only, scoped to this window and connection. Restoring
+  // selects a draft and still requires the usual Apply action.
+  const fallbackKey = clientStorageKey("ccbox:last-route:" + getClientContext().connection_id);
+  const [fallback, setFallback] = useState(() => {
+    try { return JSON.parse(sessionStorage.getItem(fallbackKey)); }
+    catch { return null; }
+  });
   const applyRoute = async (nodeIDs) => {
     if (
       !proxy.active &&
@@ -301,7 +312,12 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
       }))
     )
       return;
-    mutate("route", { node_ids: nodeIDs, port: Number(port) });
+    if (proxy.active && proxy.network_open && routeChanged && safeRoute(savedRoute, proxy)) {
+      setFallback([...savedRoute]);
+      try { sessionStorage.setItem(fallbackKey, JSON.stringify(savedRoute)); }
+      catch { /* Storage disabled. The current view still retains the draft. */ }
+    }
+    await mutate("route", { node_ids: nodeIDs, port: Number(port) });
   };
   const measure = async (ids) => {
     if (measuring.current) return;
@@ -1090,6 +1106,9 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
               </span>
               <div>
                 {undoRoute}
+                {standalone && safeRoute(fallback, proxy) && !routeChanged && !proxy.network_open &&
+                  JSON.stringify(fallback) !== JSON.stringify(savedRoute) &&
+                  <button type="button" disabled={busy} onClick={() => setRouteDraft([...fallback])}>{tr("恢复上次线路")} · {fallback.map(routeName).join(" → ")}</button>}
                 <button
                   type="button"
                   className={routeChanged || !proxy.active ? "primary" : ""}

@@ -68,7 +68,7 @@ func IsDownloadPath(path string) bool {
 	if !found || !semver.IsValid(tag) || semver.Canonical(tag) != tag {
 		return false
 	}
-	if name == "SHA256SUMS" {
+	if name == "SHA256SUMS" || name == "CCBox-"+version+"-linux-amd64.deb.sig" {
 		return true
 	}
 	for _, suffix := range packageSuffixes {

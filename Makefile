@@ -24,6 +24,9 @@ GUEST_ARCH := $(GOARCH)
 endif
 ifeq ($(GOOS),windows)
 EXE := .exe
+CCBOX_BACKEND := ccbox-core.exe
+else
+CCBOX_BACKEND := cage
 endif
 
 ASSETS := internal/limaembed/assets
@@ -32,6 +35,9 @@ LDFLAGS := -s -w \
 	-X github.com/lima-vm/lima/v2/pkg/version.Version=$(LIMA_VERSION)
 ifneq ($(strip $(CCBOX_LICENSE_PUBLIC_KEY)),)
 LDFLAGS += -X github.com/sylvinus/agent-vm/internal/workbench.licensePublicKey=$(CCBOX_LICENSE_PUBLIC_KEY)
+endif
+ifneq ($(strip $(CCBOX_BASE_IMAGE_SHA512)),)
+LDFLAGS += -X github.com/sylvinus/agent-vm/internal/vm.baseImageSHA512=$(CCBOX_BASE_IMAGE_SHA512)
 endif
 ifeq ($(CCBOX_LICENSE_LOCAL_TEST),1)
 LDFLAGS += -X github.com/sylvinus/agent-vm/internal/workbench.licenseEndpoint=http://127.0.0.1:8791/v1/redeem
@@ -54,7 +60,7 @@ GO_BUILD := CGO_ENABLED=$(CGO_ENABLED) $(GO) build -trimpath -tags $(TAGS) -ldfl
 all: cage
 
 cage: cage-ui assets tailnet-assets
-	$(GO_BUILD) -o _output/bin/cage$(EXE) ./cmd/cage
+	$(GO_BUILD) -o _output/bin/$(CCBOX_BACKEND) ./cmd/cage
 ifeq ($(GOOS),darwin)
 	codesign -f --entitlements third_party/lima/vz.entitlements -s - _output/bin/cage
 endif

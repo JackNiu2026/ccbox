@@ -28,6 +28,8 @@ export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected })
   const Icon = booting ? Box : stage?.[2] || Box;
   const hasBytes = Number.isFinite(received) && received >= 0;
   const knownSize = hasBytes && Number.isFinite(total) && total > 0 && received <= total;
+  const minutes = knownSize && bytes_per_second > 0 && total > received && operation !== "verify"
+    ? Math.ceil((total - received) / bytes_per_second / 60) : 0;
   const percent = knownSize ? Math.floor(received / total * 100) : null;
   const failed = Boolean(job.error);
   const waitingForWindows = windows && operation === "oobe";
@@ -48,6 +50,7 @@ export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected })
         <span className="setup-transfer-icon"><Icon size={19} aria-hidden="true" /></span>
         <div className="setup-transfer-description">
           <h2>{heading}</h2>
+          {minutes > 0 && !failed && <span className="setup-transfer-bytes">{tr("预计还需 {0} 分钟", minutes)} · </span>}
           {meter && <span className="setup-transfer-bytes">{meter}</span>}
           {hasBytes && operation !== "verify" && Number.isFinite(bytes_per_second) && bytes_per_second > 0 && <span className="setup-transfer-bytes"> · {bytes(bytes_per_second)}/s</span>}
         </div>
@@ -72,7 +75,7 @@ export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected })
       <button className="text-button" type="button" onClick={onDetails}>{tr("操作详情")}</button>
       {canContinue
         ? <button type="button" className="primary" onClick={onRetry} disabled={disconnected}>{tr(waitingForWindows && !failed ? "已进入桌面，继续安装" : "继续安装")}</button>
-        : <button type="button" onClick={onStop} disabled={disconnected}>{tr("停止安装")}</button>}
+        : onStop && <button type="button" onClick={onStop} disabled={disconnected}>{tr("停止安装")}</button>}
     </div>
   </section>;
 }

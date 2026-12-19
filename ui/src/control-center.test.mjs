@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { connectionView, assessment, maskedExit, selectedRoute, storageDefault, suggestRoute } from "./control-center.mjs";
+import { trayStatus, startObservation, powerAction, safeRoute, connectionView, assessment, maskedExit, selectedRoute, storageDefault, suggestRoute } from "./control-center.mjs";
 
 const now = Date.parse("2026-12-18T10:00:00Z");
 const status = { vm_running: true, ready: true, safety: {
@@ -9,8 +9,21 @@ const status = { vm_running: true, ready: true, safety: {
 } };
 const view = (overrides = {}, options = {}) => connectionView({ ...status, ...overrides }, options, now);
 
+test("one master switch stops a running environment regardless of network status", () => {
+  const power = (options = {}, disconnected = false) =>
+    powerAction({ ...status, ...options }, view(options, { disconnected }), disconnected);
+  assert.equal(power(), "stop");
+  assert.equal(power({ safety: { gate: { mode: "closed" } } }), "stop");
+  assert.equal(power({ ready: false, safety: {} }), "stop");
+  assert.equal(power({ vm_running: false, ready: false, safety: {} }), "start");
+  assert.equal(power({ job: { kind: "stop", running: true, id: "stop" } }), null);
+  assert.equal(power({ job: { kind: "start", running: true } }), null);
+  assert.equal(power({}, true), null);
+});
+
 test("connection follows the live gate and never uses VM readiness alone", () => {
-  assert.equal(view().ready, true);
+  assert.equal(view().ready, false);
+  assert.equal(view({safety:{...status.safety, report:{checks:passed}}}).ready, true);
   assert.equal(view().action, "pause");
   assert.equal(view({ready: false}).ready, false);
   assert.equal(view({ready: false}).action, "pause");
@@ -121,5 +134,47 @@ test("an incomplete or failed critical report does not indicate a healthy enviro
   const safety = {...status.safety,report:{checks:[{critical:true,state:"unknown"}]}};
   assert.equal(view({safety}).ready, false);
   assert.equal(view({safety}).action, "pause");
-  assert.equal(view({safety:{...safety,report:{checks:[{critical:false,state:"unknown"}]}}}).ready,true);
+  assert.equal(view({safety:{...safety,report:{checks:[{critical:false,state:"unknown"}]}}}).ready,false);
+});
+
+test("the header never announces readiness without this complete report", () => {
+  const gate={...status.safety.gate,run_id:"session",check_id:"check",report:{id:"r"}};
+  const report={id:"r",run_id:"session",check_id:"check",checks:passed};
+  for (const bad of [null,{...report,run_id:"old"},{...report,check_id:"old"},{...report,id:"old"},{...report,checks:passed.slice(1)}]) {
+    assert.equal(view({safety:{gate,report:bad}}).ready,false);
+  }
+  assert.equal(view({safety:{gate,report}}).ready,true);
+});
+test("start acknowledgement survives stale polls but releases when superseded or expired", () => {
+  const pending={id:"a",previous:"b",accepted:0};
+  assert.equal(startObservation(pending,{id:"b",running:true},100),pending);
+  assert.equal(startObservation(pending,{id:"c",running:true},100),null);
+  assert.equal(startObservation(pending,{id:"b"},15000),null);
+  assert.equal(startObservation(pending,{id:"a"},100),null);
+});
+test("a previous route is valid only while every node remains available", () => {
+ const proxy={sources:[{nodes:[{id:"a"},{id:"b"}]}]};
+ assert.ok(safeRoute(["a","b"],proxy));
+ for(const bad of [[],["a","a"],["z"]]) assert.equal(safeRoute(bad,proxy),false);
+});
+
+test("elapsed time only uses complete evidence from this check", () => {
+  const gate = { ...status.safety.gate, check_started_at: new Date(now - 3000).toISOString() };
+  const timed = passed.map((row,index) => ({ ...row, checked_at:new Date(now - index * 100).toISOString() }));
+  assert.equal(assess(timed,gate).duration,3000);
+  assert.equal(assess(timed.slice(1),gate).duration,null);
+  assert.equal(assess(passed,gate).duration,null);
+  assert.equal(assess(timed,{...gate,check_id:"different"}).duration,null);
+  for (const bad of ["node", {}, [null]]) assert.equal(safeRoute(bad,{sources:[{}]}),false);
+});
+
+test("tray distinguishes operations and never claims connectivity after a disconnect", () => {
+  for (const [kind,label] of Object.entries({stop:"stopping",start:"starting",proxy:"routing",
+    "proxy-update":"routing",safety:"checking","network-recovery":"checking",other:"busy"})) {
+    const running = { ...status, job:{running:true,kind} };
+    assert.equal(trayStatus(running,false),label);
+    assert.equal(trayStatus(running,true),"unknown");
+  }
+  assert.equal(trayStatus({vm_running:false},false),"offline");
+  assert.equal(trayStatus({vm_running:true,safety:{gate:{mode:"closed"}}},false),"paused");
 });

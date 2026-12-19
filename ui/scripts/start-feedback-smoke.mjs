@@ -30,7 +30,7 @@ try {
   await assertLoading();
   assert.equal(starts, 1);
   state.status.job = { id: "delayed-start", kind: "start", running: true, message: "正在准备测试环境…" };
-  await page.locator(".cc-signal").getByText("正在准备测试环境…", { exact: true }).waitFor();
+  await page.locator(".cc-progress").getByText("正在准备测试环境…", { exact: true }).waitFor();
   await assertLoading();
   state.status.job = { ...state.status.job, running: false, error: "测试启动失败" };
   await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).waitFor();

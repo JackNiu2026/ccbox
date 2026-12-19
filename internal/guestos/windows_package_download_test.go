@@ -47,7 +47,7 @@ func main(){
 	if err := os.WriteFile(src, []byte(fixture), 0600); err != nil {
 		t.Fatal(err)
 	}
-	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(root, "cage.exe"), src)
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", filepath.Join(root, "ccbox-core.exe"), src)
 	if out, err := build.CombinedOutput(); err != nil {
 		t.Fatalf("fixture build: %v %s", err, out)
 	}

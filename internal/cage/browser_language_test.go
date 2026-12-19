@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -73,7 +74,8 @@ esac
 			}
 			run := func() ([]byte, error) {
 				cmd := exec.Command("bash", "-c", script)
-				cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FIXTURE="+dir, "MODE="+mode, "CAGE_APT_CONFIG="+filepath.Join(dir, "apt.conf"))
+				cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"),
+					"FIXTURE="+filepath.ToSlash(dir), "MODE="+mode, "CAGE_APT_CONFIG="+filepath.ToSlash(filepath.Join(dir, "apt.conf")))
 				return cmd.CombinedOutput()
 			}
 			out, err := run()
@@ -111,6 +113,13 @@ func TestBrowserLanguagePreferencesReplaceStaleSelection(t *testing.T) {
 	}
 	end := strings.Index(guestStart[start:], "\nPYCODE")
 	script := strings.Replace(guestStart[start:start+end], "Path.home()", `Path(os.environ["FIXTURE"])`, 1)
+	if runtime.GOOS == "windows" {
+		// Native Python cannot open directory descriptors. The guest still
+		// fsyncs the parent on Linux. Exercise the file sync and replacement
+		// here and assert the contents of the actual Preferences file below.
+		const syncParent = "    directory = os.open(p.parent, os.O_RDONLY)\n    try:\n        os.fsync(directory)\n    finally:\n        os.close(directory)"
+		script = strings.Replace(script, syncParent, "", 1)
+	}
 	dir := t.TempDir()
 	profile := filepath.Join(dir, "profile", "Default")
 	if err := os.MkdirAll(profile, 0700); err != nil {

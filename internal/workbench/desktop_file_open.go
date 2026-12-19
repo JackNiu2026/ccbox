@@ -146,9 +146,15 @@ func (s *Server) desktopFileOpenAction(w http.ResponseWriter, r *http.Request) {
 			target = filepath.Dir(target)
 		}
 	} else {
-		var projects []string
-		projects, err = s.projectPaths()
+		var plan filePlan
+		plan, err = s.filePlan()
 		if err == nil {
+			var projects []string
+			for _, f := range plan.Folders {
+				if !plan.Paused && f.Project && f.Mode != shareOff {
+					projects = append(projects, f.Path)
+				}
+			}
 			target, err = s.resolveDesktopProjectFile(guest, projects)
 		}
 	}

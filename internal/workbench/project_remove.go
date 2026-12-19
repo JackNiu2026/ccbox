@@ -95,6 +95,9 @@ func (s *Server) removeProject(w http.ResponseWriter, r *http.Request) {
 		s.mu.Unlock()
 	}
 	deleteProject := func(value string) bool { return slices.Contains(folders, value) }
+	for _, folder := range folders {
+		delete(saved.Access, folder)
+	}
 	saved.Paths = slices.DeleteFunc(saved.Paths, deleteProject)
 	saved.Groups = slices.DeleteFunc(saved.Groups, func(g projectGroup) bool { return slices.Contains(folders, g.Workspace) })
 	if err = writePrivate(filename, saved); err != nil {

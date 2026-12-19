@@ -88,6 +88,9 @@ if [[ "$(uname -m)" == arm64 || "$(uname -m)" == x86_64 ]]; then
   # Do not generate or reuse an unsigned component manifest here: installation
   # hashes the final signed kit, including each nested bundle's CodeResources.
 fi
+image_arch=amd64
+if [[ "$(uname -m)" == arm64 ]]; then image_arch=arm64; fi
+node scripts/stage-base-image.mjs "$bundle/Contents/Resources" "$image_arch"
 node scripts/bundle-cloud-kit.mjs "$bundle/Contents/Resources"
 cp _output/proxy-core/mihomo "$bundle/Contents/Resources/mihomo"
 for executable in "$bundle/Contents/MacOS/Cage" "$bundle/Contents/Resources/CageUpdateInstaller" "$bundle/Contents/Resources/cage" "$bundle/Contents/Resources/mihomo"; do

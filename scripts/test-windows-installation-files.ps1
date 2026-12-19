@@ -96,6 +96,8 @@ function Test-InstallerTransaction {
     $reportBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
     $report = Join-Path $reportBase ('cage-smoke-installation-fixture-' + [guid]::NewGuid().ToString('N') + '.json')
     Write-File (Join-Path $app 'LICENSE.txt') 'Compile-only text payload; no CCBox application or VM.'
+    Write-File (Join-Path $app 'CCBox.exe') 'fixture launcher'
+    Write-File (Join-Path $app 'resources/ccbox-core.exe') 'fixture backend'
     App $app 'fixture'
     $version = (Get-Content (Join-Path $PSScriptRoot '../VERSION') -Raw).Trim()
     & (Get-Command makensis.exe -ErrorAction Stop).Source /V2 /INPUTCHARSET UTF8 "/DAPP_DIR=$app" "/DVERSION=$version" "/DVERSION_NUMERIC=$(($version -split '-')[0]).0" "/DFILE_MANIFEST=$app\Cage.install-files.json" "/DOUTPUT_FILE=$setup" (Join-Path $PSScriptRoot '../packaging/windows/CCBox.nsi')
@@ -165,6 +167,38 @@ function Test-InstallerTransaction {
 }
 try {
     if ($InstallerSmoke) { Test-InstallerTransaction }
+    foreach ($legacy in @($true, $false)) {
+        $scenario = Join-Path $root "executable-transition-$legacy"
+        $old = Join-Path $scenario 'installed'
+        $stage = Join-Path $scenario 'staged'
+        $receipt = Join-Path $scenario 'receipt.json'
+        if ($legacy) {
+            Write-File (Join-Path $old 'Cage.exe') 'original-launcher'
+            Write-File (Join-Path $old 'resources/cage.exe') 'original-controller'
+        }
+        App $old 'before'
+        Write-File (Join-Path $stage 'CCBox.exe') 'new-launcher'
+        Write-File (Join-Path $stage 'resources/ccbox-core.exe') 'new-controller'
+        App $stage 'after'
+        foreach ($folder in @('BoxData','CageData')) { Write-File (Join-Path $old "$folder/state/disk") "data-$folder" }
+        Prepare $old $stage $receipt
+        $null = Commit $old $stage $receipt
+        $manifest = (Get-Content -LiteralPath (Join-Path $old 'Cage.install-files.json') -Raw | ConvertFrom-Json).files
+        foreach ($pair in @(@('Cage.exe','CCBox.exe'), @('resources/cage.exe','resources/ccbox-core.exe'))) {
+            $compat = Join-Path $old $pair[0]
+            $main = Join-Path $old $pair[1]
+            Check (Test-Path -LiteralPath $main) "Missing $main"
+            Check ((Test-Path -LiteralPath $compat) -eq $legacy) 'Incorrect legacy launcher/controller compatibility'
+            if ($legacy) {
+                $hash = (Get-FileHash -LiteralPath $main).Hash
+                Check ((Get-FileHash -LiteralPath $compat).Hash -eq $hash) 'Legacy entry point kept stale executable bytes'
+                Check (($manifest | Where-Object path -eq $pair[0]).sha256 -eq $hash) 'Missing legacy ownership record'
+            }
+        }
+        foreach ($folder in @('BoxData','CageData')) {
+            Check ([IO.File]::ReadAllText((Join-Path $old "$folder/state/disk")) -eq "data-$folder") "Lost $folder"
+        }
+    }
     # A pre-created first-install folder can stay in place when held open.
     $scenario = Join-Path $root 'kept-empty-install-directory'
     $old = Join-Path $scenario 'empty-destination'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'

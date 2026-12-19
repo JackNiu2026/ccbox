@@ -1,9 +1,14 @@
-import React, { useEffect, useState } from "react";
-import { api } from "./api";
+import React, { useEffect, useState, useCallback } from "react";
+import { api, native, nativeAvailable } from "./api";
 import { translate as tr } from "./message-catalog.mjs";
 import "./desktop-license.css";
+import {remainingDays} from "./service-state.mjs";
 
 const labels = {
+  trial: "免费试用中",
+  eligible: "环境就绪后可试用 6 小时",
+  trial_expired: "试用已结束",
+  unavailable: "此账户或设备无法再次试用",
   active: "此设备已激活",
   expired: "授权已到期",
   inactive: "此设备尚未激活",
@@ -25,7 +30,8 @@ export function useDesktopLicense(enabled = true) {
       });
     return () => controller.abort();
   }, [enabled, attempt]);
-  return { license, error, retry: () => retry(attempt + 1), setLicense };
+  const reload = useCallback(() => retry(count=>count+1), []);
+  return { license, error, retry:reload, setLicense };
 }
 
 export function DesktopLicenseForm({ license, onActivated }) {
@@ -33,6 +39,7 @@ export function DesktopLicenseForm({ license, onActivated }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const days = remainingDays(license);
   const active = license.state === "active";
   // A signed-in account shows its own term; the device grant inside it is
   // shorter and renews in the background.
@@ -52,6 +59,7 @@ export function DesktopLicenseForm({ license, onActivated }) {
       setCode("");
       setSuccess("授权已更新。");
       onActivated(updated);
+      window.dispatchEvent(new Event("ccbox-activated"));
     } catch (error) {
       setError(error.message);
     } finally {
@@ -62,6 +70,7 @@ export function DesktopLicenseForm({ license, onActivated }) {
   return <form className="desktop-license-form" onSubmit={activate}>
     <div className="desktop-license-state">
       <strong>{tr(labels[license.state])}</strong>
+      {days !== null && <p>{tr("剩余 {0} 天", days)}</p>}
       {expiry && <p>{tr("有效期至 {0}", expiry)}</p>}
       <p>{license.account
         ? tr("激活码兑换到线上账户 {0}，{1}；该账户登录的其他电脑同样可用。", license.account, tr(active ? "在当前到期时间后增加 30 天" : "开通 30 天"))
@@ -76,6 +85,11 @@ export function DesktopLicenseForm({ license, onActivated }) {
     <button className="primary" type="submit" disabled={pending || !code.trim()}>
       {tr(pending ? "正在验证…" : active ? "续期 30 天" : "激活此设备")}
     </button>
+    <details className="cc-service-block"><summary>{tr("续费、换机与售后")}</summary>
+      <p>{tr("通过原购买渠道查询订单或续费，再在此处兑换激活码。")}</p>
+      <p>{tr("换机请使用原 CCBox 账户登录。在账户设置中管理设备，保留原环境的磁盘与配置。")}</p>
+      {nativeAvailable() && <button type="button" onClick={()=>native("appReference",{kind:"support"}).catch(e=>setError(e.message))}>{tr("退款试算与申请")}</button>}
+    </details>
     <details><summary>{tr("换机所需的设备编号")}</summary><code>{license.device}</code></details>
   </form>;
 }
@@ -89,4 +103,61 @@ export function DesktopLicenseSettings() {
       : license.state === "disabled" ? <p>{tr("当前构建无需激活。")}</p>
       : <DesktopLicenseForm license={license} onActivated={setLicense} />}
   </section>;
+}
+
+export function LicenseReminder({ onOpen }) {
+  const {license,retry} = useDesktopLicense();
+  const [closed,setClosed] = useState("");
+  const days = remainingDays(license);
+  const threshold = days === null || days > 7 ? 0 : days <= 1 ? 1 : days <= 3 ? 3 : 7;
+  const key = "ccbox:term:" + (license?.account_expires || license?.expires) + ":" + threshold;
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) retry(); };
+    const timer = setInterval(refresh, 3600000);
+    return ()=>clearInterval(timer);
+  }, [retry]);
+  if (!threshold || closed === key) return null;
+  try { if (localStorage.getItem(key)) return null; } catch { /* memory only */ }
+  return <div className="cc-term" role="status">
+    <button type="button" onClick={onOpen}>{tr("授权剩余 {0} 天 · 查看续费",days)}</button>
+    <button type="button" aria-label={tr("关闭")} onClick={()=>{
+      setClosed(key);try {localStorage.setItem(key,"1");}catch { /* memory only */ }
+    }}>×</button>
+  </div>;
+}
+
+export function TrialIndicator({first, onOpen}) {
+  const {license, retry} = useDesktopLicense();
+  const [seconds, setSeconds] = useState(null);
+  useEffect(() => {
+    window.addEventListener("ccbox-activated", retry);
+    const refresh = () => { if (!document.hidden) retry(); };
+    document.addEventListener("visibilitychange", refresh);
+    const timer = setInterval(refresh, 60000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("ccbox-activated", retry);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [retry]);
+  useEffect(() => {
+    if (license?.state !== "trial") return;
+    const end = performance.now() + license.remaining * 1000;
+    const tick = () => setSeconds(Math.max(0, Math.ceil((end - performance.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [license]);
+  if (!license) return null;
+  if (license.state === "trial_expired" || license.state === "trial" && seconds === 0)
+    return <button role="alert" className="cc-trial-time urgent" onClick={onOpen}>{tr("试用已结束 · 立即激活")}</button>;
+  if (license.state === "trial" && seconds !== null) {
+    const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
+    return <button className={"cc-trial-time" + (seconds <= 1800 ? " urgent" : "")} onClick={onOpen}>
+      {seconds <= 600 ? tr("请保存工作 · 剩余 {0}",time) : tr("试用剩余 {0} · 激活",time)}
+    </button>;
+  }
+  if (first && (license.state === "eligible" || (license.state === "inactive" && license.account)))
+    return <button className="cc-trial-time" onClick={onOpen}>{tr("新用户首次启动成功后可试用 6 小时")}</button>;
+  return null;
 }

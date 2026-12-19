@@ -1,5 +1,6 @@
 /* Native Linux host for the shared Cage workbench. */
 #define _POSIX_C_SOURCE 200809L
+#include <sys/statvfs.h>
 #include <gtk/gtk.h>
 #include <webkit2/webkit2.h>
 #include <json-glib/json-glib.h>
@@ -259,11 +260,36 @@ static void tray_embedding_changed(GObject *object, GParamSpec *spec, gpointer d
     if (app.in_tray && !gtk_status_icon_is_embedded(app.tray))
         restore_tray_window(app.tray, NULL);
 }
+static void tray_command(GtkMenuItem *item, gpointer data) {
+    (void)item;
+    const char *kind = data;
+    restore_tray_window(app.tray,NULL);
+    if (!strcmp(kind,"quit")) { gtk_window_close(GTK_WINDOW(app.window)); return; }
+    if (!strcmp(kind,"show")) return;
+    char *code = g_strdup_printf("window.dispatchEvent(new CustomEvent('ccbox-tray',{detail:'%s'}));",kind);
+    script(code);
+    g_free(code);
+}
+static void tray_popup(GtkStatusIcon *icon, guint button, guint time, gpointer data) {
+    (void)data;
+    GtkWidget *menu = gtk_menu_new();
+    const char *titles[] = {"显示主界面","暂停联网","停止环境…","检查更新","退出"};
+    static const char *commands[] = {"show","pause","stop","update","quit"};
+    for (guint i=0; i<G_N_ELEMENTS(commands); i++) {
+        GtkWidget *item = gtk_menu_item_new_with_label(titles[i]);
+        g_signal_connect(item,"activate",G_CALLBACK(tray_command),(gpointer)commands[i]);
+        gtk_menu_shell_append(GTK_MENU_SHELL(menu),item);
+    }
+    g_signal_connect_swapped(menu,"selection-done",G_CALLBACK(gtk_widget_destroy),menu);
+    gtk_widget_show_all(menu);
+    gtk_menu_popup(GTK_MENU(menu),NULL,NULL,gtk_status_icon_position_menu,icon,button,time);
+}
 static void install_tray(void) {
     app.tray = gtk_status_icon_new_from_icon_name("org.ccbox.desktop");
     gtk_status_icon_set_tooltip_text(app.tray, "CCBox · 显示主界面");
     g_signal_connect(app.tray, "activate", G_CALLBACK(restore_tray_window), NULL);
     g_signal_connect(app.tray, "notify::embedded", G_CALLBACK(tray_embedding_changed), NULL);
+    g_signal_connect(app.tray,"popup-menu",G_CALLBACK(tray_popup),NULL);
     gtk_status_icon_set_visible(app.tray, TRUE);
 }
 static gboolean visibility_changed(GtkWidget *widget, GdkEvent *event, gpointer data) {
@@ -351,6 +377,23 @@ static void pending_free(PendingReply *pending) {
     g_object_unref(pending->context);
     g_free(pending->connection);
     g_free(pending);
+}
+static gboolean updating_linux;
+static void package_finished(JsonObject *object, const GError *error, gpointer data) {
+    PendingReply *pending = data;
+    updating_linux = FALSE;
+    if (error || !object || strcmp(text_member(object,"phase"),"verified")) {
+        reply_error(pending->reply, "安装包下载或签名验证未完成，请重新检查更新。");
+    } else {
+        const char *path = text_member(object, "archivePath");
+        char *uri = g_path_is_absolute(path) && g_str_has_suffix(path, ".deb")
+            ? g_filename_to_uri(path, NULL, NULL) : NULL;
+        if (uri && g_app_info_launch_default_for_uri(uri,NULL,NULL))
+            reply_json(pending->reply,pending->context,"{\"phase\":\"manual\",\"message\":\"签名已验证。请在系统安装器中确认安装，完成后重新打开 CCBox。\"}");
+        else reply_error(pending->reply,"无法打开系统安装器，请从官网下载并按说明验签。");
+        g_free(uri);
+    }
+    pending_free(pending);
 }
 static void browser_file_finished(JsonObject *object, const GError *error, gpointer data) {
     PendingReply *pending = data;
@@ -847,7 +890,12 @@ static void smoke_report(char *evidence) {
 }
 static void smoke_stopped(JsonObject *object, const GError *error, gpointer data) {
     if (error || g_strcmp0(text_member(object, "status"), "prepared") != 0) {
-        g_printerr("Linux smoke: controller cleanup failed.\n");
+        // Report only fixed categories. Backend output can contain private paths.
+        const char *status = text_member(object, "status");
+        g_printerr("Linux smoke: controller cleanup failed (status=%s, error domain=%s, code=%d).\n",
+            !*status ? "missing" : !strcmp(status, "stop_required") ? "stop_required" :
+            !strcmp(status, "error") ? "error" : "unexpected",
+            error ? g_quark_to_string(error->domain) : "none", error ? error->code : 0);
         g_free(data);
         g_application_quit(G_APPLICATION(app.application));
     } else smoke_report(data);
@@ -860,7 +908,10 @@ static void smoke_snapshot(GObject *source, GAsyncResult *result, gpointer data)
     gboolean saved = surface && cairo_surface_write_to_png(surface, path) == CAIRO_STATUS_SUCCESS;
     if (surface) cairo_surface_destroy(surface);
     g_free(path); g_clear_error(&error);
-    if (saved && g_strcmp0(app.storage_phase, "seed") == 0) smoke_report(report);
+    // The two-phase storage test owns its gateway across both windows. Its
+    // driver waits for WebKit to exit before requesting controller handoff,
+    // so the active window can't issue new requests during shutdown.
+    if (saved && app.storage_phase) smoke_report(report);
     else if (saved) backend("prepare-update", NULL, smoke_stopped, report);
     else {
         g_printerr("Linux smoke: could not capture rendered workbench.\n");
@@ -995,14 +1046,32 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
         }
         if (app.dmabuf_default_set)
             g_app_launch_context_unsetenv(launch_context, "WEBKIT_DISABLE_DMABUF_RENDERER");
-        if (g_app_info_launch_default_for_uri(installer ? installer : "https://ccbox.org/", launch_context, &error)) reply_json(reply, context, "true");
+        if (g_app_info_launch_default_for_uri(installer ? installer : !strcmp(text_member(request,"kind"),"support") ? "https://ccbox.org/support/" : !strcmp(text_member(request,"kind"),"changelog") ? "https://ccbox.org/releases/" : "https://ccbox.org/", launch_context, &error)) reply_json(reply, context, "true");
         else { reply_error(reply, "无法打开 CCBox 官网"); g_clear_error(&error); }
         g_object_unref(launch_context);
         g_free(installer);
+    } else if (!strcmp(name,"trayStatus")) {
+        const char *status = text_member(request,"status");
+        if (app.tray) gtk_status_icon_set_tooltip_text(app.tray,
+          !strcmp(status,"online") ? "CCBox · 已连接" : !strcmp(status,"offline") ? "CCBox · 环境已停止" :
+          !strcmp(status,"paused") ? "CCBox · 外网已暂停" : !strcmp(status,"starting") ? "CCBox · 正在启动" :
+          !strcmp(status,"stopping") ? "CCBox · 正在停止环境" : !strcmp(status,"checking") ? "CCBox · 正在检测网络" :
+          !strcmp(status,"routing") ? "CCBox · 正在更新线路" : !strcmp(status,"busy") ? "CCBox · 正在处理任务" : "CCBox · 等待确认");
+        reply_json(reply,context,"true");
     } else if (!strcmp(name, "appUpdate")) {
         const char *operation = text_member(request, "operation");
         if (strcmp(operation, "status") && strcmp(operation, "check") && strcmp(operation, "install") && strcmp(operation, "cancel"))
             reply_error(reply, "更新操作无效。");
+        else if (!CAGE_CLIENT_ONLY && !strcmp(operation, "install")) {
+            const char *v = text_member(request,"version");
+            if (updating_linux || strlen(v)>32 || !g_regex_match_simple("\\A[0-9]+\\.[0-9]+\\.[0-9]+\\z",v,0,0)) {
+                reply_error(reply,"版本无效或已有更新任务。");
+            } else {
+                const char *args[] = {app.backend,"app-update","linux-package",v,NULL};
+                updating_linux = TRUE;
+                backend_arguments(args,1800,package_finished,pending_reply(reply,context));
+            }
+        }
         else if (!CAGE_CLIENT_ONLY && !strcmp(operation, "check")) {
             const char *args[] = {app.backend, "app-update", "check", "--final", NULL};
             backend_arguments(args, 130, browser_file_finished, pending_reply(reply, context));
@@ -1064,13 +1133,31 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
             } else reply_json(reply,context,"{\"canceled\":true}");
             g_free(path);
         }
+    } else if (!strcmp(name, "chooseMigrationPath")) {
+        const char *operation = text_member(request, "operation");
+        gboolean save = !strcmp(operation, "export"), target = !strcmp(operation, "target");
+        char *path = choose_file(save ? GTK_FILE_CHOOSER_ACTION_SAVE :
+            target ? GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER : GTK_FILE_CHOOSER_ACTION_OPEN,
+            save ? "保存迁移包" : target ? "选择新环境的父目录" : "选择迁移包", save ? "CCBox.ccbox" : NULL);
+        reply_string(reply, context, path ? path : "");
+        g_free(path);
     } else if (!strcmp(name, "chooseFolder")) {
         if (app.picker_open) reply_error(reply, "请先完成当前文件选择。");
         else {
-            const char *prompt = !strcmp(text_member(request, "purpose"), "environmentStorage")
-                ? "请选择用于保存镜像和虚拟磁盘的空文件夹。" : "仅此文件夹会与 CCBox 共享。请选择具体项目。";
+            const char *purpose = text_member(request, "purpose");
+            const char *prompt = !strcmp(purpose, "memoryBackup") ? "请选择用于保存加密记忆备份的文件夹。"
+                : !strcmp(purpose, "environmentStorage") ? "请选择用于保存镜像和虚拟磁盘的空文件夹。"
+                : "仅此文件夹会与 CCBox 共享。请选择具体项目。";
             char *path = choose_file(GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, prompt, NULL);
-            reply_string(reply, context, path ? path : "");
+            struct statvfs space;
+            if (path && !strcmp(text_member(request, "purpose"),"environmentStorage") &&
+                json_object_has_member(request,"volumeInfo") && json_object_get_boolean_member(request,"volumeInfo") &&
+                !statvfs(path, &space)) {
+                char *quoted = quote(path);
+                char *info = g_strdup_printf("{\"directory\":%s,\"freeGiB\":%" G_GUINT64_FORMAT "}",quoted, ((guint64)space.f_bavail * space.f_frsize) >> 30);
+                reply_json(reply, context, info);
+                g_free(info); g_free(quoted);
+            } else reply_string(reply, context, path ? path : "");
             g_free(path);
         }
     } else if (!strcmp(name, "clipboardRead")) {

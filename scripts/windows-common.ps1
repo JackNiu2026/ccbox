@@ -18,7 +18,8 @@ function Invoke-InIsolatedTestTemp {
     param([Parameter(Mandatory)][scriptblock]$Checks)
     # Windows' default temp is inside AppData, which must remain protected
     # against project sharing. Put test projects in the runner's own temp.
-    $directory = Join-Path (Get-WindowsWorkbenchTestBase) ('cage-go-tests-' + [guid]::NewGuid().ToString('N'))
+    # Leave room under Lima's 108-byte socket limit for nested VM fixtures.
+    $directory = Join-Path (Get-WindowsWorkbenchTestBase) ([IO.Path]::GetRandomFileName())
     New-Item -ItemType Directory -Path $directory | Out-Null
     $savedTemp = $env:TEMP; $savedTmp = $env:TMP
     try {
@@ -75,7 +76,7 @@ function Wait-WindowsWorkbenchFiles {
     # The log relay can outlive the controller's profile lock. Wait for the
     # isolated build's executable images to be released before moving them.
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
-    foreach ($relative in @('Cage.exe', 'resources/cage.exe')) {
+    foreach ($relative in @('CCBox.exe', 'resources/ccbox-core.exe')) {
         $file = Join-Path $AppDirectory $relative
         while ($true) {
             try {
@@ -96,7 +97,7 @@ function Assert-WindowsWorkbench {
     $testRoot = Join-Path (Get-WindowsWorkbenchTestBase) ('cage-build-ui-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
     $report = Join-Path $testRoot 'smoke.json'
-    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'Cage.exe'))
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'CCBox.exe'))
     $start.UseShellExecute = $false
     $start.WorkingDirectory = $AppDirectory
     $start.Environment['CCBOX_CONFIG'] = Join-Path $testRoot 'profile/config.json'
@@ -114,9 +115,9 @@ function Assert-WindowsWorkbench {
         $window.Dispose()
         if (-not $passed) {
             # Close only this test's authenticated controller. Killing every
-            # cage.exe could terminate another installed application or VM.
+            # ccbox-core.exe could terminate another installed application or VM.
             try {
-                $cleanup = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'resources/cage.exe'))
+                $cleanup = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'resources/ccbox-core.exe'))
                 $cleanup.UseShellExecute = $false
                 $cleanup.CreateNoWindow = $true
                 $cleanup.RedirectStandardOutput = $true
@@ -268,6 +269,11 @@ function Sign-CageFile {
     } else {
         Invoke-BuildTool $SignTool @('sign', '/sha1', $env:CAGE_WINDOWS_CERT_SHA1, '/fd', 'SHA256',
             '/tr', 'http://timestamp.digicert.com', '/td', 'SHA256', '/d', 'CCBox', $Path)
-        Invoke-BuildTool $SignTool @('verify', '/pa', '/all', $Path)
+        Invoke-BuildTool $SignTool @('verify', '/pa', '/all', '/tw', $Path)
+        $signature = Get-AuthenticodeSignature -LiteralPath $Path
+        if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate -or
+            $signature.SignerCertificate.Thumbprint -ne $env:CAGE_WINDOWS_CERT_SHA1) {
+            throw 'Unexpected publisher, invalid signature or missing trusted timestamp.'
+        }
     }
 }

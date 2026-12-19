@@ -29,7 +29,6 @@ const structuredData = JSON.stringify({
   '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'CCBox',
   applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS 14+, Windows 10/11, Debian 12, Ubuntu 22.04/24.04, Android 8+',
   softwareVersion: published.version, description: hero.description, inLanguage: c.lang,
-  offers: { '@type': 'Offer', price: '0', priceCurrency: 'USD' },
   ...(canonical ? { url: canonical.href } : {}),
 }).replaceAll('<', '\\u003c');
 ---

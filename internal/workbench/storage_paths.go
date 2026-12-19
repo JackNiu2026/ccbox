@@ -16,11 +16,12 @@ func (s *Server) validateStoragePlacement(directory string) error {
 	if err != nil {
 		return err
 	}
-	projects, err := s.projectPaths()
+	plan, err := s.filePlan()
 	if err != nil {
 		return err
 	}
-	for _, project := range projects {
+	for _, folder := range plan.Folders {
+		project := folder.Path
 		physical, err := cage.StoragePhysicalPath(project)
 		if err != nil {
 			return err

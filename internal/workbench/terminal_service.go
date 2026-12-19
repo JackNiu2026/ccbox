@@ -25,6 +25,7 @@ var (
 )
 
 type terminalRequest struct {
+	BrowserAssist   bool   `json:"browser_assist,omitempty"`
 	Workspace       string `json:"workspace"`
 	Kind            string `json:"kind"`
 	ClaudeAccountID string `json:"claude_account_id"`
@@ -414,7 +415,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 	}
 	var conversation *mobileRecord
 	if input.Kind == "claude" && sharedCLILauncher(command) {
-		script, conversation, err = s.prepareTerminalConversation(workspace, selection, input.sharedID, input.AutoHandoff)
+		script, conversation, err = s.prepareTerminalConversation(workspace, selection, input.sharedID, input.AutoHandoff, input.BrowserAssist)
 		if err != nil {
 			return nil, err
 		}
@@ -435,6 +436,9 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 		session.mu.Lock()
 		session.sharedID = conversation.ID
 		session.connectionID = conversation.Connection
+		if input.BrowserAssist {
+			session.assistCLI = conversation.CLIID
+		}
 		session.mu.Unlock()
 		s.mobileCLI.mu.Lock()
 		conversation.TerminalID = session.id

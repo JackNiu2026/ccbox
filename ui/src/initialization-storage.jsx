@@ -18,8 +18,9 @@ export function InitializationStorage({ value, onChange, disabled, debian }) {
   const locked = disabled || !value || value.location.has_environment;
   async function choose() {
     try {
-      const directory = await native("chooseFolder", { purpose: "environmentStorage" });
-      if (directory) { onChange({ ...value, directory }); setError(""); }
+      const picked = await native("chooseFolder", { purpose: "environmentStorage", volumeInfo:true });
+      const directory = typeof picked === "string" ? picked : picked?.directory;
+      if (directory) { onChange({ ...value, directory, volume: picked }); setError(""); }
     } catch (error) { setError(error.message); }
   }
   return <section className="initialization-storage" aria-label={tr("环境存储目录")}>
@@ -29,7 +30,11 @@ export function InitializationStorage({ value, onChange, disabled, debian }) {
       <input id="initialization-directory" value={value?.directory || ""} disabled={locked} spellCheck={false} placeholder={tr(value ? "请输入存储目录的完整路径" : "正在读取默认目录…")} onChange={event => onChange({ ...value, directory: event.target.value })} />
       {nativeAvailable() && <button type="button" disabled={locked} onClick={choose}><FolderOpen size={16} />{tr("选择文件夹")}</button>}
     </div>
-    {Number.isFinite(value?.location.free_gib) && value.directory.trim() === storageDefault(value.location) &&
+    {value?.volume?.directory === value?.directory && Number.isFinite(value?.volume?.freeGiB) &&
+      <p className="cc-disk-hint">{tr("此磁盘可用空间")} <strong>{value.volume.freeGiB} GiB</strong></p>}
+    {value?.directory && value.directory !== storageDefault(value.location) && !(value.volume?.directory === value.directory && Number.isFinite(value.volume?.freeGiB)) &&
+      <p className="cc-disk-hint">{tr("使用选择文件夹按钮可查看目标磁盘空间。")}</p>}
+    {value?.volume?.directory !== value?.directory && Number.isFinite(value?.location.free_gib) && value.directory.trim() === storageDefault(value.location) &&
       <p className="cc-disk-hint">{tr("此磁盘可用空间")} <strong>{value.location.free_gib} GiB</strong></p>}
     {debian && value?.location.disk_limit_gib > 0 && <p>
       {tr("虚拟磁盘上限")} {value.location.disk_limit_gib} GiB · {tr("按实际使用量占用空间，镜像下载量将在连接后显示。")}

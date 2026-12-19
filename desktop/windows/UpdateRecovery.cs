@@ -6,7 +6,46 @@ namespace Cage.Windows;
 
 internal static class UpdateRecovery
 {
-    public static string BackendPath(string backup) => Path.Combine(backup, "resources", "cage.exe");
+    // Never choose the legacy backend for an incomplete new installation.
+    public static string LauncherPath(string root) =>
+        Path.Combine(root, IsCurrent(root) ? "CCBox.exe" : "Cage.exe");
+
+    public static string BackendPath(string root) =>
+        Path.Combine(root, "resources", IsCurrent(root) ? "ccbox-core.exe" : "cage.exe");
+
+    private static bool IsCurrent(string root) =>
+        File.Exists(Path.Combine(root, "CCBox.exe")) ||
+        File.Exists(Path.Combine(root, "resources", "ccbox-core.exe"));
+
+    public static bool CompleteManifest(HashSet<string> files)
+    {
+        bool launcher = files.Contains("CCBox.exe"), backend = files.Contains("resources/ccbox-core.exe");
+        if (launcher || backend) return launcher && backend;
+        return files.Contains("Cage.exe") && files.Contains("resources/cage.exe");
+    }
+
+    // Existing pinned shortcuts may reference the compatibility copy. Only
+    // hand off to an identical image in the same directory. On failure the
+    // current signed copy can still start the workbench itself.
+    public static bool ForwardLegacyLaunch(string? executable, string[] arguments)
+    {
+        if (executable == null || !Path.GetFileName(executable).Equals("Cage.exe", StringComparison.OrdinalIgnoreCase))
+            return false;
+        try
+        {
+            var target = Path.Combine(Path.GetDirectoryName(executable)!, "CCBox.exe");
+            UpdatePolicy.PlainPath(target);
+            using var original = File.OpenRead(executable);
+            using var current = File.OpenRead(target);
+            if (original.Length != current.Length || !SHA256.HashData(original).AsSpan().SequenceEqual(SHA256.HashData(current)))
+                return false;
+            var start = new ProcessStartInfo(target) { UseShellExecute = false };
+            foreach (var argument in arguments) start.ArgumentList.Add(argument);
+            using var process = Process.Start(start);
+            return process != null;
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or Win32Exception) { return false; }
+    }
 
     // NSIS may reject an update or restore its original directory before it
     // exits. A started installer alone does not mean the App was replaced.
@@ -16,7 +55,8 @@ internal static class UpdateRecovery
         {
             if (File.Exists(target + ".ccbox-installation.json") || !Directory.Exists(target) || !Directory.Exists(backup)) return false;
             UpdatePolicy.PlainPath(target); UpdatePolicy.PlainPath(backup);
-            if (!File.Exists(Path.Combine(backup, "Cage.exe")) || !File.Exists(Path.Combine(backup, "ccBox.install-id"))) return false;
+            if (!File.Exists(LauncherPath(backup)) || !File.Exists(BackendPath(backup)) ||
+                !File.Exists(Path.Combine(backup, "ccBox.install-id"))) return false;
             foreach (var source in Directory.EnumerateFiles(backup, "*", SearchOption.AllDirectories))
             {
                 var installed = Path.Combine(target, Path.GetRelativePath(backup, source));
@@ -47,8 +87,8 @@ internal static class UpdateRecovery
     // matched; other Cage installations keep running.
     public static async Task<bool> StopInstalledApps(string target)
     {
-        var launcher = Path.Combine(target, "Cage.exe");
         var stopped = false;
+        foreach (var launcher in new[] { Path.Combine(target, "CCBox.exe"), Path.Combine(target, "Cage.exe") })
         foreach (var process in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(launcher)))
             using (process)
             {

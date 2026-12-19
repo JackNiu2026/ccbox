@@ -78,6 +78,29 @@ async function prompt(label, hidden = false, signal) {
   }
 }
 
+// The Windows Java launcher decodes @files with the system ANSI code page,
+// before VM options take effect. PowerShell 5.1 uses the same code page.
+// Keep credentials in the pipes, never in a command line or error message.
+function encodeArguments(text, env) {
+  if (process.platform !== 'win32' || /^[\x00-\x7f]*$/.test(text)) return Buffer.from(text);
+  const convert = [
+    "$ErrorActionPreference='Stop'",
+    "$reader=[IO.StreamReader]::new([Console]::OpenStandardInput(),[Text.UTF8Encoding]::new($false,$true))",
+    "$value=$reader.ReadToEnd()",
+    "$encoding=[Text.Encoding]::Default",
+    "$bytes=$encoding.GetBytes($value)",
+    "if (-not [string]::Equals($encoding.GetString($bytes),$value,[StringComparison]::Ordinal)) { exit 2 }",
+    "[Console]::OpenStandardOutput().Write($bytes,0,$bytes.Length)",
+  ].join(';');
+  try {
+    const powershell = join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    return execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-Command', convert],
+      { input: Buffer.from(text), env, windowsHide: true, stdio: ['pipe','pipe','ignore'] });
+  } catch {
+    throw new Error('Cannot encode signing arguments in the Windows system code page. Check the signing tool and package paths.');
+  }
+}
+
 // Exported for exercising the process boundary with an offline Java fixture.
 export async function invokeJava({ java = 'java', jar, config, arguments: args, otp, secrets = [] }) {
   const temp = await mkdtemp(join(tmpdir(), 'cage-esigner-'));
@@ -89,9 +112,12 @@ export async function invokeJava({ java = 'java', jar, config, arguments: args, 
     await mkdir(join(temp, 'conf'));
     await copyFile(config, join(temp, configPath));
     const argumentFile = join(temp, 'java.args');
-    await writeFile(argumentFile, ['-Xmx2048m', '-jar', resolve(jar), ...args].map(javaArgument).join('\n'), { mode: 0o600, flag: 'wx' });
     const env = { ...process.env };
     for (const name of secretNames) delete env[name];
+    const options = ['-Xmx2048m', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-jar', resolve(jar), ...args];
+    const encoded = encodeArguments(options.map(javaArgument).join('\n'), env);
+    try { await writeFile(argumentFile, encoded, { mode: 0o600, flag: 'wx' }); }
+    finally { encoded.fill(0); }
     // Only an argument-file path appears in the child process command line.
     child = spawn(java, [`@${argumentFile}`], { cwd: temp, env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
     child.stdin.on('error', () => {}); // A failed signer can close stdin before an OTP arrives.

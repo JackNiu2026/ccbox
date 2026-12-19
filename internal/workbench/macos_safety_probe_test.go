@@ -78,10 +78,15 @@ Module._load = function(name, ...args) {
 			}
 			data, _ := json.Marshal(input)
 			scenario, _ := json.Marshal(map[string]any{"iface": tc.iface, "helperFails": tc.helperFails, "routes": tc.routes})
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			// Include cold Node startup on a busy Windows runner. The probe's
+			// network and OS calls are mocked, so this only bounds the test process.
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			out, err := exec.CommandContext(ctx, node, "-e", bootstrap+macOSSafetyProbe, base64.StdEncoding.EncodeToString(data), string(scenario)).CombinedOutput()
 			if err != nil {
+				if ctx.Err() != nil {
+					t.Fatalf("observation process interrupted: %v", ctx.Err())
+				}
 				t.Fatalf("observation script failed: %v: %s", err, out)
 			}
 			var result guestObservation

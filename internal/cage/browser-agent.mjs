@@ -914,6 +914,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const result = await mutate(async () => {
+      if (req.url === "/assist") {
+        if (splitView || !input.id || input.id !== activeId || !targets.has(input.id)) throw Error("Browser target changed");
+        const sid = await session(input.id);
+        const { assist } = await import("./browser-assist.mjs");
+        return assist((method, params) => cdp(method, params, sid),
+          () => !splitView && activeId === input.id ? publicState().tabs.find(tab => tab.id === input.id) : null, input);
+      }
       if (req.url === "/login-open") {
         openingTab = true;
         try {

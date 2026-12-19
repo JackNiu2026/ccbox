@@ -1,6 +1,6 @@
 # Shared verified package preparation for initial installation and maintenance.
 function Invoke-WorkbenchDownload([string]$Address, [string]$Target, [string]$Name, [string]$Cache, [string]$Digest = '') {
-    $downloader = Join-Path (Split-Path $PSScriptRoot -Parent) 'cage.exe'
+    $downloader = Join-Path (Split-Path $PSScriptRoot -Parent) 'ccbox-core.exe'
     if (Test-Path -LiteralPath $downloader -PathType Leaf) {
         $arguments = @('host-download', $Address, $Target, $Name)
         $verification = @()

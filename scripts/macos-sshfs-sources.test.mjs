@@ -4,7 +4,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { extractLicenses, finish, inspectDependency, verifyArchive } from './guest-os/collect-macos-sshfs-sources.mjs';
+import { createHash } from "node:crypto";
+import { download, extractLicenses, finish, inspectDependency, verifyArchive } from './guest-os/collect-macos-sshfs-sources.mjs';
 
 test('macOS guest source is bound to the final signed binary and release version', t => {
   const root = mkdtempSync(join(tmpdir(), 'cage-sshfs-source-test-'));
@@ -58,4 +59,37 @@ test('upstream license symlinks and PCRE2 LICENCE.md are distributed as readable
   assert.equal(readFileSync(join(root, 'licenses/glib/COPYING'), 'utf8'), 'full LGPL text');
   assert.equal(readFileSync(join(root, 'licenses/pcre2/LICENCE.md'), 'utf8'), 'BSD-3-Clause WITH PCRE2-exception');
   assert.equal(readFileSync(join(root, 'licenses/pcre2/deps/sljit/LICENSE'), 'utf8'), 'SLJIT license');
+});
+
+test("GNU source downloads retry HTTPS mirrors only for transfer errors", t => {
+  const root = mkdtempSync(join(tmpdir(), "ccbox-source-download-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const file = join(root, "gettext.tar.gz");
+  const source = "https://ftp.gnu.org/gnu/gettext/gettext-1.0.tar.gz";
+  const digest = createHash("sha256").update("original").digest("hex");
+  const requests = [];
+  download(source, digest, file, (tool, args) => {
+    assert.equal(tool, "curl");
+    assert.equal(args[args.indexOf("--proto-redir")+1], "=https");
+    requests.push(args.at(-3));
+    if (requests.length === 1) throw new Error("connect timeout");
+    writeFileSync(args.at(-1), "original");
+  });
+  assert.equal(requests[0], source);
+  assert.equal(requests.length, 2);
+  assert.equal(new URL(requests[1]).protocol, "https:");
+  assert.notEqual(new URL(requests[1]).host, "ftp.gnu.org");
+  assert.ok(requests[1].endsWith("/gnu/gettext/gettext-1.0.tar.gz"));
+  let calls = 0;
+  assert.throws(() => download(source, digest, file, (_, args) => {
+    calls++;
+    writeFileSync(args.at(-1), "modified");
+  }), /checksum mismatch/);
+  assert.equal(calls, 1);
+  calls = 0;
+  assert.throws(() => download("https://other.invalid/gnu/test", digest, file, () => {
+    calls++;
+    throw new Error("timeout");
+  }), /timeout/);
+  assert.equal(calls, 1);
 });

@@ -1,0 +1,84 @@
+---
+import '../styles/ccbox.css';
+import GoogleAnalytics from '../components/GoogleAnalytics.astro';
+import SiteFooter from '../components/SiteFooter.astro';
+import SiteHeader from '../components/SiteHeader.astro';
+import SiteIcons from '../components/SiteIcons.astro';
+const base = import.meta.env.BASE_URL;
+
+---
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <GoogleAnalytics />
+  <title>订单与退款 · CCBox</title>
+  {Astro.site && <link rel="canonical" href={new URL(base + 'support/', Astro.site)} />}
+  <meta name="theme-color" content="#0f1316" />
+  <SiteIcons />
+</head>
+<body>
+  <SiteHeader />
+  <main class="wrap service">
+    <h1>订单与退款</h1>
+    <p>Claude 账号被封时，我们按未使用天数退还 CCBox 服务费。退款不包括 Claude 订阅费和第三方代理费。</p>
+    <section><h2>查询订单与续费</h2>
+      <p>请在原购买渠道查看订单记录、实付金额和服务期限。续费后，在 CCBox 设置的「授权」中兑换激活码。换机请用原 CCBox 账户登录并在账户设置中管理设备。</p>
+    </section>
+    <section><h2>按订单试算</h2>
+      <p>填写订单上的 CCBox 服务费和服务天数。试算和申请单生成均在本机完成。</p>
+      <form id="estimate" autocomplete="off">
+        <label>实付服务费（元）<input name="paid" type="number" required min="0.01" max="9999999" step="0.01" inputmode="decimal" /></label>
+        <label>服务总天数<input name="term" type="number" required min="1" max="36500" step="1" inputmode="numeric" /></label>
+        <label>已用天数<input name="used" type="number" required min="0" step="1" inputmode="numeric" /></label>
+        <output aria-live="polite">填写后显示预估退款金额</output>
+        <button type="submit">下载退款申请单</button>
+      </form>
+      <noscript>试算需要 JavaScript。也可直接将实付服务费除以总天数，乘以未使用天数。</noscript>
+    </section>
+    <section><h2>提交申请与查询进度</h2>
+      <p>请将申请单和订单编号交给原购买渠道的客服，说明封号时间。需要补充截图时，先隐藏个人信息。请勿提供密码、登录凭据、激活码或代理订阅地址。</p>
+      <p>下载申请单后仍需自行提交。请在原购买渠道查询受理和退款进度，实际金额按订单核算。</p>
+    </section>
+    <a href="/docs/troubleshooting/">使用帮助</a>
+    <script>
+      const form = document.querySelector<HTMLFormElement>('#estimate')!;
+      const input = (name:string) => form.elements.namedItem(name) as HTMLInputElement;
+      const output = form.querySelector('output')!;
+      function estimate() {
+        const total=input('term').valueAsNumber, used=input('used').valueAsNumber;
+        input('used').max = String(total || 36500);
+        if (!form.matches(':valid')) { output.value='请核对费用与天数，已用天数不能超过服务期'; return; }
+        const cents = Math.round(input('paid').valueAsNumber*100);
+        const amount = (Math.round(cents*(total-used)/total)/100).toFixed(2);
+        output.value = '剩余 '+(total-used)+' 天，预计可退 '+amount+' 元';
+        return ['CCBox 服务费退款申请','订单编号（请自行补充）','Claude 账号被封日期（请自行补充）','实付 '+(cents/100).toFixed(2)+' 元','总天数 '+total+'，已用 '+used+' 天',output.value,'请提交给原购买渠道客服。'].join('\n');
+      }
+      form.addEventListener('input',estimate);
+      form.addEventListener('submit',event=>{
+        event.preventDefault();
+        const text=estimate(); if (!text) return;
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));
+        link.download='CCBox-refund.txt'; link.click(); setTimeout(()=>URL.revokeObjectURL(link.href),5000);
+      });
+    </script>
+  </main>
+  <SiteFooter />
+</body>
+</html>
+<style>
+.service {max-width:850px;margin:clamp(45px,8vw,92px) auto;line-height:1.7}
+.service h1 {font-size:clamp(34px,5vw,54px);letter-spacing:-.035em;line-height:1.15;margin-bottom:28px}
+.service section {background:var(--surface);border:1px solid #deded7;border-radius:18px;margin:18px 0;padding:clamp(18px,4vw,36px)}
+.service h2 {font-size:22px;margin:0 0 13px}
+.service p {margin:10px 0;overflow-wrap:anywhere}
+.service a {text-decoration:underline;text-underline-offset:4px;margin-right:18px}
+.service label {display:grid;gap:6px;font-size:15px}
+.service input {width:100%;min-width:0;font:inherit;border:1px solid #bbb;border-radius:9px;padding:9px 12px}
+.service form {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:14px}
+.service output,.service button {grid-column:1/-1}
+.service output {font-size:20px;font-weight:600}
+.service button {background:var(--ink);border:none;color:white;cursor:pointer;padding:14px;border-radius:12px;font-size:16px}
+</style>

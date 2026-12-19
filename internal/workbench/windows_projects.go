@@ -31,7 +31,7 @@ type bufferedProjectOutput struct {
 	io.Closer
 }
 
-func startWindowsProjectTransport(cmd *exec.Cmd, hostPath string, binding windowsProjectBinding) (*projectShare, error) {
+func startWindowsProjectTransport(cmd *exec.Cmd, hostPath string, binding windowsProjectBinding, readOnly bool) (*projectShare, error) {
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -84,10 +84,10 @@ func startWindowsProjectTransport(cmd *exec.Cmd, hostPath string, binding window
 	}
 	admitted = true
 	binding.Path = started.Path
-	share := &projectShare{cmd: cmd, transport: projectTransport{bufferedProjectOutput{reader, output}, input}, done: make(chan struct{}), windowsProject: &binding}
+	share := &projectShare{readOnly: readOnly, cmd: cmd, transport: projectTransport{bufferedProjectOutput{reader, output}, input}, done: make(chan struct{}), windowsProject: &binding}
 	go func() {
 		defer close(share.done)
-		_ = reversesshfs.ServeConfinedVirtual(share.transport, hostPath, false, nil)
+		_ = reversesshfs.ServeConfinedVirtual(share.transport, hostPath, readOnly, nil)
 		share.stop()
 		_ = cmd.Wait()
 	}()
@@ -119,7 +119,7 @@ func (s *Server) windowsProjectRequest(ctx context.Context, action string, bindi
 	}
 	return result, nil
 }
-func (s *Server) ensureWindowsProjectShare(hostPath string) error {
+func (s *Server) ensureWindowsProjectShare(hostPath string, readOnly bool) error {
 	s.mu.Lock()
 	current := s.projectShares[hostPath]
 	s.mu.Unlock()
@@ -149,7 +149,7 @@ func (s *Server) ensureWindowsProjectShare(hostPath string) error {
 	if err != nil {
 		return err
 	}
-	share, err := startWindowsProjectTransport(cmd, hostPath, binding)
+	share, err := startWindowsProjectTransport(cmd, hostPath, binding, readOnly)
 	if err != nil {
 		return err
 	}

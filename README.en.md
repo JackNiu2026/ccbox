@@ -52,24 +52,26 @@ All you need is a reliable proxy node. This project does not promote any proxy p
 
 ## Download and install
 
-**CCBox 1.2.6** · [Official downloads](https://ccbox.org/en/#download) · [Release notes](https://ccbox.org/downloads/1.2.6/release-notes.txt) · [SHA-256 checksums](https://ccbox.org/downloads/1.2.6/SHA256SUMS)
+**CCBox 1.2.7** · [Official downloads](https://ccbox.org/en/#download) · [Release notes](https://ccbox.org/downloads/1.2.7/release-notes.txt) · [SHA-256 checksums](https://ccbox.org/downloads/1.2.7/SHA256SUMS)
 
-| Host | 1.2.6 installer | Requirements |
+| Host | 1.2.7 installer | Requirements |
 | --- | --- | --- |
-| Windows x64 | [Download EXE](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-windows-amd64-setup.exe) | Windows 10 22H2 or Windows 11. Unsigned preview. |
-| Mac · Apple Silicon | [Download DMG](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-macos-arm64.dmg) | macOS 14 or later. Preview without Apple notarization. |
-| Mac · Intel | [Download DMG](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-macos-amd64.dmg) | macOS 14 or later with VT-x. Preview without Apple notarization. |
-| Linux x86_64 | [Download DEB](https://ccbox.org/downloads/1.2.6/CCBox-1.2.6-linux-amd64.deb) | Debian 12, Ubuntu 22.04 or 24.04. Local VMs require KVM. |
+| Windows x64 | [Download EXE](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-windows-amd64-setup.exe) | Windows 10 22H2 or Windows 11. Manual preview. Check the release notes. |
+| Mac · Apple Silicon | [Download DMG](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-macos-arm64.dmg) | macOS 14 or later. Notarized, manual installation. |
+| Mac · Intel | [Download DMG](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-macos-amd64.dmg) | macOS 14 or later with VT-x. Preview without Apple notarization. |
+| Linux x86_64 | [Download DEB](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-linux-amd64.deb) | Debian 12, Ubuntu 22.04 or 24.04. Local VMs require KVM. |
+
+The website offers 1.2.7. Windows update notifications remain on 1.2.6. macOS and Linux offer manual updates to 1.2.7. Read the release notes first.
 
 For a first install, [follow the installation guide](docs/guide/installation.md) to verify the SHA-256 checksum, install CCBox and choose a route on first start. Windows ARM64 and Linux ARM64 are unsupported. A Windows 11 guest requires a Windows 11 Pro, Enterprise or Education host with Hyper-V.
 
 The installer includes the workbench and the proxy core; you do not need Go, Node.js, Docker or Clash first. When you create the environment for the first time, choose the guest system and storage location, then CCBox prepares the official system image and development tools. macOS and Windows are used under their own licenses; CCBox does not provide system licenses, proxy services or Claude accounts.
 
-### Upgrading to 1.2.6
+### Upgrading to 1.2.7
 
 1. Older desktop clients that use the official CCBox update feed show a notice when they check for updates. Download the installer from the notice or choose to be reminded tomorrow. If no notice appears, use the table above.
 2. Verify the SHA-256 checksum, save your work, stop the environment and quit CCBox.
-3. Upgrade manually in place. On Windows, keep the existing installation folder. On Mac, replace CCBox in Applications. On Linux, run `sudo apt install ./CCBox-1.2.6-linux-amd64.deb` in your download directory.
+3. Upgrade manually in place. On Windows, keep the existing installation folder. On Mac, replace CCBox in Applications. On Linux, run `sudo apt install ./CCBox-1.2.7-linux-amd64.deb` in your download directory.
 
 This update replaces only the host application. Keep the existing profile, virtual disk and data directories, including `BoxData`, legacy `CageData` and custom paths. If first-time setup appears unexpectedly, check the original drive and paths before proceeding. Avoid creating a new environment. [Upgrade and uninstall](docs/guide/maintenance.md)
 

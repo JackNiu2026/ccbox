@@ -10,3 +10,12 @@
 .about-result-status { color: var(--strong); }
 .about-result-detail { color: var(--muted); overflow-wrap: anywhere; }
 .about-result a { display: inline-flex; align-items: center; gap: 6px; color: var(--accent); margin-top: 4px; }
+
+.cc-service-block { padding: 14px 0; display: grid; gap: 10px; line-height: 1.55; }
+.cc-service-block h4,.cc-service-block p { margin: 0; }
+.cc-service-block summary { cursor: pointer; }
+.cc-service-block pre { white-space: pre-wrap; user-select: text; }
+.cc-service-actions,.cc-term { display:flex;align-items:center;flex-wrap:wrap;gap:10px; }
+.cc-service-actions input[type=search] { width:min(270px,100%); }
+.cc-service-actions button,.cc-service-block button { min-height:32px;padding:6px 12px;border:1px solid var(--line);border-radius:8px; }
+.cc-term { justify-content:space-between;background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:8px 12px; }
