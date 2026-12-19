@@ -54,7 +54,7 @@
 }
 .cc-home .cc-hero { padding: var(--cc-pad); gap: 24px; }
 .cc-lead { flex: 1; min-width: 0; }
-.cc-signal, .cc-chips, .cc-signal strong, .cc-path div, .cc-check span, .cc-tools {
+.cc-signal, .cc-chips, .cc-signal strong, .cc-check span, .cc-tools {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -205,12 +205,7 @@
 .cc-progress [data-state="running"] { color: color-mix(in srgb, #397dc9 82%, var(--strong)); font-weight: 600; }
 .cc-progress :is([data-state="failed"], [data-state="partial"], [data-state="warning"]) { color: var(--danger); }
 .cc-progress :is([data-state="skipped"], [data-state="paused"]) { color: var(--muted); }
-.cc-path button { gap: 9px; padding-inline: 5px; font-weight: 600; }
-.cc-path img { width: 22px; height: 22px; }
-.cc-path div { font-size: .92rem; color: var(--muted); gap: 9px; }
-.cc-path i { width: clamp(18px, 4cqi, 50px); height: 2px; background: var(--line); position: relative; }
-.cc-path i::after { content: ""; position: absolute; right: 0; top: -2px; width: 6px; height: 6px; background: inherit; border-radius: 50%; }
-.cc-overview[data-connected="true"] .cc-path i { background: var(--cc-green); }
+.cc-service-status { display: flex; align-items: center; gap: 6px; min-height: 36px; font-size: .92rem; }
 .cc-apps { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: var(--cc-gap); }
 .cc-apps button.cc-app-link {
   padding: clamp(14px, 2.15cqi, 25px);
@@ -426,7 +421,6 @@
   .cc-home .cc-hero { gap: 10px; }
   .cc-signal { flex-wrap: wrap; gap: 4px; }
   .cc-signal > span { font-size: .86rem; }
-  .cc-path div { font-size: .83rem; }
   .cc-check small { display: none; }
 }
 @container (max-width: 465px) {

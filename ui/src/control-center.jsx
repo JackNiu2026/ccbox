@@ -6,7 +6,6 @@ import { assessment, connectionView, maskedExit, powerAction, selectedRoute } fr
 import { api } from "./api";
 import { NetworkLatency } from "./network-latency";
 import { SafetyMessage } from "./safety-message";
-import claudeLogo from "./claude-logo.svg";
 
 const actions = {
   first: "首次启动 CCBox 环境", start: "启动 CCBox 环境", activate: "打开工作台", lines: "配置网络与代理",
@@ -37,6 +36,23 @@ function powerWarning(job) {
   if (!names || job.running) return "";
   return (job.power?.steps || []).filter(step => ["warning", "partial", "failed"].includes(step.state))
     .map(step => tr(names[step.id] || step.id) + " · " + stepResult(step)).join(" / ");
+}
+
+function ServiceStatus({ status, disconnected, installing }) {
+  const { job, vm_running: running } = status;
+  const failed = serviceNames[job?.kind] && (job.error || job.power?.steps?.some(step => step.state === "failed"));
+  const [label, state, Icon] = disconnected ? ["等待重新连接", "paused", CircleDashed] :
+    installing || job?.running ? ["处理中", "running", LoaderCircle] :
+    failed ? [job.kind === "stop" ? "停止未完成" : "启动未完成", "failed", CircleAlert] :
+    running ? ["环境运行中", "done", CheckCircle2] :
+    job?.kind === "stop" ? ["环境已停止", "paused", Power] : ["待启动", "paused", CircleDashed];
+  return <section className="cc-path cc-progress" role="status" aria-label={tr("服务状态")}>
+    <strong>{tr("服务状态")}</strong>
+    <span className="cc-service-status" data-state={state}>
+      <Icon size={16} className={state === "running" ? "spin" : ""} aria-hidden="true" />
+      {tr(label)}
+    </span>
+  </section>;
 }
 
 function PowerProgress({ job, disconnected }) {
@@ -206,7 +222,7 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, re
 
 export function ControlCenter({ status, proxy, settings, view, options, guest,
   startDisabled, installing, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode, onShares,
-  onWorkspace, browserAvailable, resumeWeb, codeAvailable, desktopAvailable, workspaceLabel,
+  browserAvailable, resumeWeb, codeAvailable, desktopAvailable,
   expandSidebar, children }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -296,12 +312,7 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
         </div>
         {error && <p className="cc-notice" role="alert"><SafetyMessage message={error} /></p>}
         {progress ? <PowerProgress job={status.job} disconnected={disconnected} /> :
-          <div className="cc-path">
-            <button onClick={onWorkspace} disabled={!canWork}>
-              <img src={claudeLogo} alt=""/>{tr(workspaceLabel)}<ChevronRight size={15}/>
-            </button>
-            <div aria-label={tr("连接路径")}><span>{tr("独立环境")}</span><i/><span>{tr("自备线路")}</span><i/><span>Claude</span></div>
-          </div>}
+          <ServiceStatus status={status} disconnected={disconnected} installing={installing} />}
       </div>
       {children}
       <div className="cc-apps" role="group" aria-label={tr("快捷启动")}>

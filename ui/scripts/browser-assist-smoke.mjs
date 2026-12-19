@@ -33,7 +33,7 @@ try {
   page.setDefaultTimeout(9000);
   const button = name => page.getByRole("button",{name,exact:true});
   await page.locator(".cc-shield").waitFor();
-  await page.getByRole("button",{name:/继续上次工作|进入浏览器/}).first().click();
+  await button("打开浏览器").click();
   await button("授权当前页").waitFor();
   assert.equal(calls.length,0);
   pending = {task:{op:"click",request:"r1",ref:"1-ab"},label:"Publish",confirm:true};

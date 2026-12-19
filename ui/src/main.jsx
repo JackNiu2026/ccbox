@@ -817,11 +817,6 @@ function App({ firstLaunch }) {
     finally { setOpeningCode(false); }
   };
   const openClaudeDesktop = () => { setManagementPage(""); setHome(false); setDesktopOpen(true); };
-  const enterWorkspace = () => {
-    if (current) return select(current.id);
-    if (browserAvailable) return openBrowser();
-    return newTerminal(workspace);
-  };
   const dashboard = showHome && !managementPage && !storageRecovery && (!setupProgress || firstLaunch?.installing);
   const stop = async () => {
     const cancelStart = busy && status.job.kind === "start" && !setupProgress;
@@ -1920,7 +1915,6 @@ function App({ firstLaunch }) {
                     onBrowser={() => claudePage ? select(claudePage.id) : openBrowserPage("https://claude.ai/", false)}
                     onDesktop={openClaudeDesktop} onCode={() => openClaudeCode()}
                     onShares={status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" ? () => setManagementPage("shares") : null}
-                    onWorkspace={enterWorkspace} workspaceLabel={current ? "继续上次工作" : browserAvailable ? "进入浏览器" : "开始终端会话"}
                     expandSidebar={sidebarButton()}>
                     {firstLaunch?.content}
                     {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={()=>openSettings("license")} />}
