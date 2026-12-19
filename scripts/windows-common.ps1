@@ -75,7 +75,7 @@ function Wait-WindowsWorkbenchFiles {
     # The log relay can outlive the controller's profile lock. Wait for the
     # isolated build's executable images to be released before moving them.
     $deadline = [DateTime]::UtcNow.AddSeconds(20)
-    foreach ($relative in @('Cage.exe', 'resources/cage.exe')) {
+    foreach ($relative in @('CCBox.exe', 'resources/ccbox-core.exe')) {
         $file = Join-Path $AppDirectory $relative
         while ($true) {
             try {
@@ -96,7 +96,7 @@ function Assert-WindowsWorkbench {
     $testRoot = Join-Path (Get-WindowsWorkbenchTestBase) ('cage-build-ui-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $testRoot -Force | Out-Null
     $report = Join-Path $testRoot 'smoke.json'
-    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'Cage.exe'))
+    $start = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'CCBox.exe'))
     $start.UseShellExecute = $false
     $start.WorkingDirectory = $AppDirectory
     $start.Environment['CCBOX_CONFIG'] = Join-Path $testRoot 'profile/config.json'
@@ -114,9 +114,9 @@ function Assert-WindowsWorkbench {
         $window.Dispose()
         if (-not $passed) {
             # Close only this test's authenticated controller. Killing every
-            # cage.exe could terminate another installed application or VM.
+            # ccbox-core.exe could terminate another installed application or VM.
             try {
-                $cleanup = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'resources/cage.exe'))
+                $cleanup = [Diagnostics.ProcessStartInfo]::new((Join-Path $AppDirectory 'resources/ccbox-core.exe'))
                 $cleanup.UseShellExecute = $false
                 $cleanup.CreateNoWindow = $true
                 $cleanup.RedirectStandardOutput = $true

@@ -28,7 +28,8 @@ foreach ($path in @($Root, $Install)) {
     if (Test-Path -LiteralPath $path) { throw "Destination already exists; preserve it and use the existing deployment: $path" }
 }
 if (Get-LocalUser -Name $User -ErrorAction SilentlyContinue) { throw 'The GUI account already exists; it must not be replaced.' }
-foreach ($name in @('cage.exe', 'bridge\Cage.GuestClipboard.exe', 'bridge\cage-guest-files.exe')) {
+$backend = if (Test-Path -LiteralPath (Join-Path $Payload 'ccbox-core.exe') -PathType Leaf) { 'ccbox-core.exe' } else { 'cage.exe' }
+foreach ($name in @($backend, 'bridge\Cage.GuestClipboard.exe', 'bridge\cage-guest-files.exe')) {
     if (-not (Test-Path -LiteralPath (Join-Path $Payload $name) -PathType Leaf)) { throw "Payload missing: $name" }
 }
 $machine = [guid](Get-ItemPropertyValue -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Cryptography' -Name MachineGuid)
@@ -37,7 +38,8 @@ New-Item -ItemType Directory -Path $Root | Out-Null
 Set-PrivateAcl $Root
 New-Item -ItemType Directory -Path $Install | Out-Null
 Set-PrivateAcl $Install @('S-1-5-32-545')
-Copy-Item -LiteralPath (Join-Path $Payload 'cage.exe') -Destination $Install
+# Keep the remote runtime's existing service and command paths stable.
+Copy-Item -LiteralPath (Join-Path $Payload $backend) -Destination (Join-Path $Install 'cage.exe')
 Copy-Item -LiteralPath (Join-Path $Payload 'bridge') -Destination $Install -Recurse
 $random = [byte[]]::new(32)
 $rng = [Security.Cryptography.RandomNumberGenerator]::Create()

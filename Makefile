@@ -24,6 +24,9 @@ GUEST_ARCH := $(GOARCH)
 endif
 ifeq ($(GOOS),windows)
 EXE := .exe
+CCBOX_BACKEND := ccbox-core.exe
+else
+CCBOX_BACKEND := cage
 endif
 
 ASSETS := internal/limaembed/assets
@@ -54,7 +57,7 @@ GO_BUILD := CGO_ENABLED=$(CGO_ENABLED) $(GO) build -trimpath -tags $(TAGS) -ldfl
 all: cage
 
 cage: cage-ui assets tailnet-assets
-	$(GO_BUILD) -o _output/bin/cage$(EXE) ./cmd/cage
+	$(GO_BUILD) -o _output/bin/$(CCBOX_BACKEND) ./cmd/cage
 ifeq ($(GOOS),darwin)
 	codesign -f --entitlements third_party/lima/vz.entitlements -s - _output/bin/cage
 endif

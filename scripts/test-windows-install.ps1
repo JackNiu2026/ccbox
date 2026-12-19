@@ -58,7 +58,7 @@ function Assert-Shortcuts {
     }
     if ($Desktop) {
         $shell = New-Object -ComObject WScript.Shell
-        if ($shell.CreateShortcut($desktopShortcut).TargetPath -ne (Join-Path $target 'Cage.exe')) { throw 'Desktop shortcut targets a different installation.' }
+        if ($shell.CreateShortcut($desktopShortcut).TargetPath -ne (Join-Path $target 'CCBox.exe')) { throw 'Desktop shortcut targets a different installation.' }
     }
 }
 # Cover the directory-picker path where the user creates an empty folder first.
@@ -68,7 +68,11 @@ Assert-PersonalData
 Assert-Shortcuts $true $true
 $registration = Get-ItemProperty -LiteralPath $savedKey
 if ($registration.Publisher -ne 'CCBox' -or $registration.URLInfoAbout -ne 'https://ccbox.org/') { throw 'Incorrect CCBox publisher or homepage.' }
-if (-not (Test-Path -LiteralPath (Join-Path $target 'Cage.exe'))) { throw 'Installer did not create Cage.exe.' }
+if (-not (Test-Path -LiteralPath (Join-Path $target 'CCBox.exe'))) { throw 'Installer did not create CCBox.exe.' }
+if ($registration.DisplayIcon -ne "$(Join-Path $target 'CCBox.exe'),0") { throw 'Incorrect CCBox display icon.' }
+foreach ($old in @('Cage.exe', 'resources/cage.exe')) {
+    if (Test-Path -LiteralPath (Join-Path $target $old)) { throw "Fresh install contains a legacy executable: $old" }
+}
 foreach ($file in @('new-windows-guest.ps1', 'windows-guest-media.ps1', 'install-guest-powershell.cmd', 'publish-windows-component-manifest.ps1')) {
     if (!(Test-Path -LiteralPath (Join-Path $target "resources/guest-os/$file") -PathType Leaf)) {
         throw "Installed app is missing a Windows guest setup file: $file"
@@ -81,9 +85,9 @@ for (const file of ['windows-phone-browser.mjs', 'modules/browser-phone.mjs'])
   await import(pathToFileURL(join(process.argv[1], file)));
 '@
 Invoke-BuildTool 'node' @('--input-type=module', '--eval', $phoneImports, (Join-Path $target 'resources/guest-os/payload'))
-Invoke-BuildTool (Join-Path $target 'resources/cage.exe') @('--help')
-Invoke-BuildTool (Join-Path $target 'resources/cage.exe') @('verify-vm-assets')
-Invoke-BuildTool (Join-Path $target 'resources/cage.exe') @('verify-web-assets')
+Invoke-BuildTool (Join-Path $target 'resources/ccbox-core.exe') @('--help')
+Invoke-BuildTool (Join-Path $target 'resources/ccbox-core.exe') @('verify-vm-assets')
+Invoke-BuildTool (Join-Path $target 'resources/ccbox-core.exe') @('verify-web-assets')
 Invoke-BuildTool (Join-Path $target 'resources/mihomo.exe') @('-v')
 Invoke-BuildTool (Join-Path $target 'resources/runtime/qemu/qemu-system-x86_64.exe') @('--version')
 Invoke-BuildTool (Join-Path $target 'resources/runtime/openssh/ssh.exe') @('-V')
@@ -92,11 +96,11 @@ Invoke-BuildTool (Join-Path $target 'resources/runtime/openssh/ssh.exe') @('-V')
 Assert-WindowsWorkbench -AppDirectory $target
 Assert-PersonalData
 # A locked installed executable must fail before replacing the installation.
-$before = (Get-FileHash -LiteralPath (Join-Path $target 'Cage.exe') -Algorithm SHA256).Hash
-$locked = [IO.File]::Open((Join-Path $target 'Cage.exe'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
+$before = (Get-FileHash -LiteralPath (Join-Path $target 'CCBox.exe') -Algorithm SHA256).Hash
+$locked = [IO.File]::Open((Join-Path $target 'CCBox.exe'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
 try { Run-Installer -Update -ExpectedExitCode 2 } finally { $locked.Dispose() }
 Assert-PersonalData
-if ((Get-FileHash -LiteralPath (Join-Path $target 'Cage.exe') -Algorithm SHA256).Hash -ne $before) { throw 'Failed update replaced the existing application.' }
+if ((Get-FileHash -LiteralPath (Join-Path $target 'CCBox.exe') -Algorithm SHA256).Hash -ne $before) { throw 'Failed update replaced the existing application.' }
 # Reinstall through the real atomic replacement path. User data must survive.
 Run-Installer -Update
 Assert-PersonalData
@@ -120,7 +124,7 @@ $deadline = [DateTime]::UtcNow.AddSeconds(120)
 while (((Test-Path -LiteralPath $target) -or (Test-Path $savedKey) -or
         (Test-Path -LiteralPath $desktopShortcut) -or (Test-Path -LiteralPath $startMenuDirectory)) -and
         [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 200 }
-if (Test-Path -LiteralPath (Join-Path $target 'Cage.exe')) { throw 'Uninstall left Cage.exe behind.' }
+if (Test-Path -LiteralPath (Join-Path $target 'CCBox.exe')) { throw 'Uninstall left CCBox.exe behind.' }
 if (Test-Path -LiteralPath (Join-Path $target 'Uninstall.exe')) { throw 'Uninstall left its launcher behind.' }
 if (Test-Path -LiteralPath $target) { throw 'Uninstall left packaged files or directories that would block installation into the same folder.' }
 if (Test-Path $savedKey) { throw 'Uninstall left the Cage registration behind.' }

@@ -32,8 +32,11 @@ func windowsApplicationDataDirectory(app, platform string) string {
 	if err != nil || string(marker) != "org.ccbox.desktop" {
 		return ""
 	}
-	if info, err := os.Stat(filepath.Join(app, "Cage.exe")); err != nil || !info.Mode().IsRegular() {
-		return ""
+	// Existing installations and rollback snapshots use the former launcher.
+	for _, launcher := range []string{"CCBox.exe", "Cage.exe"} {
+		if info, err := os.Stat(filepath.Join(app, launcher)); err == nil && info.Mode().IsRegular() {
+			return filepath.Join(app, "BoxData")
+		}
 	}
-	return filepath.Join(app, "BoxData")
+	return ""
 }

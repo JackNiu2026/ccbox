@@ -324,6 +324,24 @@ if ($Operation -eq 'prepare') {
         $diagnosticStep = 'scanning_previous_installation'
         $Source = [IO.Path]::GetFullPath($Source).TrimEnd([IO.Path]::DirectorySeparatorChar)
         $previous = Read-FileManifest (Join-Path $Source $manifestName)
+        # A shipped updater reopens Cage.exe after NSIS exits and verifies
+        # its publisher and version. Only upgraded installations need aliases.
+        # Use the new signed images, never executables from the old tree.
+        if ($current.ContainsKey('CCBox.exe') -and $current.ContainsKey('resources/ccbox-core.exe') -and
+            !$current.ContainsKey('Cage.exe') -and !$current.ContainsKey('resources/cage.exe') -and
+            (($previous.ContainsKey('Cage.exe') -and $previous.ContainsKey('resources/cage.exe')) -or
+             (!$previous.ContainsKey('CCBox.exe') -and (Test-Path -LiteralPath (Join-Path $Source 'Cage.exe') -PathType Leaf) -and
+              (Test-Path -LiteralPath (Join-Path $Source 'resources/cage.exe') -PathType Leaf)))) {
+            foreach ($pair in @(@('CCBox.exe','Cage.exe'), @('resources/ccbox-core.exe','resources/cage.exe'))) {
+                $canonical = Join-Path $Target $pair[0]
+                $compatibility = Join-Path $Target $pair[1]
+                [IO.File]::Copy($canonical, $compatibility, $false)
+                $copy = Open-ReadLocked $compatibility
+                try { $digest = Stream-Hash $copy } finally { $copy.Dispose() }
+                if ($digest -ne $current[$pair[0]]) { throw 'CCBox compatibility copy failed verification.' }
+                $current.Add($pair[1], $digest)
+            }
+        }
         $previousDirectories = Directory-Paths @($previous.Keys)
         $pending = [Collections.Generic.Queue[string]]::new()
         $pending.Enqueue($Source)

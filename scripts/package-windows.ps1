@@ -32,13 +32,13 @@ if ((Get-Content -LiteralPath (Join-Path $AppDirectory 'version.txt') -Raw).Trim
 $makeNSIS = Get-BuildCommand @('makensis.exe', 'makensis')
 $sevenZip = Get-BuildCommand @('7z.exe', '7zz', '7z')
 if ($IsWindows) {
-    $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $AppDirectory 'Cage.exe'))
+    $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $AppDirectory 'CCBox.exe'))
     if ($metadata.ProductName -cne 'CCBox' -or $metadata.ProductVersion -ne $version) { throw 'The launcher identity or version differs from this CCBox release. Rebuild before packaging.' }
-    Invoke-BuildTool (Join-Path $AppDirectory 'resources/cage.exe') @('verify-vm-assets')
-    Invoke-BuildTool (Join-Path $AppDirectory 'resources/cage.exe') @('verify-web-assets')
+    Invoke-BuildTool (Join-Path $AppDirectory 'resources/ccbox-core.exe') @('verify-vm-assets')
+    Invoke-BuildTool (Join-Path $AppDirectory 'resources/ccbox-core.exe') @('verify-web-assets')
     if ($SkipBuild) { Assert-WindowsWorkbench $AppDirectory }
 } else {
-    $metadata = & $sevenZip 'l' '-tPE' (Join-Path $AppDirectory 'Cage.exe')
+    $metadata = & $sevenZip 'l' '-tPE' (Join-Path $AppDirectory 'CCBox.exe')
     if ($LASTEXITCODE -ne 0 -or -not ($metadata -cmatch '^ProductName: CCBox$') -or -not ($metadata -match ('^ProductVersion: ' + [regex]::Escape($version) + '$'))) { throw 'The launcher identity or version differs from this CCBox release. Rebuild before packaging.' }
 }
 $signTool = $null
@@ -51,7 +51,7 @@ if ($signed) {
     }
     if ($Release) { Invoke-BuildTool $sevenZip @('t', '-bso0', '-bsp0', $QemuSourceArchive) }
     $signTool = Get-SigningTool
-    foreach ($file in @('Cage.exe', 'resources/cage.exe', 'resources/mihomo.exe')) {
+    foreach ($file in @('CCBox.exe', 'resources/ccbox-core.exe', 'resources/mihomo.exe')) {
         $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $AppDirectory $file)
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:CAGE_WINDOWS_CERT_SHA1) { throw "Invalid release signature: $file" }
     }

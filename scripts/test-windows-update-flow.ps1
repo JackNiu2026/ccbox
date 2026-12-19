@@ -12,7 +12,7 @@ try { $administrator = [Security.Principal.WindowsPrincipal]::new($identity).IsI
 finally { $identity.Dispose() }
 if (!$administrator) { throw 'Use an elevated disposable Windows runner for temporary test certificate trust.' }
 $repository = Split-Path $PSScriptRoot -Parent
-$registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ClaudeCage'
+$registration = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\ccBox'
 if (Test-Path $registration) { throw 'Use a test account without an installed CCBox application.' }
 $root = Join-Path ([IO.Path]::GetTempPath()) ('cage-update-flow-' + [guid]::NewGuid().ToString('N'))
 $reportBase = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
@@ -86,9 +86,9 @@ function Build-Package([string]$Version) {
     Run-Tool 'dotnet' @('publish', (Join-Path $repository 'desktop/windows.update-tests/UpdateFlow.csproj'), '-c', 'Release', '-r', 'win-x64',
         '--self-contained', 'true', '-p:PublishSingleFile=true', '-p:IncludeNativeLibrariesForSelfExtract=true',
         "-p:Version=$Version", "-p:InformationalVersion=$Version", '-o', $app)
-    Sign (Join-Path $app 'Cage.exe')
+    Sign (Join-Path $app 'CCBox.exe')
     [IO.Directory]::CreateDirectory((Join-Path $app 'resources')) | Out-Null
-    Copy-Item -LiteralPath (Join-Path $app 'Cage.exe') -Destination (Join-Path $app 'resources/cage.exe')
+    Copy-Item -LiteralPath (Join-Path $app 'CCBox.exe') -Destination (Join-Path $app 'resources/ccbox-core.exe')
     Write-Text (Join-Path $app 'ccBox.install-id') 'org.ccbox.desktop'
     Write-Text (Join-Path $app 'version.txt') $Version
     Write-Text (Join-Path $app 'LICENSE.txt') 'Isolated updater transaction fixture; not a Cage distribution.'
@@ -121,7 +121,7 @@ try {
     Write-Host 'Building signed old and new fixture packages.'
     $old = Build-Package '0.1.7'
     $new = Build-Package '0.1.8'
-    Run-Tool (Join-Path $old.app 'Cage.exe') @('--test-program-backup', (Join-Path $root 'program-backup-fixture'))
+    Run-Tool (Join-Path $old.app 'CCBox.exe') @('--test-program-backup', (Join-Path $root 'program-backup-fixture'))
     foreach ($mode in @('success','installer-failure','startup-failure','signature-failure','digest-failure')) {
         Write-Host "Running Windows update transaction: $mode"
         $scenario = Join-Path $root $mode
@@ -142,7 +142,7 @@ try {
             Write-Text (Join-Path $profile 'fixture.json') (@{mode = $mode; installer = $installer} | ConvertTo-Json)
             Run-Installer $old.setup $target $initialDiagnostic
             Check ((Read-InstallerDiagnostic $initialDiagnostic).status -eq 'success') 'The initial installer did not record success.'
-            $originalHash = (Get-FileHash -LiteralPath (Join-Path $target 'Cage.exe')).Hash
+            $originalHash = (Get-FileHash -LiteralPath (Join-Path $target 'CCBox.exe')).Hash
             $personal = @{
                 'account.json' = 'existing-account'; 'favorites.json' = 'existing-favorites';
                 'credentials/private.txt' = 'existing-login'; 'config.json' = 'existing-config'
@@ -165,10 +165,10 @@ try {
                 }
             }
             if ($mode -eq 'installer-failure') {
-                $holder = Start-Fixture (Join-Path $old.app 'Cage.exe') $profile @('--hold-directory', $target)
+                $holder = Start-Fixture (Join-Path $old.app 'CCBox.exe') $profile @('--hold-directory', $target)
                 $null = Wait-File (Join-Path $profile 'held.json')
             }
-            $parent = Start-Fixture (Join-Path $target 'Cage.exe') $profile @('--start-update')
+            $parent = Start-Fixture (Join-Path $target 'CCBox.exe') $profile @('--start-update')
             $rejected = $mode -in @('signature-failure','digest-failure')
             if ($rejected) {
                 $failure = Wait-File (Join-Path $profile 'parent-failed.json')
@@ -198,13 +198,13 @@ try {
             }
             if ($mode -eq 'success') {
                 $null = Wait-File (Join-Path $profile 'active.json')
-                Check ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $target 'Cage.exe')).ProductVersion -eq '0.1.8') 'The update did not install the requested version.'
+                Check ([Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $target 'CCBox.exe')).ProductVersion -eq '0.1.8') 'The update did not install the requested version.'
             } elseif (!$rejected) {
                 $reopened = Wait-File (Join-Path $profile 'reopened.json')
                 Check ($reopened.version -eq '0.1.7' -and $reopened.profile -eq $profile) 'The original application did not reopen with its original profile.'
             }
             if ($mode -ne 'success') {
-                Check ((Get-FileHash -LiteralPath (Join-Path $target 'Cage.exe')).Hash -eq $originalHash) 'The failed update did not retain the original program bytes.'
+                Check ((Get-FileHash -LiteralPath (Join-Path $target 'CCBox.exe')).Hash -eq $originalHash) 'The failed update did not retain the original program bytes.'
             }
             $project = if ($mode -eq 'startup-failure') { 'saved by new version' } else { 'original project' }
             Check ((Get-Content -LiteralPath (Join-Path $target 'my-project/work.txt') -Raw) -eq $project) 'Update or rollback lost the latest project contents.'
@@ -254,7 +254,7 @@ try {
                 $owned = Get-Process -Id $pidValue -ErrorAction SilentlyContinue
                 if ($owned) {
                     try {
-                        if ($owned.MainModule.FileName -eq (Join-Path $target 'Cage.exe') -and !$owned.WaitForExit(10000)) { $owned.Kill(); $owned.WaitForExit() }
+                        if ($owned.MainModule.FileName -eq (Join-Path $target 'CCBox.exe') -and !$owned.WaitForExit(10000)) { $owned.Kill(); $owned.WaitForExit() }
                     } finally { $owned.Dispose() }
                 }
             }

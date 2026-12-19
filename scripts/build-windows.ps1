@@ -85,9 +85,9 @@ try {
     if ($env:CCBOX_LICENSE_LOCAL_TEST -eq '1') {
         $ldflags += ' -X github.com/sylvinus/agent-vm/internal/workbench.licenseEndpoint=http://127.0.0.1:8791/v1/redeem'
     }
-    Invoke-BuildTool $go @('build', '-trimpath', '-tags', $tags, '-ldflags', $ldflags, '-o', (Join-Path $resources 'cage.exe'), './cmd/cage')
-    Invoke-BuildTool (Join-Path $resources 'cage.exe') @('verify-vm-assets')
-    Invoke-BuildTool (Join-Path $resources 'cage.exe') @('verify-web-assets')
+    Invoke-BuildTool $go @('build', '-trimpath', '-tags', $tags, '-ldflags', $ldflags, '-o', (Join-Path $resources 'ccbox-core.exe'), './cmd/cage')
+    Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-vm-assets')
+    Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-web-assets')
     Invoke-BuildTool $dotnet @('publish', 'desktop/windows/CCBox.Windows.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
         '-p:EnableWindowsTargeting=true', '-p:PublishSingleFile=true', '-p:RestoreLockedMode=true', "-p:Version=$version", "-p:InformationalVersion=$version", '-o', $app)
     Get-ChildItem -LiteralPath $app -File | Where-Object { $_.Extension -in @('.pdb', '.xml') } | Remove-Item -Force
@@ -180,7 +180,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $app 'version.txt'), $version)
     if ($signed) {
         $signTool = Get-SigningTool
-        foreach ($file in @('Cage.exe', 'resources/cage.exe', 'resources/mihomo.exe')) { Sign-CageFile (Join-Path $app $file) $signTool }
+        foreach ($file in @('CCBox.exe', 'resources/ccbox-core.exe', 'resources/mihomo.exe')) { Sign-CageFile (Join-Path $app $file) $signTool }
     } else {
         [IO.File]::WriteAllText((Join-Path $app 'DEVELOPMENT-BUILD.txt'), "Unsigned development build. Automatic update installation is disabled. Windows 10/11 runtime acceptance is still required.`n")
     }

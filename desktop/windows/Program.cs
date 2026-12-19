@@ -22,6 +22,10 @@ internal static class Program
         }
         else if (args is ["--tray"]) TrayStart = true;
         else if (args.Length != 0) return 2;
+        // A pre-rename updater waits for the process it started to confirm
+        // readiness. Keep that process alive for the entire handoff.
+        if (SmokeOutput == null && Environment.GetEnvironmentVariable("CAGE_UPDATE_CONFIRMATION") == null &&
+            UpdateRecovery.ForwardLegacyLaunch(Environment.ProcessPath, args)) return 0;
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Backend.Report(e.ExceptionObject is Exception error ? error.ToString() : "Unhandled native exception").GetAwaiter().GetResult();
         Application.ThreadException += (_, e) => {
             Backend.Report(e.Exception.ToString()).GetAwaiter().GetResult();

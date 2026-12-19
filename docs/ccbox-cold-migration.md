@@ -4,7 +4,7 @@
 
 ## 准备
 
-- 两端应使用包含此命令的同版本 CCBox，主机系统和处理器架构相同。用 `cage migrate --help` 确认。Windows 后端位于应用目录的 `resources\cage.exe`。
+- 两端应使用包含此命令的同版本 CCBox，主机系统和处理器架构相同。用 `cage migrate --help` 确认。Windows 后端位于应用目录的 `resources\ccbox-core.exe`。
 - 优先用于本地 Debian 和 Ubuntu 客机。需要原有的独立系统盘、持久身份、CCBox 账户和 Lima 密钥。旧版缺少身份记录、带外部磁盘依赖或未完成安装的环境会停止导出。云端容器不适用。原生 Windows Hyper-V 客机需要迁移 vTPM 和重新建立主机绑定，当前 Lima 通道不接受它。Mac 的 VZ 和 Intel 固件分支还需对应硬件验收。
 - 保存工作并正常关闭客机中的应用，停止环境，退出 CCBox 和代理。关闭窗口可能仅隐藏到托盘。冷迁移不保存内存、运行中的命令或未写盘的内容。
 - 准备一个新文件名和一个**尚不存在**的目标配置目录。父目录应已存在，使用支持私有权限和稀疏文件的本地磁盘，确保空间充足。路径要短，以容纳 Lima 的本地套接字。
@@ -30,7 +30,7 @@
 如果原先使用 `CCBOX_CONFIG`，保持其原绝对路径。默认配置为用户目录下的 `.ccbox\config.json`。原环境存放在 BoxData、旧版 CageData 或自定义磁盘时，先接好原磁盘。
 
 ```powershell
-.\resources\cage.exe migrate export E:\work.ccbox
+.\resources\ccbox-core.exe migrate export E:\work.ccbox
 ```
 
 导出会锁定处于停止状态的环境，读取当前绑定的虚拟磁盘和配置，完成加密后再回读校验。源端不重置、不重建、不删除。请保留原件，在接续期间保持原环境关闭。离线文件无法强制另一台电脑停止使用原件。Windows 导出文件带有当前用户的访问权限。若目标用户无法读取移动硬盘上的文件，请由源用户通过可信渠道将加密包复制到目标用户可读的目录。
@@ -40,8 +40,8 @@
 完全退出 B 的 CCBox。依次执行以下命令，每一步都应确认成功再继续。验证只检查包格式、版本、主机平台、完整性和密码，启动能力仍需在目标机验收。
 
 ```powershell
-.\resources\cage.exe migrate verify E:\work.ccbox
-.\resources\cage.exe migrate import E:\work.ccbox D:\CCWork
+.\resources\ccbox-core.exe migrate verify E:\work.ccbox
+.\resources\ccbox-core.exe migrate import E:\work.ccbox D:\CCWork
 $env:CCBOX_CONFIG = 'D:\CCWork\config.json'
 .\CCBox.exe
 ```

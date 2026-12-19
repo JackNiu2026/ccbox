@@ -173,7 +173,7 @@ CCBox 不自动读取主机上的 Claude 登录。请在 CCBox 终端运行 `cla
 
 日志写入前自动遮盖常见密码、令牌、认证头、网址、邮箱、IP 和本机路径；主机日志最多 40 MiB，客机 CCBox 服务日志预算 10 MiB，最多保留 14 天。诊断包包含脱敏日志、版本和收集状态，不收集终端内容、项目文件或完整配置。已有环境的客机日志配置随环境组件更新生效。
 
-若应用界面无法打开，可运行 `cage diagnostics --json /absolute/path/CCBox-diagnostics.zip`。macOS 应用内的命令位于 `CCBox.app/Contents/Resources/cage`，Windows 位于安装目录的 `resources\cage.exe`，Linux 位于应用目录的 `cage`。控制服务无法连接时仍可导出本机日志；文件必须保存到本机的绝对路径。技术细节见[故障排查与诊断](guide/troubleshooting.md)。
+若应用界面无法打开，可运行 `cage diagnostics --json /absolute/path/CCBox-diagnostics.zip`。macOS 应用内的命令位于 `CCBox.app/Contents/Resources/cage`，Windows 位于安装目录的 `resources\ccbox-core.exe`，Linux 位于应用目录的 `cage`。控制服务无法连接时仍可导出本机日志；文件必须保存到本机的绝对路径。技术细节见[故障排查与诊断](guide/troubleshooting.md)。
 
 ## 提交问题时提供什么
 

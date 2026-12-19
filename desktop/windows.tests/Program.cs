@@ -98,17 +98,19 @@ try
     Environment.SetEnvironmentVariable("CCBOX_CONFIG", Path.GetRelativePath(Environment.CurrentDirectory, selectedProfile));
     var backup = Path.Combine(integration, "old application");
     var candidate = Path.Combine(integration, "new application");
-    void InstallFixture(string app, bool broken)
+    void InstallFixture(string app, bool broken, bool legacy = false)
     {
         var resources = Path.Combine(app, "resources"); Directory.CreateDirectory(resources);
         foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory))
             File.Copy(file, Path.Combine(resources, Path.GetFileName(file)));
-        var controller = Path.Combine(resources, "cage.exe");
+        var controller = Path.Combine(resources, legacy ? "cage.exe" : "ccbox-core.exe");
         File.Copy(Environment.ProcessPath!, controller, true);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(controller, File.GetUnixFileMode(Environment.ProcessPath!));
         if (broken) File.WriteAllText(Path.Combine(resources, "broken-backend"), "cannot start");
     }
-    InstallFixture(backup, false); InstallFixture(candidate, true);
+    InstallFixture(backup, false, legacy: true); InstallFixture(candidate, true);
+    Check(Backend.Executable == Path.Combine(AppContext.BaseDirectory, "resources", "ccbox-core.exe"), "desktop should start ccbox-core.exe");
+    Check(UpdateRecovery.BackendPath(backup) == Path.Combine(backup, "resources", "cage.exe"), "legacy backup lost the original controller");
     var snapshotSource = Path.Combine(integration, "snapshot source");
     var snapshotTarget = Path.Combine(integration, "snapshot target");
     Directory.CreateDirectory(Path.Combine(snapshotSource, "my-project"));
@@ -122,6 +124,29 @@ try
         version = 1, files = snapshotProgram.Select(path => new { path, sha256 = new string('a', 64) }),
     }));
     UpdateInstaller.CopyTree(snapshotSource, snapshotTarget);
+    foreach (var (launcher, core, valid) in new[] {
+        ("CCBox.exe", "resources/ccbox-core.exe", true),
+        ("CCBox.exe", "resources/cage.exe", false),
+        ("Cage.exe", "resources/ccbox-core.exe", false),
+    })
+    {
+        var source = Path.Combine(integration, Guid.NewGuid().ToString());
+        Directory.CreateDirectory(Path.Combine(source, "resources"));
+        string[] paths = [launcher, core, "Uninstall.exe", "ccBox.install-id"];
+        foreach (var path in paths) File.WriteAllText(Path.Combine(source, path), "program");
+        File.WriteAllText(Path.Combine(source, "Cage.install-files.json"), System.Text.Json.JsonSerializer.Serialize(new {
+            version = 1, files = paths.Select(path => new { path, sha256 = new string('b', 64) }),
+        }));
+        var copy = source + "-backup";
+        try { UpdateInstaller.CopyTree(source, copy); }
+        catch (IOException) when (!valid) { continue; }
+        Check(valid && UpdateRecovery.OriginalIntact(source, copy), "update snapshot accepted mismatched names or lost the new application");
+        Check(UpdateRecovery.BackendPath(copy) == Path.Combine(copy, "resources", "ccbox-core.exe"), "rollback selected the wrong controller");
+        File.WriteAllText(Path.Combine(copy, "Cage.exe"), "compatibility copy");
+        File.WriteAllText(Path.Combine(copy, "resources", "cage.exe"), "compatibility copy");
+        Check(UpdateRecovery.LauncherPath(copy) == Path.Combine(copy, "CCBox.exe"), "rollback selected the compatibility launcher");
+        Check(UpdateRecovery.BackendPath(copy) == Path.Combine(copy, "resources", "ccbox-core.exe"), "rollback selected the compatibility controller");
+    }
     Check(File.ReadAllText(Path.Combine(snapshotTarget, "program.txt")) == "program", "update snapshot missed a declared program file");
     Check(!Directory.Exists(Path.Combine(snapshotTarget, "my-project")), "update snapshot copied live user data into the program rollback snapshot");
     Check(!Directory.Exists(Path.Combine(snapshotTarget, "external-link")), "update snapshot followed a user link");
@@ -190,10 +215,26 @@ try
         InstallFixture(running, false);
         foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory))
             File.Copy(file, Path.Combine(running, Path.GetFileName(file)));
-        File.Copy(Environment.ProcessPath!, Path.Combine(running, "Cage.exe"), true);
+        File.Copy(Environment.ProcessPath!, Path.Combine(running, "CCBox.exe"), true);
         var runningRelease = Path.Combine(integration, "running release");
-        using var runningApp = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "Cage.exe"), "smoke-wait", runningRelease))!;
-        using var runningChild = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "resources", "cage.exe"), "smoke-wait", runningRelease))!;
+        var compatibility = Path.Combine(running, "Cage.exe");
+        File.WriteAllText(compatibility, "different executable");
+        Check(!UpdateRecovery.ForwardLegacyLaunch(compatibility, []), "legacy dispatch accepted a different image");
+        File.Copy(Environment.ProcessPath!, compatibility, true);
+        var legacyRelease = Path.Combine(integration, "legacy launch");
+        Check(UpdateRecovery.ForwardLegacyLaunch(compatibility, ["smoke-wait", legacyRelease]), "legacy launch did not start CCBox.exe");
+        try
+        {
+            for (var retry = 0; retry < 100 && !File.Exists(legacyRelease + ".ready"); retry++) await Task.Delay(50);
+            Check(File.Exists(legacyRelease + ".ready"), "new launcher did not receive legacy arguments");
+        }
+        finally
+        {
+            File.WriteAllText(legacyRelease, "release");
+            await UpdateRecovery.WaitForInstalledProcesses(running, TimeSpan.FromSeconds(10));
+        }
+        using var runningApp = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "CCBox.exe"), "smoke-wait", runningRelease))!;
+        using var runningChild = System.Diagnostics.Process.Start(Backend.StartInfo(Path.Combine(running, "resources", "ccbox-core.exe"), "smoke-wait", runningRelease))!;
         try
         {
             Check(!await UpdateRecovery.StopInstalledApps(backup), "rollback stopped an App of another installation");
@@ -202,7 +243,7 @@ try
             Check(runningApp.HasExited && !runningChild.HasExited, "rollback stopped more than the exact candidate launcher");
             var blocked = false;
             try { await UpdateRecovery.WaitForInstalledProcesses(running, TimeSpan.FromMilliseconds(500)); }
-            catch (IOException error) when (error.Message.Contains("cage.exe")) { blocked = true; }
+            catch (IOException error) when (error.Message.Contains("ccbox-core.exe")) { blocked = true; }
             Check(blocked, "rollback continued while a candidate process still ran from the installation");
             File.WriteAllText(runningRelease, "release");
             await UpdateRecovery.WaitForInstalledProcesses(running, TimeSpan.FromSeconds(10));
@@ -220,7 +261,7 @@ try
     var lockedFile = Path.Combine(garbage, "old.dll"); File.WriteAllText(lockedFile, "old version");
     var download = Path.Combine(integration, "download"); Directory.CreateDirectory(download);
     var marker = Path.Combine(integration, "ack.json"); File.WriteAllText(marker, "confirmed");
-    var liveApp = Path.Combine(candidate, "Cage.exe"); File.WriteAllText(liveApp, "healthy new application");
+    var liveApp = Path.Combine(candidate, "CCBox.exe"); File.WriteAllText(liveApp, "healthy new application");
     FileStream? locked = null;
     if (OperatingSystem.IsWindows()) locked = new FileStream(lockedFile, FileMode.Open, FileAccess.Read, FileShare.Read);
     else File.SetUnixFileMode(garbage, UnixFileMode.UserRead | UnixFileMode.UserExecute);
@@ -246,7 +287,7 @@ try
     try
     {
         foreach (var file in Directory.EnumerateFiles(AppContext.BaseDirectory)) File.Copy(file, Path.Combine(nativeResources, Path.GetFileName(file)));
-        var executable = Path.Combine(nativeResources, "cage.exe");
+        var executable = Path.Combine(nativeResources, "ccbox-core.exe");
         File.Copy(Environment.ProcessPath!, executable, true);
         if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(executable, File.GetUnixFileMode(Environment.ProcessPath!));
         var release = Path.Combine(integration, "smoke-release");
