@@ -32,7 +32,6 @@ import { GuestSystemIcon } from "./guest-system-icon";
 const SESSION_PREVIEW_LIMIT = 5;
 
 export function WorkspaceSidebar({
-  settingsSidebarRef,
   workspace,
   guestSystem,
   projects,
@@ -351,7 +350,6 @@ export function WorkspaceSidebar({
         )}
       </div>
       <div className="sidebar-bottom">
-        {page === "settings" && <div ref={settingsSidebarRef} />}
         <div className="sidebar-footer-actions">
           <AccountIdentity onStatus={onAccountStatus} />
           <button className="icon-button" aria-current={page === "settings" ? "page" : undefined} aria-label={tr("设置")} title={shortcut("设置 ⌘,")} onClick={() => onSettings("keyboard")}><Settings size={17} /></button>

@@ -1,5 +1,4 @@
 import { translate as tr } from "./message-catalog.mjs";
-import { createPortal } from "react-dom";
 import { ArchivedSessions } from "./cli-sessions";
 import { KeyRound } from "lucide-react";
 import { InlineSelect } from "./inline-select";
@@ -76,7 +75,6 @@ export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, d
 }
 
 export function SettingsPanel({
-  settingsSidebar,
   migrationJob,
   onMigrationJob,
   updates,
@@ -274,13 +272,10 @@ export function SettingsPanel({
             if (!items.length) return null;
             return <div className="settings-nav-group" key={group} role="group" aria-label={tr(group)}>
               <span className="settings-nav-heading">{tr(group)}</span>
-              {items.map(([id, label, Icon]) => {
-                // In the control center the settings nav is horizontal. Keep
-                // the migration entry on the left unless collapsed or searching.
-                const onLeft = id === "cold-migration" && settingsSidebar && !sectionQuery.trim();
-                const entry = <button
+              {items.map(([id, label, Icon]) => (
+                <button
                   key={id}
-                  className={(onLeft ? "sidebar-link " : "") + (section === id ? "selected" : "")}
+                  className={section === id ? "selected" : ""}
                   aria-current={section === id ? "page" : undefined}
                   onClick={async () => {
                     if (id !== section && accountDirty && !(await onConfirm({ title: "放弃尚未保存的修改？", body: "已保存的资料和密码保持不变。", confirm: "放弃修改" }))) return;
@@ -290,9 +285,8 @@ export function SettingsPanel({
                 >
                   <Icon size={17} />
                   {tr(label)}
-                </button>;
-                return onLeft ? createPortal(entry, settingsSidebar, id) : entry;
-              })}
+                </button>
+              ))}
             </div>;
           })}
         </nav>

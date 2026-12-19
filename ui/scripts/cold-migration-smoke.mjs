@@ -25,9 +25,27 @@ try {
   const button = (name, parent = page) => parent.getByRole("button", { name, exact: true });
   await button("设置").click();
   const nav = page.getByRole("navigation", { name: "设置分组" });
-  const left = page.locator(".workspace-sidebar");
-  await button("冷迁移", left).click();
-  assert.equal(await button("冷迁移", left).getAttribute("aria-current"), "page");
+  const system = nav.getByRole("group", { name: "系统", exact: true });
+  const migration = button("冷迁移", system);
+  const checkPosition = async () => {
+    assert.equal(await button("冷迁移", page.locator(".workspace-sidebar")).count(), 0);
+    const labels = await system.getByRole("button").allTextContents();
+    assert.deepEqual(labels.slice(-3), ["环境与恢复", "冷迁移", "关于"]);
+    const above = await button("环境与恢复", system).boundingBox();
+    const entry = await migration.boundingBox();
+    const content = await page.locator(".settings-main").boundingBox();
+    const menu = await nav.boundingBox();
+    assert.ok(entry.y >= above.y + above.height && Math.abs(entry.x - above.x) < 1);
+    assert.ok(entry.x + entry.width <= content.x);
+    assert.ok(entry.y >= menu.y && entry.y + entry.height <= menu.y + menu.height,
+      "Cold migration should be visible without scrolling the settings sidebar");
+  };
+  for (const [width, height] of [[820, 580], [1280, 720], [1180, 780]]) {
+    await page.setViewportSize({ width, height });
+    await checkPosition();
+  }
+  await migration.click();
+  assert.equal(await migration.getAttribute("aria-current"), "page");
   await button("环境与恢复", nav).click();
   await page.getByRole("searchbox").fill("冷迁移");
   await button("冷迁移", nav).click();
@@ -61,12 +79,13 @@ try {
   await button("导入环境", page.getByRole("dialog")).click();
   await panel.getByText("CCBOX_CONFIG=D:\\CCBox-VM\\config.json").waitFor();
   await button("通用", nav).click();
-  await button("冷迁移", left).click();
+  await migration.click();
   await panel.getByText("CCBOX_CONFIG=D:\\CCBox-VM\\config.json").waitFor();
   assert.equal(await pass.inputValue(), "");
   await button("收起侧栏").click();
-  await button("冷迁移", nav).waitFor();
-  assert.equal(await button("冷迁移", nav).getAttribute("aria-current"), "page");
+  await page.locator(".workspace-sidebar").waitFor({ state: "detached" });
+  await checkPosition();
+  assert.equal(await migration.getAttribute("aria-current"), "page");
   assert.deepEqual(calls, [
     { operation: "export", archive, password },
     { operation: "verify", archive, password },

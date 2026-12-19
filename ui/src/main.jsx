@@ -153,7 +153,6 @@ function App({ firstLaunch }) {
     [browser, setBrowser] = useState({ tabs: [] }),
     [browserSettingsRevision, setBrowserSettingsRevision] = useState(0),
     [settingsOpen, setSettingsOpen] = useState(false),
-    [settingsSidebar, setSettingsSidebar] = useState(null),
     [migrationJob, setMigrationJob] = useState(null),
     [guestSystem, setGuestSystem] = useState(undefined),
     [startRequest, setStartRequest] = useState(null),
@@ -1631,7 +1630,6 @@ function App({ firstLaunch }) {
       <div className="workbench-shell cc-shell">
         {!sidebarCollapsed && (
           <WorkspaceSidebar
-            settingsSidebarRef={setSettingsSidebar}
             page={page}
             hasSSH={Boolean(ssh)}
             onPage={id => {
@@ -1719,7 +1717,6 @@ function App({ firstLaunch }) {
           )}
           {settingsOpen && (
             <SettingsPanel updates={appUpdates} key={settingsSection} current={settings} status={status}
-              settingsSidebar={settingsSidebar}
               migrationJob={migrationJob} onMigrationJob={setMigrationJob}
               beforeLeaveRef={beforeLeaveSettings} expandSidebar={sidebarButton()}
               initialSection={settingsSection} onClose={() => {
