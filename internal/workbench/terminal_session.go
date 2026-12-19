@@ -19,6 +19,7 @@ type terminalPTY interface {
 }
 
 type terminalSession struct {
+	assistCLI             string
 	mu                    sync.Mutex
 	id, title             string
 	creationOrder         int
@@ -81,9 +82,13 @@ func (t *terminalSession) summary() map[string]any {
 			closed = false
 		}
 	}
-	return map[string]any{"id": t.id, "title": t.title, "closed": closed, "workspace": t.workspace, "kind": t.kind,
+	summary := map[string]any{"id": t.id, "title": t.title, "closed": closed, "workspace": t.workspace, "kind": t.kind,
 		"claude_account_id": t.claudeAccountID, "claude_account_source": t.claudeAccountSource, "cli_session_id": t.sharedID,
 		"cli_starting": t.cliStartupPendingLocked()}
+	if t.assistCLI != "" && !closed && !t.conversationEnded {
+		summary["browser_assist"] = true
+	}
+	return summary
 }
 
 func (t *terminalSession) cliStartupPendingLocked() bool {

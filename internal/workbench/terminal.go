@@ -19,6 +19,7 @@ func (s *Server) newTerminal(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &input) {
 		return
 	}
+	input.BrowserAssist = input.BrowserAssist && input.Kind == "claude" && s.allowBrowserAssist(r)
 	session, err := s.createTerminal(input)
 	switch {
 	case errors.Is(err, errTerminalsClosed):

@@ -11,6 +11,7 @@ const files = [root, assets, docs, inbox].map((path, i) => ({
 const { browser, page, state, errors } = await createWorkbench({
   waitForReady: false,
   beforeNavigate: async (page, state) => {
+    await page.addInitScript(() => localStorage.setItem("ccbox-browser-assist", "true"));
     state.account.guest_system = "debian-13";
     state.settings.workspace = root;
     Object.assign(state.status, {
@@ -102,6 +103,8 @@ try {
   await button("Claude Code", panel).first().click();
   await panel.waitFor({ state: "hidden" });
   assert.equal(state.terminals.at(-1).workspace, root);
+  assert.ok(state.requests.some(r => r.path === "/terminals" && r.body?.kind === "claude" &&
+    r.body.workspace === root && r.body.browser_assist === true));
   state.status.local_vm_storage = false;
   await page.reload();
   await button("打开 Claude Code").waitFor();

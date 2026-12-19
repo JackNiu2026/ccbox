@@ -81,6 +81,8 @@ export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, d
 export function SettingsPanel({
   migrationJob,
   onMigrationJob,
+  assistEnabled,
+  onAssistChange,
   updates,
   current,
   status,
@@ -576,6 +578,14 @@ export function SettingsPanel({
                   />
                 </label>
                 <p className="field-help">{tr("选择“Claude 终端”后，在所选项目中运行此命令，例如 claude --continue。 留空使用 claude；保存后仅影响新建的 Claude 终端，退出 Claude 后可继续使用 shell。")}</p>
+                {onAssistChange && <label className="toggle-row">
+                  <span>
+                    <strong>{tr("Claude 浏览器协作")}</strong>
+                    <small>{tr("开启后新建 Claude 终端，在客机浏览器授权当前页。点击、输入、截图和文件操作需逐次确认。")}</small>
+                  </span>
+                  <input type="checkbox" role="switch" checked={assistEnabled}
+                    onChange={event => onAssistChange(event.target.checked)} />
+                </label>}
                 {typeof current.balanced_display === "boolean" && <label className="toggle-row">
                   <span>
                     <strong>{tr("优先流畅")}</strong>

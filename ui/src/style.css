@@ -2749,6 +2749,17 @@ svg {
 .vertical-browser > .browser-tab-rail { grid-column: 1; grid-row: 1 / -1; }
 .vertical-browser > .browser-headers { grid-column: 2; grid-row: 1; }
 .vertical-browser > .pane-body { grid-column: 2; grid-row: 2; }
+.vertical-browser:has(> .browser-assist) { grid-template-rows: auto auto minmax(0, 1fr); }
+.vertical-browser > .browser-assist { grid-column: 2; grid-row: 2; }
+.vertical-browser > .browser-assist + .pane-body { grid-row: 3; }
+.browser-assist { background: var(--chrome); border-bottom: 1px solid var(--line); overflow: auto; max-height: 42%; }
+.assist-line { display: flex; gap: 8px; align-items: center; padding: 5px 10px; font-size: 12px; flex-wrap: wrap; }
+.assist-line select, .assist-line button { font-size: inherit; min-height: 26px; padding: 3px 8px; }
+.assist-line select { max-width: min(32%, 230px); }
+.assist-line bdi { max-width: 100%; overflow-wrap: anywhere; }
+.assist-line span, .assist-line code { flex: 1 1 150px; }
+.assist-request { border-top: 1px solid var(--line); background: var(--paper); }
+.assist-request code { overflow-wrap: anywhere; white-space: pre-wrap; max-height: 90px; overflow: auto; }
 .browser-tab-rail {
   display: flex;
   flex-direction: column;

@@ -77,6 +77,9 @@ var clipboardJS string
 //go:embed browser-vault.mjs
 var browserVault string
 
+//go:embed browser-assist.mjs
+var browserAssist string
+
 //go:embed browser-agent.mjs
 var browserAgent string
 
@@ -141,7 +144,7 @@ func splitExtensionScript() string {
 }
 
 func browserClipboardScript() string {
-	return sharedClipboardScript() + "sudo tee /usr/local/lib/browser-clipboard.mjs >/dev/null <<'CAGE_BROWSER_CLIPBOARD'\n" + browserClipboard + "\nCAGE_BROWSER_CLIPBOARD\n"
+	return sharedClipboardScript() + "sudo tee /usr/local/lib/browser-assist.mjs >/dev/null <<'CAGE_BROWSER_ASSIST'\n" + browserAssist + "\nCAGE_BROWSER_ASSIST\n" + "sudo tee /usr/local/lib/browser-clipboard.mjs >/dev/null <<'CAGE_BROWSER_CLIPBOARD'\n" + browserClipboard + "\nCAGE_BROWSER_CLIPBOARD\n"
 }
 
 //go:embed browser-audit.mjs

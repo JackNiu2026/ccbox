@@ -33,7 +33,7 @@ try {
     }
     $moduleDir=Join-Path $dest 'modules'
     $null=New-Item -ItemType Directory -Force $moduleDir
-    foreach ($name in @('clipboard','uploads','downloads','cookies','extensions','vault','phone','phone-network')) {
+    foreach ($name in @('assist','clipboard','uploads','downloads','cookies','extensions','vault','phone','phone-network')) {
         Copy-Item -LiteralPath (Join-Path $root "internal/cage/browser-$name.mjs") -Destination $moduleDir
     }
     Copy-Item -LiteralPath (Join-Path $root 'internal/cage/split-extension') -Destination $dest -Recurse -Force

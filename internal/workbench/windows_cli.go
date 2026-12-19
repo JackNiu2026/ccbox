@@ -276,7 +276,7 @@ func (s *Server) createWindowsCLITerminal(input terminalRequest) (*terminalSessi
 			if len(parts) == 2 && parts[0] == "ccs" {
 				request["ccs_profile"] = parts[1]
 			}
-			payload, found, err := s.prepareTerminalConversation(workspace, selection, input.sharedID, input.AutoHandoff)
+			payload, found, err := s.prepareTerminalConversation(workspace, selection, input.sharedID, input.AutoHandoff, input.BrowserAssist)
 			if err != nil {
 				return nil, err
 			}
@@ -333,6 +333,9 @@ func (s *Server) createWindowsCLITerminal(input terminalRequest) (*terminalSessi
 	if err == nil && conversation != nil {
 		session.mu.Lock()
 		session.sharedID, session.connectionID = conversation.ID, conversation.Connection
+		if input.BrowserAssist {
+			session.assistCLI = conversation.CLIID
+		}
 		session.mu.Unlock()
 		s.mobileCLI.mu.Lock()
 		conversation.TerminalID = session.id

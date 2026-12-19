@@ -1,3 +1,5 @@
+import { BrowserAssist } from "./browser-assist.jsx";
+import { assistTarget, assistTerminals } from "./browser-assist.mjs";
 import { translate as tr } from "./message-catalog.mjs";
 import { shortcut, primaryModifier } from "./platform.mjs";
 import logo from "./logo.svg";
@@ -142,6 +144,10 @@ function App({ firstLaunch }) {
     request?.controller.abort();
   }, []);
   const terminalTrigger = useRef(null);
+  const [browserAssist, setBrowserAssist] = useState(() => {
+    try { return localStorage.getItem(clientStorageKey("ccbox-browser-assist")) === "true"; }
+    catch { return false; }
+  });
   const appUpdates = useAppUpdates();
   const [recoveringEditor, setRecoveringEditor] = useState(false);
   const windowVisible = useWindowVisibility();
@@ -203,6 +209,8 @@ function App({ firstLaunch }) {
     wasVisible.current = windowVisible;
   }, [windowVisible]);
   const macGuest = system === "macos";
+  const assistSupported = !isRemoteClient() && !macGuest && system !== "windows-remote";
+  const assistants = assistSupported && browserAssist ? assistTerminals(tabs) : [];
   const nativeGuestLabel = {macos: "macOS", "windows-11": "Windows", "windows-remote": "Windows 云端"}[system];
   const { active } = layout;
   const setActive = id => setLayout(previous => focusTab(previous, id));
@@ -581,6 +589,7 @@ function App({ firstLaunch }) {
     setTerminalChoice(null);
     const result = await api("/terminals", {
       workspace: path, kind,
+      ...(kind === "claude" && assistSupported && browserAssist && { browser_assist:true }),
       ...(accountId && { claude_account_id: accountId }),
       ...(typeof autoHandoff === "boolean" && { auto_handoff: autoHandoff }),
     });
@@ -1747,6 +1756,8 @@ function App({ firstLaunch }) {
           {settingsOpen && (
             <SettingsPanel updates={appUpdates} key={settingsSection} current={settings} status={status}
               migrationJob={migrationJob} onMigrationJob={setMigrationJob}
+              assistEnabled={browserAssist}
+              onAssistChange={assistSupported ? value => persist("ccbox-browser-assist", value, setBrowserAssist) : undefined}
               beforeLeaveRef={beforeLeaveSettings} expandSidebar={page === "lines" && sidebarButton()}
               initialSection={settingsSection} onClose={() => {
                 setSettingsOpen(false);
@@ -1831,6 +1842,10 @@ function App({ firstLaunch }) {
                         onPointerDownCapture={() => focusHeader(tab)} onFocusCapture={() => focusHeader(tab)}>
                         {browserHeader(tab)}
                       </div>)}</div>
+                    {assistants.length > 0 && windowVisible && !page && !browserError && !dualBrowser &&
+                      trayState === "online" && liveBrowserVisible && assistTarget(liveBrowser, browser.active) &&
+                      <BrowserAssist tab={liveBrowser} terminals={assistants}
+                        key={JSON.stringify([liveBrowser.id, liveBrowser.document, liveBrowser.url, status.safety?.gate?.run_id, assistants.map(t => t.sessionId)])} />}
                     <div className="pane-body" onPointerDownCapture={() => {
                       if (!dualBrowser && liveBrowser?.id !== active) focusHeader(liveBrowser);
                     }}>

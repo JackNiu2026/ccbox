@@ -6,8 +6,8 @@ import {
   symlink,
   access,
   rm,
-  copyFile,
 } from "node:fs/promises";
+import { once } from "node:events";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -17,22 +17,32 @@ import { cleanupApps } from "./cleanup-apps.mjs";
 const cageID = "org.ccbox.desktop";
 test("cleanup preserves a Cage executable still in use", { skip: process.platform !== "darwin" }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "cage-cleanup-running-"));
-  let child;
+  let child, exited;
   try {
     const latest = await app(path.join(directory, "new.app"));
     const running = await app(path.join(directory, "running.app"));
     const executable = path.join(running, "Contents/MacOS/Cage");
-    child = spawn(executable, ["30"], { stdio: "ignore" });
-    await new Promise((resolve, reject) => { child.once("spawn", resolve); child.once("error", reject); });
+    child = spawn(executable, [], { stdio: ["ignore", "pipe", "ignore"] });
+    // Subscribe before awaiting readiness. A process killed by a signal
+    // retains a null exitCode and will never emit a second exit event.
+    exited = once(child, "exit");
+    const ready = await Promise.race([
+      once(child.stdout, "data").then(([chunk]) => chunk.toString()),
+      exited.then(([code, signal]) => "exited: " + (signal || code)),
+    ]);
+    assert.equal(ready, "1", "the temporary app must actually be running");
     const skipped = [];
     assert.deepEqual(await cleanupApps({ keep: [latest], roots: [directory], onInUse: (bundle) => skipped.push(bundle) }), []);
     assert.deepEqual(skipped, [running]);
     await access(executable);
-    await new Promise((resolve) => { child.once("exit", resolve); child.kill("SIGTERM"); });
-    child = null;
+    assert.equal(child.kill("SIGTERM"), true);
+    await exited;
     assert.deepEqual(await cleanupApps({ keep: [latest], roots: [directory] }), [running]);
   } finally {
-    if (child && child.exitCode === null) await new Promise((resolve) => { child.once("exit", resolve); child.kill("SIGTERM"); });
+    if (child?.pid && child.exitCode === null && child.signalCode === null) {
+      child.kill("SIGKILL");
+      await exited;
+    }
     await rm(directory, { recursive: true, force: true });
   }
 });
@@ -42,8 +52,12 @@ async function app(directory, id = cageID) {
     path.join(directory, "Contents/Info.plist"),
     `<?xml version="1.0"?><plist version="1.0"><dict><key>CFBundleIdentifier</key><string>${id}</string><key>CFBundleExecutable</key><string>Cage</string><key>CFBundlePackageType</key><string>APPL</string></dict></plist>`,
   );
-  await copyFile('/bin/sleep', path.join(directory, 'Contents/MacOS/Cage'));
-  execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', directory], { stdio: 'ignore' });
+  // Use a native test binary instead of modifying the signature of an Apple system tool.
+  execFileSync("/usr/bin/clang", ["-x", "c", "-", "-o", path.join(directory, "Contents/MacOS/Cage")], {
+    input: '#include <unistd.h>\nint main(void) { write(1, "1", 1); sleep(60); return 0; }\n',
+    timeout: 30000,
+  });
+  execFileSync('/usr/bin/codesign', ['--force', '--sign', '-', directory], { timeout: 15000 });
   return directory;
 }
 
