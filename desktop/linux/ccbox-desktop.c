@@ -1136,8 +1136,10 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
     } else if (!strcmp(name, "chooseFolder")) {
         if (app.picker_open) reply_error(reply, "请先完成当前文件选择。");
         else {
-            const char *prompt = !strcmp(text_member(request, "purpose"), "environmentStorage")
-                ? "请选择用于保存镜像和虚拟磁盘的空文件夹。" : "仅此文件夹会与 CCBox 共享。请选择具体项目。";
+            const char *purpose = text_member(request, "purpose");
+            const char *prompt = !strcmp(purpose, "memoryBackup") ? "请选择用于保存加密记忆备份的文件夹。"
+                : !strcmp(purpose, "environmentStorage") ? "请选择用于保存镜像和虚拟磁盘的空文件夹。"
+                : "仅此文件夹会与 CCBox 共享。请选择具体项目。";
             char *path = choose_file(GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER, prompt, NULL);
             struct statvfs space;
             if (path && !strcmp(text_member(request, "purpose"),"environmentStorage") &&

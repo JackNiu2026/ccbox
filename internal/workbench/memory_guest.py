@@ -152,9 +152,98 @@ def restore_note(ref, data):
         temp.unlink(missing_ok=True)
 
 
+def backup_root(namespace, create):
+    # Guest storage is never a request-supplied filesystem path.
+    if not re.fullmatch("[a-f0-9]{32}", namespace):
+        raise ValueError
+    root = Path.home()
+    check(root, True)
+    for part in (".local", "share", "ccbox", "memory-backups", namespace):
+        root /= part
+        if create:
+            root.mkdir(mode=0o700, exist_ok=True)
+        check(root, True)
+    return root
+
+
+def backup_io(req):
+    op, name = req["op"], req["id"]
+    if not re.fullmatch("index|[a-f0-9]{64}", name):
+        raise ValueError
+    try:
+        root = backup_root(req["namespace"], op == "put")
+    except FileNotFoundError:
+        if op == "get":
+            return {"missing": True}
+        raise
+    path = root / (name + ".bin")
+    if op == "get":
+        try:
+            info = check(path, False)
+        except FileNotFoundError:
+            return {"missing": True}
+        offset = req["offset"]
+        if not 0 <= offset < info.st_size <= MAX_SESSION + CHUNK:
+            raise ValueError
+        with path.open("rb") as stream:
+            if not os.path.samestat(info, os.fstat(stream.fileno())):
+                raise ValueError
+            stream.seek(offset)
+            data = stream.read(CHUNK)
+        return {"total": info.st_size, "data": base64.b64encode(data).decode("ascii")}
+    if op == "remove":
+        if name == "index":
+            raise ValueError
+        check(path, False)
+        path.unlink()
+        return {"ok": True}
+    if op != "put" or not re.fullmatch("[a-f0-9]{64}", req["transfer"]):
+        raise ValueError
+    stage = root / ("." + req["transfer"] + ".part")
+    offset, total = req["offset"], req["total"]
+    data = base64.b64decode(req["data"], validate=True)
+    if not (0 < len(data) <= CHUNK and 0 <= offset < offset+len(data) <= total <= MAX_SESSION+CHUNK):
+        raise ValueError
+    if offset:
+        info = check(stage, False)
+        if info.st_size != offset:
+            raise ValueError
+    with stage.open("ab" if offset else "xb") as stream:
+        if offset and not os.path.samestat(info, os.fstat(stream.fileno())):
+            raise ValueError
+        stream.write(data)
+        stream.flush()
+        if offset+len(data) == total:
+            os.fsync(stream.fileno())
+    if offset+len(data) == total:
+        os.replace(stage, path)
+    return {"ok": True}
+
+
 def run(request):
+    os.umask(0o077)
+    if request["op"] in ("get", "put", "remove"):
+        return backup_io(request)
     if request["op"] == "list":
-        return manifest(request["accounts"])
+        result = manifest(request["accounts"])
+        if request.get("namespace"):
+            # Report only opaque, complete objects. A missing or truncated file
+            # must be re-copied even if the source timestamp is unchanged.
+            objects = {}
+            try:
+                root = backup_root(request["namespace"], False)
+                for entry in root.iterdir():
+                    if re.fullmatch(r"[a-f0-9]{64}\.bin", entry.name):
+                        try:
+                            objects[entry.stem] = check(entry, False).st_size
+                        except (OSError, ValueError):
+                            continue
+                    if len(objects) >= 16000:
+                        break
+            except FileNotFoundError:
+                pass
+            result["objects"] = objects
+        return result
     if request["op"] == "read":
         refs = request["files"]
         if sum(ref["length"] for ref in refs) > CHUNK or len(refs) > 128:

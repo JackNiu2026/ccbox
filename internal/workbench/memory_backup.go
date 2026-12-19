@@ -26,11 +26,16 @@ type memoryPart struct {
 	Length int `json:"length"`
 }
 type memoryResponse struct {
-	Files    []memoryFile `json:"files"`
-	Skipped  int          `json:"skipped"`
-	Parts    [][]byte     `json:"parts"`
-	Restored bool         `json:"restored"`
-	Exists   bool         `json:"exists"`
+	Objects  map[string]int `json:"objects"`
+	OK       bool           `json:"ok"`
+	Missing  bool           `json:"missing"`
+	Data     []byte         `json:"data"`
+	Total    int            `json:"total"`
+	Files    []memoryFile   `json:"files"`
+	Skipped  int            `json:"skipped"`
+	Parts    [][]byte       `json:"parts"`
+	Restored bool           `json:"restored"`
+	Exists   bool           `json:"exists"`
 }
 type memoryCall func(context.Context, map[string]any) (memoryResponse, error)
 
@@ -95,7 +100,11 @@ func (s *Server) memoryCall(ctx context.Context, input map[string]any) (memoryRe
 // Batch small files; a changed file spanning multiple requests is committed
 // only after every part was read at the same size and mtime.
 func (m *memoryStore) capture(accounts []string, call memoryCall) error {
-	result, err := call(m.ctx, map[string]any{"op": "list", "accounts": accounts})
+	request := map[string]any{"op": "list", "accounts": accounts}
+	if m.guest != nil {
+		request["namespace"] = m.namespace
+	}
+	result, err := call(m.ctx, request)
 	if err != nil || result.Files == nil || len(result.Files) > 4096 {
 		return errMemoryGuest
 	}
@@ -108,7 +117,11 @@ func (m *memoryStore) capture(accounts []string, call memoryCall) error {
 		if i := m.find(f); i >= 0 {
 			e := m.index.Entries[i]
 			if e.Size == f.Size && e.Stamp == f.Stamp {
-				if info, err := os.Lstat(m.path(e.ID)); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+				if m.guest != nil {
+					if result.Objects[e.ID] == e.Stored+m.cipher.Overhead() {
+						continue
+					}
+				} else if info, err := os.Lstat(m.path(e.ID)); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
 					continue
 				}
 			}
@@ -182,17 +195,20 @@ func (m *memoryStore) capture(accounts []string, call memoryCall) error {
 	}
 	return nil
 }
-func (s *Server) backupMemory(ctx context.Context, automatic bool) error {
+
+type memoryTrigger string
+
+const (
+	memoryManual   memoryTrigger = "backup"
+	memoryFlush    memoryTrigger = "flush"
+	memoryPause    memoryTrigger = "pause"
+	memoryPeriodic memoryTrigger = "timer"
+)
+
+func (s *Server) backupMemory(ctx context.Context, trigger memoryTrigger, start time.Time) error {
 	if !s.memoryLocal() || !s.memoryReady() {
 		return errMemoryGuest
 	}
-	if !s.memoryMu.TryLock() {
-		if automatic {
-			return nil
-		}
-		return errors.New("正在处理本机备份，请稍后重试")
-	}
-	defer s.memoryMu.Unlock()
 	epoch, ok := s.account.access()
 	if !ok {
 		return errMemoryStore
@@ -200,27 +216,73 @@ func (s *Server) backupMemory(ctx context.Context, automatic bool) error {
 	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
 	stop := context.AfterFunc(epoch, cancel)
 	defer func() { stop(); cancel() }()
-	m, err := s.openMemory(ctx)
-	if err != nil || automatic && !m.index.Enabled {
+	for !s.memoryMu.TryLock() {
+		switch trigger {
+		case memoryPeriodic:
+			return nil
+		case memoryManual:
+			return errors.New("正在处理本机备份，请稍后重试")
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(150 * time.Millisecond):
+		}
+	}
+	defer s.memoryMu.Unlock()
+	base, p, err := s.memorySettings(ctx)
+	if err != nil {
 		return err
 	}
-	defer m.rollback()
-	accounts, err := s.memoryAccounts()
-	if err == nil {
-		err = m.capture(accounts, s.memoryCall)
+	switch trigger {
+	case memoryPause:
+		if !p.OnPause {
+			return nil
+		}
+	case memoryFlush:
+		if !p.Enabled {
+			return nil
+		}
+	case memoryPeriodic:
+		if !p.due(time.Now(), start) {
+			return nil
+		}
+	case memoryManual:
+	default:
+		return errMemoryInvalid
 	}
-	m.index.Failed = err != nil
+	m, err := base.destination(p.memoryOptions, s.memoryCall)
 	if err == nil {
-		m.index.Checked = time.Now().UnixMilli()
+		err = m.loadIndex()
 	}
-	// Preserve completed files even when another read fails.
-	if saveErr := m.commit(); saveErr != nil {
+	if err == nil {
+		defer m.rollback()
+		var accounts []string
+		accounts, err = s.memoryAccounts()
+		if err == nil {
+			err = m.capture(accounts, s.memoryCall)
+		}
+		m.index.Enabled = p.Enabled
+		m.index.Failed = err != nil
+		if err == nil {
+			m.index.Checked = time.Now().UnixMilli()
+		}
+		if saveErr := m.commit(); saveErr != nil {
+			err = saveErr
+		}
+	}
+	p.LastFailure = err != nil
+	if err == nil {
+		p.LastRun = m.index.Checked
+	}
+	if saveErr := base.saveSettings(p); saveErr != nil {
 		return saveErr
 	}
 	return err
 }
 func (s *Server) monitorMemory(ctx context.Context) {
-	tick := time.NewTicker(2 * time.Minute)
+	start := time.Now()
+	tick := time.NewTicker(time.Minute)
 	defer tick.Stop()
 	for {
 		select {
@@ -228,13 +290,30 @@ func (s *Server) monitorMemory(ctx context.Context) {
 			return
 		case <-tick.C:
 			if !s.busy() {
-				_ = s.backupMemory(ctx, true)
+				_ = s.backupMemory(ctx, memoryPeriodic, start)
 			}
 		}
 	}
 }
+
+// Pausing external networking must never wait for the guest or the disk.
+// Own the work past the HTTP response, but not past logout or service exit.
+func (s *Server) backupAfterPause() {
+	if !s.memoryLocal() || !s.memoryReady() {
+		return
+	}
+	epoch, ok := s.account.access()
+	if !ok {
+		return
+	}
+	ctx, done, err := s.beginActivity(epoch)
+	if err != nil {
+		return
+	}
+	go func() { defer done(); _ = s.backupMemory(ctx, memoryPause, time.Time{}) }()
+}
 func (s *Server) flushMemory() {
 	ctx, cancel := context.WithTimeout(s.lifetimeContext(), 5*time.Second)
 	defer cancel()
-	_ = s.backupMemory(ctx, true)
+	_ = s.backupMemory(ctx, memoryFlush, time.Time{})
 }

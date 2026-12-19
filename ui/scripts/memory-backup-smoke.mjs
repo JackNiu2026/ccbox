@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
-const index = { enabled: false, entries: [] };
+const guestFolder = "~/.local/share/ccbox/memory-backups/3fe5909b5cc8c72bc81d1b2d1e386812";
+const index = { options: {enabled: true, on_pause: true, minutes: 120, location: "guest", directory: ""}, entries: [], folder: guestFolder };
 const calls = [];
 let imported = "";
 const { browser, page, errors } = await createWorkbench({
@@ -18,7 +19,10 @@ const { browser, page, errors } = await createWorkbench({
       }
       const body = request.postDataJSON();
       calls.push(body.action);
-      if (body.action === "enable") index.enabled = body.enabled;
+      if (body.action === "configure") {
+        index.options = body.options;
+        index.folder = body.options.location === "guest" ? guestFolder : body.options.directory;
+      }
       if (body.action === "open") return route.fulfill({ json: { text: imported } });
       return route.fulfill({ json: true });
     });
@@ -30,17 +34,30 @@ try {
   const nav = page.getByRole("navigation", { name: "设置分组" });
   await nav.getByRole("button", { name: "记忆备份", exact: true }).click();
   const pane = page.getByRole("region", { name: "记忆备份" });
-  const toggle = pane.getByRole("switch");
+  const interval = pane.getByRole("spinbutton", { name: "备份间隔" });
+  assert.equal(await interval.inputValue(), "2");
+  assert.equal(await pane.getByRole("button", { name: "虚拟机内" }).getAttribute("aria-pressed"), "true");
+  assert.equal(await pane.getByRole("switch", { name: /关闭首页总开关/ }).isChecked(), true);
+  if (process.env.CAGE_MEMORY_SCREENSHOT) await page.screenshot({path:process.env.CAGE_MEMORY_SCREENSHOT});
+  await interval.fill("4");
+  await pane.getByRole("button", {name:"保存间隔"}).click();
+  await pane.getByRole("button", {name:"选择本机文件夹"}).click();
+  await pane.getByText("/Users/shihao/Projects/design-lab", {exact: true}).waitFor();
+  assert.equal(index.options.minutes, 240);
+  assert.equal(index.options.location, "host");
+  await pane.getByRole("button", {name:"虚拟机内"}).click();
+  await pane.getByText(guestFolder, {exact:true}).waitFor();
+  const toggle = pane.getByRole("switch", {name:/定时备份/});
+  await toggle.click();
   await toggle.click();
   await pane.getByRole("button", { name: /网页端记忆/ }).click();
   assert.equal(await toggle.isChecked(), true);
-  assert.deepEqual(calls, ["enable", "backup"]);
+  assert.deepEqual(calls, ["configure", "configure", "configure", "configure", "configure", "backup"]);
   await pane.getByLabel("粘贴记忆").fill("测试笔记 <b>plain text</b>");
   await pane.getByRole("button", { name: "保存文本" }).click();
   await pane.getByRole("button", { name: /手动导入/ }).click();
   assert.equal(await pane.getByLabel("备份内容").inputValue(), "测试笔记 <b>plain text</b>");
   await pane.getByRole("button", { name: "返回备份列表" }).click();
-  if (process.env.CAGE_MEMORY_SCREENSHOT) await page.screenshot({path:process.env.CAGE_MEMORY_SCREENSHOT});
   const flushed = page.waitForRequest(r => r.url().endsWith("/api/memory") && r.postData()?.includes('"flush"'));
   await page.evaluate(() => {
     window.cageWindowVisible = false;

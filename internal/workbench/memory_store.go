@@ -61,6 +61,8 @@ type memoryIndex struct {
 type memoryStore struct {
 	ctx              context.Context
 	dir              string
+	namespace        string
+	guest            memoryCall
 	cipher           cipher.AEAD
 	index            memoryIndex
 	pending, retired []string
@@ -68,7 +70,7 @@ type memoryStore struct {
 
 // The CCBox account key survives a password change. Use a separate domain
 // from the vault and authenticate the object name to prevent file swaps.
-func (s *Server) openMemory(ctx context.Context) (*memoryStore, error) {
+func (s *Server) memoryBase(ctx context.Context) (*memoryStore, error) {
 	a := s.account
 	a.mu.Lock()
 	if len(a.key) != 32 || ctx.Err() != nil {
@@ -88,15 +90,8 @@ func (s *Server) openMemory(ctx context.Context) (*memoryStore, error) {
 	if err != nil {
 		return nil, err
 	}
-	m := &memoryStore{ctx: ctx, dir: filepath.Join(s.profile, "memory-backups"), cipher: gcm}
+	m := &memoryStore{ctx: ctx, dir: filepath.Join(s.profile, "memory-backups"), cipher: gcm, namespace: memoryDigest(key)[:32]}
 	m.index.Entries = []memoryEntry{}
-	if _, err = os.Lstat(m.path("index")); os.IsNotExist(err) {
-		return m, nil
-	}
-	data, err := m.read("index", 16<<20)
-	if err != nil || json.Unmarshal(data, &m.index) != nil {
-		return nil, errMemoryStore
-	}
 	return m, nil
 }
 func (m *memoryStore) path(id string) string { return filepath.Join(m.dir, id+".json") }
@@ -105,21 +100,35 @@ func (m *memoryStore) write(id string, data []byte) error {
 		return errMemorySave
 	}
 	encrypted := m.cipher.Seal(nil, nil, data, []byte(memoryDomain+id))
+	if m.guest != nil {
+		return m.guestWrite(id, encrypted)
+	}
 	if writePrivate(m.path(id), encrypted) != nil {
 		return errMemorySave
 	}
 	return nil
 }
 func (m *memoryStore) read(id string, limit int64) ([]byte, error) {
-	path := m.path(id)
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > limit*2+1024 || host.CheckPrivateFile(path) != nil {
-		return nil, errMemoryStore
-	}
-	raw, err := os.ReadFile(path)
 	var encrypted []byte
-	if err != nil || json.Unmarshal(raw, &encrypted) != nil {
-		return nil, errMemoryStore
+	if m.guest != nil {
+		var err error
+		encrypted, err = m.guestRead(id, limit)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		path := m.path(id)
+		info, err := os.Lstat(path)
+		if os.IsNotExist(err) {
+			return nil, os.ErrNotExist
+		}
+		if err != nil || !info.Mode().IsRegular() || info.Size() > limit*2+1024 || host.CheckPrivateFile(path) != nil {
+			return nil, errMemoryStore
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil || json.Unmarshal(raw, &encrypted) != nil {
+			return nil, errMemoryStore
+		}
 	}
 	plain, err := m.cipher.Open(nil, nil, encrypted, []byte(memoryDomain+id))
 	if err != nil || int64(len(plain)) > limit {
@@ -137,20 +146,20 @@ func (m *memoryStore) commit() error {
 	}
 	m.pending = nil
 	for _, id := range m.retired {
-		_ = os.Remove(m.path(id))
+		m.discard(id)
 	}
 	m.retired = nil
 	return nil
 }
 func (m *memoryStore) rollback() {
 	for _, id := range m.pending {
-		_ = os.Remove(m.path(id))
+		m.discard(id)
 	}
 }
 func (m *memoryStore) content(e memoryEntry) ([]byte, error) {
 	data, err := m.read(e.ID, memoryMax+1<<20)
 	if err != nil {
-		return nil, err
+		return nil, errMemoryStore
 	}
 	r, err := gzip.NewReader(bytes.NewReader(data))
 	if err != nil {
@@ -182,11 +191,13 @@ func (m *memoryStore) add(f memoryFile, kind string, data []byte) error {
 		return errMemoryInvalid
 	}
 	digest := memoryDigest(data)
+	replaceBroken := -1
 	if i := m.find(f); i >= 0 && m.index.Entries[i].Digest == digest {
 		if _, err := m.content(m.index.Entries[i]); err == nil {
 			m.index.Entries[i].Stamp = f.Stamp
 			return nil
 		}
+		replaceBroken = i
 	}
 	var buf bytes.Buffer
 	gz, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
@@ -196,8 +207,11 @@ func (m *memoryStore) add(f memoryFile, kind string, data []byte) error {
 	if gz.Close() != nil {
 		return errMemorySave
 	}
-	size, count, drop := buf.Len(), 0, -1
+	size, count, drop := buf.Len(), 0, replaceBroken
 	for i, e := range m.index.Entries {
+		if i == replaceBroken {
+			continue
+		}
 		size += e.Stored
 		if e.matches(f) {
 			count++

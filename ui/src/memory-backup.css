@@ -77,3 +77,39 @@
   .memory-backup button.memory-item { flex-wrap: wrap; }
   .memory-item > small { flex-basis: 100%; padding-left: 28px; }
 }
+.settings-page .settings-content .memory-plan .toggle-row {
+  margin-bottom: 0;
+  border-bottom: none;
+  padding-bottom: 12px;
+}
+.memory-plan {
+  margin-bottom: 20px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--line);
+}
+.memory-interval {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  font-size: var(--s-sm);
+}
+.memory-interval .inline-select { width: 100px; }
+.settings-page .settings-content .memory-interval input[type="number"] {
+  width: 90px;
+  text-align: center;
+}
+.memory-location .memory-tools { margin: 0 0 10px; }
+.memory-location strong { margin-right: 10px; }
+.memory-location button[aria-pressed="true"] {
+  background: var(--hover);
+  border-color: currentColor;
+  color: var(--strong);
+}
+.memory-location code {
+  display: block;
+  font-size: var(--s-sm);
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.memory-backup .memory-types { margin-top: 18px; }

@@ -514,7 +514,12 @@ internal sealed class MainWindow : Form
                     break;
                 }
                 case "chooseFolder":
-                    using (var picker = new FolderBrowserDialog { Description = request.Text("purpose") == "environmentStorage" ? "请选择用于保存镜像和虚拟磁盘的空文件夹。" : "仅此文件夹会与 CCBox 共享。请选择具体项目。", UseDescriptionForTitle = true, ShowNewFolderButton = true })
+                    using (var picker = new FolderBrowserDialog { Description = request.Text("purpose") switch
+                    {
+                        "memoryBackup" => "请选择用于保存加密记忆备份的文件夹。",
+                        "environmentStorage" => "请选择用于保存镜像和虚拟磁盘的空文件夹。",
+                        _ => "仅此文件夹会与 CCBox 共享。请选择具体项目。"
+                    }, UseDescriptionForTitle = true, ShowNewFolderButton = true })
                     {
                         result = picker.ShowDialog(this) == DialogResult.OK ? picker.SelectedPath : "";
                         if (request.Text("purpose") == "environmentStorage" && request.TryGetProperty("volumeInfo", out var wantVolume) &&

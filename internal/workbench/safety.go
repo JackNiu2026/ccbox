@@ -258,6 +258,9 @@ func (s *Server) pauseNetwork(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
+	if s.hasTrustedView(r) {
+		s.backupAfterPause()
+	}
 	jsonReply(w, map[string]bool{"paused": true})
 }
 

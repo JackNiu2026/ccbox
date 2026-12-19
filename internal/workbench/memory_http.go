@@ -6,6 +6,7 @@ import (
 	"io"
 	"io/fs"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -80,9 +81,10 @@ func (s *Server) memoryHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Action  string `json:"action"`
-		ID      string `json:"id"`
-		Enabled bool   `json:"enabled"`
+		Action  string        `json:"action"`
+		ID      string        `json:"id"`
+		Enabled bool          `json:"enabled"`
+		Options memoryOptions `json:"options"`
 	}
 	if r.Method == http.MethodGet {
 		input.Action = "status"
@@ -93,7 +95,7 @@ func (s *Server) memoryHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	fail := func(err error) { http.Error(w, err.Error(), http.StatusBadRequest) }
 	if input.Action == "backup" || input.Action == "flush" {
-		if err := s.backupMemory(r.Context(), input.Action == "flush"); err != nil {
+		if err := s.backupMemory(r.Context(), memoryTrigger(input.Action), time.Time{}); err != nil {
 			fail(err)
 			return
 		}
@@ -105,18 +107,67 @@ func (s *Server) memoryHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer s.memoryMu.Unlock()
-	m, err := s.openMemory(r.Context())
+	base, p, err := s.memorySettings(r.Context())
+	if err != nil {
+		fail(err)
+		return
+	}
+	if input.Action == "configure" || input.Action == "enable" {
+		opt := input.Options
+		if input.Action == "enable" {
+			opt = p.memoryOptions
+			opt.Enabled = input.Enabled
+		}
+		if err = s.configureMemory(base, p, opt); err != nil {
+			fail(err)
+			return
+		}
+		jsonReply(w, true)
+		return
+	}
+	m, err := base.destination(p.memoryOptions, s.memoryCall)
+	if err == nil {
+		if m.guest != nil && !s.memoryReady() {
+			err = errMemoryGuest
+		} else {
+			err = m.loadIndex()
+		}
+	}
+	if input.Action == "status" {
+		status := struct {
+			memoryIndex
+			Options     memoryOptions `json:"options"`
+			HasLegacy   bool          `json:"has_legacy"`
+			Folder      string        `json:"folder"`
+			Unavailable string        `json:"unavailable,omitempty"`
+		}{Options: p.memoryOptions}
+		if _, e := os.Lstat(base.path("index")); e == nil {
+			status.HasLegacy = true
+		}
+		if err != nil {
+			status.Unavailable = err.Error()
+			status.Entries = []memoryEntry{}
+		} else {
+			status.memoryIndex = m.index
+		}
+		if m != nil {
+			status.Folder = m.dir
+			if m.guest != nil {
+				status.Folder = "~/.local/share/ccbox/memory-backups/" + m.namespace
+			}
+		}
+		status.Enabled = p.Enabled
+		status.Failed = status.Failed || p.LastFailure
+		jsonReply(w, status)
+		return
+	}
 	if err != nil {
 		fail(err)
 		return
 	}
 	defer m.rollback()
+	m.index.Enabled = p.Enabled
 	switch input.Action {
-	case "status":
-		jsonReply(w, m.index)
-		return
-	case "enable":
-		m.index.Enabled = input.Enabled
 	case "web":
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, memoryMax))
 		if err != nil {
