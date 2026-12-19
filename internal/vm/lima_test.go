@@ -151,9 +151,9 @@ func TestLimaLifecycle(t *testing.T) {
 		t.Errorf("MaxName = %d: the test's Lima home is long, it should be less than 76", m)
 	}
 
-	proj := t.TempDir()
+	proj := paths.Host(t.TempDir())
 	off := false
-	mounts := []Mount{{Location: proj, MountPoint: proj, Writable: true,
+	mounts := []Mount{{Location: proj, MountPoint: paths.Guest(proj), Writable: true,
 		SSHFS: &SSHFS{SFTPDriver: "builtin", Cache: &off, ReadonlyNames: []string{".git", ".hg"}}}}
 	rev := ReverseSSHFS
 	port := 23456
@@ -170,9 +170,15 @@ func TestLimaLifecycle(t *testing.T) {
 
 	// A path Lima reads as written; those it would read as another (a Go
 	// template, what JSON escapes) refused, nothing written.
-	amp := filepath.Join(t.TempDir(), "R&D <x>")
-	os.MkdirAll(amp, 0o755)
-	withAmp := []Mount{{Location: amp, MountPoint: amp, Writable: true, SSHFS: &SSHFS{SFTPDriver: "builtin", ReadonlyNames: []string{".git", "a&b"}}}}
+	component := "R&D <x>"
+	if paths.Windows() {
+		component = "R&D"
+	} // Windows disallows angle brackets in file names.
+	amp := paths.Host(filepath.Join(t.TempDir(), component))
+	if err := os.MkdirAll(amp, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	withAmp := []Mount{{Location: amp, MountPoint: paths.Guest(amp), Writable: true, SSHFS: &SSHFS{SFTPDriver: "builtin", ReadonlyNames: []string{".git", "a&b"}}}}
 	if err := l.Edit(ctx, "p-12345678", Settings{Mounts: &withAmp}); err != nil {
 		t.Fatal(err)
 	}
@@ -231,8 +237,8 @@ func TestLimaLifecycle(t *testing.T) {
 	}
 
 	// Never started with a share not confined to its folder.
-	plain := []Mount{{Location: proj, Writable: true}}
-	builtin := []Mount{{Location: proj, Writable: true, SSHFS: &SSHFS{SFTPDriver: "builtin"}}}
+	plain := []Mount{{Location: proj, MountPoint: paths.Guest(proj), Writable: true}}
+	builtin := []Mount{{Location: proj, MountPoint: paths.Guest(proj), Writable: true, SSHFS: &SSHFS{SFTPDriver: "builtin"}}}
 	for _, set := range []Settings{{Mounts: &plain, MountType: &rev}, {Mounts: &builtin, MountType: &def}} {
 		if err := l.Edit(ctx, "p-12345678", set); err != nil {
 			t.Fatal(err)

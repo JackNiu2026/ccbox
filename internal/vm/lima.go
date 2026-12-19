@@ -50,6 +50,7 @@ import (
 // limaembed.Run).
 type Lima struct {
 	stateDir string
+	editMu   sync.Mutex
 
 	once  sync.Once
 	share *limaembed.Share
@@ -535,6 +536,13 @@ func (l *Lima) RotateIdentity(ctx context.Context, name string, next *guestident
 // Edit applies s as `limactl edit` does: the same checks, and nothing is
 // written when one fails.
 func (l *Lima) Edit(ctx context.Context, name string, s Settings) error {
+	// Serialize the whole read/validate/replace cycle. Parallel edits can lose
+	// unrelated settings and Windows cannot replace a file another edit holds.
+	l.editMu.Lock()
+	defer l.editMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	inst, err := l.inspect(ctx, name)
 	if err != nil {
 		return err
