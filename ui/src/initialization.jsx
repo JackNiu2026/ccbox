@@ -41,7 +41,8 @@ export function InitializationGate({ children, renderFirstHome }) {
   const [attempt, retry] = useState(0);
   const remote = isRemoteClient();
   const needsSetup = Boolean(state?.required || account?.initial_mac_setup);
-  const activation = useDesktopLicense(!remote && needsSetup);
+  const [paymentRequired, setPaymentRequired] = useState(false);
+  const activation = useDesktopLicense(!remote && needsSetup && paymentRequired);
   useEffect(() => {
     if (remote) return;
     let live = true;
@@ -54,18 +55,19 @@ export function InitializationGate({ children, renderFirstHome }) {
     return () => { live = false; };
   }, [remote, attempt, account?.initial_mac_setup]);
   if (remote) return children;
-  if (needsSetup && (activation.error || !activation.license || !["active", "disabled"].includes(activation.license.state))) {
+  if (paymentRequired && needsSetup && (activation.error || !activation.license || !["active", "disabled"].includes(activation.license.state))) {
     return <InitializationFrame><section className="initialization-content">
       <h1>{tr("激活 CCBox")}</h1>
       {activation.error ? <><p role="alert">{activation.error}</p><button className="primary" onClick={activation.retry}>{tr("重试")}</button></>
         : activation.license ? <DesktopLicenseForm license={activation.license} onActivated={activation.setLicense} />
         : <p role="status">{tr("正在读取授权状态…")}</p>}
+      <button type="button" onClick={() => setPaymentRequired(false)}>{tr("返回工作台")}</button>
     </section></InitializationFrame>;
   }
   if (account?.initial_mac_setup) return <MacOSAccountGate><MacOSFirstSetup /></MacOSAccountGate>;
   if (error) return <InitializationFrame><section className="initialization-content"><h1>{tr("继续准备 CCBox")}</h1><p role="alert"><SafetyMessage message={error} /></p><button className="primary" onClick={() => retry(value => value + 1)}>{tr("重新连接")}</button><DiagnosticSettings /></section></InitializationFrame>;
   if (!state) return <InitializationFrame><section className="initialization-content"><h1>{tr("正在读取环境状态")}</h1><p role="status"><LoaderCircle size={18} className="spin" />{tr("正在检查已有配置和安装进度…")}</p></section></InitializationFrame>;
-  return state.required ? <MacOSAccountGate><Initialization initial={state} renderFirstHome={renderFirstHome} onLicenseRequired={activation.retry}
+  return state.required ? <MacOSAccountGate><Initialization initial={state} renderFirstHome={renderFirstHome} onLicenseRequired={() => { setPaymentRequired(true); activation.retry(); }}
     onComplete={() => setState({ required: false })} /></MacOSAccountGate> : children;
 }
 
@@ -76,10 +78,12 @@ function isRejectedProxyExit(message) {
 function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHome }) {
   const { account, refresh } = useAccount();
   const navigation = useSSHNavigation();
-  const [step, setStep] = useState(initial.started || account?.guest_system ? "install" : "system");
+  const [step, setStep] = useState(initial.started || account?.guest_system ? "install" : "home");
   const [status, setStatus] = useState(null);
   const [proxy, setProxy] = useState(null);
-  const [choice, setChoice] = useState(undefined);
+  const [choice, setChoice] = useState(initial.started ? undefined : {guest_system:"debian-13"});
+  const automatic = useRef(!initial.started && !account?.guest_system);
+  const completed = useRef(false);
   const [guestProfile, setGuestProfile] = useState(null);
   const [storage, setStorage] = useState(null);
   const [pending, setPending] = useState(null);
@@ -162,9 +166,10 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
     pollNow.current = poll;
     poll();
     if (nativeAvailable()) native("workbenchReady").catch(() => {});
+    if (step === "install" && automatic.current && busy) return () => { cancelled = true; alive.current = false; clearTimeout(timer); pollNow.current = null; };
     window.cageWorkbenchAction = async action => { if (action === "quit") await native("quitNow"); };
     return () => { cancelled = true; alive.current = false; clearTimeout(timer); pollNow.current = null; delete window.cageWorkbenchAction; };
-  }, [account?.guest_system, firstHome, needsRoute]);
+  }, [account?.guest_system, firstHome, needsRoute, step, busy]);
 
   async function run(operation, message = "正在处理…") {
     if (actionPending.current) return;
@@ -185,8 +190,8 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
     if (!choice) return job.setup_progress?.system ? { guest_system: job.setup_progress.system } : preferences;
     return { guest_system: choice.guest_system, media: choice.media, sha256: choice.sha256, clone_key: choice.clone_key, editor_terms: choice.editor_terms, ...preferences };
   }
-  async function install() {
-    if (needsProxySetup(null, status, proxy)) { setError("请先选择并应用代理节点。"); setStep("proxy"); return; }
+  async function install(applied) {
+    if (needsProxySetup(null, status, applied?.selected ? applied : proxy)) { setError("请先选择并应用代理节点。"); setStep("proxy"); return; }
     await run(async () => {
       await api("/environment/initialization", { action: "install" });
       const accepted = await api("/start", startOptions());
@@ -281,11 +286,39 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   const networkPending = Boolean(status?.ready && status.vm_running && network.mode !== "open");
   const progress = !rejectedExit && !status?.ready && job.setup_progress ? { ...job, setup_progress: job.setup_progress } : null;
   const title = step === "system" ? "快速设置 CCBox" : step === "proxy" ? "选择你的线路" : ready ? "CCBox 已准备就绪" : !busy && networkPending ? "环境已启动，等待联网检查" : failed || rejectedExit ? "继续完成环境安装" : busy ? "正在准备你的环境" : "安装并检查客机环境";
-  // Host preferences are saved before the first power action. Only the normal
-  // verified launch can mark guest initialization complete.
+  useEffect(() => {
+    if (step !== "install" || !automatic.current || completed.current || !ready || connectionError || error) return;
+    completed.current = true;
+    void enter();
+  }, [step, ready, connectionError, error]);
+
+  if (step === "install" && automatic.current && busy && !failed && !pending && !account?.guest_system) {
+    return <>
+      {renderFirstHome({ installing:true, stop: !submitting && job.running && job.kind !== "stop" && !connectionError ? stop : null, content:<section className="cc-first-install" aria-live="polite">
+        {progress ? <SetupProgress job={progress} onDetails={() => setDetails(true)}
+          onRetry={install} disconnected={Boolean(connectionError) || Boolean(submitting)} /> :
+          <span>{job.message || tr("正在准备独立环境")}</span>}
+      </section> })}
+      {details && <Modal title={tr("初始化操作详情")} onClose={() => setDetails(false)}><InitializationDetails status={status} /></Modal>}
+      {dialog && <Modal title={tr(dialog.title)} onClose={() => settleDialog(false)} footer={<>
+        <button onClick={() => settleDialog(false)}>{tr("返回继续编辑")}</button>
+        <button className="primary" onClick={() => settleDialog(true)}>{tr(dialog.confirm)}</button>
+      </>}><div className="modal-body"><p>{tr(dialog.body)}</p></div></Modal>}
+    </>;
+  }
+  // Keep advanced setup and native guest recovery available without
+  // requiring a first-time user to walk through them.
+
   if (firstHome) return renderFirstHome({
-    edit: () => { setStorage(null); setStep("system"); },
-    start: () => { setError(""); setStep("proxy"); },
+    edit: () => { automatic.current = false; setStorage(null); setStep("system"); },
+    start: async applied => {
+      setError("");
+      if (automatic.current && !needsProxySetup(null, status, applied)) {
+        setStep("install");
+        return install(applied);
+      }
+      setStep("proxy");
+    },
   });
   const steps = step === "system" ? setupSteps : launchSteps;
   const index = steps.findIndex(([key]) => key === step);

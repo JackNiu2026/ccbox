@@ -5,6 +5,10 @@ import "./desktop-license.css";
 import {remainingDays} from "./service-state.mjs";
 
 const labels = {
+  trial: "免费试用中",
+  eligible: "环境就绪后可试用 6 小时",
+  trial_expired: "试用已结束",
+  unavailable: "此账户或设备无法再次试用",
   active: "此设备已激活",
   expired: "授权已到期",
   inactive: "此设备尚未激活",
@@ -55,6 +59,7 @@ export function DesktopLicenseForm({ license, onActivated }) {
       setCode("");
       setSuccess("授权已更新。");
       onActivated(updated);
+      window.dispatchEvent(new Event("ccbox-activated"));
     } catch (error) {
       setError(error.message);
     } finally {
@@ -119,4 +124,40 @@ export function LicenseReminder({ onOpen }) {
       setClosed(key);try {localStorage.setItem(key,"1");}catch { /* memory only */ }
     }}>×</button>
   </div>;
+}
+
+export function TrialIndicator({first, onOpen}) {
+  const {license, retry} = useDesktopLicense();
+  const [seconds, setSeconds] = useState(null);
+  useEffect(() => {
+    window.addEventListener("ccbox-activated", retry);
+    const refresh = () => { if (!document.hidden) retry(); };
+    document.addEventListener("visibilitychange", refresh);
+    const timer = setInterval(refresh, 60000);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener("ccbox-activated", retry);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [retry]);
+  useEffect(() => {
+    if (license?.state !== "trial") return;
+    const end = performance.now() + license.remaining * 1000;
+    const tick = () => setSeconds(Math.max(0, Math.ceil((end - performance.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [license]);
+  if (!license) return null;
+  if (license.state === "trial_expired" || license.state === "trial" && seconds === 0)
+    return <button role="alert" className="cc-trial-time urgent" onClick={onOpen}>{tr("试用已结束 · 立即激活")}</button>;
+  if (license.state === "trial" && seconds !== null) {
+    const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
+    return <button className={"cc-trial-time" + (seconds <= 1800 ? " urgent" : "")} onClick={onOpen}>
+      {seconds <= 600 ? tr("请保存工作 · 剩余 {0}",time) : tr("试用剩余 {0} · 激活",time)}
+    </button>;
+  }
+  if (first && (license.state === "eligible" || (license.state === "inactive" && license.account)))
+    return <button className="cc-trial-time" onClick={onOpen}>{tr("新用户首次启动成功后可试用 6 小时")}</button>;
+  return null;
 }

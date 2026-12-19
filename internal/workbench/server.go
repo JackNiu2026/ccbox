@@ -43,6 +43,7 @@ type controlFile struct {
 }
 type Server struct {
 	memoryMu sync.Mutex
+	trial    trialSession
 
 	// safetyProbeControl stands in for the guest safety probe's SSH command in tests.
 	safetyProbeControl func(context.Context, string) ([]byte, error)
@@ -676,6 +677,10 @@ func (s *Server) handler() http.Handler {
 				http.Error(w, err.Error(), http.StatusConflict)
 				return
 			}
+		}
+		if s.trialBlocked(r.URL.Path, r.Method) {
+			http.Error(w, errLicenseRequired.Error(), http.StatusPaymentRequired)
+			return
 		}
 		mux.ServeHTTP(w, r)
 	})

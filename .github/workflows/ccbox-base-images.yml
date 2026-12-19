@@ -1,0 +1,42 @@
+name: CCBox Debian base images
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/base-image/**'
+      - 'internal/cage/tool-versions.env'
+      - 'third_party/lima/templates/_images/debian-13.yaml'
+      - '.github/workflows/ccbox-base-images.yml'
+permissions:
+  contents: read
+jobs:
+  image:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install guest image tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends qemu-utils libguestfs-tools linux-image-generic
+      - name: Prepare fresh Debian disk and verify it
+        run: |
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          sudo bash scripts/base-image/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ccbox-debian13-${{ matrix.arch }}
+          path: _output/images/*
+          compression-level: 0
+          if-no-files-found: error

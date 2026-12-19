@@ -48,6 +48,10 @@ func fakeAccountService(t *testing.T, store *license.Store) *http.Client {
 			var info license.AccountInfo
 			info, err = store.Account(token, input["device"], now)
 			reply = map[string]any{"account": info}
+		case "/v1/account/trial":
+			var signed string
+			signed, err = store.TrialGrant(token, input["device"], input["target"] == "start", now)
+			reply = map[string]string{"token": signed}
 		case "/v1/account/grant":
 			var signed string
 			signed, _, err = store.AccountGrant(token, input["device"], now)
@@ -263,4 +267,81 @@ func TestMacLocalNameIsAValidMacOSLogin(t *testing.T) {
 			t.Errorf("macLocalName(%q) = %q, want %q", online, got, want)
 		}
 	}
+}
+
+func TestTrialStartup(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(nil)
+	key, client := licensePublicKey, activationHTTP
+	t.Cleanup(func() { licensePublicKey, activationHTTP = key, client })
+	licensePublicKey = base64.RawURLEncoding.EncodeToString(public)
+	store := license.NewStore(t.TempDir(), private)
+	activationHTTP = fakeAccountService(t, store)
+	s, gate := interfaceMonitorServer(t)
+	account, err := loadLocalAccount(s.profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.account = account
+	t.Cleanup(s.clearTrial)
+	req := httptest.NewRequest("POST", "/api/account/create", nil)
+	if err := s.createWithOnline("register", "FirstRun", "password1", "", req); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.admitStartup(); err != nil {
+		t.Fatal(err)
+	}
+	if s.trialView().State != "eligible" || s.requireLicense() == nil {
+		t.Fatal("setup granted access")
+	}
+	if err := s.completeTrial(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if s.trialView().State != "eligible" {
+		t.Fatal("machine was not ready")
+	}
+	s.ready = true
+	if err := s.completeTrial(context.Background()); err != nil || s.trialView().State != "eligible" {
+		t.Fatal("a ready guest with a closed gate cannot start a trial", err)
+	}
+	grantTestGate(t, gate)
+	if err := s.completeTrial(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	v := s.trialView()
+	if v.State != "trial" || v.Remaining < 21590 || s.requireLicense() != nil {
+		t.Fatal(v)
+	}
+	if err := s.admitStartup(); err != nil || s.trialView().Expires != v.Expires {
+		t.Fatal("replay")
+	}
+	s.trial.mu.Lock()
+	s.trial.deadline = time.Now().Add(-time.Second)
+	id, deadline := s.trial.state.Account, s.trial.deadline
+	s.trial.mu.Unlock()
+	s.watchTrial(id, deadline)
+	if s.phoneSurfaceNetwork(context.Background()) || !s.networkPaused {
+		t.Fatal("expiry failed to pause network")
+	}
+	if s.requireLicense() == nil || !s.trialBlocked("/api/terminals", "POST") {
+		t.Fatal("expired")
+	}
+	for _, route := range []string{"/api/vnc", "/api/vnc-credentials", "/api/claude-desktop/vnc", "/api/claude-desktop/instances/1/vnc", "/api/terminals/1/stream"} {
+		if !s.trialBlocked(route, "GET") {
+			t.Errorf("expired session allowed %s", route)
+		}
+	}
+	if !s.trialBlocked("/api/claude-desktop/start", "POST") {
+		t.Error("expired desktop allowed")
+	}
+	if s.trialBlocked("/api/projects/save", "POST") || s.trialBlocked("/api/desktop-license", "POST") || s.trialBlocked("/api/stop", "POST") {
+		t.Fatal("cannot activate or stop")
+	}
+	codes, _ := store.IssueBatch(1)
+	if _, err := s.redeemOnline(context.Background(), codes[0]); err != nil {
+		t.Fatal(err)
+	}
+	if s.trialBlocked("/api/terminals", "POST") || s.requireLicense() != nil {
+		t.Fatal("paid activation")
+	}
+	s.clearTrial()
 }

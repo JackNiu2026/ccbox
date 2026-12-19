@@ -539,8 +539,7 @@ printf 206
 		}
 	}
 	run := func() ([]byte, error) {
-		cmd := exec.Command("bash", "-c", ToolInstallPrelude()+`cage_download_tool https://example.invalid/tool pinned "$HOME/package"`)
-		cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"))
+		cmd := guestToolShell(t, dir, ToolInstallPrelude(), `cage_download_tool https://example.invalid/tool pinned "$HOME/package"`)
 		return cmd.CombinedOutput()
 	}
 	if out, err := run(); err == nil || !strings.Contains(string(out), "partial data is saved") {

@@ -109,6 +109,12 @@ func (s *Server) beginClose() {
 		s.monitorCancel()
 	}
 	s.mu.Unlock()
+	s.trial.mu.Lock()
+	if s.trial.timer != nil {
+		s.trial.timer.Stop()
+		s.trial.timer = nil
+	}
+	s.trial.mu.Unlock()
 }
 
 // Wait outside the operation lock: a cancelled job may still need that lock

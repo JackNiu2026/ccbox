@@ -67,7 +67,7 @@ jobs:
           node scripts/check-repository-files.mjs
           node scripts/check-ccbox-brand.mjs
           node scripts/check-version.mjs
-          node --test scripts/ci-scope.test.mjs scripts/release-version.test.mjs scripts/release-control.test.mjs scripts/prepare-release-assets.test.mjs scripts/esigner.test.mjs
+          node --test scripts/base-image.test.mjs scripts/ci-scope.test.mjs scripts/release-version.test.mjs scripts/release-control.test.mjs scripts/prepare-release-assets.test.mjs scripts/esigner.test.mjs
           bash scripts/test-ci-macos-signing.sh
           pwsh -NoProfile -File scripts/test-windows-signing.ps1
       - name: Validate workflow syntax

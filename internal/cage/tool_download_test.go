@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -237,14 +238,18 @@ while [ "$#" -gt 0 ]; do
 done
 exit 99
 `
-			for file, body := range map[string]string{"curl": curl, "sha256sum": "#!/bin/sh\nexec shasum -a 256 \"$@\"\n"} {
+			fixtures := map[string]string{"curl": curl}
+			if runtime.GOOS != "windows" {
+				fixtures["sha256sum"] = "#!/bin/sh\nexec shasum -a 256 \"$@\"\n"
+			}
+			for file, body := range fixtures {
 				if err := os.WriteFile(filepath.Join(dir, file), []byte(body), 0755); err != nil {
 					t.Fatal(err)
 				}
 			}
 			checksum := fmt.Sprintf("%x", sha256.Sum256([]byte("fixture")))
-			command := exec.CommandContext(t.Context(), "bash", "-c", "set -euo pipefail\n"+functions+`cage_download_tool https://example.invalid/archive "$CHECKSUM" "$HOME/package"`)
-			command.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "CHECKSUM="+checksum)
+			command := guestToolShell(t, dir, functions, `cage_download_tool https://example.invalid/archive "$CHECKSUM" "$HOME/package"`)
+			command.Env = append(command.Env, "CHECKSUM="+checksum)
 			if out, err := command.CombinedOutput(); err != nil {
 				t.Fatalf("service download missing: %v %s", err, out)
 			}
@@ -410,5 +415,42 @@ func TestToolMirrorFallbackPreservesOfficialProgress(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// Use stdin for embedded scripts, which can exceed Windows command line limits.
+func guestToolShell(t *testing.T, dir, functions, action string) *exec.Cmd {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), "bash", "-s")
+	cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	var setup string
+	if runtime.GOOS == "windows" {
+		// Native Python cannot invoke a POSIX curl fixture with no .exe
+		// extension. Run that fixture in Git Bash using its bundled hash tool.
+		setup = `
+export PATH="$HOME:$PATH"
+cage_curl_download(){ shift; curl "$@"; }
+`
+	}
+	cmd.Stdin = strings.NewReader("set -euo pipefail\n" + functions + "\n" + setup + "\n" + action + "\n")
+	return cmd
+}
+
+func TestToolPreloadWithoutPackageInstallation(t *testing.T) {
+	dir := t.TempDir()
+	cmd := guestToolShell(t, dir, ToolInstallPrelude(), `
+dpkg(){ test "$1" = --print-architecture && echo amd64; }
+gh(){ return 1; }
+code-server(){ return 1; }
+flock(){ test "$1" = -w; }
+sudo(){ echo "unexpected install" >&2; return 99; }
+cage_download_tool(){ test "$4" = sha256sum; printf '%s' "$2" > "$3"; }
+cage_install_tool gh prefetch
+cage_install_tool code-server prefetch
+test "$(cat "$HOME/.cache/cage/downloads/$CAGE_GH_AMD64_SHA256/gh.deb")" = "$CAGE_GH_AMD64_SHA256"
+test "$(cat "$HOME/.cache/cage/downloads/$CAGE_CODE_SERVER_AMD64_SHA256/code-server.deb")" = "$CAGE_CODE_SERVER_AMD64_SHA256"
+`)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, out)
 	}
 }

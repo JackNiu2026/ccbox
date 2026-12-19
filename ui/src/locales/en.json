@@ -688,7 +688,6 @@
   "关闭窗口会保留后台任务。要完全退出，请使用托盘菜单。": "Closing the window keeps tasks running. Quit from the tray menu to exit completely.",
   "版本更新": "Updates",
   "未检查": "Not checked yet",
-  "上次检查 {0}": "Last checked {0}",
   "自动检查新版本": "Automatically check for updates",
   "检查更新": "Check for updates",
   "下载安装包": "Download installer",
@@ -753,5 +752,19 @@
   "等待重试更新": "Waiting to retry",
   "正在准备更新": "Preparing update",
   "正在验证更新": "Verifying update",
-  "正在安装更新，完成后自动重启": "Installing update, then restarting"
+  "正在安装更新，完成后自动重启": "Installing update, then restarting",
+  "请在「设置 → 授权」查看试用状态或兑换激活码。": "Open Settings → License to check your trial or redeem a code.",
+  "免费试用中": "Free trial",
+  "环境就绪后可试用 6 小时": "6-hour trial once the environment is ready",
+  "试用已结束": "Trial ended",
+  "此账户或设备无法再次试用": "This account or device is not eligible for another trial",
+  "试用已结束 · 立即激活": "Trial ended · Activate now",
+  "请保存工作 · 剩余 {0}": "Save your work · {0} left",
+  "试用剩余 {0} · 激活": "Trial · {0} left · Activate",
+  "新用户首次启动成功后可试用 6 小时": "New users get a 6-hour trial after the first successful start",
+  "正在准备独立环境": "Preparing the isolated environment",
+  "试用已结束，请激活 CCBox 后继续使用": "Trial ended. Activate CCBox to continue.",
+  "未能确认试用资格或网络检查，请重试": "Could not confirm trial eligibility or network checks. Try again.",
+  "试用未能开始，请重试或激活": "Could not start the trial. Retry or activate.",
+  "试用凭证无效，请重新登录后重试": "Invalid trial credentials. Sign in again and retry."
 }

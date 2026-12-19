@@ -205,7 +205,7 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, re
 }
 
 export function ControlCenter({ status, proxy, settings, view, options, guest,
-  startDisabled, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode, onShares,
+  startDisabled, installing, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode, onShares,
   onWorkspace, browserAvailable, resumeWeb, codeAvailable, desktopAvailable, workspaceLabel,
   expandSidebar, children }) {
   const [pending, setPending] = useState(false);
@@ -223,8 +223,10 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
     return () => { live = false; };
   }, [inspectDesktop, status.guest_system]);
   const { connected, ready } = view;
-  const action = powerAction(status, view, disconnected);
-  const recovery = !pending && status.vm_running && !status.job?.running &&
+  // The initialization gate owns its job, including the interval before
+  // the workbench receives its first status poll. Never submit a second start.
+  const action = installing ? (onStop && !disconnected ? "stop" : null) : powerAction(status, view, disconnected);
+  const recovery = !installing && !pending && status.vm_running && !status.job?.running &&
     ["check", "restart", "lines"].includes(view.action) ? view.action : null;
   const canWork = status.ready && !status.job?.running && !disconnected;
   const line = selectedRoute(proxy);
@@ -235,7 +237,7 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
   const working = pending || status.job?.running || (!action && !disconnected);
   const cancelStart = action === "stop" && status.job?.running && status.job.kind === "start";
   const stopping = status.job?.running && status.job.kind === "stop";
-  const switchLabel = pending ? "正在处理…" : cancelStart ? "取消启动" : actions[action] || view.label;
+  const switchLabel = pending ? "正在处理…" : installing && action === "stop" ? "停止安装" : cancelStart ? "取消启动" : actions[action] || view.label;
   const progress = status.job?.running && serviceNames[status.job.kind];
   const warning = !disconnected && powerWarning(status.job);
   const hint = disconnected ? "请重新连接工作台，确认外网状态"
@@ -248,7 +250,7 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
   async function toggle(target) {
     if (lock.current || !target) return;
     const current = connectionView(status, options);
-    if ((target === action ? powerAction(status, current, disconnected) : current.action) !== target) {
+    if (!installing && (target === action ? powerAction(status, current, disconnected) : current.action) !== target) {
       setError("网络状态已变化，请确认后重试");
       return;
     }

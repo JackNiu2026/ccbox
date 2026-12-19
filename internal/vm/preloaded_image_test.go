@@ -1,0 +1,48 @@
+package vm
+
+import (
+	"crypto/sha512"
+	"fmt"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/lima-vm/lima/v2/pkg/limatype"
+	"github.com/opencontainers/go-digest"
+)
+
+func TestLocalPreload(t *testing.T) {
+	dir := t.TempDir()
+	img := limatype.Image{File: limatype.File{Arch: "x86_64", Location: "https://cloud.debian.org/images/cloud/trixie/base.qcow2", Digest: digest.Digest(fmt.Sprintf("sha512:%x", sha512.Sum512([]byte("original"))))}, Variant: "genericcloud"}
+	pin := fmt.Sprintf("%x", sha512.Sum512([]byte("prebuilt")))
+	find := func(sha string) []limatype.Image { return preloadImages(img, "amd64", sha, []string{dir}) }
+	if len(find("")) != 0 {
+		t.Fatal("unexpected local image")
+	}
+	path := filepath.Join(dir, "ccbox-base-debian13-amd64.qcow2")
+	if err := os.WriteFile(path, []byte("prebuilt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if len(find("")) != 0 || len(find("invalid")) != 0 {
+		t.Fatal("unpinned image")
+	}
+	candidates := find(pin)
+	if len(candidates) != 2 || candidates[0].Location != path || candidates[0].Digest.String() != "sha512:"+pin {
+		t.Fatal(candidates)
+	}
+	if preloadImages(img, "arm64", pin, []string{dir}) != nil {
+		t.Fatal("cross architecture")
+	}
+	if err := os.WriteFile(path, []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if len(find(pin)) != 1 {
+		t.Fatal("corrupt local file must fall back to pinned download")
+	}
+	if err := os.WriteFile(filepath.Join(dir, "base.qcow2"), []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if images := find(""); len(images) != 1 || images[0].Digest != img.Digest {
+		t.Fatal(images)
+	}
+}

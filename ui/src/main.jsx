@@ -67,7 +67,7 @@ import { stopAndExit } from "./quit";
 import { guestCapability } from "./guest-capabilities.mjs";
 // Loaded last: the visual refresh layers over every component stylesheet.
 import "./refresh.css";
-import { LicenseReminder } from "./desktop-license";
+import { TrialIndicator, LicenseReminder } from "./desktop-license";
 import { connectionView, startObservation, trayStatus } from "./control-center.mjs";
 import { ControlCenter } from "./control-center.jsx";
 import { useSSHNavigation } from "./remote-hosts";
@@ -766,7 +766,7 @@ function App({ firstLaunch }) {
     }
   };
   const switchNetwork = async (action) => {
-    if (action === "first") return firstLaunch.start();
+    if (action === "first") return firstLaunch.start(proxy);
     if (action === "lines") return openSettings("lines");
     if (action === "activate") {
       await api("/environment/guest-systems/activate", {});
@@ -813,7 +813,7 @@ function App({ firstLaunch }) {
     if (browserAvailable) return openBrowser();
     return newTerminal(workspace);
   };
-  const dashboard = showHome && !managementPage && !storageRecovery && !setupProgress;
+  const dashboard = showHome && !managementPage && !storageRecovery && (!setupProgress || firstLaunch?.installing);
   const stop = async () => {
     const cancelStart = busy && status.job.kind === "start" && !setupProgress;
     if (
@@ -1890,14 +1890,14 @@ function App({ firstLaunch }) {
                     <p className="welcome-subtitle"><SafetyMessage message={status.storage_recovery.error} /></p>
                     <p className="field-help">{tr("在设置中恢复环境存储后，再启动浏览器和终端。诊断包可以从同一页面导出。")}</p>
                     <button className="primary" onClick={() => openSettings("project")}>{tr("恢复环境存储")}</button>
-                  </> : setupProgress ? <>
+                  </> : setupProgress && !firstLaunch?.installing ? <>
                     <h1>{status.job.error ? "环境安装未完成" : "正在安装 CCBox 环境"}</h1>
                     <SetupProgress job={status.job} onDetails={() => setDetails(true)}
                       onStop={stop} onRetry={() => startEnvironment(status.job.kind === "guest-install" ? { guest_system: status.job.setup_progress.system } : {})} disconnected={Boolean(connectionError)} />
                   </> : <ControlCenter status={status} proxy={proxy} settings={settings}
                     guest={guestSystem} view={connection} options={connectionOptions}
-                    startDisabled={(!account?.guest_system && status.local_vm_storage && !isRemoteClient() && guestSystem === undefined) || !validGuestChoice(guestSystem)}
-                    onStop={stop} onEditSetup={firstLaunch?.edit} onSwitch={switchNetwork} onSafety={() => setSafetyOpen(true)}
+                    startDisabled={firstLaunch ? Boolean(firstLaunch.installing) : (!account?.guest_system && status.local_vm_storage && !isRemoteClient() && guestSystem === undefined) || !validGuestChoice(guestSystem)}
+                    installing={firstLaunch?.installing} onStop={firstLaunch?.installing ? firstLaunch.stop : stop} onEditSetup={firstLaunch?.edit} onSwitch={switchNetwork} onSafety={() => setSafetyOpen(true)}
                     onLines={() => openSettings("lines")}
                     browserAvailable={browserAvailable} codeAvailable={!openingCode && guestCapability(status, "claude-cli")}
                     desktopAvailable={system !== "windows-remote"}
@@ -1907,6 +1907,7 @@ function App({ firstLaunch }) {
                     onShares={status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" ? () => setManagementPage("shares") : null}
                     onWorkspace={enterWorkspace} workspaceLabel={current ? "继续上次工作" : browserAvailable ? "进入浏览器" : "开始终端会话"}
                     expandSidebar={sidebarButton()}>
+                    {firstLaunch?.content}
                     {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={()=>openSettings("license")} />}
                     {!firstLaunch && !busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
                       <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} />}
@@ -1966,6 +1967,7 @@ function App({ firstLaunch }) {
             )}
           </main>
           <footer className="status-bar">
+            {!isRemoteClient() && <TrialIndicator key={firstLaunch ? "first" : "normal"} first={Boolean(firstLaunch)} onOpen={() => openSettings("license")} />}
             {sidebarCollapsed && <AppUpdateButton updates={appUpdates} />}
             {dashboard ? <span className="cc-network-state">
               <EnvironmentShield size={14} healthy={connection.ready} />

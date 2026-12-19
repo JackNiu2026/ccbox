@@ -85,6 +85,10 @@ try {
     if ($env:CCBOX_LICENSE_LOCAL_TEST -eq '1') {
         $ldflags += ' -X github.com/sylvinus/agent-vm/internal/workbench.licenseEndpoint=http://127.0.0.1:8791/v1/redeem'
     }
+    Invoke-BuildTool 'node' @('scripts/stage-base-image.mjs', $resources, 'amd64')
+    if ($env:CCBOX_BASE_IMAGE_SHA512) {
+        $ldflags += " -X github.com/sylvinus/agent-vm/internal/vm.baseImageSHA512=$env:CCBOX_BASE_IMAGE_SHA512"
+    }
     Invoke-BuildTool $go @('build', '-trimpath', '-tags', $tags, '-ldflags', $ldflags, '-o', (Join-Path $resources 'ccbox-core.exe'), './cmd/cage')
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-vm-assets')
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-web-assets')

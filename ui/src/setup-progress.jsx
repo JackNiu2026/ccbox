@@ -75,7 +75,7 @@ export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected })
       <button className="text-button" type="button" onClick={onDetails}>{tr("操作详情")}</button>
       {canContinue
         ? <button type="button" className="primary" onClick={onRetry} disabled={disconnected}>{tr(waitingForWindows && !failed ? "已进入桌面，继续安装" : "继续安装")}</button>
-        : <button type="button" onClick={onStop} disabled={disconnected}>{tr("停止安装")}</button>}
+        : onStop && <button type="button" onClick={onStop} disabled={disconnected}>{tr("停止安装")}</button>}
     </div>
   </section>;
 }
