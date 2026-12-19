@@ -39,7 +39,7 @@ try {
     assert.equal(await workspace.isVisible(), false);
     assert.equal((await settings.boundingBox()).x, 0);
     const labels = await system.getByRole("button").allTextContents();
-    assert.deepEqual(labels.slice(-3), ["环境与恢复", "冷迁移", "关于"]);
+    assert.deepEqual(labels.slice(-4), ["环境与恢复", "冷迁移", "记忆备份", "关于"]);
     const above = await button("环境与恢复", system).boundingBox();
     const entry = await migration.boundingBox();
     const content = await page.locator(".settings-main").boundingBox();
@@ -88,6 +88,9 @@ try {
   await button("导入环境", page.getByRole("dialog")).click();
   await panel.getByText("CCBOX_CONFIG=D:\\CCBox-VM\\config.json").waitFor();
   await button("通用", nav).click();
+  const assist = page.getByRole("switch", {name:/Claude 浏览器协作/});
+  assert.equal(await assist.isChecked(), false);
+  await assist.check();
   await migration.click();
   await panel.getByText("CCBOX_CONFIG=D:\\CCBox-VM\\config.json").waitFor();
   assert.equal(await pass.inputValue(), "");
@@ -98,6 +101,8 @@ try {
   await workspace.waitFor({ state: "detached" });
   await page.evaluate(() => window.cageWorkbenchAction("settings"));
   await nav.waitFor();
+  await button("通用", nav).click();
+  assert.equal(await assist.isChecked(), true);
   await migration.click();
   await checkPosition();
   assert.equal(await migration.getAttribute("aria-current"), "page");
