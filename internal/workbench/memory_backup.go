@@ -1,0 +1,240 @@
+package workbench
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"os"
+	"slices"
+	"strings"
+	"time"
+
+	"al.essio.dev/pkg/shellescape"
+)
+
+//go:embed memory_guest.py
+var memoryGuestScript []byte
+
+var errMemoryGuest = errors.New("无法读取本机虚拟机的 Claude 文件，请检查环境及客机组件版本")
+
+type memoryPart struct {
+	memoryFile
+	Offset int `json:"offset"`
+	Length int `json:"length"`
+}
+type memoryResponse struct {
+	Files    []memoryFile `json:"files"`
+	Skipped  int          `json:"skipped"`
+	Parts    [][]byte     `json:"parts"`
+	Restored bool         `json:"restored"`
+	Exists   bool         `json:"exists"`
+}
+type memoryCall func(context.Context, map[string]any) (memoryResponse, error)
+
+func (s *Server) memoryLocal() bool {
+	return !s.desktopEntry && s.localVMStorage() && (s.windowsGuest == nil || !s.windowsGuest.Remote())
+}
+func (s *Server) memoryReady() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.ready && !s.closing
+}
+func (s *Server) memoryAccounts() ([]string, error) {
+	s.claudeAccounts.mu.Lock()
+	defer s.claudeAccounts.mu.Unlock()
+	list, err := s.loadClaudeAccounts()
+	if err != nil {
+		return nil, errMemoryGuest
+	}
+	accounts := []string{"default"}
+	for _, a := range list.Accounts {
+		if id := a.guestID(); id != "default" {
+			accounts = append(accounts, id)
+		}
+	}
+	return accounts, nil
+}
+
+func (s *Server) memoryCall(ctx context.Context, input map[string]any) (memoryResponse, error) {
+	var reply memoryResponse
+	if !s.memoryLocal() || !s.memoryReady() {
+		return reply, errMemoryGuest
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if s.windowsGuest != nil {
+		if s.windowsCLIRequest(ctx, map[string]any{"action": "local-memory", "input": input}, &reply) != nil {
+			return reply, errMemoryGuest
+		}
+		return reply, nil
+	}
+	python := "python3"
+	if s.macosGuest != nil {
+		python = macCLIInstall + "/bin/python3"
+	}
+	// The command contains only trusted embedded code. Notes travel on stdin.
+	script := "import base64;exec(base64.b64decode('" + base64.StdEncoding.EncodeToString(memoryGuestScript) + "'))"
+	cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", "exec "+shellescape.QuoteCommand([]string{python, "-I", "-c", script}))
+	req, err := json.Marshal(input)
+	if err != nil {
+		return reply, errMemoryGuest
+	}
+	cmd.Stdin = bytes.NewReader(req)
+	var buf bytes.Buffer
+	cmd.Stdout = &boundedWindowsStatusWriter{buffer: &buf, remaining: 4 << 20}
+	cmd.WaitDelay = 2 * time.Second
+	if cmd.Run() != nil || json.Unmarshal(buf.Bytes(), &reply) != nil {
+		return reply, errMemoryGuest
+	}
+	return reply, nil
+}
+
+// Batch small files; a changed file spanning multiple requests is committed
+// only after every part was read at the same size and mtime.
+func (m *memoryStore) capture(accounts []string, call memoryCall) error {
+	result, err := call(m.ctx, map[string]any{"op": "list", "accounts": accounts})
+	if err != nil || result.Files == nil || len(result.Files) > 4096 {
+		return errMemoryGuest
+	}
+	m.index.Skipped = result.Skipped
+	var parts []memoryPart
+	for _, f := range result.Files {
+		if !slices.Contains(accounts, f.Account) || f.Size <= 0 || f.Size > memoryMax || f.Project == "" || f.Name == "" {
+			return errMemoryGuest
+		}
+		if i := m.find(f); i >= 0 {
+			e := m.index.Entries[i]
+			if e.Size == f.Size && e.Stamp == f.Stamp {
+				if info, err := os.Lstat(m.path(e.ID)); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+					continue
+				}
+			}
+		}
+		for offset := 0; offset < f.Size; offset += memoryChunk {
+			parts = append(parts, memoryPart{f, offset, min(memoryChunk, f.Size-offset)})
+		}
+	}
+	var body []byte
+	written := 0
+	for len(parts) > 0 {
+		if m.ctx.Err() != nil {
+			return m.ctx.Err()
+		}
+		count, size := 0, 0
+		for count < len(parts) && count < 128 && size+parts[count].Length <= memoryChunk {
+			size += parts[count].Length
+			count++
+		}
+		batch := parts[:count]
+		parts = parts[count:]
+		result, err = call(m.ctx, map[string]any{"op": "read", "files": batch})
+		if err != nil || len(result.Parts) != count {
+			return errMemoryGuest
+		}
+		for i, p := range batch {
+			if p.Offset == 0 {
+				body = nil
+			}
+			if len(body) == p.Offset && len(result.Parts[i]) == p.Length {
+				body = append(body, result.Parts[i]...)
+			}
+			if p.Offset+p.Length < p.Size {
+				continue
+			}
+			if len(body) != p.Size {
+				m.index.Skipped++
+				continue
+			}
+			kind := "note"
+			if strings.HasSuffix(p.Name, ".jsonl") {
+				kind = "session"
+				// A live writer may still be appending the last JSON record.
+				if body[len(body)-1] != '\n' {
+					tail := bytes.LastIndexByte(body, '\n') + 1
+					if !json.Valid(body[tail:]) {
+						body = body[:tail]
+						m.index.Skipped++
+					}
+				}
+				if len(body) == 0 {
+					continue
+				}
+			}
+			if err = m.add(p.memoryFile, kind, body); err == errMemoryInvalid {
+				m.index.Skipped++
+			} else if err != nil {
+				return err
+			}
+			// An initial archive may take several passes on a slow guest.
+			// Checkpoint completed files so the next pass can skip them.
+			written += len(body)
+			if len(parts) > 0 && (len(m.pending) >= 64 || written >= 16<<20) {
+				m.index.Failed = true
+				if err := m.commit(); err != nil {
+					return err
+				}
+				written = 0
+			}
+		}
+	}
+	return nil
+}
+func (s *Server) backupMemory(ctx context.Context, automatic bool) error {
+	if !s.memoryLocal() || !s.memoryReady() {
+		return errMemoryGuest
+	}
+	if !s.memoryMu.TryLock() {
+		if automatic {
+			return nil
+		}
+		return errors.New("正在处理本机备份，请稍后重试")
+	}
+	defer s.memoryMu.Unlock()
+	epoch, ok := s.account.access()
+	if !ok {
+		return errMemoryStore
+	}
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	stop := context.AfterFunc(epoch, cancel)
+	defer func() { stop(); cancel() }()
+	m, err := s.openMemory(ctx)
+	if err != nil || automatic && !m.index.Enabled {
+		return err
+	}
+	defer m.rollback()
+	accounts, err := s.memoryAccounts()
+	if err == nil {
+		err = m.capture(accounts, s.memoryCall)
+	}
+	m.index.Failed = err != nil
+	if err == nil {
+		m.index.Checked = time.Now().UnixMilli()
+	}
+	// Preserve completed files even when another read fails.
+	if saveErr := m.commit(); saveErr != nil {
+		return saveErr
+	}
+	return err
+}
+func (s *Server) monitorMemory(ctx context.Context) {
+	tick := time.NewTicker(2 * time.Minute)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			if !s.busy() {
+				_ = s.backupMemory(ctx, true)
+			}
+		}
+	}
+}
+func (s *Server) flushMemory() {
+	ctx, cancel := context.WithTimeout(s.lifetimeContext(), 5*time.Second)
+	defer cancel()
+	_ = s.backupMemory(ctx, true)
+}

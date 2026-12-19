@@ -59,6 +59,7 @@ import { networkState, isGuestLocalURL } from "./safety-state.mjs";
 import { needsProxySetup } from "./onboarding-state.mjs";
 import { NetworkLatency } from "./network-latency";
 import { useWindowVisibility } from "./window-visibility";
+import { memoryAvailable } from "./memory-backup.mjs";
 import { AppUpdateButton, AppUpdateNotice, useAppUpdates } from "./app-updates";
 import "./appearance.css";
 import { stopAndExit } from "./quit";
@@ -185,6 +186,20 @@ function App({ firstLaunch }) {
     ? { ...clientStatus, job: { running: true, kind: "start", message: "正在启动 CCBox 环境…" } }
     : clientStatus;
   const system = status?.guest_system || account?.guest_system;
+  const canFlushMemory = memoryAvailable(status, isRemoteClient()) && status?.ready;
+  const flushMemory = async () => {
+    if (!canFlushMemory) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
+    try { await api("/memory", { action: "flush" }, "POST", {}, { signal: controller.signal }); }
+    catch { /* Closing stays available when the VM is unreachable. */ }
+    finally { clearTimeout(timer); }
+  };
+  const wasVisible = useRef(windowVisible);
+  useEffect(() => {
+    if (wasVisible.current && !windowVisible) void flushMemory();
+    wasVisible.current = windowVisible;
+  }, [windowVisible]);
   const macGuest = system === "macos";
   const nativeGuestLabel = {macos: "macOS", "windows-11": "Windows", "windows-remote": "Windows 云端"}[system];
   const { active } = layout;
@@ -622,6 +637,7 @@ function App({ firstLaunch }) {
     await confirm({title:"归档这段会话？", body:"归档会关闭关联终端。历史将保留，可从设置中的已归档会话恢复。", confirm:"归档会话", pendingLabel:"正在归档…", anchor,
       submit: async () => {
         await api("/cli/sessions/" + session.id + "/archive", {});
+        void flushMemory();
         setTabs(list => list.filter(tab => tab.cli_session_id !== session.id));
         sessionsChanged();
         refreshStatus.current?.();
@@ -1349,6 +1365,7 @@ function App({ firstLaunch }) {
           secondary: "保留运行并退出",
           resolve: async (result) => {
             if (result === "secondary") {
+              await flushMemory();
               await native("quitNow");
             } else if (result) {
               await stopAndQuit();

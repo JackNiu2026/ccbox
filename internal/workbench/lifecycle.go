@@ -35,6 +35,13 @@ func (s *Server) startMonitors() {
 	}
 	ctx := s.lifetimeContextLocked()
 	s.monitors.Add(4)
+	if s.memoryLocal() {
+		s.monitors.Add(1)
+		go func() {
+			defer s.monitors.Done()
+			s.monitorMemory(ctx)
+		}()
+	}
 	if s.macosGuest == nil && s.windowsGuest == nil && s.localVMStorage() {
 		s.monitors.Add(1)
 		go func() {

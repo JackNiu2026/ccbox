@@ -42,6 +42,8 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
+	memoryMu sync.Mutex
+
 	// safetyProbeControl stands in for the guest safety probe's SSH command in tests.
 	safetyProbeControl func(context.Context, string) ([]byte, error)
 
@@ -428,6 +430,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/environment/storage", s.environmentStorage)
 	mux.HandleFunc("POST /api/environment/storage/recover", s.recoverEnvironmentStorage)
 	mux.HandleFunc("POST /api/environment/migration", s.coldMigration)
+	mux.HandleFunc("GET /api/memory", s.memoryHTTP)
+	mux.HandleFunc("POST /api/memory", s.memoryHTTP)
 	mux.HandleFunc("GET /api/environment/resources", s.resourceStatus)
 	mux.HandleFunc("POST /api/environment/resources", s.applyResources)
 	mux.HandleFunc("POST /api/environment/update", s.updateEnvironment)

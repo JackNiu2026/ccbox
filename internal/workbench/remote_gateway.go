@@ -284,6 +284,10 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 		http.Error(w, "通知仅发送到本机 CCBox 窗口", http.StatusForbidden)
 		return true
 	}
+	if remote && r.URL.Path == "/api/memory" {
+		http.Error(w, "记忆备份仅限本机 CCBox 窗口", http.StatusForbidden)
+		return true
+	}
 	if remote && r.URL.Path == "/api/environment/migration" {
 		http.Error(w, "请在本机 CCBox 窗口中使用冷迁移", http.StatusForbidden)
 		return true

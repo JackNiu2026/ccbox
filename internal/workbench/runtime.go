@@ -553,6 +553,9 @@ func (s *Server) stopEnvironment() (returned error) {
 	s.desktopStatus.invalidate()
 	defer s.desktopStatus.invalidate()
 	explicitStop := s.jobs.snapshot().Kind == "stop"
+	if explicitStop {
+		s.flushMemory()
+	}
 	defer func() {
 		if explicitStop && returned == nil {
 			returned = managedproxy.Stop(s.profile)
