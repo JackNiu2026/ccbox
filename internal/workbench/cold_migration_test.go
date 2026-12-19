@@ -161,7 +161,14 @@ func TestColdMigrationLimaIdentityAndCustomStorage(t *testing.T) {
 func TestColdMigrationUnsupportedSources(t *testing.T) {
 	root, src, instance := makeColdProfile(t)
 	cfg := filepath.Join(src, "config.json")
-	for _, p := range []string{"container.json", "remote-instance.json", "windows-guest.json", "environment-storage-pending.json", "guest-install.json", "proxy/managed-process.json", "state/lima/_config/override.yaml", "state/lima/_config/default.yaml"} {
+	proxyBlocker := "proxy/managed-process.json"
+	if runtime.GOOS == "darwin" {
+		// launchd does not use a process record, and a stopped service may
+		// retain its plist. A non-directory parent makes that lookup fail
+		// with ENOTDIR without interacting with a real launchd service.
+		proxyBlocker = "proxy"
+	}
+	for _, p := range []string{"container.json", "remote-instance.json", "windows-guest.json", "environment-storage-pending.json", "guest-install.json", proxyBlocker, "state/lima/_config/override.yaml", "state/lima/_config/default.yaml"} {
 		path := filepath.Join(src, p)
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 			t.Fatal(err)

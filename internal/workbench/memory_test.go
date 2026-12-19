@@ -102,7 +102,12 @@ func TestMemoryWebAndAccess(t *testing.T) {
 	}
 	opt := p.memoryOptions
 	opt.Location = "host"
-	opt.Directory = t.TempDir()
+	// macOS temporary directories can be reached through /var -> /private/var.
+	// The backup store requires a physical destination, not a link.
+	opt.Directory, err = filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err = s.configureMemory(base, p, opt); err != nil {
 		t.Fatal(err)
 	}
@@ -342,7 +347,10 @@ func TestMemoryOptionsAndDestinations(t *testing.T) {
 	if w := desktopRequestForTest(s, "GET", "/api/memory", nil); w.Code != 200 || !strings.Contains(w.Body.String(), `"unavailable"`) || !strings.Contains(w.Body.String(), `"location":"guest"`) {
 		t.Fatal("offline guest status", w.Body)
 	}
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	marker := filepath.Join(root, "untouched.txt")
 	if err := os.WriteFile(marker, []byte("user data"), 0600); err != nil {
 		t.Fatal(err)
