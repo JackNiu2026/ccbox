@@ -890,7 +890,12 @@ static void smoke_report(char *evidence) {
 }
 static void smoke_stopped(JsonObject *object, const GError *error, gpointer data) {
     if (error || g_strcmp0(text_member(object, "status"), "prepared") != 0) {
-        g_printerr("Linux smoke: controller cleanup failed.\n");
+        // Report only fixed categories. Backend output can contain private paths.
+        const char *status = object ? text_member(object, "status") : NULL;
+        g_printerr("Linux smoke: controller cleanup failed (status=%s, error domain=%s, code=%d).\n",
+            !status ? "missing" : !strcmp(status, "stop_required") ? "stop_required" :
+            !strcmp(status, "failed") ? "failed" : "unexpected",
+            error ? g_quark_to_string(error->domain) : "none", error ? error->code : 0);
         g_free(data);
         g_application_quit(G_APPLICATION(app.application));
     } else smoke_report(data);

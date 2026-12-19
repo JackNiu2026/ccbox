@@ -81,6 +81,7 @@ try {
   await submit.click();
   await panel.getByText(/验证通过/).waitFor();
   await button("导入环境", panel.getByRole("group")).click();
+  await panel.getByText(/较短的路径/).waitFor();
   await button("选择父目录", panel).click();
   await pass.fill(password);
   await submit.click();

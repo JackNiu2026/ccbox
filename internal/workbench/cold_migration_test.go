@@ -44,8 +44,16 @@ func TestColdMigrationDestinationIsolation(t *testing.T) {
 	if err := ImportColdVM(t.Context(), archive, filepath.Join(src, "state", "other"), migrationPass); err == nil {
 		t.Error("would nest a profile in an existing VM")
 	}
-	if err := ImportColdVM(t.Context(), archive, filepath.Join(root, strings.Repeat("d", 110)), migrationPass); err == nil {
-		t.Error("socket limit ignored")
+	tooDeep := filepath.Join(root, strings.Repeat("d", 110))
+	// An impossible destination must be rejected before opening the archive.
+	if err := ImportColdVM(t.Context(), filepath.Join(root, "missing.ccbox"), tooDeep, migrationPass); err == nil || !strings.Contains(err.Error(), "目标路径过长") {
+		t.Errorf("missing path preflight: %v", err)
+	}
+	if err := ImportColdVM(t.Context(), archive, tooDeep, migrationPass); err == nil || !strings.Contains(err.Error(), "目标路径过长") {
+		t.Errorf("socket limit ignored: %v", err)
+	}
+	if _, err := os.Lstat(tooDeep); !os.IsNotExist(err) {
+		t.Fatal("rejected target was created")
 	}
 }
 
@@ -316,7 +324,12 @@ func TestColdMigrationChecksIdentityAndKeys(t *testing.T) {
 func makeColdProfile(t *testing.T) (root, profile, instance string) {
 	t.Helper()
 	// Lima includes the complete instance path in its socket limit.
-	root, err := os.MkdirTemp("", "cm-")
+	base := ""
+	if runtime.GOOS == "darwin" {
+		// macOS user temp paths under /var/folders can consume the socket budget.
+		base = "/tmp"
+	}
+	root, err := os.MkdirTemp(base, "cm-")
 	if err != nil {
 		t.Fatal(err)
 	}

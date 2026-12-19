@@ -72,6 +72,7 @@ func TestColdMigrationDesktop(t *testing.T) {
 	s.clientOnly = false
 	post(true, "export", "relative.ccbox", "", pass, 400)
 	post(true, "import", archive, "relative", pass, 400)
+	post(true, "import", archive, filepath.Join(root, strings.Repeat("d", 110)), pass, 400)
 	post(true, "export", archive, "", "short", 400)
 	post(true, "delete", archive, "", pass, 400)
 	s.setJobForTest(Job{Kind: "start", Running: true})

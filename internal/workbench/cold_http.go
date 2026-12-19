@@ -38,6 +38,12 @@ func (s *Server) coldMigration(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "迁移密码长度应为 12 至 4096 字节", 400)
 		return
 	}
+	if op == "import" {
+		if err := checkColdTargetPath(target, ""); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+	}
 	password := []byte(input.Password)
 	input.Password = ""
 	s.launch(w, "migration-"+op, func() error {

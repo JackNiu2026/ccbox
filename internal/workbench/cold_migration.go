@@ -245,9 +245,28 @@ func VerifyColdVM(ctx context.Context, archive string, password []byte) error {
 	return readColdVM(ctx, archive, "", password)
 }
 
-func ImportColdVM(ctx context.Context, archive, target string, password []byte) error {
+// Before reading the manifest, only reject paths that cannot fit even the
+// shortest supported identity. Recheck the actual name before staging files.
+func checkColdTargetPath(target, instance string) error {
 	if !filepath.IsAbs(target) || filepath.Clean(target) != target {
 		return errors.New("目标配置目录必须是规范的绝对路径")
+	}
+	required := len(instance)
+	if instance == "" {
+		required = 10 // Minimum Lima identity accepted by coldManifest.validate.
+		if runtime.GOOS == "darwin" {
+			required = len("mac")
+		}
+	}
+	if required > int(vmname.HomeLimit(filepath.Join(target, "state", "lima"), false)) {
+		return errors.New("目标路径过长，无法保留原虚拟机名称，请选择更短的路径")
+	}
+	return nil
+}
+
+func ImportColdVM(ctx context.Context, archive, target string, password []byte) error {
+	if err := checkColdTargetPath(target, ""); err != nil {
+		return err
 	}
 	if err := checkColdDestination(target); err != nil {
 		return err
@@ -310,8 +329,8 @@ func readColdVM(ctx context.Context, archive, target string, password []byte) er
 			return err
 		}
 		if target != "" {
-			if len(m.Instance) > int(vmname.HomeLimit(filepath.Join(target, "state", "lima"), false)) {
-				return errors.New("目标路径过长，无法保留原虚拟机名称，请选择更短的路径")
+			if err := checkColdTargetPath(target, m.Instance); err != nil {
+				return err
 			}
 			stage, err = os.MkdirTemp(filepath.Dir(target), ".ccbox-import-*")
 			if err != nil {

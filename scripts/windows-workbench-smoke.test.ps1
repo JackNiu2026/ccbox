@@ -21,6 +21,9 @@ try {
     $childEnv = Get-Content -LiteralPath $envFile -Raw | ConvertFrom-Json
     Assert-SmokeContract $failed 'Isolated test temp swallowed its test failure.'
     Assert-SmokeContract ($childEnv.temp -eq $childEnv.tmp -and (Split-Path $childEnv.temp -Parent) -eq $env:RUNNER_TEMP) 'Child tests did not inherit the isolated runner temp.'
+    # Match the hosted runner and the longest Lima socket used by the cold migration fixture.
+    $fixtureSocket = 'D:\a\_temp\' + (Split-Path $childEnv.temp -Leaf) + '\cm-1234567890\old\state\lima\o-12345678\ssh.sock.1234567890123456'
+    Assert-SmokeContract ($fixtureSocket.Length -lt 108) 'The isolated Windows test path exceeds the Lima socket limit.'
     Assert-SmokeContract ($env:TEMP -eq $savedTemp -and $env:TMP -eq $savedTmp) 'Failed tests changed the caller temp environment.'
     Assert-SmokeContract (-not (Test-Path -LiteralPath $childEnv.temp)) 'Owned test temp was not cleaned.'
     Remove-Item Env:RUNNER_TEMP -ErrorAction SilentlyContinue

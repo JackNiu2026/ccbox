@@ -121,7 +121,7 @@ export function ColdMigration({ status, busy, onConfirm, onStop, lastJob, onJob 
                 placeholder={tr("填写尚不存在的目录路径")} spellCheck={false} />
               <button type="button" onClick={() => choose("target")}><FolderOpen size={16} />{tr("选择父目录")}</button>
             </div>
-            <p className="field-help">{tr("将新建此目录，不会覆盖已有文件。请预留足够的磁盘空间。")}</p>
+            <p className="field-help">{tr("请选择较短的路径并预留足够的磁盘空间。将新建此目录，不会覆盖已有文件。")}</p>
           </>}
           <div className="migration-passwords">
             <label>{tr("迁移密码")}<input type="password" autoComplete="new-password" value={password}
