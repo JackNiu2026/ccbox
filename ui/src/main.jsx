@@ -388,7 +388,7 @@ function App({ firstLaunch }) {
     setSettingsSection(section);
     setSettingsOpen(true);
   };
-  // Keep the sidebar interactive while a settings form occupies the right pane.
+  // The Lines panel shares the settings form but keeps the workspace sidebar.
   const fromSidebar = callback => async (...args) => {
     if (ssh?.page && ssh.busy) return;
     if (settingsOpen) {
@@ -1718,7 +1718,7 @@ function App({ firstLaunch }) {
           {settingsOpen && (
             <SettingsPanel updates={appUpdates} key={settingsSection} current={settings} status={status}
               migrationJob={migrationJob} onMigrationJob={setMigrationJob}
-              beforeLeaveRef={beforeLeaveSettings} expandSidebar={sidebarButton()}
+              beforeLeaveRef={beforeLeaveSettings} expandSidebar={page === "lines" && sidebarButton()}
               initialSection={settingsSection} onClose={() => {
                 setSettingsOpen(false);
                 if (settingsReturn.current && !storageRecovery) setManagementPage(settingsReturn.current);

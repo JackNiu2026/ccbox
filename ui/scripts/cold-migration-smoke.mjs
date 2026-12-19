@@ -23,12 +23,21 @@ const { page, browser, errors } = await createWorkbench({
 try {
   page.setDefaultTimeout(10000);
   const button = (name, parent = page) => parent.getByRole("button", { name, exact: true });
+  const workspace = page.locator(".workspace-sidebar");
+  const original = await workspace.boundingBox();
   await button("设置").click();
   const nav = page.getByRole("navigation", { name: "设置分组" });
+  await nav.waitFor();
+  assert.equal(await workspace.isVisible(), false);
+  const settings = page.locator(".settings-sidebar");
+  const replacement = await settings.boundingBox();
+  assert.equal(replacement.x, original.x);
+  assert.equal(replacement.width, original.width);
   const system = nav.getByRole("group", { name: "系统", exact: true });
   const migration = button("冷迁移", system);
   const checkPosition = async () => {
-    assert.equal(await button("冷迁移", page.locator(".workspace-sidebar")).count(), 0);
+    assert.equal(await workspace.isVisible(), false);
+    assert.equal((await settings.boundingBox()).x, 0);
     const labels = await system.getByRole("button").allTextContents();
     assert.deepEqual(labels.slice(-3), ["环境与恢复", "冷迁移", "关于"]);
     const above = await button("环境与恢复", system).boundingBox();
@@ -82,10 +91,20 @@ try {
   await migration.click();
   await panel.getByText("CCBOX_CONFIG=D:\\CCBox-VM\\config.json").waitFor();
   assert.equal(await pass.inputValue(), "");
+  await page.locator("#settings-back").click();
+  await workspace.waitFor();
+  assert.equal(await settings.count(), 0);
   await button("收起侧栏").click();
-  await page.locator(".workspace-sidebar").waitFor({ state: "detached" });
+  await workspace.waitFor({ state: "detached" });
+  await page.evaluate(() => window.cageWorkbenchAction("settings"));
+  await nav.waitFor();
+  await migration.click();
   await checkPosition();
   assert.equal(await migration.getAttribute("aria-current"), "page");
+  await page.locator("#settings-back").click();
+  await nav.waitFor({ state: "detached" });
+  assert.equal(await workspace.count(), 0);
+  await button("展开侧栏").waitFor();
   assert.deepEqual(calls, [
     { operation: "export", archive, password },
     { operation: "verify", archive, password },

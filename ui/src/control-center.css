@@ -4,10 +4,13 @@
   --cc-soft: color-mix(in srgb, #009974 10%, var(--paper));
   --cc-ground: color-mix(in srgb, var(--ink) 5%, var(--paper));
 }
-.cc-shell .workspace-sidebar {
+.cc-shell { --cc-sidebar-width: clamp(198px, 19vw, 242px); }
+.cc-shell .workspace-sidebar[hidden] { display: none; }
+.cc-shell .workspace-sidebar,
+.cc-shell .settings-page .settings-sidebar {
   background: color-mix(in srgb, var(--ink) 8%, var(--paper));
   color: var(--ink);
-  width: clamp(198px, 19vw, 242px);
+  width: var(--cc-sidebar-width);
   border-right: 0;
   padding: 0 12px;
 }
@@ -295,27 +298,24 @@
 .cc-lines .cc-network-options:not([open]) summary { color: var(--muted); font-size: .95rem; }
 .cc-shell .settings-page:not(.cc-lines) {
   display: grid;
-  grid-template-columns: clamp(160px, 18vw, 208px) minmax(0, 1fr);
+  grid-template-columns: var(--cc-sidebar-width) minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr);
-  column-gap: var(--cc-gutter);
-  padding: 0 var(--cc-inset) var(--cc-gutter);
 }
 .cc-shell .settings-page:not(.cc-lines) > .management-header {
-  grid-column: 1 / -1;
-  padding-inline: 0;
+  grid-column: 2;
 }
 .cc-shell .settings-page:not(.cc-lines) .settings-main {
+  grid-column: 2;
+  margin: 0 var(--cc-inset) var(--cc-gutter);
   background: var(--paper);
   border-radius: 20px;
   overflow: hidden;
 }
 .cc-shell .settings-page:not(.cc-lines) .settings-content { padding: var(--cc-card-pad); }
 .cc-shell .settings-page .settings-sidebar {
-  width: auto;
+  grid-area: 1 / 1 / -1 / 2;
   min-height: 0;
-  padding: 0;
-  background: transparent;
-  border: 0;
+  padding-block: 16px 10px;
 }
 .cc-shell .settings-sidebar .settings-search { margin: 0 0 14px; background: var(--paper); }
 .cc-shell .settings-page .settings-sidebar nav {

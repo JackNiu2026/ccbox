@@ -102,7 +102,7 @@ export function WorkspaceSidebar({
       setCollapsed((previous) => ({ ...previous, [activeWorkspace]: false }));
   }, [active, activeWorkspace]);
   return (
-    <aside className="workspace-sidebar" aria-label={tr("项目与终端")}>
+    <aside className="workspace-sidebar" aria-label={tr("项目与终端")} hidden={page === "settings"}>
       <div className="sidebar-top">
         <span className="sidebar-brand">
           <img className="brand-logo" src={logo} alt="" />
