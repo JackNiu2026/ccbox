@@ -851,7 +851,7 @@ def launch(request):
 def rpc(request):
     connection = identifier(request["connection"])
     os.chdir(ROOT / connection)
-    if os.name == "nt" and not hasattr(socketserver, "ThreadingUnixStreamServer") and read_json(Path("state.json"), {}).get("browser_local"):
+    if os.name == "nt" and not hasattr(socketserver, "ThreadingUnixStreamServer"):
         return _platform["local_request"](connection, request)
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(5)
@@ -1098,7 +1098,9 @@ def serve(connection, browser_enabled=False):
     address = "rpc"
     # A connection UUID is created once by the host. A second live server must
     # fail to bind instead of stealing the first server's socket.
-    local = os.name == "nt" and tools is not None and not hasattr(socketserver, "ThreadingUnixStreamServer")
+    # The local transport also carries ordinary messages and approvals.
+    # Browser authorization only affects the tools advertised and dispatched.
+    local = os.name == "nt" and not hasattr(socketserver, "ThreadingUnixStreamServer")
     if not local and Path(address).is_socket():
         with socket.socket(socket.AF_UNIX) as probe:
             try:
@@ -1131,7 +1133,7 @@ def serve(connection, browser_enabled=False):
                 elif method == "notifications/initialized":
                     with state_file(connection) as state:
                         state["channel_pid"] = os.getpid()
-                        if local:
+                        if local and tools is not None:
                             state["browser_local"] = True
                         state["updated_at"] = time.time()
                 elif method == "notifications/claude/channel/permission_request":

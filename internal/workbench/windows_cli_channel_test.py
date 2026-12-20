@@ -60,7 +60,9 @@ class NativeChannelTests(unittest.TestCase):
             def rpc(**fields): return invoke('rpc',{'cli_id':connection,'connection':connection,**fields})
             try:
                 send({'id':1,'method':'initialize','params':{'protocolVersion':'2024-11-05'}})
-                self.assertIn('claude/channel/permission',lines.get(timeout=5)['result']['capabilities']['experimental'])
+                capabilities = lines.get(timeout=5)['result']['capabilities']
+                self.assertIn('claude/channel/permission',capabilities['experimental'])
+                self.assertNotIn('tools',capabilities)
                 send({'method':'notifications/initialized'})
                 request=str(uuid.uuid4());text='中文🙂\n保留 </channel> 原文'
                 with concurrent.futures.ThreadPoolExecutor(2) as workers:
