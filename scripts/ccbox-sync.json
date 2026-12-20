@@ -5,7 +5,7 @@
   "ccboxBase": "ee2241a522952179cd0968168bae5666a8152527",
   "reviewedPort": {
     "from": "533d20ca4dd40a415d2ced978293d7139d9bcb28",
-    "tip": "70f245bc4805cae087f6cfe4fe132bc37ba7b2ba"
+    "tip": "89a7a22697582b8f3d7dcbebd54f4fb048e150ae"
   },
   "files": [
     "internal/cage/disk_gpt.go",
