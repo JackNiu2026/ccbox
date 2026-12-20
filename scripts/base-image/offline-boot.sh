@@ -38,7 +38,13 @@ echo "IDENTITY $(cat /etc/machine-id) $(sha256sum /etc/ssh/ssh_host_ed25519_key.
 cd /home/cage
 for script in tools services start; do
   echo "Executing $script without external networking"
-  sudo -H -u cage /bin/bash -l < /mnt/check/"$script"
+  if ! sudo -H -u cage /bin/bash -l < /mnt/check/"$script"; then
+    for unit in cage-browser cage-editor cage-display cage-webvnc; do
+      systemctl show "$unit" -p ActiveState -p SubState -p NRestarts || true
+      journalctl --namespace=cage -u "$unit" --no-pager -n 8 || true
+    done
+    exit 1
+  fi
 done
 test -f .config/claude-cage/claude-pending
 test -x .local/bin/mise
@@ -62,7 +68,11 @@ for attempt in 1 2; do
     -drive file=seed.iso,if=virtio,format=raw,readonly=on >"$attempt.log" 2>&1 || {
       tail -n 50 "$attempt.log"; exit 1;
     }
-  grep -Fq CCBOX_OFFLINE_SERVICES_OK "$attempt.log" || { tail -n 65 "$attempt.log"; exit 1; }
+  grep -Fq CCBOX_OFFLINE_SERVICES_OK "$attempt.log" || {
+    grep -a -E 'Executing |ready|ActiveState|SubState|NRestarts|[Ee]rror|[Ff]ailed|[Mm]issing|not found' "$attempt.log" | tail -n 40 || true
+    tail -n 12 "$attempt.log"
+    exit 1
+  }
   grep -F CCBOX_OFFLINE_SERVICES_OK "$attempt.log"
 done
 for field in 2 3; do

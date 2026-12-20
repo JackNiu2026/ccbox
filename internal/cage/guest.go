@@ -247,7 +247,9 @@ func initialDependencies() string {
 				"  done\nelse\n" + line + "\nfi"
 		}
 	}
-	return strings.Join(lines, "\n")
+	// xdg-mime needs the browser user's config directory before Chromium
+	// has run for the first time. Never create it as root.
+	return strings.Join(lines, "\n") + "\nsudo -H -u cage-browser mkdir -p -m 700 /home/cage-browser/.config\n"
 }
 
 var GuestSetup = APTBootstrapScript + "\n" + initialDependencies() + "\n" + browserServices()
@@ -354,7 +356,19 @@ func (c Config) regionVariables() string {
 }
 
 func (c Config) StartScript() string {
-	body := c.EnvironmentScript() + "\n" + componentStartScript()
+	// The first start can overlap Chromium's profile creation and a systemd
+	// restart on slow CPUs. Retry only the read-only probes. Keep the installed
+	// scripts, manifest digest and subsequent resume path unchanged.
+	const probe = "sudo python3 /usr/local/lib/cage-wait-services.py"
+	const initialProbe = `if [[ -f /usr/local/share/ccbox/offline-v1 && ! -e /etc/claude-cage/components.json ]]; then
+  for ccbox_health_attempt in 1 2 3; do
+    if ` + probe + `; then break; fi
+    if [[ "$ccbox_health_attempt" == 3 ]]; then exit 1; fi
+  done
+else
+  ` + probe + `
+fi`
+	body := c.EnvironmentScript() + "\n" + strings.Replace(componentStartScript(), "\n"+probe+"\n", "\n"+initialProbe+"\n", 1)
 	return c.GuestProfile.Linux(markGuestStart(body))
 }
 

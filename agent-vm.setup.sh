@@ -356,7 +356,7 @@ if [[ "$INSTALL_CHROMIUM" == "1" ]]; then
     chromium_binary=/usr/local/lib/workbench-browser/chromium
   else
     chromium_packages=(chromium chromium-l10n fonts-liberation fonts-dejavu-core xvfb xauth)
-    if [[ "${CLAUDE_CAGE:-}" == 1 && "$ccbox_offline" == 0 ]]; then
+    if [[ "${CLAUDE_CAGE:-}" == 1 && "${ccbox_offline:-0}" == 0 ]]; then
       cage_cache_chromium --no-install-recommends "${chromium_packages[@]}"
     fi
     apt_get install -y --no-install-recommends "${chromium_packages[@]}"
@@ -372,7 +372,7 @@ fi
 if [[ "$INSTALL_GH" == "1" ]]; then
   if [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
     if [[ -n "${ccbox_gh_prefetch:-}" ]]; then wait "$ccbox_gh_prefetch" || true; fi
-    if [[ "$ccbox_offline" == 0 ]]; then cage_install_tool gh; fi
+    if [[ "${ccbox_offline:-0}" == 0 ]]; then cage_install_tool gh; fi
   else
     # Install GitHub CLI from official repo
     echo "Installing GitHub CLI..."
@@ -390,7 +390,7 @@ if [[ "$INSTALL_CLAUDE" == "1" ]]; then
   if [[ "${CLAUDE_CAGE:-}" == "1" ]]; then
     # Resolve the official npm latest version when the guest installs it.
     # npm retries interrupted package transfers and verifies registry integrity.
-    if [[ "$ccbox_offline" == 1 ]]; then
+    if [[ "${ccbox_offline:-0}" == 1 ]]; then
       # The workbench starts this optional download after network approval.
       mkdir -p "$HOME/.config/claude-cage"
       touch "$HOME/.config/claude-cage/claude-pending"
@@ -585,7 +585,7 @@ if [[ "$INSTALL_CODE_SERVER" == "1" ]]; then
   echo "Installing code-server..."
   if [[ "${CLAUDE_CAGE:-}" == "1" ]]; then
     if [[ -n "${ccbox_editor_prefetch:-}" ]]; then wait "$ccbox_editor_prefetch" || true; fi
-    if [[ "$ccbox_offline" == 0 ]]; then cage_install_tool code-server; fi
+    if [[ "${ccbox_offline:-0}" == 0 ]]; then cage_install_tool code-server; fi
   else
     curl -fsSL https://code-server.dev/install.sh | sh
   fi
@@ -638,7 +638,7 @@ if [[ "$INSTALL_CODE_SERVER" == "1" ]]; then
     cs_root="$(dirname "$(dirname "$(readlink -f "$(command -v code-server)")")")"
   fi
   cs_machine="$HOME/.local/share/code-server/Machine/settings.json"
-  if [[ "$ccbox_offline" == 1 ]]; then
+  if [[ "${ccbox_offline:-0}" == 1 ]]; then
     install -D -m 600 "$ccbox_seed/editor.json" "$cs_machine"
   else
     echo "Downloading the JSON schemas the editor uses..."
