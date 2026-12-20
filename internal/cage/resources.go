@@ -48,6 +48,7 @@ func vmCPULimit(platform string, cpus int) int {
 
 const resourceProbe = `LC_ALL=C; export LC_ALL
 awk '/^(MemTotal|MemAvailable|SwapTotal|SwapFree):/ {print $1,$2}' /proc/meminfo
+awk 'NR>1 {used+=$4; if ($1 ~ /^\/dev\/zram[0-9]+$/) z+=$4} END {if (NR) printf "swap_usage %.0f %.0f\n",used,z}' /proc/swaps
 awk '/^(oom_kill|balloon_inflate|balloon_deflate) / {print $1,$2}' /proc/vmstat
 printf 'page_size '; getconf PAGESIZE
 cat /proc/pressure/memory
@@ -68,11 +69,13 @@ type ResourceSample struct {
 	DiskUsed          uint64  `json:"disk_used_bytes,omitempty"`
 	DiskAvail         uint64  `json:"disk_avail_bytes,omitempty"`
 	cpuTotal, cpuIdle uint64
+	zramUsed          uint64
+	reclaimIncomplete bool
 }
 
 func parseResources(data []byte) (ResourceSample, error) {
 	var s ResourceSample
-	var inflated, deflated, pageSize uint64
+	var inflated, deflated, pageSize, swapUsed uint64
 	seen := map[string]bool{}
 	for _, line := range strings.Split(string(data), "\n") {
 		f := strings.Fields(line)
@@ -82,10 +85,18 @@ func parseResources(data []byte) (ResourceSample, error) {
 		key := strings.TrimSuffix(f[0], ":")
 		n, err := strconv.ParseUint(f[1], 10, 64)
 		switch key {
+		case "swap_usage":
+			if len(f) == 3 && err == nil && n <= 1<<40 {
+				if z, e := strconv.ParseUint(f[2], 10, 64); e == nil && z <= n {
+					swapUsed, s.zramUsed = n<<10, z<<10
+					seen[key] = true
+				}
+			}
 		case "balloon_inflate", "balloon_deflate", "page_size":
 			if err != nil || n > 1<<40 {
 				return s, errors.New("invalid balloon observation")
 			}
+			seen[key] = true
 			if key == "balloon_inflate" {
 				inflated = n
 			}
@@ -115,7 +126,8 @@ func parseResources(data []byte) (ResourceSample, error) {
 		case "some":
 			for _, value := range f[1:] {
 				if strings.HasPrefix(value, "avg10=") {
-					s.Stall, _ = strconv.ParseFloat(strings.TrimPrefix(value, "avg10="), 64)
+					s.Stall, err = strconv.ParseFloat(strings.TrimPrefix(value, "avg10="), 64)
+					seen["memory_psi"] = err == nil
 				}
 			}
 		case "boot":
@@ -146,8 +158,16 @@ func parseResources(data []byte) (ResourceSample, error) {
 	if !seen["MemAvailable"] || !seen["oom_kill"] || s.Total < 256<<20 || s.Available > s.Total || s.SwapFree > s.SwapTotal || len(s.Boot) != 36 || math.IsNaN(s.Stall) || s.Stall < 0 || s.Stall > 100 {
 		return s, errors.New("incomplete guest resource observation")
 	}
+	// /proc/swaps and meminfo are sampled separately. If they disagree,
+	// avoid guessing how much compressed swap is already in resident memory.
+	validPageSize := pageSize >= 4096 && pageSize <= 65536 && pageSize&(pageSize-1) == 0
+	s.reclaimIncomplete = !seen["memory_psi"] || !seen["balloon_inflate"] || !seen["balloon_deflate"] || !validPageSize ||
+		!seen["SwapTotal"] || !seen["SwapFree"] || (s.SwapTotal > 0 && (!seen["swap_usage"] || swapUsed != s.SwapTotal-s.SwapFree))
+	if s.reclaimIncomplete {
+		s.zramUsed = 0
+	}
 	if inflated != 0 || deflated != 0 {
-		if inflated < deflated || pageSize < 4096 || pageSize > 65536 || pageSize&(pageSize-1) != 0 {
+		if inflated < deflated || !validPageSize {
 			return s, errors.New("invalid balloon counters")
 		}
 		s.Balloon = (inflated - deflated) * pageSize
@@ -173,16 +193,33 @@ type ResourceStatus struct {
 // memoryTarget grows immediately and reclaims only after sustained headroom.
 // The requested target is not a measurement of the guest or host's resident RAM.
 type memoryPolicy struct {
+	observeOnly     bool
 	maximum, target uint64
 	idleSince       time.Time
 }
 
+func newMemoryPolicy(maximum uint64, vmType, arch string) memoryPolicy {
+	return memoryPolicy{maximum: maximum, target: maximum, observeOnly: vmType == "vz" && arch == "arm64"}
+}
+
+func (s ResourceSample) memoryBudget(maximum uint64) uint64 {
+	const step = 256 << 20
+	reserved := maximum - min(maximum, s.Total+s.Balloon)
+	used := reserved + (s.Total - s.Available) + (s.SwapTotal - s.SwapFree - s.zramUsed)
+	headroom := max(uint64(1<<30), used/4)
+	return min(maximum, max(uint64(2<<30), (used+headroom+2*step-1)/step*step))
+}
+
 func (p *memoryPolicy) next(now time.Time, s ResourceSample, hostPressure bool) uint64 {
 	const mib = uint64(1 << 20)
-	used := s.Total - s.Available + s.SwapTotal - s.SwapFree
-	reserve := max(uint64(1<<30), used/4)
-	// Kernel bookkeeping and balloon pages are absent from MemTotal.
-	desired := min(p.maximum, max(min(uint64(2<<30), p.maximum), ((used+reserve+256*mib+255*mib)/(256*mib))*(256*mib)))
+	if p.observeOnly {
+		return p.maximum
+	}
+	// While a target change is pending, don't mistake the outstanding
+	// balloon for boot reservations. Only real counters authorize shrinkage.
+	budget := s
+	budget.Balloon = max(s.Balloon, p.maximum-p.target)
+	desired := budget.memoryBudget(p.maximum)
 	pressure := s.Available < max(uint64(512*mib), s.Total/8) || s.Stall >= 1
 	// Only an imminent out-of-memory condition justifies the whole budget at once.
 	severe := s.Available < max(uint64(256*mib), s.Total/16) || s.Stall >= 10
@@ -203,7 +240,7 @@ func (p *memoryPolicy) next(now time.Time, s ResourceSample, hostPressure bool) 
 		}
 		return desired
 	}
-	if desired+512*mib > p.target {
+	if s.reclaimIncomplete || desired+512*mib > p.target {
 		p.idleSince = time.Time{}
 		return p.target
 	}
@@ -226,11 +263,15 @@ func (p *memoryPolicy) next(now time.Time, s ResourceSample, hostPressure bool) 
 // StartResourceManager belongs to the VM hostagent, so closing a window cannot
 // strand a small balloon target. stop joins the loop before the driver stops.
 func StartResourceManager(parent context.Context, dir string, maximum uint64, cpus int, read func(context.Context, string) ([]byte, error), set func(context.Context, uint64) error) func() {
+	return StartResourceManagerForVM(parent, dir, "", maximum, cpus, read, set)
+}
+
+func StartResourceManagerForVM(parent context.Context, dir, vmType string, maximum uint64, cpus int, read func(context.Context, string) ([]byte, error), set func(context.Context, uint64) error) func() {
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		p := memoryPolicy{maximum: maximum, target: maximum}
+		p := newMemoryPolicy(maximum, vmType, runtime.GOARCH)
 		status := ResourceStatus{Version: 1, PID: os.Getpid(), Maximum: maximum, Target: maximum, CPUs: cpus}
 		var previous ResourceSample
 		var bootTotal uint64

@@ -9,6 +9,10 @@ try {
     attempts++;
     console.log("connection", attempts);
     if (attempts === 1) {
+      if (process.env.CCBOX_TEST_RENDER_OVERFLOW) {
+        socket.send(Buffer.alloc(11 * 1024 * 1024, 65));
+        return;
+      }
       socket.send(Buffer.alloc(128 * 1024, 65));
       socket.close({ code: 1013, reason: "slow reader" });
     } else {

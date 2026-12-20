@@ -1,3 +1,4 @@
+import { terminalOutput } from "./terminal-output.mjs";
 import { isMac, terminalModifier } from "./platform.mjs";
 import React, {
   useEffect,
@@ -425,7 +426,15 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
       } catch { if (!disposed) onStatus("无法写入本机剪贴板"); }
       return true;
     });
+    const writeOutput = terminalOutput(terminal, () => {
+      // Detach once even if the close handshake is delayed.
+      ws.onmessage = null;
+      ws.onclose = null;
+      ws.close();
+      disconnected(1013);
+    });
     ws.onmessage = (event) => {
+      if (disposed) return;
       if (typeof event.data === "string") {
         let state;
         try { state = JSON.parse(event.data); } catch { return; }
@@ -444,13 +453,13 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
         // Keep input disabled until xterm has finished parsing the replay;
         // subsequent live output must still receive normal terminal replies.
         terminal.options.disableStdin = true;
-        terminal.write(new Uint8Array(event.data), () => {
+        writeOutput(new Uint8Array(event.data), () => {
           replayingHistory = false;
           if (!disposed) terminal.options.disableStdin = false;
         });
-      } else terminal.write(new Uint8Array(event.data));
+      } else writeOutput(new Uint8Array(event.data));
     };
-    ws.onclose = ({ code }) => {
+    const disconnected = (code) => {
       if (disposed) return;
       clearTimeout(stableTimer);
       setConnected(false);
@@ -462,6 +471,7 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
         if (!disposed && !closedRef.current) setAttempt((v) => v + 1);
       }, delay);
     };
+    ws.onclose = ({ code }) => disconnected(code);
     let inputTimer = null, pendingInput = [];
     const send = (data) => {
       if (disposed || ws.readyState !== WebSocket.OPEN) throw new Error("终端已断开，请重新连接后重试");

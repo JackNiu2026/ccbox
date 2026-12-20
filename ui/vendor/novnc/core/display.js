@@ -7,11 +7,13 @@
  */
 
 import * as Log from './util/logging.js';
-import Base64 from "./base64.js";
 import { toSigned32bit } from './util/int.js';
 
 export default class Display {
-    constructor(target) {
+    constructor(target, onDecodeError) {
+        this._onDecodeError = onDecodeError;
+        this._resumeRenderQ = () => this._scanRenderQ();
+        this._disposed = false;
         this._drawCtx = null;
 
         this._renderQ = [];  // queue drawing actions for in-oder rendering
@@ -368,7 +370,8 @@ export default class Display {
         }
 
         const img = new Image();
-        img.src = "data: " + mime + ";base64," + Base64.encode(arr);
+        if (this._disposed) return;
+        img.src = URL.createObjectURL(new Blob([arr], { type: mime }));
 
         this._renderQPush({
             'type': 'img',
@@ -488,11 +491,31 @@ export default class Display {
         }
     }
 
-    _resumeRenderQ() {
-        // "this" is the object that is ready, not the
-        // display object
-        this.removeEventListener('load', this._noVNCDisplay._resumeRenderQ);
-        this._noVNCDisplay._scanRenderQ();
+    _releaseImage(img) {
+        img.removeEventListener('load', this._resumeRenderQ);
+        img.removeEventListener('error', this._resumeRenderQ);
+        URL.revokeObjectURL(img.src);
+    }
+
+    dispose() {
+        if (this._disposed) return;
+        this._disposed = true;
+        for (const action of this._renderQ) {
+            if (action.type === 'img') this._releaseImage(action.img);
+            if (action.type === 'frame') {
+                const pending = action.frame;
+                if (pending.ready) pending.frame?.close();
+                else pending.promise.then(() => pending.frame?.close(), () => {});
+            }
+        }
+        this._renderQ.length = 0;
+        this._flushResolve?.();
+        this._flushResolve = null;
+        this._flushPromise = null;
+        for (const canvas of [this._target, this._backbuffer]) {
+            canvas.width = 0;
+            canvas.height = 0;
+        }
     }
 
     _scanRenderQ() {
@@ -518,11 +541,14 @@ export default class Display {
                             Log.Error("Decoded image has incorrect dimensions. Got " +
                                       a.img.width + "x" + a.img.height + ". Expected " +
                                       a.width + "x" + a.height + ".");
+                            this.dispose();
+                            this._onDecodeError?.();
                             return;
                         }
                         this.drawImage(a.img, a.x, a.y);
+                        this._releaseImage(a.img);
                     } else {
-                        a.img._noVNCDisplay = this;
+                        a.img.addEventListener('error', this._resumeRenderQ);
                         a.img.addEventListener('load', this._resumeRenderQ);
                         // We need to wait for this image to 'load'
                         // to keep things in-order
@@ -551,9 +577,12 @@ export default class Display {
                         this.drawImage(frame, sx, sy, sw, sh, dx, dy, dw, dh);
                         frame.close();
                     } else {
-                        let display = this;
                         a.frame.promise.then(() => {
-                            display._scanRenderQ();
+                            if (!this._disposed) this._scanRenderQ();
+                        }, () => {
+                            if (this._disposed) return;
+                            this.dispose();
+                            this._onDecodeError?.();
                         });
                         ready = false;
                     }
