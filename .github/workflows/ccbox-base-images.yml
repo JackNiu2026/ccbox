@@ -29,11 +29,19 @@ jobs:
       - name: Install guest image tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-utils libguestfs-tools linux-image-generic
+          firmware=seabios
+          if [[ $(dpkg --print-architecture) == arm64 ]]; then firmware=qemu-efi-aarch64; fi
+          sudo apt-get install -y --no-install-recommends qemu-utils libguestfs-tools linux-image-generic passt acl "$firmware"
+          # libguestfs builds an appliance from a host kernel. Give only this
+          # runner read access and keep passt and the image build unprivileged.
+          sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
+          command -v passt
       - name: Prepare fresh Debian disk and verify it
         run: |
           test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
-          sudo bash scripts/base-image/build.sh
+          bash scripts/base-image/build.sh
+        env:
+          LIBGUESTFS_DEBUG: '1'
       - uses: actions/upload-artifact@v4
         with:
           name: ccbox-debian13-${{ matrix.arch }}
