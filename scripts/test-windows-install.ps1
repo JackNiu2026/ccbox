@@ -69,6 +69,12 @@ Assert-Shortcuts $true $true
 $registration = Get-ItemProperty -LiteralPath $savedKey
 if ($registration.Publisher -ne 'CCBox' -or $registration.URLInfoAbout -ne 'https://ccbox.org/') { throw 'Incorrect CCBox publisher or homepage.' }
 if (-not (Test-Path -LiteralPath (Join-Path $target 'CCBox.exe'))) { throw 'Installer did not create CCBox.exe.' }
+foreach ($program in @('CCBox.exe', 'resources/ccbox-core.exe')) {
+    $identity = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $target $program))
+    if ($identity.FileDescription -cne 'CCBox' -or $identity.ProductName -cne 'CCBox') {
+        throw "Windows application display name is incorrect for $program"
+    }
+}
 if ($registration.DisplayIcon -ne "$(Join-Path $target 'CCBox.exe'),0") { throw 'Incorrect CCBox display icon.' }
 foreach ($old in @('Cage.exe', 'resources/cage.exe')) {
     if (Test-Path -LiteralPath (Join-Path $target $old)) { throw "Fresh install contains a legacy executable: $old" }

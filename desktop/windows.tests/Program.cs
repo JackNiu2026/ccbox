@@ -57,7 +57,22 @@ foreach (var (work, dpi) in new[] {
     var restored = WindowLayout.Bounds(work, dpi, new WindowPlacement(5000, 3000, 5000, 4000, 96, false));
     Check(work.Contains(restored), "saved window is inaccessible after a monitor or DPI change");
 }
-Check(WindowLayout.Bounds(new(0, 0, 3840, 2080), 96, null).Width > 2500, "4K window stayed at a fixed 1280 pixels");
+Check(WindowLayout.Bounds(new(0, 0, 3840, 2080), 96, null) == new System.Drawing.Rectangle(1280, 615, 1280, 850),
+    "large monitors must keep the original centered workbench size");
+Check(WindowLayout.Bounds(new(0, 0, 3840, 2080), 144, null).Size == new System.Drawing.Size(1920, 1275),
+    "default logical dimensions must scale once with DPI");
+Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, new(358, 108, 1843, 1224, 96, false)).Size == new System.Drawing.Size(1280, 850),
+    "old automatic 85% layout followed the user across upgrades");
+Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, new(20, 10, 1700, 1100, 96, false)) == new System.Drawing.Rectangle(20, 10, 1700, 1100),
+    "a custom window placement was reset");
+var manuallySized = new WindowPlacement(358, 108, 1843, 1224, 96, false, LayoutVersion: 1);
+Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, manuallySized).Width == 1843,
+    "the legacy size correction was applied again to a new user preference");
+var legacy = System.Text.Json.JsonSerializer.Deserialize<WindowPlacement>(
+    """{"X":358,"Y":108,"Width":1843,"Height":1224,"Dpi":96,"Maximized":true}""");
+Check(legacy is { LayoutVersion: 0, Maximized: true } &&
+    WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, legacy).Width == 1280,
+    "legacy placement was not migrated with its maximized flag intact");
 Check(WindowLayout.Bounds(new(0, 0, 3840, 2080), 192, new(100, 100, 1000, 700, 96, false)).Width == 2000,
     "restoring a user size did not account for the new monitor DPI");
 Console.WriteLine($"Windows window layout: {assertions} assertions passed.");

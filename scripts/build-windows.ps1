@@ -93,6 +93,7 @@ try {
         $ldflags += " -X github.com/sylvinus/agent-vm/internal/vm.baseImageSHA512=$env:CCBOX_BASE_IMAGE_SHA512"
     }
     Invoke-BuildTool $go @('build', '-trimpath', '-tags', $tags, '-ldflags', $ldflags, '-o', (Join-Path $resources 'ccbox-core.exe'), './cmd/cage')
+    Set-CCBoxBackendVersion $resources $version
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-vm-assets')
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-web-assets')
     Invoke-BuildTool $dotnet @('publish', 'desktop/windows/CCBox.Windows.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
