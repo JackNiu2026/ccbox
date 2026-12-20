@@ -38,6 +38,7 @@ test("standalone image runners handle missing KVM and use QEMU user networking",
   const workflow = readFileSync(".github/workflows/ccbox-base-images.yml", "utf8");
   assert.match(workflow, /\bpasst-/);
   assert.match(workflow, /\bisc-dhcp-client\b/);
+  assert.match(workflow, /\bipxe-qemu\b/);
   assert.match(workflow, /LIBGUESTFS_BACKEND_SETTINGS=force_tcg/);
   assert.match(workflow, /qemu-efi-aarch64/);
   assert.doesNotMatch(workflow, /sudo bash scripts\/base-image/);
