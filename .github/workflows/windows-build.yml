@@ -2,6 +2,10 @@ name: Reusable Windows build and installer
 on:
   workflow_call:
     inputs:
+      offline_media:
+        description: Optional offline image run and pins for test packages
+        type: string
+        default: ''
       ref:
         description: Exact 40-character commit SHA to build
         required: true
@@ -80,8 +84,17 @@ jobs:
         with:
           path: _output/windows-deps
           key: cage-windows-deps-${{ hashFiles('packaging/windows/dependencies.json', 'patches/qemu/**', 'scripts/build-qemu-windows.*') }}
+      - uses: ./.github/actions/desktop-media
+        if: ${{ !inputs.release }}
+        id: media
+        with:
+          arch: amd64
+          media: ${{ inputs.offline_media }}
       - name: Build, test and install the unsigned development package
         env:
+          CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
+          CCBOX_BASE_IMAGE_FILE: ${{ steps.media.outputs.image }}
+          CCBOX_BASE_IMAGE_SHA512: ${{ steps.media.outputs.pin }}
           CAGE_BUILD_REF: ${{ inputs.ref }}
           CAGE_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
         run: ./scripts/ci-windows-build.ps1

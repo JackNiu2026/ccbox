@@ -1,0 +1,59 @@
+name: Select CCBox desktop installer payload
+description: Require a reviewed architecture digest before building a full test installer
+inputs:
+  source:
+    default: current-run
+    description: Only the CI preparation job reads artifacts across runs
+  arch:
+    required: true
+    description: Target Go architecture
+  media:
+    required: true
+    description: Empty for updates, otherwise image run ID and two independent SHA-512 pins
+outputs:
+  mode:
+    value: ${{ steps.select.outputs.mode }}
+    description: Package mode
+  image:
+    value: ${{ steps.select.outputs.image }}
+    description: Absolute path to source image
+  pin:
+    value: ${{ steps.select.outputs.pin }}
+    description: Expected SHA-512
+runs:
+  using: composite
+  steps:
+    - id: select
+      shell: bash
+      env:
+        CCBOX_ARCH: ${{ inputs.arch }}
+        CCBOX_MEDIA: ${{ inputs.media }}
+      run: node scripts/ci-desktop-media.mjs
+    - uses: actions/download-artifact@v4
+      if: steps.select.outputs.mode == 'full' && inputs.source == 'previous-run'
+      with:
+        github-token: ${{ github.token }}
+        run-id: ${{ steps.select.outputs.run }}
+        name: ccbox-debian13-${{ inputs.arch }}
+        path: _output/verified-media
+    - uses: actions/download-artifact@v4
+      if: steps.select.outputs.mode == 'full' && inputs.source == 'current-run'
+      with:
+        name: local-media-${{ inputs.arch }}
+        path: _output/verified-media
+    - name: Verify disk before consuming it
+      if: steps.select.outputs.mode == 'full'
+      shell: bash
+      env:
+        CCBOX_ARCH: ${{ inputs.arch }}
+        CCBOX_MEDIA: ${{ inputs.media }}
+      run: node scripts/ci-desktop-media.mjs --verify
+    - uses: actions/upload-artifact@v4
+      if: steps.select.outputs.mode == 'full' && inputs.source == 'previous-run'
+      with:
+        path: ${{ steps.select.outputs.image }}
+        name: local-media-${{ inputs.arch }}
+        compression-level: 0
+        retention-days: 1
+        overwrite: true
+        if-no-files-found: error

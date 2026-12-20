@@ -2,6 +2,10 @@ name: Reusable Linux desktop and Debian package
 on:
   workflow_call:
     inputs:
+      offline_media:
+        description: Optional offline image run and pins for test packages
+        type: string
+        default: ''
       ref:
         description: Exact 40-character commit SHA to build
         required: true
@@ -76,8 +80,17 @@ jobs:
           cache: npm
           cache-dependency-path: ui/package-lock.json
       - uses: astral-sh/setup-uv@v10.3.3
+      - uses: ./.github/actions/desktop-media
+        if: ${{ !inputs.release }}
+        id: media
+        with:
+          arch: amd64
+          media: ${{ inputs.offline_media }}
       - name: Build Linux application and package
         env:
+          CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
+          CCBOX_BASE_IMAGE_FILE: ${{ steps.media.outputs.image }}
+          CCBOX_BASE_IMAGE_SHA512: ${{ steps.media.outputs.pin }}
           CCBOX_DEB_MAINTAINER: ${{ vars.CCBOX_DEB_MAINTAINER || 'CCBox <niuchen160@gmail.com>' }}
           # Release builds require activation and online accounts; development
           # builds stay unlicensed so their install tests run offline.

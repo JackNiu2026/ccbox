@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# Disposable CI runner. Never write to the pinned base or accept a user VM.
+set -euo pipefail
+cd "$(dirname "$0")/../.."
+arch=$(dpkg --print-architecture)
+disk="$PWD/_output/verified-media/ccbox-base-debian13-$arch.qcow2"
+[[ -f "$disk" && ! -L "$disk" ]]
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+mkdir "$dir/seed"
+CCBOX_OFFLINE_TEST_DIR="$dir/seed" go test -count=1 ./internal/cli -run '^TestOfflineGuestScripts$' -v
+for script in tools services start; do
+  test -s "$dir/seed/$script"
+  bash -n "$dir/seed/$script"
+done
+cd "$dir"
+cat >seed/user-data <<'YAML'
+#cloud-config
+users:
+  - name: cage
+    shell: /bin/bash
+    sudo: ALL=(ALL) NOPASSWD:ALL
+manage_etc_hosts: true
+ssh_genkeytypes: [ed25519]
+runcmd:
+  - mkdir -p /mnt/check
+  - mount -o ro /dev/disk/by-label/cidata /mnt/check
+  - bash /mnt/check/check > /dev/console 2>&1
+  - poweroff
+YAML
+cat >seed/check <<'GUEST'
+set -euo pipefail
+test -f /usr/local/share/ccbox/offline-v1
+test "$(ls /sys/class/net)" = lo
+test -s /etc/machine-id
+test -s /etc/ssh/ssh_host_ed25519_key.pub
+echo "IDENTITY $(cat /etc/machine-id) $(sha256sum /etc/ssh/ssh_host_ed25519_key.pub | cut -d' ' -f1)"
+cd /home/cage
+for script in tools services start; do
+  echo "Executing $script without external networking"
+  sudo -H -u cage /bin/bash -l < /mnt/check/"$script"
+done
+test -f .config/claude-cage/claude-pending
+test -x .local/bin/mise
+test -s /etc/claude-cage/components.json
+for unit in cage-browser cage-editor cage-webvnc; do systemctl is-active "$unit"; done
+echo CCBOX_OFFLINE_SERVICES_OK
+GUEST
+case "$arch" in
+  amd64) qemu=qemu-system-x86_64; flags=(-machine pc -cpu max);;
+  arm64) qemu=qemu-system-aarch64; flags=(-machine virt -cpu max -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd);;
+  *) exit 2;;
+esac
+accel=tcg
+if [[ -w /dev/kvm ]]; then accel=kvm; flags[3]=host; fi
+for attempt in 1 2; do
+  echo "instance-id: offline-$attempt" >seed/meta-data
+  genisoimage -quiet -o seed.iso -V cidata -J -R seed
+  qemu-img create -q -f qcow2 -F qcow2 -b "$disk" "$attempt.qcow2" 18G
+  timeout 1500 "$qemu" "${flags[@]}" -accel "$accel" -m 3072 -smp 2 -nic none -display none -monitor none -no-reboot \
+    -serial stdio -drive "file=$attempt.qcow2,if=virtio,format=qcow2" \
+    -drive file=seed.iso,if=virtio,format=raw,readonly=on >"$attempt.log" 2>&1 || {
+      tail -n 50 "$attempt.log"; exit 1;
+    }
+  grep -Fq CCBOX_OFFLINE_SERVICES_OK "$attempt.log" || { tail -n 65 "$attempt.log"; exit 1; }
+  grep -F CCBOX_OFFLINE_SERVICES_OK "$attempt.log"
+done
+for field in 2 3; do
+  a=$(awk -v n="$field" '/^IDENTITY /{print $n}' 1.log)
+  b=$(awk -v n="$field" '/^IDENTITY /{print $n}' 2.log)
+  [[ -n "$a" && -n "$b" && "$a" != "$b" ]]
+done
+echo "Independent offline boots passed ($arch)"
