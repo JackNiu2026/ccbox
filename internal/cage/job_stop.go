@@ -3,9 +3,13 @@ package cage
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -48,6 +52,47 @@ func InstanceJobID(state, name string) string {
 		return ""
 	}
 	return record.JobID
+}
+
+// InstanceRunning checks the controller, launch marker and driver records.
+// A job ID may be missing on older installations or outlive a crashed process.
+func InstanceRunning(dir string) (bool, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name != "cage-running.json" && !strings.HasSuffix(name, ".pid") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return false, err
+		}
+		var record runningProfile
+		switch name {
+		case "cage-running.json":
+			err = json.Unmarshal(data, &record)
+		case filenames.HostAgentStartingPID:
+			_, err = fmt.Sscan(string(data), &record.PID, &record.Started)
+		default:
+			record.PID, err = strconv.Atoi(strings.TrimSpace(string(data)))
+		}
+		if err != nil || record.PID <= 0 {
+			return false, fmt.Errorf("无法核验虚拟机进程记录 %s", name)
+		}
+		if record.alive() {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // WatchJobStop is installed before starting the VM driver. onStop signals

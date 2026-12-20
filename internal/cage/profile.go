@@ -87,14 +87,47 @@ func (c Config) RecordRunningAt(dir string) error {
 	return os.Rename(f.Name(), filepath.Join(dir, "cage-running.json"))
 }
 
+// InstanceRecords treats profile names literally, including brackets.
+// A missing runtime is normal. An unreadable directory is not proof of a stop.
+func InstanceRecords(root, filename string) ([]string, error) {
+	info, err := os.Stat(root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("invalid instance directory %s", root)
+	}
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, entry := range entries {
+		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
+			continue
+		}
+		path := filepath.Join(root, entry.Name(), filename)
+		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		paths = append(paths, path)
+	}
+	return paths, nil
+}
+
 // CheckRunning prevents a profile edit from silently leaving a running VM on
 // its previous proxy or locale. Stopping and listing remain possible.
 func (c Config) CheckRunning(state string) error {
-	files, err := filepath.Glob(filepath.Join(state, "lima", "*", "cage-running.json"))
+	files, err := InstanceRecords(filepath.Join(state, "lima"), "cage-running.json")
 	if err != nil {
 		return err
 	}
-	containerRecords, err := filepath.Glob(filepath.Join(state, "container", "*", "cage-running.json"))
+	containerRecords, err := InstanceRecords(filepath.Join(state, "container"), "cage-running.json")
 	if err != nil {
 		return err
 	}
