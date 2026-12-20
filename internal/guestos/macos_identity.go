@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 
 	"github.com/google/uuid"
+	"github.com/sylvinus/agent-vm/internal/host"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -44,7 +45,7 @@ func ReadIntelMacOSIdentity(dir string) (*IntelMacOSIdentity, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !info.Mode().IsRegular() || info.Size() > 4096 || info.Mode().Perm()&0077 != 0 {
+	if !info.Mode().IsRegular() || info.Size() > 4096 || host.CheckPrivateFile(path) != nil {
 		return nil, errors.New("Intel macOS 客机身份记录权限无效")
 	}
 	data, err := os.ReadFile(path)

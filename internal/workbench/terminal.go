@@ -10,6 +10,27 @@ import (
 	"github.com/gorilla/websocket"
 )
 
+// Drain short bursts without waiting for another read. PTY chunks are
+// shared with other viewers, so never append into the original backing array.
+func terminalBatch(first []byte, output <-chan []byte) []byte {
+	if len(output) == 0 {
+		return first
+	}
+	batch := append([]byte(nil), first...)
+	for len(batch) < 48<<10 {
+		select {
+		case chunk, ok := <-output:
+			if !ok {
+				return batch
+			}
+			batch = append(batch, chunk...)
+		default:
+			return batch
+		}
+	}
+	return batch
+}
+
 func (s *Server) listTerminals(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, s.terminalSummaries())
 }
@@ -110,10 +131,20 @@ func (s *Server) terminalStream(w http.ResponseWriter, r *http.Request) {
 				}
 			case chunk, ok := <-subscription.Output:
 				if !ok {
+					// A full subscriber queue drops only this viewer. Tell it
+					// to re-subscribe; a completed PTY must never retry.
+					session.mu.Lock()
+					ended := session.closed
+					session.mu.Unlock()
+					code := websocket.CloseTryAgainLater
+					if ended {
+						code = websocket.CloseNormalClosure
+					}
+					_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, ""), time.Now().Add(time.Second))
 					return
 				}
 				_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))
-				if ws.WriteMessage(websocket.BinaryMessage, chunk) != nil {
+				if ws.WriteMessage(websocket.BinaryMessage, terminalBatch(chunk, subscription.Output)) != nil {
 					return
 				}
 			}

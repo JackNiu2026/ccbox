@@ -233,3 +233,27 @@ func TestShareLinkHysteria2MultiPortSurvivesImport(t *testing.T) {
 		t.Fatalf("imported = %+v, %v", nodes, err)
 	}
 }
+
+func TestEncodedSOCKSAndQuantumultLocalOnly(t *testing.T) {
+	encoded := base64.RawURLEncoding.EncodeToString([]byte("alice:p@ss:w/rd@proxy.example:1080"))
+	line := "socks://" + encoded + "?remarks=Test&udp=1"
+	nodes, err := Parse([]byte(line), "id")
+	if err != nil || len(nodes) != 1 || nodes[0].Name != "Test" || nodes[0].Config["password"] != "p@ss:w/rd" || nodes[0].Config["udp"] != false {
+		t.Errorf("encoded socks: %v", err)
+	}
+	for _, bad := range []string{line + "&plugin=bad", line + "&udp=1", "socks://" + encoded + "?udp=unknown", "socks://" + base64.StdEncoding.EncodeToString([]byte("alice:secret@127.0.0.1:1080"))} {
+		if _, err := Parse([]byte(bad), "id"); err == nil || strings.Contains(err.Error(), "secret") {
+			t.Errorf("bad socks: %v", err)
+		}
+	}
+	const entry = "vless=edge.test:443, method=none, password=private, obfs=wss, obfs-host=ws.test, obfs-uri=/p, tag=test"
+	conf := "[server_remote]\nhttps://untrusted.test\n[server_local]\n" + entry + "\n" + entry + ",tag=other\n[rewrite_local]\n" + entry
+	nodes, skipped, err := parseNodes([]byte(conf), "id")
+	if err != nil || len(nodes) != 1 || len(skipped) != 1 || nodes[0].Config["servername"] != "ws.test" || nodes[0].Config["tls"] != true || strings.Contains(skipped[0].Reason, "private") {
+		t.Errorf("local section: %v %v", err, skipped)
+	}
+	plain, err := Parse([]byte(strings.Replace(entry, "wss", "ws", 1)), "id")
+	if err != nil || len(plain) != 1 || plain[0].Config["tls"] == true {
+		t.Errorf("plaintext WS: %v", err)
+	}
+}

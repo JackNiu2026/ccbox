@@ -1,14 +1,17 @@
 import React, { useEffect, useRef, useState } from "react";
 import { KeyRound, Plus, Search, ShieldCheck } from "lucide-react";
 import { api, writeClipboard } from "./api";
+import { useWindowVisibility } from "./window-visibility";
 import "./password-vault.css";
 
 const emptyBrowser = { available: false, entries: [], candidates: [] };
 export function usePasswordVault(ready, tab) {
+  const visible = useWindowVisibility();
   const [state, setState] = useState(emptyBrowser);
   const refresh = useRef(null), mutation = useRef(0);
   useEffect(() => {
     let cancelled = false, timer, running = false;
+    if (!visible) return;
     setState(emptyBrowser);
     const poll = async () => {
       if (running || cancelled || !ready) return;
@@ -28,7 +31,7 @@ export function usePasswordVault(ready, tab) {
     refresh.current = poll;
     void poll();
     return () => { cancelled = true; clearTimeout(timer); refresh.current = null; };
-  }, [ready, tab]);
+  }, [ready, tab, visible]);
   const act = async input => {
     await api("/vault/browser", input);
     mutation.current++;

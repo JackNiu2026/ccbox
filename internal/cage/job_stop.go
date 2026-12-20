@@ -3,11 +3,16 @@ package cage
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 )
 
 const JobEnv = "CLAUDE_CAGE_JOB_ID"
@@ -48,6 +53,59 @@ func InstanceJobID(state, name string) string {
 		return ""
 	}
 	return record.JobID
+}
+
+// InstanceRunning checks the controller, launch marker and driver records.
+// A job ID may be missing on older installations or outlive a crashed process.
+func InstanceRunning(dir string) (bool, error) {
+	pid, _, err := InstanceOwner(dir)
+	return pid > 0, err
+}
+
+// InstanceOwner returns the live profile owner in preference to a driver.
+// A bare PID is evidence of activity only. Never use it to signal a process.
+func InstanceOwner(dir string) (pid int, driverOnly bool, err error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	for _, entry := range entries {
+		name := entry.Name()
+		if name != "cage-running.json" && !strings.HasSuffix(name, ".pid") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return 0, false, err
+		}
+		var record runningProfile
+		switch name {
+		case "cage-running.json":
+			err = json.Unmarshal(data, &record)
+		case filenames.HostAgentStartingPID:
+			_, err = fmt.Sscan(string(data), &record.PID, &record.Started)
+		default:
+			record.PID, err = strconv.Atoi(strings.TrimSpace(string(data)))
+		}
+		if err != nil || record.PID <= 0 {
+			return 0, false, fmt.Errorf("无法核验虚拟机进程记录 %s", name)
+		}
+		if record.alive() {
+			if name == "cage-running.json" {
+				return record.PID, false, nil
+			}
+			if pid == 0 {
+				pid = record.PID
+			}
+		}
+	}
+	return pid, pid != 0, nil
 }
 
 // WatchJobStop is installed before starting the VM driver. onStop signals

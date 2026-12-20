@@ -11,9 +11,11 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/netip"
 	"net/url"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -35,6 +37,7 @@ type Egress struct {
 	// single transient failure does not leave every later query on a backup.
 	dnsPreferred     atomic.Int32
 	dnsPrimaryRetry  atomic.Int64
+	clientMu         sync.Mutex
 	client           *http.Client
 	public           netguard.Policy
 	connect          proxy.ContextDialer
@@ -97,7 +100,7 @@ func NewEgress(c Config) (*Egress, error) {
 		connect:          &net.Dialer{Timeout: 20 * time.Second, KeepAlive: 30 * time.Second},
 		splitClientHello: c.TLSClientHelloSplit,
 	}
-	e.client = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: nil, DialContext: e.DialContext, ForceAttemptHTTP2: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("DNS redirect refused") }}
+	e.client = &http.Client{Timeout: 20 * time.Second, Transport: &http.Transport{Proxy: nil, DialContext: e.DialContext, ForceAttemptHTTP2: true, IdleConnTimeout: 90 * time.Second}, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("DNS redirect refused") }}
 	return e, nil
 }
 
@@ -224,6 +227,11 @@ func (e *Egress) DialContext(ctx context.Context, network, addr string) (net.Con
 // ExchangeDNS forwards DNS wire messages over HTTPS via the same upstream.
 // It never calls the host resolver, even when the upstream fails.
 func (e *Egress) ExchangeDNS(ctx context.Context, q *dns.Msg) (*dns.Msg, error) {
+	return e.exchangeDNS(ctx, q, nil)
+}
+
+// Only exchanges that reach the resolver count towards gate health.
+func (e *Egress) exchangeDNS(ctx context.Context, q *dns.Msg, started *time.Time) (*dns.Msg, error) {
 	for _, question := range q.Question {
 		// The initial exit policy monitors IPv4. Do not offer an unmeasured
 		// guest IPv6 route; literal IPv6 destinations are denied by Allows too.
@@ -257,6 +265,9 @@ func (e *Egress) ExchangeDNS(ctx context.Context, q *dns.Msg) (*dns.Msg, error) 
 	// without re-querying the failed endpoint.
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if started != nil {
+		*started = time.Now()
+	}
 	endpoints := e.dnsURLs
 	start := e.dnsStart()
 	attempts := max(3, len(endpoints))
@@ -292,9 +303,14 @@ func (e *Egress) ExchangeDNS(ctx context.Context, q *dns.Msg) (*dns.Msg, error) 
 		if failover {
 			attemptTimeout = dnsFailoverAttemptTimeout
 		}
-		attemptCtx, done := context.WithTimeout(ctx, attemptTimeout)
-		answer, retry, reason, attemptErr := e.exchangeDNSOnce(attemptCtx, endpoints[index], q.Id, wire)
+		client := e.dnsClient()
+		attemptCtx, done := dnsRequestContext(ctx, attemptTimeout, attempt == 0)
+		answer, retry, reason, attemptErr := exchangeDNSOnce(attemptCtx, client, endpoints[index], q.Id, wire)
+		timedOut := attemptErr != nil && ctx.Err() == nil && (attemptCtx.Err() != nil || reason == "timeout")
 		done()
+		if timedOut {
+			e.retireDNSClient(client)
+		}
 		if attemptErr == nil {
 			if answer.Rcode == dns.RcodeServerFailure || answer.Rcode == dns.RcodeRefused || answer.Rcode == dns.RcodeFormatError {
 				fallbackReply = answer
@@ -322,8 +338,8 @@ func (e *Egress) ExchangeDNS(ctx context.Context, q *dns.Msg) (*dns.Msg, error) 
 			}
 			continue
 		}
-		e.client.CloseIdleConnections()
-		if attempt < 2 && attempt+1 < attempts && !failover {
+		client.CloseIdleConnections()
+		if attempt < 2 && attempt+1 < attempts && !failover && !timedOut {
 			select {
 			case <-ctx.Done():
 				err = e.dnsUnavailable(ctx.Err())
@@ -380,14 +396,52 @@ func (e *Egress) dnsUnavailable(cause error) error {
 	return fmt.Errorf("经所选节点无法使用加密 DNS（%s）；可在“设置 → 网络与代理 → 加密 DNS”改用其他端点、添加备用端点，或开启公共 DNS 备用：%w", strings.Join(hosts, "、"), cause)
 }
 
-func (e *Egress) exchangeDNSOnce(ctx context.Context, endpoint string, origID uint16, wire []byte) (*dns.Msg, bool, string, error) {
+// Bound only the first reused stream. New proxy tunnels need their full
+// connection budget. The parent deadline still bounds the whole exchange.
+func dnsRequestContext(parent context.Context, budget time.Duration, first bool) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(parent, budget)
+	if !first {
+		return ctx, cancel
+	}
+	var reused atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused.Store(info.Reused) }})
+	timer := time.AfterFunc(1250*time.Millisecond, func() {
+		if reused.Load() {
+			cancel()
+		}
+	})
+	return ctx, func() { timer.Stop(); cancel() }
+}
+
+func (e *Egress) dnsClient() *http.Client {
+	e.clientMu.Lock()
+	defer e.clientMu.Unlock()
+	return e.client
+}
+
+// A busy HTTP/2 connection survives CloseIdleConnections. Replace its pool
+// without disturbing in-flight requests or a concurrent successful replacement.
+func (e *Egress) retireDNSClient(stale *http.Client) {
+	e.clientMu.Lock()
+	defer e.clientMu.Unlock()
+	if e.client != stale {
+		return
+	}
+	tr, ok := stale.Transport.(*http.Transport)
+	if !ok || tr.DisableKeepAlives {
+		return
+	}
+	e.client = &http.Client{Transport: tr.Clone(), Timeout: stale.Timeout, CheckRedirect: stale.CheckRedirect, Jar: stale.Jar}
+}
+
+func exchangeDNSOnce(ctx context.Context, client *http.Client, endpoint string, origID uint16, wire []byte) (*dns.Msg, bool, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(wire))
 	if err != nil {
 		return nil, false, "invalid_request", errors.New("invalid DNS request")
 	}
 	req.Header.Set("Content-Type", "application/dns-message")
 	req.Header.Set("Accept", "application/dns-message")
-	resp, err := e.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, true, classifyDNSTransportError(err), errors.New("cage DNS upstream unavailable; check the configured DoH endpoint through the selected proxy")
 	}

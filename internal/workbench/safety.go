@@ -157,6 +157,9 @@ func (s *Server) networkErrorLocked() string {
 	if s.exitProbeError != "" {
 		return s.exitProbeError
 	}
+	if gate := s.safety.Gate; gate != nil && gate.Mode == cage.GateOpen && gate.DNSUnavailable {
+		return "加密 DNS 解析暂时不可用"
+	}
 	return s.locationError
 }
 
@@ -294,6 +297,16 @@ func (s *Server) revokeNetworkNow(reason string, pause bool) error {
 	state, err := client.Close(context.Background(), reason)
 	if err == nil {
 		s.publishGate(state)
+	} else if pause && errors.Is(err, cage.ErrGateNotListening) && s.windowsGuest == nil && s.macosGuest == nil && !containerenv.Configured(s.profile) {
+		// A stale socket is harmless only when no owner or driver remains.
+		if live, checkErr := cage.InstanceRunning(s.instanceDir()); checkErr == nil && !live {
+			s.mu.Lock()
+			if !s.ready && !s.busy() {
+				s.safety.Gate = nil
+				err = nil
+			}
+			s.mu.Unlock()
+		}
 	}
 	return errors.Join(intentErr, err)
 }

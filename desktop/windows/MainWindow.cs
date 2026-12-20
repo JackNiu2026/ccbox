@@ -532,7 +532,7 @@ internal sealed class MainWindow : Form
                         }
                     }
                     break;
-                case "clipboardRead": result = Clipboard.ContainsText() ? Clipboard.GetText() : ""; break;
+                case "clipboardRead": result = (await ClipboardReader.Capture(lifetime.Token, textOnly: true))?.Text ?? throw new IOException("剪贴板正忙，请重试"); break;
                 case "clipboardRevision": result = SharedClipboard.Revision; break;
                 case "clipboardSyncCancel": SharedClipboard.Cancel(); result = true; break;
                 case "clipboardSyncRead": result = await SharedClipboard.Read(request, lifetime.Token); break;
@@ -569,19 +569,13 @@ internal sealed class MainWindow : Form
                     result = response.Data; break;
                 }
                 case "clipboardReadContent":
-                    if (Clipboard.ContainsFileDropList()) result = RememberFiles(Clipboard.GetFileDropList().Cast<string>().ToArray());
-                    else if (SharedClipboard.RichText() is { } copiedText) result = new { text = copiedText };
-                    else if (Clipboard.ContainsImage())
-                    {
-                        using var clipboardImage = Clipboard.GetImage() ?? throw new InvalidDataException("无法读取剪贴板图片");
-                        if ((long)clipboardImage.Width * clipboardImage.Height > 40_000_000) throw new InvalidDataException("图片不能超过 4000 万像素");
-                        using var imageStream = new MemoryStream();
-                        clipboardImage.Save(imageStream, System.Drawing.Imaging.ImageFormat.Png);
-                        if (imageStream.Length > 20 * 1024 * 1024) throw new InvalidDataException("图片不能超过 20 MB");
-                        result = new { png = Convert.ToBase64String(imageStream.ToArray()) };
-                    }
-                    else result = new { text = Clipboard.ContainsText() ? Clipboard.GetText() : "" };
+                {
+                    var selection = await ClipboardReader.Capture(lifetime.Token) ?? throw new IOException("剪贴板正忙，请重试");
+                    if (selection.Files is { } paths) result = RememberFiles(paths);
+                    else if (selection.Png is { } png) result = new { png };
+                    else result = new { text = selection.Text ?? "" };
                     break;
+                }
                 case "chooseGuestMedia":
                     using (var picker = new OpenFileDialog { Title = "选择 Windows 11 x64 安装镜像", Filter = "Windows ISO (*.iso)|*.iso", Multiselect = false })
                         result = picker.ShowDialog(this) == DialogResult.OK ? picker.FileName : "";

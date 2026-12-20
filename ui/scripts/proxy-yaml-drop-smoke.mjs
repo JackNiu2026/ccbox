@@ -55,6 +55,11 @@ try {
   await dropzone.scrollIntoViewIfNeeded();
   await page.screenshot({ path: path.join(output, "empty.png"), fullPage: true });
 
+  const conf = "[server_local]\nvless=edge.test:443, method=none, password=example, obfs=wss, tag=test";
+  await drop([{ name: "local.CONF", content: conf }]);
+  await expectText(dropzone, "local.CONF");
+  assert.equal(await editor.inputValue(), conf);
+
   // Keyboard activation reaches the actual file input, including same-file reselection.
   await dropzone.focus();
   const firstChooser = page.waitForEvent("filechooser");

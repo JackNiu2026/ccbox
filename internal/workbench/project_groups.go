@@ -40,10 +40,9 @@ func (s *Server) projectGroups() ([]projectGroup, error) {
 	if err != nil {
 		return nil, err
 	}
-	paths, err := s.projectPaths()
-	if err != nil {
-		return nil, err
-	}
+	return groupsForProjects(saved, s.pathsForProjects(saved)), nil
+}
+func groupsForProjects(saved sharedProjects, paths []string) []projectGroup {
 	groups := []projectGroup{}
 	covered := map[string]bool{}
 	for _, group := range saved.Groups {
@@ -68,7 +67,7 @@ func (s *Server) projectGroups() ([]projectGroup, error) {
 		}
 	}
 	sort.SliceStable(groups, func(i, j int) bool { return groups[i].Pinned && !groups[j].Pinned })
-	return groups, nil
+	return groups
 }
 
 func (s *Server) projectMetadata(w http.ResponseWriter, r *http.Request) {

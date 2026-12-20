@@ -39,6 +39,7 @@ type GateCounters struct {
 }
 
 type GateStatus struct {
+	DNSUnavailable     bool          `json:"dns_unavailable,omitempty"`
 	IPv6LinkProbeCheck string        `json:"ipv6_link_probe_check,omitempty"`
 	Epoch              uint64        `json:"epoch"`
 	PolicyVerified     bool          `json:"policy_verified"`
@@ -60,6 +61,7 @@ type GateStatus struct {
 // Checking permits only the bounded synthetic diagnostic service. Public TCP
 // and arbitrary DNS remain closed until the complete report is accepted.
 type EgressGate struct {
+	lastDNSStart                      time.Time
 	config                            Config
 	mu                                sync.Mutex
 	raw, diagnostic, failedDiagnostic *Egress
@@ -208,6 +210,8 @@ func (g *EgressGate) transitionLocked(mode string, fault bool, reason string) []
 		g.timer.Stop()
 	}
 	g.epoch++
+	g.lastDNSStart = time.Time{}
+	g.state.DNSUnavailable = false
 	g.epochContext, g.cancel = context.WithCancel(context.Background())
 	g.state.Mode, g.state.Fault, g.state.Reason = mode, fault, reason
 	g.leaseDeadline = time.Time{}
@@ -397,9 +401,14 @@ func (g *EgressGate) ExchangeDNS(ctx context.Context, query *dns.Msg) (*dns.Msg,
 		return nil, err
 	}
 	defer done()
-	r, err := g.raw.ExchangeDNS(ctx, query)
+	var started time.Time
+	r, err := g.raw.exchangeDNS(ctx, query, &started)
 	g.mu.Lock()
 	valid := g.validLocked(epoch)
+	if valid && ctx.Err() == nil && started.After(g.lastDNSStart) {
+		g.lastDNSStart = started
+		g.state.DNSUnavailable = err != nil
+	}
 	g.mu.Unlock()
 	if !valid {
 		return nil, ErrGateClosed

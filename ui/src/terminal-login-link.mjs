@@ -6,3 +6,10 @@ export function isClaudeLoginLink(uri) {
   const match = claudeLoginLink.exec(uri);
   return uri.length <= 8192 && match?.[0] === uri;
 }
+
+// Only return from the specific authorization page the user is still viewing.
+export function loginReturnTarget(pending, active, pages, sessions) {
+  if (!pending || pending.page !== active || pages.some(page => page.id === pending.page)) return null;
+  return sessions.some(tab => tab.id === pending.terminal && tab.kind === "terminal" && !tab.closed)
+    ? pending.terminal : null;
+}

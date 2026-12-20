@@ -60,6 +60,7 @@ import { SafetyPanel } from "./safety";
 import { SafetyChecklistContext, SafetyMessage } from "./safety-message";
 import { networkState, isGuestLocalURL } from "./safety-state.mjs";
 import { needsProxySetup } from "./onboarding-state.mjs";
+import { loginReturnTarget } from "./terminal-login-link.mjs";
 import { NetworkLatency } from "./network-latency";
 import { useWindowVisibility } from "./window-visibility";
 import { memoryAvailable } from "./memory-backup.mjs";
@@ -222,6 +223,8 @@ function App({ firstLaunch }) {
     lastBrowserTab = useRef(""),
     readyRef = useRef(false),
     browserIds = useRef(new Set()),
+    loginReturn = useRef(null),
+    currentTabs = useRef(tabs),
     initialized = useRef(false),
     browserStreamReady = useRef(false),
     browserSnapshot = useRef({ tabs: [] }),
@@ -230,6 +233,10 @@ function App({ firstLaunch }) {
     lastJob = useRef(""),
     quitAfterStop = useRef(null);
   activeRef.current = active;
+  currentTabs.current = tabs;
+  useEffect(() => {
+    if (!status?.ready || home || desktopOpen || settingsOpen || managementPage || active !== loginReturn.current?.page) loginReturn.current = null;
+  }, [active, status?.ready, home, desktopOpen, settingsOpen, managementPage]);
   readyRef.current = Boolean(status?.ready);
   const storageRecovery = status?.storage_recovery?.required;
   const browserAvailable = guestCapability(status, "browser");
@@ -951,16 +958,20 @@ function App({ firstLaunch }) {
           ...all.filter((item) => !previous.some((p) => p.id === item.id)),
         ];
       });
-      if (!browserDismissed.current && initialized.current && b.active && b.active !== activeRef.current && !browserIds.current.has(b.active)) {
+      const returnTo = supportsBrowser && browserResult && loginReturnTarget(loginReturn.current, activeRef.current, b.tabs, all);
+      if (returnTo) {
+        loginReturn.current = null;
+        setActive(returnTo);
+      } else if (!browserDismissed.current && initialized.current && b.active && b.active !== activeRef.current && !browserIds.current.has(b.active)) {
         setDesktopOpen(false);
         setHome(false);
       }
       if (
-        !activeRef.current ||
+        !returnTo && (!activeRef.current ||
         !all.some((item) => item.id === activeRef.current) ||
         (!browserDismissed.current && initialized.current &&
           b.active &&
-          !browserIds.current.has(b.active))
+          !browserIds.current.has(b.active)))
       ) {
         if (browserDismissed.current && !all.some(item => item.id === activeRef.current)) setHome(true);
         // Let split reconciliation promote the remaining pane on close.
@@ -1110,6 +1121,13 @@ function App({ firstLaunch }) {
           ...b.tabs.filter((t) => !previous.some((p) => p.id === t.id)),
         ];
       });
+      const returnTo = !b.desktopFocus && loginReturnTarget(loginReturn.current, activeRef.current, b.tabs, currentTabs.current);
+      if (returnTo) {
+        loginReturn.current = null;
+        setActive(returnTo);
+        browserIds.current = new Set(b.tabs.map(tab => tab.id));
+        return;
+      }
       const focusLogin = b.focus && b.tabs.some(tab => tab.native_window && tab.login);
       if (focusLogin) browserDismissed.current = false;
       if (!browserDismissed.current && b.active && b.focus) {
@@ -1875,7 +1893,10 @@ function App({ firstLaunch }) {
                     <div className="pane-body">
                       <TerminalView
                         session={{ ...tab, id: tab.sessionId }}
-                        onLoginTab={({ id }) => showBrowserResult({ id, kind: "web", login: true, incognito: true, title: "账号授权" })}
+                        onLoginTab={({ id }) => {
+                          loginReturn.current = { page: id, terminal: tab.id };
+                          showBrowserResult({ id, kind: "web", login: true, incognito: true, title: "账号授权" });
+                        }}
                         onControls={(control) =>
                           control
                             ? terminalControls.current.set(tab.id, control)

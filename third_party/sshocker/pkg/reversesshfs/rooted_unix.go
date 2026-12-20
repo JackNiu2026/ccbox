@@ -4,6 +4,7 @@ package reversesshfs
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
@@ -346,3 +347,5 @@ func (h *rootedHandlers) openat(fd int, name string, flags int, mode uint32) (in
 	}
 	return unix.Openat(fd, name, flags, mode)
 }
+
+func (*rootedHandlers) prepareTransport(io.Closer) error { return nil }

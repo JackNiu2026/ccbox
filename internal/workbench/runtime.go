@@ -558,6 +558,24 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 	}
 	return errors.New("环境已启动，但浏览器连接尚未就绪。请重试连接或查看操作详情。")
 }
+func stopBaseInstance(dir string, stop func() error) error {
+	running, err := cage.InstanceRunning(dir)
+	if err != nil || !running {
+		return err
+	}
+	if err := stop(); err != nil {
+		return err
+	}
+	running, err = cage.InstanceRunning(dir)
+	if err != nil {
+		return err
+	}
+	if running {
+		return errors.New("首次准备实例仍在运行，请重试停止环境")
+	}
+	return nil
+}
+
 func (s *Server) stopEnvironment() error {
 	s.notifications.stopWatcher()
 	s.desktopStatus.invalidate()
@@ -571,8 +589,9 @@ func (s *Server) stopEnvironment() error {
 		return s.stopMacOSGuest()
 	}
 	s.setMessage("正在停止 CCBox 环境…")
-	if (explicitStop || s.jobs.snapshot().Kind == "storage") && cage.InstanceJobID(filepath.Join(s.profile, "state"), "base-building") != "" {
-		if err := s.runCage("stop", "--keep-proxy", "base-building"); err != nil {
+	if (explicitStop || job.Kind == "storage") && !containerenv.Configured(s.profile) {
+		dir := filepath.Join(s.profile, "state", "lima", "base-building")
+		if err := stopBaseInstance(dir, func() error { return s.runCage("stop", "--keep-proxy", "base-building") }); err != nil {
 			return err
 		}
 	}

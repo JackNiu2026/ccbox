@@ -114,6 +114,13 @@ def config_directory(account):
 def workspace_within(path, root):
     if os.name == "nt":
         path, root = path.replace("\\", "/").lower(), root.replace("\\", "/").lower()
+    else:
+        if path.startswith("//"):
+            path = "/" + path.lstrip("/")
+        if root.startswith("//"):
+            root = "/" + root.lstrip("/")
+    if not root or ".." in path.split("/") or ".." in root.split("/"):
+        return False
     return path == root or path.startswith(root.rstrip("/") + "/")
 
 

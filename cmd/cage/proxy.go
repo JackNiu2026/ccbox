@@ -82,9 +82,14 @@ func closeManagedGates(profile string) error {
 }
 
 func managedGateFiles(profile string) ([]string, error) {
-	files, _ := filepath.Glob(filepath.Join(profile, "state", "lima", "*", "cage-gate.json"))
-	containers, _ := filepath.Glob(filepath.Join(profile, "state", "container", "*", "cage-gate.json"))
-	files = append(files, containers...)
+	var files []string
+	for _, driver := range []string{"lima", "container"} {
+		paths, err := cage.InstanceRecords(filepath.Join(profile, "state", driver), "cage-gate.json")
+		if err != nil {
+			return nil, err
+		}
+		files = append(files, paths...)
+	}
 	binding, err := guestos.LoadWindowsProfile(profile)
 	if err != nil {
 		return nil, err

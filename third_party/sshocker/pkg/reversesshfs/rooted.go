@@ -68,6 +68,10 @@ func newRootedServerAt(rwc io.ReadWriteCloser, localPath, exportedPath string, r
 		relay:         newRelay(),
 		now:           time.Now,
 	}
+	if err := h.prepareTransport(rwc); err != nil {
+		h.Close()
+		return nil, nil, err
+	}
 	for _, n := range readonlyNames {
 		h.foldedNames = append(h.foldedNames, FoldName(n))
 	}

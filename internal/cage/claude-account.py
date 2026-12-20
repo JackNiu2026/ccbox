@@ -224,10 +224,14 @@ def save_usage(base, data, expected, confirm_subject, query_started=None, deadli
             new = valid_window(rate.get(key), now)
             # A redraw of an older terminal must not roll back the more recent
             # account window observed in another conversation.
-            redraw = query_started is None and old and new and all(old[field] == new[field] for field in ("resets_at", "used_percentage"))
-            older = old and new and (0 < new["resets_at"] < old["resets_at"] or
-                    (query_started is None and old["resets_at"] == new["resets_at"] and new["used_percentage"] < old["used_percentage"]))
-            if old and (not new or redraw or older or (query_started is not None and old["observed_at"] > query_started)):
+            # A fresh query can correct a reset in either direction, unless
+            # another observation won the race while it was in flight.
+            stale = old and new and (
+                old["observed_at"] > query_started if query_started is not None else
+                0 < new["resets_at"] < old["resets_at"] or
+                (old["resets_at"] == new["resets_at"] and new["used_percentage"] <= old["used_percentage"])
+            )
+            if old and (not new or stale):
                 windows[key] = old
             elif new:
                 windows[key] = {**new, "observed_at": now}
@@ -329,7 +333,12 @@ def query_usage(binary, env, base, expected):
     status = "error"
     summary = {}
     options = ["--setting-sources", "user", "--settings", '{"disableAllHooks":true}']
-    with tempfile.TemporaryDirectory(prefix="cage-claude-usage-") as cwd:
+    # A guest may inherit a TMPDIR inside HOME. Quota commands must not
+    # inherit the account's project tree as their working directory.
+    parent = None
+    if os.name == "posix" and Path(tempfile.gettempdir()).resolve().is_relative_to(Path.home().resolve()):
+        parent = "/tmp"
+    with tempfile.TemporaryDirectory(prefix="cage-claude-usage-", dir=parent) as cwd:
         try:
             summary = identity(binary, env, cwd, options, timeout=4)
             if subject(summary) != expected:
