@@ -264,3 +264,61 @@ func TestBlockedTerminalInputDoesNotRetainDisconnectedViewer(t *testing.T) {
 		})
 	}
 }
+
+// Feed the PTY reader fixed-size chunks without launching an OS process.
+type burstPTY struct {
+	terminalPTY
+	left int
+}
+
+func (p *burstPTY) Read(dst []byte) (int, error) {
+	if p.left == 0 {
+		return 0, io.EOF
+	}
+	p.left--
+	for i := range dst {
+		dst[i] = byte(p.left)
+	}
+	return len(dst), nil
+}
+
+func TestTerminalBurstRetainsBoundedReplay(t *testing.T) {
+	pty := &burstPTY{left: 64}
+	session := &terminalSession{file: pty, closed: true}
+	session.read()
+	previous := session.subscribe().History
+	allocs := testing.AllocsPerRun(3, func() { pty.left = 256; session.read() })
+	if allocs > 262 {
+		t.Errorf("history allocated repeatedly beyond the 256 outgoing chunks: %.0f allocations", allocs)
+	}
+	if len(previous) != 512<<10 || len(session.history) != 512<<10 {
+		t.Fatal("incorrect history bound")
+	}
+	for i, v := range previous {
+		if v != byte(31-i/(16<<10)) || session.history[i] != v {
+			t.Fatalf("wrong tail at %d", i)
+		}
+	}
+}
+
+func TestTerminalOverflowSignalsRetry(t *testing.T) {
+	s := testServer(t)
+	t.Cleanup(s.terminals.close)
+	session := &terminalSession{id: "burst", history: []byte("running"), clients: map[chan []byte]bool{}}
+	s.terminals.sessions = map[string]*terminalSession{"burst": session}
+	server := httptest.NewServer(s.handler())
+	defer server.Close()
+	s.origin = server.URL
+	ws := connectTerminalViewer(t, s, server, "burst")
+	readTerminalViewerUntil(t, ws, "running")
+	session.mu.Lock()
+	for ch := range session.clients {
+		delete(session.clients, ch)
+		close(ch)
+	}
+	session.mu.Unlock()
+	_ = ws.SetReadDeadline(time.Now().Add(3 * time.Second))
+	if _, _, err := ws.ReadMessage(); !websocket.IsCloseError(err, websocket.CloseTryAgainLater) {
+		t.Errorf("expected retry after slow subscriber drop, got %v", err)
+	}
+}

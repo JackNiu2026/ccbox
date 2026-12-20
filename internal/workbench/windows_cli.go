@@ -154,6 +154,17 @@ func (s *Server) windowsProjectForGuest(path string) (*windowsProjectBinding, er
 func cliWorkspaceWithin(path, root string, windows bool) bool {
 	if windows {
 		path, root = strings.ToLower(strings.ReplaceAll(path, "\\", "/")), strings.ToLower(strings.ReplaceAll(root, "\\", "/"))
+	} else {
+		// Linux getcwd collapses leading slashes on a mounted UNC workspace.
+		if strings.HasPrefix(path, "//") {
+			path = "/" + strings.TrimLeft(path, "/")
+		}
+		if strings.HasPrefix(root, "//") {
+			root = "/" + strings.TrimLeft(root, "/")
+		}
+	}
+	if strings.Contains("/"+path+"/", "/../") || strings.Contains("/"+root+"/", "/../") {
+		return false
 	}
 	return root != "" && (path == root || strings.HasPrefix(path, strings.TrimRight(root, "/")+"/"))
 }

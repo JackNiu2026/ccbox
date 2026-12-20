@@ -1339,14 +1339,16 @@ static void install_bridge(void) {
     g_free(app.token);
     app.token = g_uuid_string_random();
     char *token = quote(app.token);
+    gboolean skip_h264 = app.software_fallback ||
+        g_strcmp0(g_getenv("WEBKIT_DISABLE_DMABUF_RENDERER"), "1") == 0;
     char *code = g_strdup_printf(
         "(()=>{'use strict';window.cageLinuxBridgeInit='injected';if(window!==window.top||location.protocol!=='http:'||location.hostname!=='localhost'||location.port!=='%d')return;"
-        "window.cageLinuxBridgeInit='origin-valid';window.cageNativeIMEAvailable=true;try{"
+        "window.ccboxDisableH264Probe=%s;window.cageLinuxBridgeInit='origin-valid';window.cageNativeIMEAvailable=true;try{"
         "const transport=window.webkit.messageHandlers.cageTransport;const token=%s;"
         "const cage=Object.freeze({postMessage(request){return transport.postMessage({token,request});}});"
         "Object.defineProperty(window,'cageNativeBridge',{value:cage,writable:false,configurable:false});"
         "window.cageLinuxBridgeInit='ready';}catch(error){window.cageLinuxBridgeInit=error.name;}"
-        "})();", app.port, token);
+        "})();", app.port, skip_h264 ? "true" : "false", token);
     /* The host allowlist narrows injection; the script and native receiver
      * both enforce the exact controller port. */
     char *origin = g_strdup("http://localhost/*");

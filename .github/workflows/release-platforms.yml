@@ -12,12 +12,17 @@ on:
         required: true
         default: all
         options: [all, desktop, windows, macos, macos-intel, linux, android]
+      offline_media:
+        description: Optional full desktop builds (image run ID and two SHA-512 pins, same format as CI)
+        type: string
+        default: ''
       unsigned_preview:
         description: Build Windows without signing. Mac builds always produce external-signing ZIPs.
         type: boolean
         default: false
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: cage-local-assembly-platforms
   cancel-in-progress: false
@@ -63,6 +68,33 @@ jobs:
       - run: |
           node scripts/check-ccbox-brand.mjs
           node scripts/check-version.mjs
+      - name: Verify the offline image source before copying any artifacts
+        if: inputs.offline_media != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MEDIA: ${{ inputs.offline_media }}
+          BUILD_REF: ${{ inputs.ref }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -euo pipefail
+          [[ "$PLATFORM" != android ]]
+          [[ "$MEDIA" =~ ^([1-9][0-9]{0,19}):[a-f0-9]{128}:[a-f0-9]{128}$ ]]
+          image_commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${BASH_REMATCH[1]}" \
+            --jq 'select(.path == ".github/workflows/ccbox-base-images.yml" and .conclusion == "success" and .head_repository.full_name == .repository.full_name) | .head_sha')
+          [[ "$image_commit" =~ ^[0-9a-f]{40}$ ]]
+          git merge-base --is-ancestor "$image_commit" "$BUILD_REF"
+      - uses: ./.github/actions/desktop-media
+        if: inputs.offline_media != '' && inputs.platform != 'macos'
+        with:
+          source: previous-run
+          arch: amd64
+          media: ${{ inputs.offline_media }}
+      - uses: ./.github/actions/desktop-media
+        if: inputs.offline_media != '' && (inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos')
+        with:
+          source: previous-run
+          arch: arm64
+          media: ${{ inputs.offline_media }}
   windows:
     needs: validate
     if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'windows'
@@ -72,6 +104,7 @@ jobs:
       ref: ${{ inputs.ref }}
       release: true
       unsigned_preview: ${{ inputs.unsigned_preview }}
+      offline_media: ${{ inputs.offline_media }}
       artifact_name: release-windows
   linux:
     needs: validate
@@ -80,6 +113,7 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       release: true
+      offline_media: ${{ inputs.offline_media }}
       artifact_name: release-linux
   macos:
     needs: validate
@@ -88,6 +122,7 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       release: true
+      offline_media: ${{ inputs.offline_media }}
       artifact_name: release-macos
   macos-intel:
     needs: validate
@@ -96,6 +131,7 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       release: true
+      offline_media: ${{ inputs.offline_media }}
       artifact_name: release-macos-intel
       architecture: amd64
   android:

@@ -23,6 +23,7 @@ import (
 	"github.com/mattn/go-isatty"
 	"github.com/sirupsen/logrus"
 	"github.com/sylvinus/agent-vm/internal/guestprofile"
+	"github.com/sylvinus/agent-vm/internal/host"
 
 	"github.com/lima-vm/lima/v2/pkg/driver/external/server"
 	"github.com/lima-vm/lima/v2/pkg/driverutil"
@@ -763,6 +764,13 @@ func (l *Lima) Start(ctx context.Context, name string, log io.Writer) error {
 		}
 		if err != nil {
 			return err
+		}
+	}
+	// Commit headroom can be low even with plenty of free physical RAM.
+	// Do not change the configured memory or turn a transient sample into a boot veto.
+	if log != nil && settings.MemoryGiB > 0 {
+		if available, ok := host.WindowsCommitAvailable(); ok && available < uint64(settings.MemoryGiB)<<30 {
+			fmt.Fprintf(log, "Windows 系统提交余量 %d MiB，低于虚拟机配置 %d GiB。如启动失败，请关闭其他程序并检查分页文件。\n", available>>20, settings.MemoryGiB)
 		}
 	}
 	if err := l.Edit(ctx, name, settings); err != nil {

@@ -76,6 +76,7 @@ export function shareClipboard({ connect, native, onStatus, setActive, interval 
       if (typeof current !== "number") throw new Error("Clipboard revision unavailable");
       if (!initial && current === revision && (current === acknowledgedRevision || !explicit && current === deferredFiles)) return;
       const value = await native("clipboardSyncRead", explicit ? {} : { defer_files: true });
+      if (value?.busy) return false;
       releaseFiles = retainFiles(value);
       const deferred = value?.files_pending === true;
       if (deferred && explicit) throw new Error("Clipboard files were not read");
@@ -179,7 +180,7 @@ export function shareClipboard({ connect, native, onStatus, setActive, interval 
     const signal = sessionController.signal;
     requireSession(signal);
     for (;;) {
-      await waitForSession(poll(false, true), signal);
+      if (await waitForSession(poll(false, true), signal) === false) throw new Error("剪贴板正忙，请重试。");
       const pendingWrites = writes;
       await waitForSession(pendingWrites, signal);
       const sequence = generation;

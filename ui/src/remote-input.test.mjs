@@ -974,3 +974,16 @@ for (const platform of ["linux", "darwin"]) {
     } finally { f.controller.dispose(); }
   });
 }
+
+test("missing Windows layout keyup releases Meta before the next key", () => {
+  const f = fixture();
+  f.setMode("native");
+  f.setGuestPlatform("windows");
+  try {
+    f.key("keydown", "Meta", "MetaLeft", { metaKey: true });
+    f.key("keydown", "Alt", "AltLeft", { metaKey: true, altKey: true });
+    assert.equal(f.keys.length, 0);
+    f.key("keydown", "a", "KeyA", { metaKey: false });
+    assert.deepEqual(f.keys.map(k => k.slice(1)), [["MetaLeft", false]]);
+  } finally { f.controller.dispose(); }
+});

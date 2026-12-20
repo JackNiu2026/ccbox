@@ -100,3 +100,40 @@ test('a clean worktree cannot mask a staged API change or an untracked identity'
   write('internal/managedproxy/config_cache.go', 'package managedproxy\nconst name = "CCBox"\n');
   assert.match(check().stderr, /config_cache/);
 });
+
+test('a separately reviewed port admits only the pinned change set on the policy base', t => {
+  const { cwd, write, git, commit, base, check } = fixture(t);
+  write('ui/src/main.ts', 'reviewed UI change');
+  write('internal/workbench/server.go', 'reviewed server change');
+  const tip = commit();
+  assert.notEqual(check().status, 0);
+
+  // In the fixture only, model a separate policy change on the original base.
+  const dir = mkdtempSync(join(tmpdir(), 'ccbox-policy-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const tool = join(dir, 'ccbox-sync.mjs');
+  const config = JSON.parse(readFileSync(join(dirname(script), 'ccbox-sync.json'), 'utf8'));
+  config.reviewedPort = { from: base, tip };
+  writeFileSync(tool, readFileSync(script));
+  writeFileSync(join(dir, 'ccbox-sync.json'), JSON.stringify(config));
+  const run = sha => spawnSync(process.execPath, [tool, 'check', '--base', sha], { cwd, encoding: 'utf8' });
+  assert.notEqual(run(base).status, 0, 'unapproved local manifest');
+  git('switch', '-q', '-c', 'policy-only', base);
+  write('scripts/ccbox-sync.json', JSON.stringify(config));
+  const trusted = commit();
+  git('-c','user.name=Fixture','-c','user.email=fixture@localhost','-c','commit.gpgsign=false',
+    'merge', '-q', '--no-ff', tip, '-m', 'fixture merge');
+  const result = run(trusted);
+  assert.equal(result.status, 0, result.stderr);
+  write('ui/src/main.ts', 'different');
+  assert.notEqual(run(trusted).status, 0, 'unstaged content');
+  git('add', 'ui');
+  write('ui/src/main.ts', 'reviewed UI change');
+  assert.notEqual(run(trusted).status, 0, 'different staged content');
+  git('add', 'ui');
+  assert.equal(run(trusted).status, 0);
+  write('ui/extra.txt', 'extra');
+  assert.notEqual(run(trusted).status, 0, 'untracked content');
+  commit();
+  assert.notEqual(run(trusted).status, 0, 'additional committed path');
+});

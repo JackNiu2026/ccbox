@@ -545,6 +545,17 @@ export function installRemoteInput(
         key = malformedCommandLetter
           ? code[3].toLowerCase()
           : event.key.toLowerCase();
+      // Windows can swallow Win-up while switching layouts. Reconcile
+      // before sending another key, including through the native IME.
+      if (mode() !== "mac" && event.key !== "Meta" && event.metaKey === false) {
+        for (const meta of ["MetaLeft", "MetaRight"]) {
+          if (!physical.delete(meta)) continue;
+          const sym = remote.get(meta) ?? (meta === "MetaLeft" ? 0xffeb : 0xffec);
+          transport.sendKey(sym, meta, false);
+          remote.delete(meta);
+          handled.delete(meta);
+        }
+      }
       if (["Shift", "Control", "Alt", "Meta"].includes(event.key)) physical.add(code);
       if (event.key === "Shift") {
         const sym = getKeysym(event);

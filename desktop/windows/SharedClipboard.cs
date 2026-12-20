@@ -71,9 +71,14 @@ internal static class SharedClipboard
                     copies.TryAdd(item.Text("cache_id"), item.GetProperty("paths").EnumerateArray().Select(path => path.GetString()!).ToArray());
                 loaded = true;
             }
+            if (copies.Count == 0) return;
+            var revision = Revision;
+            var selection = await ClipboardReader.Capture(CancellationToken.None, filesOnly: true);
+            if (selection == null) return;
+            var selected = selection.Files ?? [];
             foreach (var copy in copies.ToArray())
             {
-                var selected = Clipboard.ContainsFileDropList() ? Clipboard.GetFileDropList().Cast<string>().ToArray() : [];
+                if (revision != Revision) return;
                 if (pending.Contains(copy.Key) || References(selected, copy.Value) || readers.Any(paths => References(paths, copy.Value))) continue;
                 await ReleaseLocal(copy.Key);
             }
@@ -96,23 +101,14 @@ internal static class SharedClipboard
         return new { ok = true };
     }
 
-    // Word processors and spreadsheets publish a rendered picture next to the
-    // text they copied. Such a copy is text: sharing the picture would replace
-    // the text with an image on both sides.
-    public static string? RichText()
-    {
-        if (!Clipboard.ContainsText() || !Clipboard.ContainsData(DataFormats.Rtf)) return null;
-        var text = Clipboard.GetText();
-        return text.Length > 0 ? text : null;
-    }
-
     public static async Task<object> Read(JsonElement request, CancellationToken token)
     {
         var revision = Revision;
         var capturedGeneration = generation;
-        if (Clipboard.ContainsFileDropList())
+        var selection = await ClipboardReader.Capture(token);
+        if (selection == null || capturedGeneration != generation || revision != Revision) return new { busy = true };
+        if (selection.Files is { } selected)
         {
-            var selected = Clipboard.GetFileDropList().Cast<string>().ToArray();
             if (request.TryGetProperty("defer_files", out var defer) && defer.ValueKind == JsonValueKind.True)
                 return new { revision, files_pending = true, count = selected.Length };
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(token, sends.Token);
@@ -133,17 +129,8 @@ internal static class SharedClipboard
             catch (OperationCanceledException) { throw new IOException("剪贴板文件传递已取消"); }
             finally { readers.Remove(selected); await Collect(); }
         }
-        if (RichText() is { } copied) return new { revision, text = copied };
-        if (Clipboard.ContainsImage())
-        {
-            using var image = Clipboard.GetImage() ?? throw new IOException("无法读取剪贴板图片");
-            if ((long)image.Width * image.Height > 40_000_000) throw new IOException("图片不能超过 4000 万像素");
-            using var output = new MemoryStream();
-            image.Save(output, System.Drawing.Imaging.ImageFormat.Png);
-            if (output.Length > 20 * 1024 * 1024) throw new IOException("图片不能超过 20 MB");
-            return new { revision, png = Convert.ToBase64String(output.ToArray()) };
-        }
-        return new { revision, text = Clipboard.ContainsText() ? Clipboard.GetText() : "" };
+        if (selection.Png is { } png) return new { revision, png };
+        return new { revision, text = selection.Text ?? "" };
     }
 
     public static async Task<object> Write(JsonElement request, CancellationToken token)

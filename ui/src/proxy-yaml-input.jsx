@@ -57,8 +57,8 @@ export function ProxyYAMLInput({
       return;
     }
     const value = files[0];
-    if (!/\.(ya?ml|json)$/i.test(value.name)) {
-      setError("请选择 .yaml、.yml 或 .json 配置文件。");
+    if (!/\.(ya?ml|json|conf)$/i.test(value.name)) {
+      setError("请选择 .yaml、.yml 或 .json 配置文件，也可选择 .conf 本地节点文件。");
       return;
     }
     if (value.size > 8 * 1024 * 1024) {
@@ -128,7 +128,7 @@ export function ProxyYAMLInput({
         type="file"
         ref={input}
         disabled={disabled}
-        accept=".yaml,.yml,.json,text/yaml,application/yaml,application/json"
+        accept=".yaml,.yml,.json,.conf,text/yaml,application/yaml,application/json"
         onChange={(event) => {
           const files = Array.from(event.target.files || []);
           event.target.value = "";
@@ -171,7 +171,7 @@ export function ProxyYAMLInput({
           {selected ? "更换文件" : "选择文件"}
         </span>
       </button>
-      <p id={helpID} className="proxy-yaml-help">{tr("支持 YAML / YML / JSON，单个文件不超过 8 MiB")}</p>
+      <p id={helpID} className="proxy-yaml-help">{tr("支持 YAML / YML / JSON / CONF，单个文件不超过 8 MiB")}</p>
       <p className="proxy-yaml-status" role="status">
         {reading
           ? "正在读取文件，请稍候。"

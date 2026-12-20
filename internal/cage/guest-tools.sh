@@ -147,6 +147,51 @@ cage_configure_claude_npm_prefix() {
   fi
 }
 
+# npm may leave a populated retirement directory after interruption. Retry
+# only the exact rename npm reported, and retain the old package for recovery.
+cage_claude_npm() (
+  local wanted="$1" scope="$HOME/.local/lib/node_modules/@anthropic-ai" log fields dest saved rc
+  local -a install=(npm install --registry=https://registry.npmjs.org --prefix "$HOME/.local" --global "@anthropic-ai/claude-code@$wanted")
+  log="$(mktemp)" || exit 1
+  # Bash 3.2 drops function locals before a subshell EXIT trap runs.
+  # Capture the file name now, quoted as one shell word.
+  trap "$(printf 'rm -f -- %q' "$log")" EXIT
+  "${install[@]}" </dev/null 2>&1 | tee "$log" && exit 0
+  rc=$?
+  cage_check_claude_link || exit "$rc"
+  fields="$(sed -nE 's/^npm (error|ERR!) //p' "$log")"
+  dest="$(sed -n 's/^dest //p' <<<"$fields")"
+  [[ "$(sed -n 's/^code //p' <<<"$fields")" = ENOTEMPTY &&
+     "$(sed -n 's/^syscall //p' <<<"$fields")" = rename &&
+     "$(sed -n 's/^path //p' <<<"$fields")" = "$scope/claude-code" &&
+     "${dest%/*}" = "$scope" && "${dest##*/}" =~ ^\.claude-code-[[:alnum:]]{8}$ &&
+     -d "$dest" && ! -L "$dest" && ! -L "$dest/package.json" &&
+     "$(cd -P -- "$scope" && pwd -P)" = "$scope" ]] || exit "$rc"
+  jq -e '.name == "@anthropic-ai/claude-code"' "$dest/package.json" >/dev/null || exit "$rc"
+  saved="$(mktemp -d "$scope/.ccbox-recovery-XXXXXXXX")" || exit "$rc"
+  mv -- "$dest" "$saved/previous" || exit "$rc"
+  if ! "${install[@]}" </dev/null; then
+    if [[ ! -e "$dest" && ! -L "$dest" ]]; then mv -- "$saved/previous" "$dest" && rmdir "$saved"; fi
+    exit "$rc"
+  fi
+)
+
+# Accept only the two official npm entries. A dangling link to either is
+# repairable. Personal commands, even dangling ones, never belong to us.
+cage_check_claude_link() {
+  local link="$HOME/.local/bin/claude" package="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code" target
+  [[ ! -e "$link" && ! -L "$link" ]] && return 0
+  if [[ -L "$link" ]]; then
+    target="$(readlink "$link")" || return 1
+    [[ "$target" = /* ]] || target="${link%/*}/$target"
+    # Normalize the recorded path lexically, without following links.
+    target="$(python3 -I -c 'import os,sys;print(os.path.normpath(sys.argv[1]))' "$target")" || return 1
+    if [[ "$target" = "$package/cli.js" || "$target" = "$package/bin/claude.exe" ]]; then return 0; fi
+  fi
+  echo "保留已有的个人命令 $link，请先确认安装位置。" >&2
+  return 1
+}
+
 cage_install_tool() (
   set -euo pipefail
   local tool="$1" arch current='' wanted url checksum artifact mirror=''
@@ -188,6 +233,8 @@ cage_install_tool() (
       ;;
     *) echo 'Unknown CCBox tool.' >&2; exit 2 ;;
   esac
+  local state="$HOME/.cache/workbench/claude-install"
+  if [ "$tool" = claude ] && [ -d "$state/pending" ]; then current=''; fi
   if [ -n "$current" ] && dpkg --compare-versions "${current#v}" ge "$wanted"; then
     # Repair existing Cage npm installs even when no package upgrade is needed.
     local claude_package="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code"
@@ -200,15 +247,36 @@ cage_install_tool() (
   fi
   if [ "$tool" = claude ]; then
     export npm_config_fetch_retries=3 npm_config_fetch_timeout=120000
-    cage_cache_claude "$arch" "$wanted"
+    (umask 077; mkdir -p "$state")
+    exec 8>>"$state/install.lock"
+    flock -w 180 8
+    cage_check_claude_link || exit 1
+    cage_cache_claude "$arch" "$wanted" 8>&-
     if [ "${CAGE_SETUP_PROGRESS:-}" = 1 ]; then echo "Installing Claude Code..."; fi
-    npm install --registry=https://registry.npmjs.org --prefix "$HOME/.local" --global "@anthropic-ai/claude-code@$wanted" </dev/null
+    cage_check_claude_link || exit 1
+    mkdir -p "$state/pending"
+    cage_claude_npm "$wanted" 8>&- || exit $?
+    # Repair a missing npm bin link only after the package entry itself
+    # passes verification. symlink creates the entry atomically
+    # and refuses to replace a command added during the install.
+    local link="$HOME/.local/bin/claude" pkg="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code" entry
+    if [[ ! -L "$link" && ! -e "$link" && -f "$pkg/package.json" ]]; then
+      entry="$(jq -er 'select(.name == "@anthropic-ai/claude-code") | .bin.claude' "$pkg/package.json")"
+      entry="${entry#./}"
+      [[ "$entry" = cli.js || "$entry" = bin/claude.exe ]] || exit 1
+      [[ "$(realpath "$pkg/$entry")" = "$pkg/$entry" && -x "$pkg/$entry" ]] || exit 1
+      current="$(DISABLE_AUTOUPDATER=1 "$pkg/$entry" --version | cage_tool_version)" || exit 1
+      [[ "${current#v}" = "$wanted" ]] || exit 1
+      mkdir -p "$HOME/.local/bin"
+      python3 -I -c 'import os,sys;os.symlink(sys.argv[1],sys.argv[2])' "$pkg/$entry" "$link" || exit 1
+    fi
     cage_configure_claude_npm_prefix
     current="$(DISABLE_AUTOUPDATER=1 "$HOME/.local/bin/claude" --version | cage_tool_version)" || current=''
     if [ "${current#v}" != "$wanted" ]; then
       printf 'Claude Code 安装验证失败（预期 %s，实际 %s）。请重新运行 cage update-tools。\n' "$wanted" "${current:-未能读取版本}" >&2
       exit 1
     fi
+    rmdir "$state/pending"
     exit 0
   fi
   local cache="$HOME/.cache/cage/downloads/$checksum"

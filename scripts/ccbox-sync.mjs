@@ -48,12 +48,47 @@ function report({ repo, from, to }) {
   });
   console.log(JSON.stringify({ from, to, counts, changes: list }, null, 2));
 }
+// A port outside the ordinary allowlist requires an independent target-side
+// decision. Compare the complete raw delta (including both blob IDs, modes,
+// statuses and names), not just a list of paths. Never approve partial ports.
+function matchesReviewedPort(cwd, base) {
+  if (!policy.reviewedPort) return false;
+  const { from, tip } = policy.reviewedPort;
+  try {
+    const trusted = JSON.parse(git(cwd, 'show', base + ':scripts/ccbox-sync.json')).reviewedPort;
+    if (!trusted || trusted.from !== from || trusted.tip !== tip) return false;
+    commit(cwd, from);
+    commit(cwd, tip);
+    if (from === tip) return false;
+    git(cwd, 'merge-base', '--is-ancestor', from, base);
+    git(cwd, 'merge-base', '--is-ancestor', from, tip);
+    git(cwd, 'merge-base', '--is-ancestor', tip, 'HEAD');
+    const diff = (...refs) => git(cwd, 'diff', '--no-ext-diff', '--no-textconv', '--no-renames',
+      '--ignore-submodules=none', '--no-abbrev', '--raw', '-z', ...refs, '--');
+    const allowed = /^scripts\/ccbox-sync\.(?:json|mjs|test\.mjs)$/;
+    const policyOnly = changes(cwd, [from, base]);
+    if (!policyOnly.length || policyOnly.some(x => !allowed.test(x.path))) return false;
+    const expected = diff(from, tip);
+    if (!expected || changes(cwd, [from, tip]).some(x =>
+      !['A', 'M'].includes(x.status) || x.mode !== '100644' || allowed.test(x.path))) return false;
+    return diff(base, 'HEAD') === expected && !diff('--cached', 'HEAD') && !diff() &&
+      !git(cwd, 'ls-files', '-o', '--exclude-standard', '-z');
+  } catch {
+    // Unrelated or shallow history must still pass the normal policy.
+    return false;
+  }
+}
+
 function check({ base }) {
   const cwd = process.cwd();
   if (git(cwd, 'rev-parse', '--show-prefix').trim()) throw new Error('Run check from the CCBox root');
   commit(cwd, base);
   // Git exits non-zero for unrelated histories. execFileSync propagates it.
   git(cwd, 'merge-base', '--is-ancestor', base, 'HEAD');
+  if (matchesReviewedPort(cwd, base)) {
+    console.log('CCBox exact port scope OK (' + policy.reviewedPort.tip + ')');
+    return;
+  }
   const failed = new Set();
   const seen = new Set();
   function inspect({ path, status, mode, oldMode }, refs) {

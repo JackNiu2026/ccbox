@@ -32,6 +32,15 @@ if (args is ["prepare-update", "--json", "--stop"])
 
 #if WINDOWS
 NativeInputTests.Run();
+var caller = Environment.CurrentManagedThreadId;
+var capture = ClipboardReader.Run(() => (Environment.CurrentManagedThreadId,Thread.CurrentThread.GetApartmentState()),CancellationToken.None).GetAwaiter().GetResult();
+if (capture.Item1 == caller || capture.Item2 != ApartmentState.STA) throw new Exception("Clipboard read did not use an independent STA");
+using (var cancelled = new CancellationTokenSource()) {
+    cancelled.Cancel();
+    try { ClipboardReader.Run(() => true, cancelled.Token).GetAwaiter().GetResult(); throw new Exception("Cancelled read started"); }
+    catch (OperationCanceledException) { }
+}
+Console.WriteLine("Clipboard reader: isolated STA and cancellation passed.");
 #endif
 
 var assertions = 0;

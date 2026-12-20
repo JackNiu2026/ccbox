@@ -37,9 +37,24 @@ func qemuBinaryFor(goarch, manager string) (bin, install string) {
 	case "dnf":
 		return bin, "sudo dnf install " + rpm + " qemu-img"
 	case "apt-get":
+		if goarch == "amd64" {
+			return bin, "sudo apt-get install " + deb + " qemu-utils ovmf"
+		}
 		return bin, "sudo apt-get install " + deb + " qemu-utils"
 	}
 	return bin, "your distribution's QEMU package (with Nix, 'nix run github:sylvinus/agent-vm' brings its own)"
+}
+
+// LinuxQEMUInstallHint only returns a local package selection. Never
+// extract commands from a guest or the failed operation's output.
+func LinuxQEMUInstallHint() string {
+	if runtime.GOOS == "linux" {
+		_, cmd := qemuBinary()
+		if strings.HasPrefix(cmd, "sudo ") {
+			return cmd
+		}
+	}
+	return ""
 }
 
 // WSLVersion is 2 or 1 under WSL, from the kernel release, 0 elsewhere.

@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
+import { useWindowVisibility } from "./window-visibility";
 import { api } from "./api";
 
 export function NetworkLatency({ enabled, revision, selected }) {
+  const visible = useWindowVisibility();
   const [sample, setSample] = useState(null),
     [retry, setRetry] = useState(0);
   useEffect(() => {
-    if (!enabled) return;
+    if (!enabled || !visible) return;
     let cancelled = false,
       timer;
     const measure = async () => {
@@ -55,7 +57,7 @@ export function NetworkLatency({ enabled, revision, selected }) {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [enabled, revision, selected, retry]);
+  }, [enabled, revision, selected, retry, visible]);
   return (
     <button
       className="status-latency"

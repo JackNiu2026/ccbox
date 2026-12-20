@@ -3,43 +3,76 @@ package mounts
 import (
 	"bytes"
 	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
 	"github.com/sylvinus/agent-vm/internal/paths"
 )
 
-// A repository's own folder is found up to the drive, the drive's root
-// excepted, as "/" is elsewhere.
-func TestWindowsGitDirShare(t *testing.T) {
+// C:/ is relative on Unix. On native Windows all writes must stay under
+// the test directory, even when running as administrator.
+func windowsFixture(t *testing.T) func(string) string {
+	t.Helper()
 	old := paths.Windows
 	paths.Windows = func() bool { return true }
 	t.Cleanup(func() { paths.Windows = old })
-	t.Chdir(t.TempDir())
-	for _, d := range []string{"C:/objects", "C:/refs", "C:/proj", "C:/bare/objects", "C:/bare/refs", "C:/bare/sub"} {
-		os.MkdirAll(d, 0o755)
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if runtime.GOOS != "windows" {
+		return func(s string) string { return s }
 	}
-	os.WriteFile("C:/HEAD", nil, 0o644)
-	os.WriteFile("C:/bare/HEAD", nil, 0o644)
-	if why, bad := GitDirShare("C:/proj"); bad {
+	root := filepath.ToSlash(dir) + "/"
+	guest := "/" + strings.ToLower(root[:1]) + root[2:]
+	return strings.NewReplacer("C:/", root, `C:\`, dir+`\`, "/c/", guest).Replace
+}
+
+func fixtureFile(t *testing.T, name, data string) {
+	t.Helper()
+	if err := os.WriteFile(name, []byte(data), 0644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A repository's own folder is found up to the drive, the drive's root
+// excepted, as "/" is elsewhere.
+func TestWindowsGitDirShare(t *testing.T) {
+	p := windowsFixture(t)
+	dirs := []string{"C:/proj", "C:/bare/objects", "C:/bare/refs", "C:/bare/sub"}
+	// Only Unix can safely simulate a bare repository at the drive root.
+	if runtime.GOOS != "windows" {
+		dirs = append(dirs, "C:/objects", "C:/refs")
+	}
+	for _, d := range dirs {
+		if err := os.MkdirAll(p(d), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if runtime.GOOS != "windows" {
+		fixtureFile(t, "C:/HEAD", "")
+	}
+	fixtureFile(t, p("C:/bare/HEAD"), "")
+	if why, bad := GitDirShare(paths.Root(p("C:/proj"))); bad {
+		t.Errorf("drive root: %s", why)
+	}
+	if why, bad := GitDirShare(p("C:/proj")); bad {
 		t.Errorf("the root taken for a repository: %s", why)
 	}
-	if why, bad := GitDirShare("C:/bare/sub"); !bad || !strings.Contains(why, "(C:/bare)") {
+	if why, bad := GitDirShare(p("C:/bare/sub")); !bad || !strings.Contains(why, p("(C:/bare)")) {
 		t.Errorf("inside a bare repository: %q %v", why, bad)
 	}
 }
 
-// The volumes file and the shares on Windows, on any host: paths.Windows on,
-// and, from a temporary folder, C:/... a relative path that exists.
+// Check both Windows and Git Bash spellings on any host.
 func TestWindowsVolumes(t *testing.T) {
-	old := paths.Windows
-	paths.Windows = func() bool { return true }
-	t.Cleanup(func() { paths.Windows = old })
-	t.Chdir(t.TempDir())
+	p := windowsFixture(t)
 	for _, d := range []string{"C:/Users/me/proj", "C:/data", "C:/data2", "C:/data3", "C:/data4", "C:/data5", "C:/data6", "C:/st"} {
-		os.MkdirAll(d, 0o755)
+		if err := os.MkdirAll(p(d), 0755); err != nil {
+			t.Fatal(err)
+		}
 	}
-	os.WriteFile("C:/f.txt", []byte("x"), 0o644)
+	fixtureFile(t, p("C:/f.txt"), "x")
 
 	if got := hideDrives(`C:/data:/mnt/d:rw:C:/work/*`); got != "C"+driveColon+"/data:/mnt/d:rw:C"+driveColon+"/work/*" {
 		t.Errorf("hideDrives: %q", got)
@@ -59,31 +92,34 @@ func TestWindowsVolumes(t *testing.T) {
 		"C:/f.txt",                             // a single file, bound at /c/f.txt
 		"C:/Users",                             // at /c/Users: over the project, refused
 	}, "\n") + "\n"
-	os.WriteFile("vols", []byte(vols), 0o644)
+	fixtureFile(t, "vols", p(vols))
 	var warn bytes.Buffer
-	es := Entries("vols", "C:/Users/me/proj", "C:/Users/me", nil, &warn)
+	es := Entries("vols", p("C:/Users/me/proj"), p("C:/Users/me"), nil, &warn)
 	var got []string
 	for _, e := range es {
 		got = append(got, e.Src+">"+e.Dst+">"+e.Mode)
 	}
-	want := "C:/data>>ro C:/data2>/mnt/d2>rw C:/data3>>ro C:/data4>sub>ro C:/data6>/mnt/d6>ro C:/f.txt>>ro"
+	want := p("C:/data>>ro C:/data2>/mnt/d2>rw C:/data3>>ro C:/data4>sub>ro C:/data6>/mnt/d6>ro C:/f.txt>>ro")
 	if strings.Join(got, " ") != want {
 		t.Errorf("entries:\n got  %s\n want %s\n%s", strings.Join(got, " "), want, warn.String())
 	}
-	if !strings.Contains(warn.String(), "'C:/data6:C:/x'") || !strings.Contains(warn.String(), "'C:/Users' (from ~/.agent-vm/volumes) would be mounted at /c/Users, which covers the project") ||
+	if !strings.Contains(warn.String(), p("'C:/data6:C:/x'")) || !strings.Contains(warn.String(), p("'C:/Users' (from ~/.agent-vm/volumes) would be mounted at /c/Users, which covers the project")) ||
 		strings.Count(warn.String(), "Warning") != 2 {
 		t.Errorf("warnings: %s", warn.String())
 	}
 
-	ms, files := Build(Shares{VM: "v", Dir: "C:/Users/me/proj", Writable: true, Entries: es, StateDir: "C:/st", Warn: &warn})
+	ms, files := Build(Shares{VM: "v", Dir: p("C:/Users/me/proj"), Writable: true, Entries: es, StateDir: p("C:/st"), Warn: &warn})
+	if len(ms) == 0 {
+		t.Fatalf("no mounts: %s", warn.String())
+	}
 	var mounts []string
 	for _, m := range ms[:len(ms)-1] {
 		mounts = append(mounts, m.Location+">"+m.MountPoint)
 	}
-	if want := "C:/Users/me/proj>/c/Users/me/proj C:/data>/c/data C:/data2>/mnt/d2 C:/data3>/c/data3 C:/data4>/c/Users/me/proj/sub C:/data6>/mnt/d6"; strings.Join(mounts, " ") != want {
+	if want := p("C:/Users/me/proj>/c/Users/me/proj C:/data>/c/data C:/data2>/mnt/d2 C:/data3>/c/data3 C:/data4>/c/Users/me/proj/sub C:/data6>/mnt/d6"); strings.Join(mounts, " ") != want {
 		t.Errorf("mounts:\n got  %s\n want %s", strings.Join(mounts, " "), want)
 	}
-	if len(files) != 1 || files[0].BindDst != "/c/f.txt" || !strings.HasPrefix(files[0].Staging, "C:/st/file-mounts/v/") || ms[len(ms)-1].MountPoint != "/tmp/.agent-vm-file-mounts/0" {
+	if len(files) != 1 || files[0].BindDst != p("/c/f.txt") || !strings.HasPrefix(files[0].Staging, p("C:/st/file-mounts/v/")) || ms[len(ms)-1].MountPoint != "/tmp/.agent-vm-file-mounts/0" {
 		t.Errorf("single file: %+v %+v", files, ms[len(ms)-1])
 	}
 }

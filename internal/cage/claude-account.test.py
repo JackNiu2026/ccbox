@@ -234,6 +234,18 @@ printf '%s\\n' "$@"
         self.assertEqual(quota["seven_day"]["observed_at"], now - 3600)
         self.assertGreaterEqual(quota["five_hour"]["observed_at"], now)
 
+    def test_fresh_usage_may_correct_reset_time(self):
+        now = int(time.time())
+        for started, seen, expected in ((now - 5, now - 60, 55), (None, now - 60, 40), (now - 5, now, 40)):
+            with self.subTest(started=started, seen=seen), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                old = {"identity": self.subject, "observed_at": seen,
+                       "five_hour": {"used_percentage": 40, "resets_at": now + 3600}}
+                (base / "quota.json").write_text(json.dumps(old))
+                rate = {"five_hour": {"used_percentage": 55, "resets_at": now + 1200}}
+                helper.save_usage(base, {"rate_limits": rate}, self.subject, lambda: self.subject, started)
+                self.assertEqual(helper.read_quota(base)["five_hour"]["used_percentage"], expected)
+
     def test_cli_arguments_and_existing_statusline(self):
         args = self.run_helper("run", FIRST, "--model", "sonnet").stdout.splitlines()
         self.assertEqual(args[-2:], ["--model", "sonnet"])

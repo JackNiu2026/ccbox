@@ -184,14 +184,20 @@ func TestClaudeDesktopInstallerRejectsUntrustedKey(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cmd := exec.Command("bash", "-s")
-	cmd.Stdin = strings.NewReader(ClaudeDesktopInstallScript())
-	cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"))
+	prelude := ToolInstallPrelude()
+	install, ok := strings.CutPrefix(ClaudeDesktopInstallScript(), prelude)
+	if !ok {
+		t.Fatal("desktop installer missing download prelude")
+	}
+	cmd := guestToolShell(t, dir, prelude, install)
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "signing key did not match") {
 		t.Fatalf("untrusted key was not rejected: %v %s", err, out)
 	}
-	requests, _ := os.ReadFile(filepath.Join(dir, "apt-requests"))
+	requests, readErr := os.ReadFile(filepath.Join(dir, "apt-requests"))
+	if readErr != nil || len(requests) == 0 {
+		t.Fatalf("missing dependency requests: %v", readErr)
+	}
 	if strings.Contains(string(requests), "claude-desktop") {
 		t.Fatal("desktop package requested before source authentication")
 	}

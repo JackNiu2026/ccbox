@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -59,7 +61,14 @@ func TestIntelMacBindingRejectsBackendAndIdentityChanges(t *testing.T) {
 			}
 			return os.WriteFile(p, []byte(strings.ReplaceAll(string(data), identity.UUID, uuid.NewString())), 0600)
 		}},
-		{"writable-identity", func(_, dir string) error { return os.Chmod(filepath.Join(dir, IntelMacOSIdentityFile), 0666) }},
+		{"writable-identity", func(_, dir string) error {
+			path := filepath.Join(dir, IntelMacOSIdentityFile)
+			if runtime.GOOS == "windows" {
+				// chmod on Windows changes the read-only attribute, not the DACL.
+				return exec.CommandContext(t.Context(), "icacls.exe", path, "/grant", "*S-1-1-0:(W)").Run()
+			}
+			return os.Chmod(path, 0666)
+		}},
 		{"conflicting-vz", func(_, dir string) error {
 			return os.WriteFile(filepath.Join(dir, "vz-identifier"), []byte("other backend"), 0600)
 		}},
@@ -85,5 +94,24 @@ func TestIntelMacBindingRejectsBackendAndIdentityChanges(t *testing.T) {
 				t.Fatal("changed virtual machine identity accepted")
 			}
 		})
+	}
+}
+
+func TestIntelMacOSIdentityPublication(t *testing.T) {
+	dir := t.TempDir()
+	original := IntelMacOSIdentity{Version: 1, Backend: MacOSQEMU, UUID: uuid.NewString(), Installation: uuid.New(), BootSHA256: strings.Repeat("a", 64)}
+	for range 2 {
+		if err := WriteIntelMacOSIdentity(dir, original); err != nil {
+			t.Fatal(err)
+		}
+	}
+	changed := original
+	changed.Installation = uuid.New()
+	if err := WriteIntelMacOSIdentity(dir, changed); err == nil {
+		t.Fatal("replaced existing installation identity")
+	}
+	got, err := ReadIntelMacOSIdentity(dir)
+	if err != nil || got == nil || *got != original {
+		t.Fatalf("original identity was not preserved: %v", err)
 	}
 }

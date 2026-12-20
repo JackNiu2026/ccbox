@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/sylvinus/agent-vm/internal/host"
 	"github.com/sylvinus/agent-vm/internal/usererror"
 	"github.com/sylvinus/agent-vm/internal/vm"
 )
@@ -26,10 +27,21 @@ func executionFailure(action string, err error, output string) error {
 		return usererror.New(action, "虚拟机管理进程尚未就绪，启动状态待确认", "请稍候，再次启动时 CCBox 会检查已有进程。若持续无响应，请查看操作详情。", err)
 	}
 	lower := strings.ToLower(output)
+	if strings.Contains(lower, "lima needs 'qemu-") && strings.Contains(lower, "on path (not found).") && strings.Contains(lower, "install with:") {
+		next := "请安装与本机架构匹配的 QEMU 和 qemu-img 后重试。"
+		if cmd := host.LinuxQEMUInstallHint(); cmd != "" {
+			next += " 可在终端运行 " + cmd
+		}
+		return usererror.New(action, "缺少 QEMU 虚拟机组件", next, err)
+	}
 	for _, rule := range []struct {
 		patterns     []string
 		reason, next string
 	}{
+		{[]string{"this looks like wsl1, which cannot run vms"}, "WSL1 无法运行虚拟机", "请升级至 WSL2 并确认支持嵌套虚拟化。"},
+		{[]string{"this looks like wsl2 without nested virtualization"}, "WSL2 未开放嵌套虚拟化", "请确认宿主机已启用虚拟化，并在 WSL2 配置中启用嵌套虚拟化。"},
+		{[]string{"/dev/kvm exists but you don't have read/write access"}, "当前用户没有 KVM 读写权限", "请检查 /dev/kvm 的属组和读写权限，加入 kvm 组后重新登录。"},
+		{[]string{"/dev/kvm does not exist (kvm unavailable)"}, "未找到 KVM 设备", "请检查 BIOS/UEFI 虚拟化设置和 KVM 内核模块。虚拟机内还需要嵌套虚拟化支持。"},
 		{[]string{"base vm not found"}, "基础模板缺失，无法创建或重置环境", "请先完成环境安装；已有环境的磁盘应保留，不要删除或重置个人数据。"},
 		{[]string{"base vm setup did not complete"}, "基础模板尚未安装完成", "请继续环境安装后重试；已有环境的磁盘应保留，不要删除或重置个人数据。"},
 		{[]string{"cage_windows_maintenance_authorization_canceled"}, "已取消 Windows 管理员授权", "请重新发起原操作，并在 Windows 系统授权窗口中确认。"},
