@@ -333,7 +333,12 @@ def query_usage(binary, env, base, expected):
     status = "error"
     summary = {}
     options = ["--setting-sources", "user", "--settings", '{"disableAllHooks":true}']
-    with tempfile.TemporaryDirectory(prefix="cage-claude-usage-") as cwd:
+    # A guest may inherit a TMPDIR inside HOME. Quota commands must not
+    # inherit the account's project tree as their working directory.
+    parent = None
+    if os.name == "posix" and Path(tempfile.gettempdir()).resolve().is_relative_to(Path.home().resolve()):
+        parent = "/tmp"
+    with tempfile.TemporaryDirectory(prefix="cage-claude-usage-", dir=parent) as cwd:
         try:
             summary = identity(binary, env, cwd, options, timeout=4)
             if subject(summary) != expected:
