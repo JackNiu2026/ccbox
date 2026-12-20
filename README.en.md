@@ -14,9 +14,9 @@
 
 </div>
 
-## CCBox 1.3.0 (unreleased)
-
-This repository contains **1.3.0**. The [official downloads](#download-and-install) and checksums below still refer to **1.2.7**.
+> **CCBox 1.3.0 (unreleased)**
+>
+> The table below describes changes in this repository. The [official downloads](#download-and-install) and checksums still refer to **1.2.7**.
 
 | Task | Changes in 1.3.0 |
 | --- | --- |
@@ -89,7 +89,7 @@ The installer includes the workbench and the proxy core; you do not need Go, Nod
 
 This update replaces only the host application. Keep the existing profile, virtual disk and data directories, including `BoxData`, legacy `CageData` and custom paths. If first-time setup appears unexpectedly, check the original drive and paths before proceeding. Avoid creating a new environment. [Upgrade and uninstall](docs/guide/maintenance.md)
 
-## Get started in three steps (public version 1.2.7)
+## Get started in three steps
 
 ### 1. Confirm your environment and storage
 
