@@ -90,6 +90,34 @@ func TestGuestConnectionKeepsShipped0200GuestUsable(t *testing.T) {
 	}
 }
 
+func TestShipped130GuestPreservesExplicitToolUpdates(t *testing.T) {
+	shipped := cage.GuestManifest{Protocol: 1, AppVersion: "1.3.0", Revision: "ceb8027396f595e159ad72f245fc5ba9e6b1017e97b6b819367dd29586d16baf"}
+	for _, name := range []string{"shipped", "updating", "protocol", "version", "revision"} {
+		t.Run(name, func(t *testing.T) {
+			m := shipped
+			switch name {
+			case "updating":
+				m.Updating = true
+			case "protocol":
+				m.Protocol++
+			case "version":
+				m.AppVersion = "0.20.0"
+			case "revision":
+				m.Revision = strings.Repeat("a", 64)
+			}
+			encoded, _ := json.Marshal(m)
+			credentials, _, err := parseGuestConnection(append([]byte("{\"token\":\"existing\"}\npassword\n"), encoded...))
+			if name == "shipped" {
+				if err != nil || credentials.Token != "existing" || credentials.VNCPassword != "password" || m.Current() || !m.CanUpdateTools() {
+					t.Fatalf("compatible manifest rejected or treated as updated: %v", err)
+				}
+			} else if !errors.Is(err, errGuestUpdateRequired) || m.CanUpdateTools() {
+				t.Fatal("accepted unknown or incomplete manifest")
+			}
+		})
+	}
+}
+
 func TestVersionQueryPreservesNewerMaintenanceDecision(t *testing.T) {
 	s := testServer(t)
 	s.noteGuestUpdateRequired(0, errGuestMaintenanceInterrupted.Error())
