@@ -224,10 +224,14 @@ def save_usage(base, data, expected, confirm_subject, query_started=None, deadli
             new = valid_window(rate.get(key), now)
             # A redraw of an older terminal must not roll back the more recent
             # account window observed in another conversation.
-            redraw = query_started is None and old and new and all(old[field] == new[field] for field in ("resets_at", "used_percentage"))
-            older = old and new and (0 < new["resets_at"] < old["resets_at"] or
-                    (query_started is None and old["resets_at"] == new["resets_at"] and new["used_percentage"] < old["used_percentage"]))
-            if old and (not new or redraw or older or (query_started is not None and old["observed_at"] > query_started)):
+            # A fresh query can correct a reset in either direction, unless
+            # another observation won the race while it was in flight.
+            stale = old and new and (
+                old["observed_at"] > query_started if query_started is not None else
+                0 < new["resets_at"] < old["resets_at"] or
+                (old["resets_at"] == new["resets_at"] and new["used_percentage"] <= old["used_percentage"])
+            )
+            if old and (not new or stale):
                 windows[key] = old
             elif new:
                 windows[key] = {**new, "observed_at": now}

@@ -2,11 +2,13 @@ package reversesshfs
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path"
 	"path/filepath"
 	"strings"
 	"syscall"
+	"time"
 	"unsafe"
 
 	"github.com/pkg/sftp"
@@ -53,6 +55,7 @@ const (
 // So every handle that a write goes through is checked by its normalized
 // name, in which the file system has replaced short names by long ones.
 type rootedSys struct {
+	stopWatch  func()
 	localPath  string
 	rootHandle windows.Handle
 	rootName   string // normalized path of the root, without the volume and a trailing separator
@@ -77,6 +80,9 @@ func openRootedSys(localPath string) (rootedSys, error) {
 }
 
 func (s rootedSys) close() error {
+	if s.stopWatch != nil {
+		s.stopWatch()
+	}
 	return windows.CloseHandle(s.rootHandle)
 }
 
@@ -644,4 +650,54 @@ func (h *rootedHandlers) StatVFS(r *sftp.Request) (*sftp.StatVFS, error) {
 		Bavail:  avail / bsize,
 		Namemax: 255,
 	}, nil
+}
+
+// OpenRoot(path) locks the directory against renames. Reopen "." via
+// the pinned root with delete sharing, never by resolving the path again.
+func (h *rootedHandlers) prepareTransport(transport io.Closer) error {
+	shared, err := h.root.OpenRoot(".")
+	if err != nil {
+		return err
+	}
+	initial := h.root
+	h.root = shared
+	if err := initial.Close(); err != nil {
+		return err
+	}
+	stop, done := make(chan struct{}), make(chan struct{})
+	h.stopWatch = func() { close(stop); <-done }
+	go func() {
+		defer close(done)
+		timer := time.NewTicker(time.Second)
+		defer timer.Stop()
+		for {
+			select {
+			case <-stop:
+				return
+			case <-timer.C:
+				if !h.originalDirectory() {
+					// Close the connection only. The server drains requests before
+					// releasing its pinned handles; never rebind an open session.
+					_ = transport.Close()
+					return
+				}
+			}
+		}
+	}()
+	return nil
+}
+
+func (s *rootedSys) originalDirectory() bool {
+	// FILE_STANDARD_INFO ends with two one-byte BOOLEAN fields.
+	var info struct {
+		Allocation, Size   int64
+		Links              uint32
+		Pending, Directory byte
+		_                  [2]byte
+	}
+	if err := windows.GetFileInformationByHandleEx(s.rootHandle, windows.FileStandardInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info))); err != nil || info.Pending != 0 {
+		return false
+	}
+	current, err := normalizedName(s.rootHandle)
+	return err == nil && strings.TrimSuffix(current, `\`) == s.rootName
 }

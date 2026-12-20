@@ -244,7 +244,7 @@ func startWindowsCore(ctx context.Context, profile string, s Store) error {
 			_ = diagnostics.New(profile).Record("error", "proxy", "core exited: "+err.Error())
 		}
 	}()
-	if err := waitForCoreReady(ctx, exited, coreReadyTimeout, func() error { return checkRunning(ctx, profile, s) }); err != nil {
+	if err := waitForCoreReady(ctx, exited, coreReadyTimeout, func(ctx context.Context) error { return checkRunning(ctx, profile, s) }); err != nil {
 		return stopWindowsCoreAfterFailure(profile, err)
 	}
 	if err := host.ProtectFile(Socket(profile)); err != nil {

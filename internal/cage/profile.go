@@ -87,9 +87,9 @@ func (c Config) RecordRunningAt(dir string) error {
 	return os.Rename(f.Name(), filepath.Join(dir, "cage-running.json"))
 }
 
-// InstanceRecords treats profile names literally, including brackets.
+// InstanceDirectories treats profile names literally, including brackets.
 // A missing runtime is normal. An unreadable directory is not proof of a stop.
-func InstanceRecords(root, filename string) ([]string, error) {
+func InstanceDirectories(root string) ([]string, error) {
 	info, err := os.Stat(root)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -109,7 +109,32 @@ func InstanceRecords(root, filename string) ([]string, error) {
 		if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
 			continue
 		}
-		path := filepath.Join(root, entry.Name(), filename)
+		dir := filepath.Join(root, entry.Name())
+		if entry.Type()&os.ModeSymlink != 0 {
+			target, err := os.Stat(dir)
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			if !target.IsDir() {
+				continue
+			}
+		}
+		paths = append(paths, dir)
+	}
+	return paths, nil
+}
+
+func InstanceRecords(root, filename string) ([]string, error) {
+	dirs, err := InstanceDirectories(root)
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, dir := range dirs {
+		path := filepath.Join(dir, filename)
 		if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
 			continue
 		} else if err != nil {

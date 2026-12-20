@@ -83,6 +83,9 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 		// Canonicalize only fields Cage reads or rewrites. Protocol parameters
 		// and opaque maps such as HTTP headers belong to the bundled core.
 		keyErrors[i] = normalizeImportKeys(p, "name", "type", "server", "port", "udp", "dialer-proxy")
+		if keyErrors[i] == nil && (p["type"] == "vless" || p["type"] == "vmess") {
+			keyErrors[i] = normalizeImportedUserID(p)
+		}
 		name, _ := p["name"].(string)
 		counts[name]++
 	}
@@ -325,6 +328,29 @@ func inlineProviderNodes(node *yaml.Node) ([]map[string]any, []string) {
 		}
 	}
 	return nodes, reasons
+}
+
+// Older subscriptions used uid. Leave an explicit uuid authoritative,
+// including an explicitly empty one, and never change another protocol.
+func normalizeImportedUserID(p map[string]any) error {
+	if err := normalizeImportKeys(p, "uuid"); err != nil {
+		return err
+	}
+	if _, ok := p["uuid"]; ok {
+		return nil
+	}
+	if err := normalizeImportKeys(p, "uid"); err != nil {
+		return err
+	}
+	if v, ok := p["uid"]; ok {
+		id, ok := v.(string)
+		if !ok || strings.TrimSpace(id) == "" {
+			return errors.New("节点 uid 无效")
+		}
+		p["uuid"] = strings.TrimSpace(id)
+		delete(p, "uid")
+	}
+	return nil
 }
 
 // Mihomo's decoder matches keys case-insensitively and treats '_' as '-'.

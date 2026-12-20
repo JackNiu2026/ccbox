@@ -260,9 +260,10 @@ func label(profile string) string {
 const coreReadyTimeout = 15 * time.Second
 
 // Recheck exit after the probe as it can complete concurrently with Wait.
-func waitForCoreReady(ctx context.Context, exited <-chan struct{}, timeout time.Duration, check func() error) error {
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
+func waitForCoreReady(ctx context.Context, exited <-chan struct{}, timeout time.Duration, check func(context.Context) error) error {
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+	deadline, _ := ctx.Deadline()
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 	var last error
@@ -270,13 +271,17 @@ func waitForCoreReady(ctx context.Context, exited <-chan struct{}, timeout time.
 	for {
 		select {
 		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return errors.Join(errors.New("代理核心启动超时，请查看私有代理日志"), ctx.Err(), last)
+			}
 			return ctx.Err()
 		case <-exited:
 			return stopped
-		case <-timer.C:
-			return errors.Join(errors.New("代理核心启动超时，请查看私有代理日志"), last)
 		case <-ticker.C:
-			last = check()
+			last = check(ctx)
+			if !time.Now().Before(deadline) {
+				return errors.Join(errors.New("代理核心启动超时，请查看私有代理日志"), context.DeadlineExceeded, last)
+			}
 			if last == nil {
 				select {
 				case <-exited:

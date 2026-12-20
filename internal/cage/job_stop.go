@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 )
 
 const JobEnv = "CLAUDE_CAGE_JOB_ID"
@@ -57,12 +58,19 @@ func InstanceJobID(state, name string) string {
 // InstanceRunning checks the controller, launch marker and driver records.
 // A job ID may be missing on older installations or outlive a crashed process.
 func InstanceRunning(dir string) (bool, error) {
+	pid, _, err := InstanceOwner(dir)
+	return pid > 0, err
+}
+
+// InstanceOwner returns the live profile owner in preference to a driver.
+// A bare PID is evidence of activity only. Never use it to signal a process.
+func InstanceOwner(dir string) (pid int, driverOnly bool, err error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, os.ErrNotExist) {
-		return false, nil
+		return 0, false, nil
 	}
 	if err != nil {
-		return false, err
+		return 0, false, err
 	}
 	for _, entry := range entries {
 		name := entry.Name()
@@ -74,7 +82,7 @@ func InstanceRunning(dir string) (bool, error) {
 			continue
 		}
 		if err != nil {
-			return false, err
+			return 0, false, err
 		}
 		var record runningProfile
 		switch name {
@@ -86,13 +94,18 @@ func InstanceRunning(dir string) (bool, error) {
 			record.PID, err = strconv.Atoi(strings.TrimSpace(string(data)))
 		}
 		if err != nil || record.PID <= 0 {
-			return false, fmt.Errorf("无法核验虚拟机进程记录 %s", name)
+			return 0, false, fmt.Errorf("无法核验虚拟机进程记录 %s", name)
 		}
 		if record.alive() {
-			return true, nil
+			if name == "cage-running.json" {
+				return record.PID, false, nil
+			}
+			if pid == 0 {
+				pid = record.PID
+			}
 		}
 	}
-	return false, nil
+	return pid, pid != 0, nil
 }
 
 // WatchJobStop is installed before starting the VM driver. onStop signals

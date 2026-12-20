@@ -162,7 +162,7 @@ func parseResources(data []byte) (ResourceSample, error) {
 	// avoid guessing how much compressed swap is already in resident memory.
 	validPageSize := pageSize >= 4096 && pageSize <= 65536 && pageSize&(pageSize-1) == 0
 	s.reclaimIncomplete = !seen["memory_psi"] || !seen["balloon_inflate"] || !seen["balloon_deflate"] || !validPageSize ||
-		!seen["SwapTotal"] || !seen["SwapFree"] || (s.SwapTotal > 0 && (!seen["swap_usage"] || swapUsed != s.SwapTotal-s.SwapFree))
+		!seen["SwapTotal"] || !seen["SwapFree"] || (s.SwapTotal > 0 && !seen["swap_usage"]) || swapUsed != s.SwapTotal-s.SwapFree
 	if s.reclaimIncomplete {
 		s.zramUsed = 0
 	}

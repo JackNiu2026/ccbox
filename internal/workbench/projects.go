@@ -134,7 +134,19 @@ type projectTransport struct {
 
 func (p projectTransport) Close() error { _ = p.ReadCloser.Close(); return p.WriteCloser.Close() }
 
+// Capture from the handle. On Windows a path-only Stat can defer reading
+// the file ID until after a replacement directory has taken the old name.
+func projectDirectoryIdentity(path string) (os.FileInfo, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.Stat()
+}
+
 type projectShare struct {
+	origin         os.FileInfo
 	readOnly       bool
 	probe          atomic.Pointer[projectProbe]
 	cmd            *exec.Cmd
@@ -232,6 +244,10 @@ func (p *projectShare) close() {
 // The local SFTP server owns the host authorization boundary for both macOS
 // and Linux mounts. The remote shell receives only that directory's byte stream.
 func startProjectTransport(cmd *exec.Cmd, path string, readOnly bool) (*projectShare, error) {
+	origin, err := projectDirectoryIdentity(path)
+	if err != nil {
+		return nil, err
+	}
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -241,7 +257,7 @@ func startProjectTransport(cmd *exec.Cmd, path string, readOnly bool) (*projectS
 		_ = output.Close()
 		return nil, err
 	}
-	share := &projectShare{readOnly: readOnly, cmd: cmd, transport: projectTransport{output, input}, done: make(chan struct{})}
+	share := &projectShare{origin: origin, readOnly: readOnly, cmd: cmd, transport: projectTransport{output, input}, done: make(chan struct{})}
 	if err = cmd.Start(); err != nil {
 		_ = share.transport.Close()
 		return nil, err
@@ -291,6 +307,17 @@ func (s *Server) ensureFolder(path string, ordinary bool) (returned error) {
 	s.mu.Lock()
 	existing := s.projectShares[path]
 	s.mu.Unlock()
+	// A reconnect must not silently transfer a grant to a different folder.
+	if existing != nil && existing.origin != nil {
+		now, err := projectDirectoryIdentity(path)
+		if err != nil {
+			return err
+		}
+		if !os.SameFile(existing.origin, now) {
+			existing.stop()
+			return errors.New("文件夹路径已变化，请重新授权")
+		}
+	}
 	if existing != nil && existing.readOnly != readOnly {
 		s.detachProjectFolders([]string{path})
 	}
@@ -320,7 +347,7 @@ func (s *Server) ensureFolder(path string, ordinary bool) (returned error) {
 	quoted := shellescape.Quote(guestPath(path))
 	// Stale FUSE mounts can remain after a control-service restart. Only reconnect
 	// this explicitly authorized path, without changing other projects' mounts.
-	if _, err = s.guest(ctx, "if mountpoint -q "+quoted+"; then fusermount3 -uz "+quoted+"; fi; sudo mkdir -p "+quoted+" && sudo chown \"$(id -u):$(id -g)\" "+quoted); err != nil {
+	if _, err = s.guestQuick(ctx, "if mountpoint -q "+quoted+"; then fusermount3 -uz "+quoted+"; fi; sudo mkdir -p "+quoted+" && sudo chown \"$(id -u):$(id -g)\" "+quoted); err != nil {
 		return errors.New("无法在 CCBox 中准备项目目录")
 	}
 	probe, err := newProjectProbe(path, readOnly)
@@ -345,7 +372,7 @@ func (s *Server) ensureFolder(path string, ordinary bool) (returned error) {
 	share.probe.Store(probe)
 	defer share.probe.Store(nil)
 	for {
-		if _, err = s.guest(ctx, "mountpoint -q "+quoted+" && test \"$(cat "+shellescape.Quote(guestPath(probe.path))+")\" = "+shellescape.Quote(probe.challenge)); err == nil {
+		if _, err = s.guestQuick(ctx, "mountpoint -q "+quoted+" && test \"$(cat "+shellescape.Quote(guestPath(probe.path))+")\" = "+shellescape.Quote(probe.challenge)); err == nil {
 			break
 		}
 		select {
