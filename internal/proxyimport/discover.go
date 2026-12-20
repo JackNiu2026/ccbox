@@ -56,6 +56,8 @@ const (
 	OixCloud
 	// Surge reads the INI-style .conf profiles of Surge for Mac.
 	Surge
+	// Only inspect the active plain configuration during a user-initiated scan.
+	Vortex
 )
 
 const encryptedConfigError = "配置文件使用 age 加密，CCBox 无法直接导入。请从原客户端或服务商导出明文 Clash/Mihomo YAML，再使用“导入节点”或手动添加节点"
@@ -105,6 +107,8 @@ func Locations(platform, home, dataHome, configHome string) []Location {
 	}
 	if platform == "darwin" {
 		out = append(out, Location{"ShadowsocksX-NG", filepath.Join(home, ".ShadowsocksX-NG"), Plain, ""})
+		out = append(out, Location{"FlclashCClient", filepath.Join(dataHome, "com.cordc.client.cclient", "profiles"), Plain, ""},
+			Location{"Vortex (蓝天云 / SakuraCat)", filepath.Join(home, ".config", "com.vortex.helper"), Vortex, ""})
 		out = append(out, surgeProfileDirectories(home)...)
 	}
 	if platform == "windows" {
@@ -200,6 +204,10 @@ func Scan(locations []Location, key []byte) []Config {
 			}
 		}
 		switch loc.Layout {
+		case Vortex:
+			if c, found, _ := build("config.yaml", "", "当前生效配置", "", true); found && c.Error == "" {
+				out = append(out, c)
+			}
 		case OixCloud:
 			var encryptedFiles []string
 			var fallbackErrors []Config

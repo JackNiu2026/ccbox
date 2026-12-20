@@ -452,3 +452,16 @@ func TestLocalSnapshotKeepsOnlyReferencedHosts(t *testing.T) {
 		t.Fatal(err, nodes)
 	}
 }
+
+func TestMacProfileDiscoveryLimitedToPlainConfig(t *testing.T) {
+	home := t.TempDir()
+	root := filepath.Join(home, ".config", "com.vortex.helper")
+	data := "proxies: [{name: x, type: http, server: n.test, port: 80}]"
+	writeConfig(t, root, "config.yaml", data)
+	writeConfig(t, root, "other.yaml", data)
+	writeConfig(t, home, "Library/Application Support/com.cordc.client.cclient/profiles/test.yaml", data)
+	list := Scan(Locations("darwin", home, "", ""), []byte("test"))
+	if len(list) != 2 || list[0].Nodes != 1 || list[1].Nodes != 1 {
+		t.Fatalf("expected exactly two safe profiles: %d", len(list))
+	}
+}

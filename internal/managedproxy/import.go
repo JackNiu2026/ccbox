@@ -64,6 +64,8 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 		// Share-link lists, plain or Base64, are a YAML scalar or an error.
 		if links, reasons, ok := shareLinkNodes(data); ok {
 			proxies, presetReasons, input.Groups = links, reasons, nil
+		} else if nodes, reasons := localQuantumult(data); len(nodes) > 0 {
+			proxies, presetReasons, input.Groups = nodes, reasons, nil
 		} else if yamlErr != nil {
 			return nil, nil, errors.New("无法读取订阅内容：需要 Clash/Mihomo YAML、分享链接列表或其 Base64 编码")
 		}
