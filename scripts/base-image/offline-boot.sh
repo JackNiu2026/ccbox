@@ -63,14 +63,23 @@ for attempt in 1 2; do
   if [[ ${GITHUB_ACTIONS:-} == true && -c /dev/kvm && ! -w /dev/kvm ]]; then
     sudo -n setfacl -m "u:$(id -un):rw" /dev/kvm || echo "KVM unavailable, using software emulation"
   fi
-  accel=tcg
+  # A hosted ARM runner has no nested virtualization. Use QEMU's virtual
+  # instruction clock there so time spent translating code on the host
+  # isn't charged against Chromium's in-guest handshake. The independent
+  # host timeout and all application checks are still enforced.
+  accel=tcg,thread=single
+  timing=(-smp 1 -icount shift=0,sleep=on -rtc clock=vm)
   flags[3]=max
-  if [[ -r /dev/kvm && -w /dev/kvm ]]; then accel=kvm; flags[3]=host; fi
+  if [[ -r /dev/kvm && -w /dev/kvm ]] && ( : <>/dev/kvm ); then
+    accel=kvm
+    timing=(-smp 2)
+    flags[3]=host
+  fi
   echo "Boot $attempt ($arch, $accel)"
   echo "instance-id: offline-$attempt" >seed/meta-data
   genisoimage -quiet -o seed.iso -V cidata -J -R seed
   qemu-img create -q -f qcow2 -F qcow2 -b "$disk" "$attempt.qcow2" 18G
-  timeout 1500 "$qemu" "${flags[@]}" -accel "$accel" -m 3072 -smp 2 -nic none -display none -monitor none -no-reboot \
+  timeout 3000 "$qemu" "${flags[@]}" -accel "$accel" "${timing[@]}" -m 3072 -nic none -display none -monitor none -no-reboot \
     -serial stdio -drive "file=$attempt.qcow2,if=virtio,format=qcow2" \
     -drive file=seed.iso,if=virtio,format=raw,readonly=on >"$attempt.log" 2>&1 || {
       tail -n 50 "$attempt.log"; exit 1;
