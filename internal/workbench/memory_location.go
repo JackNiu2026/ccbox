@@ -27,6 +27,8 @@ type memorySettings struct {
 	memoryOptions
 	LastRun     int64 `json:"last_run"`
 	LastFailure bool  `json:"last_failure"`
+	RetryAfter  int64 `json:"retry_after,omitempty"`
+	Failures    int   `json:"failures,omitempty"`
 }
 
 var errMemoryDirectory = errors.New("备份目录不可用，请选择本机已有的独立文件夹")
@@ -40,6 +42,23 @@ func (s *Server) memorySettings(ctx context.Context) (*memoryStore, memorySettin
 		return nil, defaults, err
 	}
 	if _, err = os.Lstat(base.path("settings")); os.IsNotExist(err) {
+		imported := *base
+		imported.dir = filepath.Join(base.dir, "imported")
+		if _, e := os.Lstat(imported.path("settings")); !os.IsNotExist(e) {
+			data, e := imported.read("settings", 64<<10)
+			var opt memoryOptions
+			if e != nil || json.Unmarshal(data, &opt) != nil || opt.Minutes < 1 || opt.Minutes > 10080 {
+				return nil, defaults, errMemoryStore
+			}
+			// The guest archive travelled on the VM disk. All host-backed
+			// destinations must be selected again, even on an identical path.
+			opt.Directory = ""
+			if opt.Location != "guest" {
+				opt.Location = "host"
+			}
+			defaults.memoryOptions = opt
+			return base, defaults, nil
+		}
 		if _, err = os.Lstat(base.path("index")); os.IsNotExist(err) {
 			return base, defaults, nil
 		}
@@ -138,11 +157,15 @@ func (s *Server) configureMemory(base *memoryStore, p memorySettings, opt memory
 		p.LastFailure = false
 	}
 	p.memoryOptions = opt
+	p.RetryAfter, p.Failures = 0, 0
 	return base.saveSettings(p)
 }
 
 func (p memorySettings) due(now, start time.Time) bool {
 	if !p.Enabled {
+		return false
+	}
+	if wait := time.UnixMilli(p.RetryAfter).Sub(now); p.LastFailure && wait > 0 && wait <= time.Hour {
 		return false
 	}
 	if p.LastRun > 0 && p.LastRun <= now.UnixMilli() {

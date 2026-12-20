@@ -30,6 +30,7 @@ type rootedHandlers struct {
 	root          *os.Root
 	cloud         bool // stricter checks for the remote desktop project transport
 	readonly      bool
+	probe         func(string) string
 	readonlyNames []string
 	foldedNames   []string // readonlyNames as FoldName gives them
 	guardRoot     string   // the served directory as Guard is told
@@ -162,11 +163,23 @@ func sameName(s, name string) bool {
 	return FoldName(s) == FoldName(name)
 }
 
+func (h *rootedHandlers) mountProbe(rel string) (probeInfo, bool) {
+	if h.readonly && h.probe != nil && strings.HasPrefix(rel, ".cage-mount-probe-") && !strings.Contains(rel, "/") {
+		if data := h.probe(rel); data != "" {
+			return probeInfo{rel, data}, true
+		}
+	}
+	return probeInfo{}, false
+}
+
 // Fileread implements sftp.FileReader.
 func (h *rootedHandlers) Fileread(r *sftp.Request) (io.ReaderAt, error) {
 	rel, err := h.rel(r.Filepath)
 	if err != nil {
 		return nil, err
+	}
+	if p, ok := h.mountProbe(rel); ok {
+		return strings.NewReader(p.data), nil
 	}
 	f, err := h.openRead(rel)
 	if err != nil {
@@ -357,6 +370,9 @@ func (h *rootedHandlers) Filelist(r *sftp.Request) (sftp.ListerAt, error) {
 		}
 		return &dirLister{f: f}, nil
 	case "Stat":
+		if p, ok := h.mountProbe(rel); ok {
+			return listerAt{p}, nil
+		}
 		// FSTAT: r.Filepath is where the file was opened, which may now be another file.
 		var f *os.File
 		switch hf := r.HandleFile().(type) {
@@ -386,6 +402,9 @@ func (h *rootedHandlers) Lstat(r *sftp.Request) (sftp.ListerAt, error) {
 	rel, err := h.rel(r.Filepath)
 	if err != nil {
 		return nil, err
+	}
+	if p, ok := h.mountProbe(rel); ok {
+		return listerAt{p}, nil
 	}
 	fi, err := h.root.Lstat(rel)
 	if err != nil {

@@ -390,6 +390,16 @@ func cageDebianImages(images []limatype.Image) ([]byte, error) {
 		if !ok || img.Variant != "genericcloud" || img.Digest.Validate() != nil || img.Digest.Algorithm() != "sha512" {
 			continue
 		}
+		if baseImageMode == "full" {
+			if string(img.Arch) != map[string]string{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH] {
+				continue
+			}
+			local, err := offlineBase(img, runtime.GOARCH, baseImageSHA512, baseLocations())
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(local)
+		}
 		candidates = append(candidates, desktopPreloads(img)...)
 		for _, mirror := range debianImageMirrors {
 			candidate := img

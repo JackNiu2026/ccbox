@@ -6,6 +6,10 @@ node scripts/check-ccbox-brand.mjs
 case "${1:-}" in ''|--prebuilt-backend) ;; *) echo 'Usage: scripts/build-linux.sh [--prebuilt-backend]' >&2; exit 2 ;; esac
 version=$(tr -d '\r\n' < VERSION)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || { echo 'Invalid VERSION.' >&2; exit 1; }
+if [[ "${1:-}" == --prebuilt-backend && "${CCBOX_PACKAGE_MODE:-}" == full ]]; then
+  echo 'A full install must build the matching backend and disk together.' >&2
+  exit 2
+fi
 pkg-config --atleast-version=2.40 webkit2gtk-4.1
 pkg-config --exists gtk+-3.0 json-glib-1.0
 bash scripts/fetch-linux-proxy-core.sh
@@ -29,6 +33,7 @@ cc -std=c11 -O2 -Wall -Wextra -Werror -Wno-deprecated-declarations \
   -o "$app/cage-desktop"
 install -m 755 _output/bin/cage "$app/cage"
 node scripts/stage-base-image.mjs "$app" amd64
+if [[ -n "${CCBOX_PACKAGE_MODE:-}" ]]; then "$app/cage" verify-vm-assets; fi
 node scripts/bundle-cloud-kit.mjs "$app"
 install -m 755 _output/linux-deps/mihomo "$app/mihomo"
 cp _output/linux-deps/{LICENSE,NOTICE} "$app/licenses/mihomo/"

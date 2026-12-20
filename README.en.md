@@ -14,6 +14,20 @@
 
 </div>
 
+> **CCBox 1.3.0 (unreleased)**
+>
+> The table below describes changes in this repository. The [official downloads](#download-and-install) and checksums still refer to **1.2.7**.
+
+| Task | Changes in 1.3.0 |
+| --- | --- |
+| First installation | The full installer includes the Debian 13 image, Chromium, the editor and essential tools. Creating the default VM requires no further downloads for these components. |
+| Updating an existing environment | The lightweight update replaces the desktop application and keeps the original VM disk, configuration and storage location. Finish creating the environment with the full installer before using lightweight updates. |
+| Sharing local files | Review projects and individual folders on the dashboard and adjust the VM’s access permissions. |
+| Backup and migration | Choose a backup interval and folder for local Claude Code memory. To move to another computer, stop the VM and export the environment from the cold migration section in Settings. |
+| Windows | The default window is 1280 × 850 with display scaling. Minimize keeps the taskbar button. Closing the window lets you move it to the system tray, quit or cancel. |
+
+Sign-in, licensing and online services still require a connection. New environments install Claude Code in the background after network checks pass. Linux hosts still need virtualization support and desktop libraries. See the [installation notes](docs/first-run.md) and [cold migration guide](docs/ccbox-cold-migration.md) in Chinese.
+
 ## Fed up with Anthropic
 
 As ordinary users who just want to talk and work with Claude, we got tired of juggling VPS instances, fingerprint browsers and environment checks, and of worrying about account bans and lost money. So we built **CCBox**: **a ready-to-use desktop app where you configure your own network proxy and manage the isolated environment, time zone, language and environment checks in one place.**

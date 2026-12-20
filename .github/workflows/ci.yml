@@ -7,21 +7,26 @@ on:
     paths-ignore: ['www/**', 'README*.md', 'docs/guide/**']
   workflow_dispatch:
     inputs:
+      offline_media:
+        description: Full test build only (image run ID:amd64 SHA512:arm64 SHA512). Leave empty for lightweight updates.
+        type: string
+        default: ''
       macos_intel:
         description: Build and verify the Intel Mac development app
         type: boolean
         default: false
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: cage-ci-${{ github.event.pull_request.number || github.ref }}
+  group: cage-ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.offline_media && 'full' || 'update' }}
   cancel-in-progress: true
 jobs:
   workflow-checks:
     outputs:
       scope: ${{ steps.scope.outputs.scope }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -72,6 +77,59 @@ jobs:
           pwsh -NoProfile -File scripts/test-windows-signing.ps1
       - name: Validate workflow syntax
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 -color
+      - run: node --test scripts/offline-install.test.mjs
+      - uses: ./.github/actions/desktop-media
+        if: inputs.offline_media != ''
+        with:
+          media: ${{ inputs.offline_media }}
+          arch: amd64
+          source: previous-run
+      - uses: ./.github/actions/desktop-media
+        if: inputs.offline_media != ''
+        with:
+          media: ${{ inputs.offline_media }}
+          arch: arm64
+          source: previous-run
+  boot-offline:
+    if: github.event_name == 'workflow_dispatch' && inputs.offline_media != ''
+    needs: workflow-checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-24.04
+            packages: qemu-system-x86 seabios
+          - arch: arm64
+            os: ubuntu-24.04-arm
+            packages: qemu-system-arm qemu-efi-aarch64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: ./.github/actions/desktop-media
+        with:
+          arch: ${{ matrix.arch }}
+          media: ${{ inputs.offline_media }}
+      - name: Boot two temporary guests without a network device
+        env:
+          SYSTEM_PACKAGES: ${{ matrix.packages }}
+        run: |
+          sudo apt-get update
+          read -ra packages <<< "$SYSTEM_PACKAGES"
+          sudo apt-get install -y --no-install-recommends acl genisoimage qemu-utils "${packages[@]}"
+          # Go's workbench embed requires a nonempty local web directory.
+          mkdir -p internal/workbench/web
+          touch internal/workbench/web/README
+          bash scripts/base-image/offline-boot.sh
   macos:
     if: needs.workflow-checks.outputs.scope == 'all' || needs.workflow-checks.outputs.scope == 'macos'
     needs: workflow-checks
@@ -79,7 +137,8 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      artifact_name: ccbox-macos-arm64-test
+      offline_media: ${{ inputs.offline_media || '' }}
+      artifact_name: ccbox-macos-arm64-${{ inputs.offline_media && 'full' || 'update' }}-test
   macos-intel:
     if: github.event_name == 'workflow_dispatch' && inputs.macos_intel
     needs: workflow-checks
@@ -87,7 +146,8 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      artifact_name: ccbox-macos-amd64-test
+      offline_media: ${{ inputs.offline_media || '' }}
+      artifact_name: ccbox-macos-amd64-${{ inputs.offline_media && 'full' || 'update' }}-test
       architecture: amd64
   windows:
     if: needs.workflow-checks.outputs.scope == 'all' || needs.workflow-checks.outputs.scope == 'windows'
@@ -96,7 +156,8 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      artifact_name: ccbox-windows-amd64-test
+      offline_media: ${{ inputs.offline_media || '' }}
+      artifact_name: ccbox-windows-amd64-${{ inputs.offline_media && 'full' || 'update' }}-test
   linux:
     if: needs.workflow-checks.outputs.scope == 'all' || needs.workflow-checks.outputs.scope == 'linux'
     needs: workflow-checks
@@ -104,4 +165,5 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      artifact_name: ccbox-linux-amd64-test
+      offline_media: ${{ inputs.offline_media || '' }}
+      artifact_name: ccbox-linux-amd64-${{ inputs.offline_media && 'full' || 'update' }}-test

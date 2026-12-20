@@ -597,10 +597,20 @@ Section "CCBox" Main
   !insertmacro InstallPhase "unpacking_application"
   SetOutPath "$StageDir"
   ClearErrors
+!ifdef CCBOX_FULL_INSTALL
+  ; QCOW2 clusters are already compressed. Avoid compressing them again.
+  File /r /x base-images "${APP_DIR}\*"
+  SetOutPath "$StageDir\resources\base-images"
+  SetCompress off
+  File "${APP_DIR}\resources\base-images\ccbox-base-debian13-amd64.qcow2"
+  SetCompress auto
+  SetOutPath "$StageDir"
+!else
 !ifdef NSIS_WIN32_MAKENSIS
   File /r "${APP_DIR}\*"
 !else
   File /r "${APP_DIR}/*"
+!endif
 !endif
   WriteUninstaller "$StageDir\Uninstall.exe"
   ${If} ${Errors}
@@ -622,7 +632,13 @@ Section "CCBox" Main
     ${OrIf} $1 == "0.0.0.0"
       DetailPrint "$(CageInstallingWebView)"
       !insertmacro InstallPhase "installing_webview_runtime"
+!ifdef CCBOX_LIGHT_UPDATE
+      ; The existing application requires WebView2. If it has been removed,
+      ; stop before replacing any files. Only the full installer can repair it.
+      StrCpy $0 1
+!else
       ExecWait '"$StageDir\resources\runtime\MicrosoftEdgeWebView2RuntimeInstallerX64.exe" /silent /install' $0
+!endif
       StrCpy $HelperExit $0
       Call WriteInstallDiagnostic
       ${If} $0 != 0

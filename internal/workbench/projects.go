@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"al.essio.dev/pkg/shellescape"
@@ -135,6 +136,7 @@ func (p projectTransport) Close() error { _ = p.ReadCloser.Close(); return p.Wri
 
 type projectShare struct {
 	readOnly       bool
+	probe          atomic.Pointer[projectProbe]
 	cmd            *exec.Cmd
 	transport      projectTransport
 	done           chan struct{}
@@ -144,6 +146,63 @@ type projectShare struct {
 	approvalTimer  *time.Timer
 	windowsProject *windowsProjectBinding
 	stderr         *fileControlStderr
+}
+
+type projectProbe struct {
+	path, challenge string
+	temporary       bool
+}
+
+func newProjectProbe(root string, readOnly bool) (*projectProbe, error) {
+	p := &projectProbe{challenge: randomToken()}
+	if readOnly {
+		// Check that the caller can actually open the selected directory.
+		dir, err := os.Open(root)
+		if err != nil {
+			return nil, err
+		}
+		_, err = dir.Readdirnames(1)
+		dir.Close()
+		if err != nil && err != io.EOF {
+			return nil, err
+		}
+		p.path = filepath.Join(root, ".cage-mount-probe-"+randomToken())
+		return p, nil
+	}
+	f, err := os.CreateTemp(root, ".cage-mount-probe-*")
+	if err != nil {
+		return nil, err
+	}
+	p.path, p.temporary = f.Name(), true
+	_, err = f.WriteString(p.challenge)
+	if err = errors.Join(err, f.Close()); err != nil {
+		p.remove()
+		return nil, err
+	}
+	return p, nil
+}
+
+func (p *projectProbe) remove() {
+	if p.temporary {
+		_ = os.Remove(p.path)
+	}
+}
+
+func (p *projectShare) serveProject(root string, virtual bool) {
+	if p.readOnly {
+		_ = reversesshfs.ServeReadOnlyWithProbe(p.transport, root, virtual, func(name string) string {
+			if probe := p.probe.Load(); probe != nil && name == filepath.Base(probe.path) {
+				return probe.challenge
+			}
+			return ""
+		})
+		return
+	}
+	if virtual {
+		_ = reversesshfs.ServeConfinedVirtual(p.transport, root, p.readOnly, nil)
+	} else {
+		_ = reversesshfs.ServeConfined(p.transport, root, p.readOnly, nil)
+	}
 }
 
 func (p *projectShare) stop() {
@@ -189,7 +248,7 @@ func startProjectTransport(cmd *exec.Cmd, path string, readOnly bool) (*projectS
 	}
 	go func() {
 		defer close(share.done)
-		_ = reversesshfs.ServeConfined(share.transport, path, readOnly, nil)
+		share.serveProject(path, false)
 		share.stop()
 		_ = cmd.Wait()
 	}()
@@ -264,19 +323,11 @@ func (s *Server) ensureFolder(path string, ordinary bool) (returned error) {
 	if _, err = s.guest(ctx, "if mountpoint -q "+quoted+"; then fusermount3 -uz "+quoted+"; fi; sudo mkdir -p "+quoted+" && sudo chown \"$(id -u):$(id -g)\" "+quoted); err != nil {
 		return errors.New("无法在 CCBox 中准备项目目录")
 	}
-	probe, err := os.CreateTemp(path, ".cage-mount-probe-*")
+	probe, err := newProjectProbe(path, readOnly)
 	if err != nil {
 		return fmt.Errorf("无法验证项目目录的读写权限：%w", err)
 	}
-	defer os.Remove(probe.Name())
-	challenge := randomToken()
-	if _, err = probe.WriteString(challenge); err != nil {
-		_ = probe.Close()
-		return err
-	}
-	if err = probe.Close(); err != nil {
-		return err
-	}
+	defer probe.remove()
 	// Present shared files as owned by the guest user. Host UID/GID values differ
 	// across platforms and otherwise make Git reject an explicitly shared repo.
 	s.mu.Lock()
@@ -291,8 +342,10 @@ func (s *Server) ensureFolder(path string, ordinary bool) (returned error) {
 	if err != nil {
 		return err
 	}
+	share.probe.Store(probe)
+	defer share.probe.Store(nil)
 	for {
-		if _, err = s.guest(ctx, "mountpoint -q "+quoted+" && test \"$(cat "+shellescape.Quote(guestPath(probe.Name()))+")\" = "+shellescape.Quote(challenge)); err == nil {
+		if _, err = s.guest(ctx, "mountpoint -q "+quoted+" && test \"$(cat "+shellescape.Quote(guestPath(probe.path))+")\" = "+shellescape.Quote(probe.challenge)); err == nil {
 			break
 		}
 		select {

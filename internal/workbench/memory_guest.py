@@ -7,6 +7,7 @@ import re
 import stat
 import sys
 import tempfile
+import time
 
 CHUNK = 2 << 20
 MAX_SESSION = 32 << 20
@@ -18,7 +19,8 @@ def component(value):
     return (isinstance(value, str) and 0 < len(value) <= 255
             and not value.startswith(".") and not value.endswith((" ", "."))
             and not re.search(r'[/\\:\x00-\x1f]', value)
-            and not (os.name == "nt" and Path(value).is_reserved()))
+            and not (os.name == "nt" and (os.path.isreserved(value) if hasattr(os.path, "isreserved")
+                                          else Path(value).is_reserved())))
 
 
 def check(path, directory):
@@ -63,19 +65,27 @@ def locate(ref):
     return folder / name
 
 
-def manifest(accounts):
+def manifest(accounts, limit=None, after=()):
+    if limit is not None and not 1 <= limit <= 4096:
+        raise ValueError
+    after = tuple(after)
     files, skipped = [], 0
-    for account in accounts:
+    for account in sorted(accounts):
+        if (account,) < after[:1]:
+            continue
         try:
             root = projects(account)
         except FileNotFoundError:
             continue
-        for project in root.iterdir():
-            if not component(project.name):
+        for project in sorted(root.iterdir(), key=lambda p: p.name):
+            if not component(project.name) or (account, project.name) < after[:2]:
                 continue
             try:
                 check(project, True)
-                for folder in (project, project / "memory"):
+                for kind, folder in (("0", project), ("1", project / "memory")):
+                    prefix = (account, project.name, kind)
+                    if prefix < after[:3]:
+                        continue
                     try:
                         check(folder, True)
                     except FileNotFoundError:
@@ -85,7 +95,10 @@ def manifest(accounts):
                         if account == "default":
                             skipped += 1
                         continue
-                    for path in folder.iterdir():
+                    for path in sorted(folder.iterdir(), key=lambda p: p.name):
+                        cursor = prefix + (path.name,)
+                        if cursor <= after:
+                            continue
                         if not (SESSION.fullmatch(path.name) if folder == project
                                 else path.name.lower().endswith(".md")):
                             continue
@@ -96,7 +109,9 @@ def manifest(accounts):
                             if info.st_size:
                                 files.append(dict(account=account, project=project.name, name=path.name,
                                                   size=info.st_size, stamp=info.st_mtime_ns))
-                                if len(files) >= 4096:
+                                if limit and len(files) >= limit:
+                                    return dict(files=files, skipped=skipped, next=cursor)
+                                if len(files) >= 4096:  # legacy host
                                     return dict(files=files, skipped=skipped+1)
                         except (OSError, ValueError):
                             skipped += 1
@@ -225,21 +240,28 @@ def run(request):
     if request["op"] in ("get", "put", "remove"):
         return backup_io(request)
     if request["op"] == "list":
-        result = manifest(request["accounts"])
-        if request.get("namespace"):
+        result = manifest(request["accounts"], request.get("limit"), request.get("after", ()))
+        if request.get("namespace") and not request.get("after"):
             # Report only opaque, complete objects. A missing or truncated file
             # must be re-copied even if the source timestamp is unchanged.
             objects = {}
             try:
                 root = backup_root(request["namespace"], False)
+                # A transfer has a 90-second budget. Keep recent partials and
+                # never follow links or touch unrelated files in the archive.
+                cutoff = time.time() - 24 * 3600
                 for entry in root.iterdir():
-                    if re.fullmatch(r"[a-f0-9]{64}\.bin", entry.name):
+                    if re.fullmatch(r"\.[a-f0-9]{64}\.part", entry.name):
+                        try:
+                            if check(entry, False).st_mtime < cutoff:
+                                entry.unlink()
+                        except (OSError, ValueError):
+                            pass
+                    elif len(objects) < 16000 and re.fullmatch(r"[a-f0-9]{64}\.bin", entry.name):
                         try:
                             objects[entry.stem] = check(entry, False).st_size
                         except (OSError, ValueError):
                             continue
-                    if len(objects) >= 16000:
-                        break
             except FileNotFoundError:
                 pass
             result["objects"] = objects

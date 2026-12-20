@@ -80,6 +80,8 @@ type Server struct {
 	account                                          *localAccount
 	identity                                         ControllerIdentity
 	guestManifest                                    *cage.GuestManifest
+	pendingCLI                                       bool
+	cliInstallRun                                    string
 	guestUpdateRequired                              bool
 	guestUpdateGeneration                            uint64
 	macComponentsChecked                             bool

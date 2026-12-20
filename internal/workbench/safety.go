@@ -123,6 +123,7 @@ func (s *Server) publishGate(state cage.GateStatus) {
 	}
 	s.safety.Gate = &state
 	if state.Mode == cage.GateOpen && state.Report != nil {
+		s.schedulePendingCLILocked(state)
 		s.safety.Report = state.Report
 		// A repeated status poll of the old grant is not a new authorization.
 		if old == nil || old.RunID != state.RunID || old.Epoch != state.Epoch {

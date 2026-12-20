@@ -91,6 +91,7 @@ fi
 image_arch=amd64
 if [[ "$(uname -m)" == arm64 ]]; then image_arch=arm64; fi
 node scripts/stage-base-image.mjs "$bundle/Contents/Resources" "$image_arch"
+if [[ -n "${CCBOX_PACKAGE_MODE:-}" ]]; then "$bundle/Contents/Resources/cage" verify-vm-assets; fi
 node scripts/bundle-cloud-kit.mjs "$bundle/Contents/Resources"
 cp _output/proxy-core/mihomo "$bundle/Contents/Resources/mihomo"
 for executable in "$bundle/Contents/MacOS/Cage" "$bundle/Contents/Resources/CageUpdateInstaller" "$bundle/Contents/Resources/cage" "$bundle/Contents/Resources/mihomo"; do

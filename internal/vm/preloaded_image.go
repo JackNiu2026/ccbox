@@ -3,6 +3,7 @@ package vm
 import (
 	"crypto/sha512"
 	"encoding/hex"
+	"errors"
 	"io"
 	"os"
 	"path"
@@ -17,6 +18,43 @@ import (
 // Set only when building a client for a reviewed, architecture-specific
 // artifact. A checksum shipped next to an arbitrary file is never trusted.
 var baseImageSHA512 string
+var baseImageMode string
+
+// Verify the installed backend next to its own payload, without consulting
+// any profile, network, or fallback cache. Called only by packaging checks.
+func VerifyInstallMedia(mode string) error {
+	if mode == "" || mode == "legacy" {
+		return nil
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(filepath.Dir(exe), "base-images")
+	switch mode {
+	case "full":
+		if baseImageMode == "full" {
+			var img limatype.Image
+			img.Arch = map[string]limatype.Arch{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
+			_, err := offlineBase(img, runtime.GOARCH, baseImageSHA512, []string{dir})
+			return err
+		}
+	case "update":
+		if _, err := os.Lstat(dir); os.IsNotExist(err) && baseImageMode == "" && baseImageSHA512 == "" {
+			return nil
+		}
+	}
+	return errors.New("CCBox installer payload does not match the requested package mode")
+}
+
+// A damaged full install must not silently restart a multi-GB download.
+func offlineBase(img limatype.Image, arch, pin string, dirs []string) ([]limatype.Image, error) {
+	images := preloadImages(img, arch, pin, dirs)
+	if len(images) > 0 && filepath.IsAbs(images[0].Location) && images[0].Digest.String() == "sha512:"+pin {
+		return images[:1], nil
+	}
+	return nil, errors.New("本地 Debian 基础镜像缺失或校验失败，请重新安装对应架构的 CCBox 完整安装包。已有环境无需重建。")
+}
 
 func baseLocations() []string {
 	var dirs []string

@@ -113,6 +113,14 @@ func coldSource(ctx context.Context, config string) (coldManifest, map[string]co
 		if key == "config.json" {
 			path = config
 		}
+		if key == coldMemorySettings {
+			// Re-exporting before the first unlock must preserve the staged
+			// preferences too. A newly saved local setting takes precedence.
+			current := filepath.Join(profile, coldMemorySettings)
+			if _, e := os.Lstat(current); !os.IsNotExist(e) {
+				path = current
+			}
+		}
 		info, e := os.Lstat(path)
 		if os.IsNotExist(e) {
 			continue

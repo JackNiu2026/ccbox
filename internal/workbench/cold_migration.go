@@ -42,8 +42,13 @@ type coldFile struct {
 	Size int64
 }
 
+const coldMemorySettings = "memory-backups/settings.json"
+
 func (m coldManifest) slots() map[string]string {
 	slots := map[string]string{}
+	// Never install the source's encrypted host directory as a live grant.
+	// It can only be interpreted after the user unlocks the destination.
+	slots[coldMemorySettings] = filepath.Join("memory-backups", "imported", "settings.json")
 	for _, p := range []string{
 		"config.json", "account.json", "guest-profile.json", "dns.json", "password-vault.json",
 		"favorites.json", "workbench.json", "appearance.json", "claude-accounts.json", "resource-limits.json",
@@ -87,6 +92,8 @@ func (m coldManifest) validate() error {
 	for _, file := range m.Files {
 		limit := int64(64 << 20)
 		switch file.Slot {
+		case coldMemorySettings:
+			limit = 128 << 10
 		case "state/lima/_config/user", "state/lima/_config/user.pub":
 			limit = 64 << 10
 		case "vm/disk":

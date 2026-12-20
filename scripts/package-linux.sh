@@ -8,6 +8,7 @@ version=$(tr -d '\r\n' < VERSION)
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || { echo 'Invalid VERSION.' >&2; exit 1; }
 [[ "$(cat _output/linux-amd64/app/VERSION)" == "$version" ]] || { echo 'Build version does not match VERSION.' >&2; exit 1; }
 _output/linux-amd64/app/cage verify-web-assets
+if [[ -n "${CCBOX_PACKAGE_MODE:-}" ]]; then _output/linux-amd64/app/cage verify-vm-assets; fi
 deb_version="${version/-/\~}"
 output="$PWD/_output/releases/$version/linux"
 mkdir -p "$output"

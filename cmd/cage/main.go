@@ -27,6 +27,7 @@ import (
 	"github.com/sylvinus/agent-vm/internal/linuxsignature"
 	"github.com/sylvinus/agent-vm/internal/managedproxy"
 	"github.com/sylvinus/agent-vm/internal/version"
+	"github.com/sylvinus/agent-vm/internal/vm"
 	"github.com/sylvinus/agent-vm/internal/workbench"
 	"io"
 	"os/signal"
@@ -159,6 +160,9 @@ func run() int {
 	if args[0] == "verify-vm-assets" {
 		if len(args) != 1 {
 			return 2
+		}
+		if err := vm.VerifyInstallMedia(os.Getenv("CCBOX_PACKAGE_MODE")); err != nil {
+			return fail(err)
 		}
 		dir, err := os.MkdirTemp("", "cage-vm-assets-")
 		if err != nil {

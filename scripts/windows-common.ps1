@@ -139,6 +139,22 @@ function Assert-WindowsWorkbench {
     }
 }
 
+function Set-CCBoxBackendVersion {
+    param([string]$Resources, [string]$Version)
+    # Native development and release builds share the same stamping path.
+    if (-not $IsWindows) { return }
+    if (-not ('CCBoxBackendVersion' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'windows-backend-version.cs')
+    }
+    $file = Join-Path $Resources 'ccbox-core.exe'
+    [CCBoxBackendVersion]::Stamp($file, $Version)
+    $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($file)
+    if ($info.FileDescription -cne 'CCBox' -or $info.ProductName -cne 'CCBox' -or
+        $info.ProductVersion -cne $Version -or $info.OriginalFilename -cne 'ccbox-core.exe') {
+        throw 'CCBox backend display name or file version is incorrect.'
+    }
+}
+
 function Get-CageVersion {
     param([string]$Repository)
     $value = (Get-Content -LiteralPath (Join-Path $Repository 'VERSION') -Raw).Trim()

@@ -73,25 +73,24 @@ internal sealed class MainWindow : Form
         Shown += async (_, _) => {
             if (Program.SmokeOutput != null) _ = SmokeDeadline();
             await Initialize();
-            if (Program.TrayStart && !IsDisposed && tray.Visible) WindowState = FormWindowState.Minimized;
+            if (Program.TrayStart && !IsDisposed && tray.Visible) Hide();
         };
         Resize += (_, _) =>
         {
             if (WindowState != FormWindowState.Minimized) restoreState = WindowState;
-            else if (Visible && tray.Visible && !allowQuit)
-            {
-                // Finish the native minimize message before hiding the taskbar button.
-                BeginInvoke(() =>
-                {
-                    if (!IsDisposed && !allowQuit && WindowState == FormWindowState.Minimized) Hide();
-                });
-            }
             PublishVisibility();
         };
         VisibleChanged += (_, _) => PublishVisibility();
         FormClosing += (_, e) => {
             SaveWindowPlacement();
-            if (!allowQuit && e.CloseReason is not (CloseReason.WindowsShutDown or CloseReason.TaskManagerClosing)) { e.Cancel = true; Hide(); }
+            if (allowQuit || e.CloseReason != CloseReason.UserClosing) return;
+            e.Cancel = true;
+            if (!Visible || WindowState == FormWindowState.Minimized) RestoreWindow();
+            var choice = ClosePrompt.Ask(this);
+            if (choice == CloseChoice.Tray) Hide();
+            // Complete the cancelled WM_CLOSE before requesting a real exit.
+            // The workbench still owns stop, memory backup and account cleanup.
+            else if (choice == CloseChoice.Quit) BeginInvoke(RequestQuit);
         };
         FormClosed += (_, _) => { lifetime.Cancel(); updater.Dispose(); tray.Dispose(); trayMenu.Dispose(); web.Dispose(); };
     }
@@ -118,7 +117,7 @@ internal sealed class MainWindow : Form
             Directory.CreateDirectory(Backend.Root);
             File.WriteAllText(Path.Combine(Backend.Root, "window-placement.json"),
                 JsonSerializer.Serialize(new WindowPlacement(bounds.X, bounds.Y, bounds.Width, bounds.Height, DeviceDpi,
-                    restoreState == FormWindowState.Maximized)));
+                    restoreState == FormWindowState.Maximized, LayoutVersion: 1)));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }

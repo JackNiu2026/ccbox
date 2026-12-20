@@ -39,6 +39,9 @@ endif
 ifneq ($(strip $(CCBOX_BASE_IMAGE_SHA512)),)
 LDFLAGS += -X github.com/sylvinus/agent-vm/internal/vm.baseImageSHA512=$(CCBOX_BASE_IMAGE_SHA512)
 endif
+ifeq ($(CCBOX_PACKAGE_MODE),full)
+LDFLAGS += -X github.com/sylvinus/agent-vm/internal/vm.baseImageMode=full
+endif
 ifeq ($(CCBOX_LICENSE_LOCAL_TEST),1)
 LDFLAGS += -X github.com/sylvinus/agent-vm/internal/workbench.licenseEndpoint=http://127.0.0.1:8791/v1/redeem
 endif

@@ -234,7 +234,25 @@ PYCODE
 `
 }
 
-var GuestSetup = APTBootstrapScript + "\n" + guestDependencies + "\n" + browserServices()
+// Keep the installed component protocol independent of how the initial
+// packages are supplied. Only guard the package command, never the account
+// setup that follows it. The online and container recipes are unchanged.
+func initialDependencies() string {
+	lines := strings.Split(guestDependencies, "\n")
+	for i, line := range lines {
+		if _, packages, ok := strings.Cut(line, " apt-get install -y --no-install-recommends "); ok && strings.HasPrefix(line, "sudo env ") {
+			lines[i] = "if [ -f /usr/local/share/ccbox/offline-v1 ]; then\n" +
+				"  for package in " + packages + "; do\n" +
+				"    dpkg-query -W -f='${Status}' \"$package\" | grep -qx 'install ok installed' || { echo \"Incomplete CCBox image: $package\" >&2; exit 1; }\n" +
+				"  done\nelse\n" + line + "\nfi"
+		}
+	}
+	// xdg-mime needs the browser user's config directory before Chromium
+	// has run for the first time. Never create it as root.
+	return strings.Join(lines, "\n") + "\nsudo -H -u cage-browser mkdir -p -m 700 /home/cage-browser/.config\n"
+}
+
+var GuestSetup = APTBootstrapScript + "\n" + initialDependencies() + "\n" + browserServices()
 
 //go:embed editor-theme.json
 var editorTheme string
@@ -338,7 +356,19 @@ func (c Config) regionVariables() string {
 }
 
 func (c Config) StartScript() string {
-	body := c.EnvironmentScript() + "\n" + componentStartScript()
+	// The first start can overlap Chromium's profile creation and a systemd
+	// restart on slow CPUs. Retry only the read-only probes. Keep the installed
+	// scripts, manifest digest and subsequent resume path unchanged.
+	const probe = "sudo python3 /usr/local/lib/cage-wait-services.py"
+	const initialProbe = `if [[ -f /usr/local/share/ccbox/offline-v1 && ! -e /etc/claude-cage/components.json ]]; then
+  for ccbox_health_attempt in 1 2 3; do
+    if ` + probe + `; then break; fi
+    if [[ "$ccbox_health_attempt" == 3 ]]; then exit 1; fi
+  done
+else
+  ` + probe + `
+fi`
+	body := c.EnvironmentScript() + "\n" + strings.Replace(componentStartScript(), "\n"+probe+"\n", "\n"+initialProbe+"\n", 1)
 	return c.GuestProfile.Linux(markGuestStart(body))
 }
 

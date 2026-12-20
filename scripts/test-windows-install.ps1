@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Runs only on a disposable Windows test user. Does not start a VM.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer, [string]$UpdateInstaller)
 . (Join-Path $PSScriptRoot 'windows-common.ps1')
 if (-not $IsWindows) { throw 'Installation smoke tests must run on Windows.' }
 $target = Join-Path $env:LOCALAPPDATA ('Programs/Cage-test-' + [guid]::NewGuid().ToString('N'))
@@ -69,6 +69,12 @@ Assert-Shortcuts $true $true
 $registration = Get-ItemProperty -LiteralPath $savedKey
 if ($registration.Publisher -ne 'CCBox' -or $registration.URLInfoAbout -ne 'https://ccbox.org/') { throw 'Incorrect CCBox publisher or homepage.' }
 if (-not (Test-Path -LiteralPath (Join-Path $target 'CCBox.exe'))) { throw 'Installer did not create CCBox.exe.' }
+foreach ($program in @('CCBox.exe', 'resources/ccbox-core.exe')) {
+    $identity = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $target $program))
+    if ($identity.FileDescription -cne 'CCBox' -or $identity.ProductName -cne 'CCBox') {
+        throw "Windows application display name is incorrect for $program"
+    }
+}
 if ($registration.DisplayIcon -ne "$(Join-Path $target 'CCBox.exe'),0") { throw 'Incorrect CCBox display icon.' }
 foreach ($old in @('Cage.exe', 'resources/cage.exe')) {
     if (Test-Path -LiteralPath (Join-Path $target $old)) { throw "Fresh install contains a legacy executable: $old" }
@@ -102,9 +108,25 @@ try { Run-Installer -Update -ExpectedExitCode 2 } finally { $locked.Dispose() }
 Assert-PersonalData
 if ((Get-FileHash -LiteralPath (Join-Path $target 'CCBox.exe') -Algorithm SHA256).Hash -ne $before) { throw 'Failed update replaced the existing application.' }
 # Reinstall through the real atomic replacement path. User data must survive.
+if ($UpdateInstaller) {
+    if ($env:CCBOX_PACKAGE_MODE -ne 'full' -or $Installer -eq $UpdateInstaller) { throw 'Expected separate full and update packages.' }
+    $Installer = $UpdateInstaller
+}
 Run-Installer -Update
 Assert-PersonalData
 Assert-Shortcuts $true $true
+if ($UpdateInstaller) {
+    try {
+        $env:CCBOX_PACKAGE_MODE = 'update'
+        Invoke-BuildTool (Join-Path $target 'resources/ccbox-core.exe') @('verify-vm-assets')
+        if (Test-Path -LiteralPath (Join-Path $target 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')) {
+            throw 'A lightweight upgrade left the previous WebView2 installer behind.'
+        }
+        Assert-WindowsWorkbench -AppDirectory $target
+        Assert-PersonalData
+        Write-Host 'Full installation to lightweight update passed with the original personal data.'
+    } finally { $env:CCBOX_PACKAGE_MODE = 'full' }
+}
 Run-Installer -Update -ShortcutOptions @('/DESKTOPSHORTCUT=0', '/STARTMENUSHORTCUT=0')
 Assert-Shortcuts $false $false
 Run-Installer -Update

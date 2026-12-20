@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -32,6 +31,7 @@ type memoryResponse struct {
 	Data     []byte         `json:"data"`
 	Total    int            `json:"total"`
 	Files    []memoryFile   `json:"files"`
+	Next     []string       `json:"next"`
 	Skipped  int            `json:"skipped"`
 	Parts    [][]byte       `json:"parts"`
 	Restored bool           `json:"restored"`
@@ -100,17 +100,69 @@ func (s *Server) memoryCall(ctx context.Context, input map[string]any) (memoryRe
 // Batch small files; a changed file spanning multiple requests is committed
 // only after every part was read at the same size and mtime.
 func (m *memoryStore) capture(accounts []string, call memoryCall) error {
-	request := map[string]any{"op": "list", "accounts": accounts}
+	request := map[string]any{"op": "list", "accounts": accounts, "limit": 512}
 	if m.guest != nil {
 		request["namespace"] = m.namespace
 	}
-	result, err := call(m.ctx, request)
-	if err != nil || result.Files == nil || len(result.Files) > 4096 {
-		return errMemoryGuest
+	var after []string
+	var objects map[string]int
+	// Include history whose source has disappeared. Each old host object
+	// needs one integrity check per capture, even across page boundaries.
+	unchecked := make(map[string]bool)
+	if m.guest == nil {
+		for _, e := range m.index.Entries {
+			unchecked[e.ID] = true
+		}
 	}
-	m.index.Skipped = result.Skipped
+	m.index.Skipped = 0
+	for scanned := 0; ; {
+		if err := m.ctx.Err(); err != nil {
+			return err
+		}
+		page, err := call(m.ctx, request)
+		// Older guest helpers ignore limit and return up to 4096 entries.
+		if err != nil || page.Files == nil || len(page.Files) > 4096 {
+			return errMemoryGuest
+		}
+		if len(after) == 0 {
+			objects = page.Objects
+		}
+		scanned += len(page.Files)
+		if scanned > 16000 {
+			return errMemoryFull
+		}
+		m.index.Skipped += page.Skipped
+		if err := m.capturePage(accounts, call, page.Files, objects, unchecked); err != nil {
+			return err
+		}
+		if len(page.Next) == 0 {
+			for _, e := range m.index.Entries {
+				if !unchecked[e.ID] {
+					continue
+				}
+				if err := m.ctx.Err(); err != nil {
+					return err
+				}
+				if _, err := m.read(e.ID, int64(e.Stored)); err != nil {
+					return errMemoryStore
+				}
+			}
+			return nil
+		}
+		if len(page.Files) == 0 || len(page.Next) != 4 || slices.Compare(page.Next, after) <= 0 {
+			return errMemoryGuest
+		}
+		after = page.Next
+		request["after"] = after
+	}
+}
+
+func (m *memoryStore) capturePage(accounts []string, call memoryCall, files []memoryFile, objects map[string]int, unchecked map[string]bool) error {
 	var parts []memoryPart
-	for _, f := range result.Files {
+	for _, f := range files {
+		if err := m.ctx.Err(); err != nil {
+			return err
+		}
 		if !slices.Contains(accounts, f.Account) || f.Size <= 0 || f.Size > memoryMax || f.Project == "" || f.Name == "" {
 			return errMemoryGuest
 		}
@@ -118,10 +170,13 @@ func (m *memoryStore) capture(accounts []string, call memoryCall) error {
 			e := m.index.Entries[i]
 			if e.Size == f.Size && e.Stamp == f.Stamp {
 				if m.guest != nil {
-					if result.Objects[e.ID] == e.Stored+m.cipher.Overhead() {
+					if objects[e.ID] == e.Stored+m.cipher.Overhead() {
 						continue
 					}
-				} else if info, err := os.Lstat(m.path(e.ID)); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+				} else if _, err := m.read(e.ID, int64(e.Stored)); err == nil {
+					// Authenticate the local ciphertext before skipping the guest
+					// read. Equal-length damage must not count as a good backup.
+					delete(unchecked, e.ID)
 					continue
 				}
 			}
@@ -143,7 +198,7 @@ func (m *memoryStore) capture(accounts []string, call memoryCall) error {
 		}
 		batch := parts[:count]
 		parts = parts[count:]
-		result, err = call(m.ctx, map[string]any{"op": "read", "files": batch})
+		result, err := call(m.ctx, map[string]any{"op": "read", "files": batch})
 		if err != nil || len(result.Parts) != count {
 			return errMemoryGuest
 		}
@@ -283,6 +338,12 @@ func (s *Server) backupMemory(ctx context.Context, trigger memoryTrigger, start 
 	p.LastFailure = err != nil
 	if err == nil {
 		p.LastRun = m.index.Checked
+		p.RetryAfter, p.Failures = 0, 0
+	} else {
+		// Only the timer observes the backoff. An explicit backup or stop
+		// can always retry immediately after a disk is reconnected.
+		p.Failures = min(max(p.Failures, 0), 3) + 1
+		p.RetryAfter = time.Now().Add((5 * time.Minute) << (p.Failures - 1)).UnixMilli()
 	}
 	if saveErr := base.saveSettings(p); saveErr != nil {
 		return saveErr

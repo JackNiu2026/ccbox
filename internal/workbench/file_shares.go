@@ -107,11 +107,14 @@ func (p filePlan) overlaps(path string, excludeSelf bool) error {
 }
 
 // Pending approvals can have a transport before the group is committed.
-func (s *Server) checkActiveOverlap(path string, excludeSelf bool) error {
+func (s *Server) checkActiveOverlap(path string, excludeSelf, revoking bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for other := range s.projectShares {
 		if excludeSelf && other == path {
+			continue
+		}
+		if revoking && !cage.StorageContains(other, path) {
 			continue
 		}
 		if cage.StoragePathsOverlap(path, other) {
@@ -143,7 +146,7 @@ func (s *Server) fileAccess(path string, ordinary bool) (bool, error) {
 		if err := p.overlaps(path, false); err != nil {
 			return false, err
 		}
-		return false, s.checkActiveOverlap(path, true)
+		return false, s.checkActiveOverlap(path, true, false)
 	}
 	return f.Mode == shareRead, nil
 }
@@ -282,7 +285,7 @@ func (s *Server) changeFileShare(ctx context.Context, c fileChange, ready bool) 
 		if err := p.overlaps(path, false); err != nil {
 			return err
 		}
-		if err := s.checkActiveOverlap(path, false); err != nil {
+		if err := s.checkActiveOverlap(path, false, false); err != nil {
 			return err
 		}
 		folder := sharedFolder{path, c.Mode}
@@ -325,10 +328,19 @@ func (s *Server) changeFileShare(ctx context.Context, c fileChange, ready bool) 
 			if cage.StoragePathsOverlap(path, s.environmentDir()) {
 				return errors.New("不能单独调整环境内部传输目录的权限")
 			}
-			if err := s.checkActiveOverlap(path, true); err != nil {
-				return err
+			// Older profiles may already contain nested projects. Allow
+			// revoking the ancestor while preserving independent child grants.
+			// An enabled ancestor would still expose a restricted child.
+			for _, other := range p.Folders {
+				if paths.Equal(other.Path, path) {
+					continue
+				}
+				if other.Mode != shareOff && cage.StorageContains(other.Path, path) ||
+					c.Mode != shareOff && cage.StorageContains(path, other.Path) {
+					return errors.New("此目录与已授权文件夹重叠，请先解除冲突的共享：" + other.Path)
+				}
 			}
-			if err := p.overlaps(path, true); err != nil {
+			if err := s.checkActiveOverlap(path, true, c.Mode == shareOff); err != nil {
 				return err
 			}
 			if c.Mode != shareOff {

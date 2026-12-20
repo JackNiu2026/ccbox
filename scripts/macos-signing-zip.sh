@@ -53,13 +53,19 @@ path = sys.argv[1]
 with zipfile.ZipFile(path) as z:
     roots = {p.split('/')[0] for p in z.namelist()}
     print(path, len(z.infolist()), 'entries,', os.path.getsize(path), 'bytes', roots)
-    if (os.path.getsize(path) > 1_000_000_000 or len(z.infolist()) > 30_000
+    mode = os.getenv("CCBOX_PACKAGE_MODE")
+    limit = 2_147_483_647 if mode == "full" else 1_000_000_000
+    media = [p for p in z.namelist() if p.startswith("ccBox.app/Contents/Resources/base-images/") and not p.endswith("/")]
+    if (mode == "full" and len(media) != 1) or (mode == "update" and media):
+        raise SystemExit("Signing archive media differs from requested package mode")
+    if (os.path.getsize(path) > limit or len(z.infolist()) > 30_000
         or roots - {'ccBox.app', '__MACOSX'} or 'ccBox.app' not in roots):
         raise SystemExit('Unexpected signing archive structure or size')
 PY
 ditto -x -k "$work/input.zip" "$work/check"
 copy="$work/check/ccBox.app"
 codesign --verify --deep --strict "$copy"
+if [[ -n "${CCBOX_PACKAGE_MODE:-}" ]]; then "$copy/Contents/Resources/cage" verify-vm-assets; fi
 python3 - "${input:-$app}" "$copy" <<'PY'
 from pathlib import Path
 import hashlib, os, stat, sys

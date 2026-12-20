@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -103,6 +104,10 @@ func TestRootedTokenDroppedByCreate(t *testing.T) {
 		"rename":  func(s string) error { return c.PosixRename(p("src/main.go"), s) },
 	} {
 		target := p("t-" + name)
+		if runtime.GOOS == "windows" && name == "symlink" {
+			// Windows rejects all symlink creation (TestRootedSymlinkUnsupported).
+			continue
+		}
 		h.expectRemove(target)
 		if err := create(target); err != nil {
 			t.Fatal(name, err)

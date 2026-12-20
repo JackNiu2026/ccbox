@@ -86,10 +86,14 @@ try {
         $ldflags += ' -X github.com/sylvinus/agent-vm/internal/workbench.licenseEndpoint=http://127.0.0.1:8791/v1/redeem'
     }
     Invoke-BuildTool 'node' @('scripts/stage-base-image.mjs', $resources, 'amd64')
+    if ($env:CCBOX_PACKAGE_MODE -eq 'full') {
+        $ldflags += ' -X github.com/sylvinus/agent-vm/internal/vm.baseImageMode=full'
+    }
     if ($env:CCBOX_BASE_IMAGE_SHA512) {
         $ldflags += " -X github.com/sylvinus/agent-vm/internal/vm.baseImageSHA512=$env:CCBOX_BASE_IMAGE_SHA512"
     }
     Invoke-BuildTool $go @('build', '-trimpath', '-tags', $tags, '-ldflags', $ldflags, '-o', (Join-Path $resources 'ccbox-core.exe'), './cmd/cage')
+    Set-CCBoxBackendVersion $resources $version
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-vm-assets')
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-web-assets')
     Invoke-BuildTool $dotnet @('publish', 'desktop/windows/CCBox.Windows.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
@@ -143,8 +147,10 @@ try {
     }
     Remove-Item -LiteralPath (Join-Path $qemuTarget '$PLUGINSDIR') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path $qemuTarget 'qemu-uninstall.exe') -Force -ErrorAction SilentlyContinue
-    $webviewArchive = Get-VerifiedDependency $dependencies.webview2 $DependencyCache
-    Copy-Item -LiteralPath $webviewArchive -Destination (Join-Path $resources 'runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')
+    if ($env:CCBOX_PACKAGE_MODE -ne 'update') {
+        $webviewArchive = Get-VerifiedDependency $dependencies.webview2 $DependencyCache
+        Copy-Item -LiteralPath $webviewArchive -Destination (Join-Path $resources 'runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')
+    }
     Invoke-BuildTool $node @('scripts/collect-app-licenses.mjs', (Join-Path $resources 'licenses'))
     $coreSourceArchive = Get-VerifiedDependency $dependencies.mihomoSource $DependencyCache
     $coreSource = Join-Path $stage 'mihomo-source'

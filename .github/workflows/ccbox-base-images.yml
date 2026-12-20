@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/base-image/**'
+      - 'agent-vm.setup.sh'
       - 'internal/cage/tool-versions.env'
       - 'third_party/lima/templates/_images/debian-13.yaml'
       - '.github/workflows/ccbox-base-images.yml'
@@ -29,11 +30,24 @@ jobs:
       - name: Install guest image tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends qemu-utils libguestfs-tools linux-image-generic
+          firmware=seabios
+          if [[ $(dpkg --print-architecture) == arm64 ]]; then firmware=qemu-efi-aarch64; fi
+          # On these disposable Ubuntu runners passt cannot create its PID
+          # file. Select libguestfs' built-in QEMU user network fallback.
+          # The appliance copies dhclient from the runner to bring up eth0.
+          # virtio-net on ARM also needs the EFI option ROM from ipxe-qemu.
+          sudo apt-get install -y --no-install-recommends qemu-utils libguestfs-tools linux-image-generic passt- acl isc-dhcp-client ipxe-qemu "$firmware"
+          # Keep the build unprivileged and allow access to the appliance kernel.
+          sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
+          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
       - name: Prepare fresh Debian disk and verify it
         run: |
           test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
-          sudo bash scripts/base-image/build.sh
+          # Without KVM the ARM appliance cannot use gic-version=host.
+          if [[ ! -w /dev/kvm ]]; then export LIBGUESTFS_BACKEND_SETTINGS=force_tcg; fi
+          bash scripts/base-image/build.sh
+        env:
+          LIBGUESTFS_DEBUG: '1'
       - uses: actions/upload-artifact@v4
         with:
           name: ccbox-debian13-${{ matrix.arch }}
