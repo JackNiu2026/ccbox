@@ -35,6 +35,7 @@ type terminalSession struct {
 	cmd                   *exec.Cmd
 	file                  terminalPTY
 	history               []byte
+	historyBuffer         []byte
 	closed                bool
 	clients               map[chan []byte]bool
 	done                  chan struct{}
@@ -239,10 +240,7 @@ func (t *terminalSession) read() {
 			chunk := append([]byte(nil), buffer[:n]...)
 			t.mu.Lock()
 			if t.kind != "claude-login" {
-				t.history = append(t.history, chunk...)
-				if len(t.history) > 512<<10 {
-					t.history = t.history[len(t.history)-(512<<10):]
-				}
+				t.appendHistory(chunk)
 			}
 			for channel := range t.clients {
 				select {
@@ -257,5 +255,22 @@ func (t *terminalSession) read() {
 		if err != nil {
 			break
 		}
+	}
+}
+
+// Called under mu with at most one 16 KiB PTY read. Retain a contiguous
+// tail for startup parsing. Subscribers own copies, so sliding it is safe.
+func (t *terminalSession) appendHistory(chunk []byte) {
+	const limit = 512 << 10
+	size := len(t.history) + len(chunk)
+	if size > limit && size > cap(t.history) {
+		if t.historyBuffer == nil {
+			t.historyBuffer = make([]byte, limit+limit/4)
+		}
+		t.history = t.historyBuffer[:copy(t.historyBuffer, t.history)]
+	}
+	t.history = append(t.history, chunk...)
+	if len(t.history) > limit {
+		t.history = t.history[len(t.history)-limit:]
 	}
 }

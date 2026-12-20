@@ -110,6 +110,16 @@ func (s *Server) terminalStream(w http.ResponseWriter, r *http.Request) {
 				}
 			case chunk, ok := <-subscription.Output:
 				if !ok {
+					// A full subscriber queue drops only this viewer. Tell it
+					// to re-subscribe; a completed PTY must never retry.
+					session.mu.Lock()
+					ended := session.closed
+					session.mu.Unlock()
+					code := websocket.CloseTryAgainLater
+					if ended {
+						code = websocket.CloseNormalClosure
+					}
+					_ = ws.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(code, ""), time.Now().Add(time.Second))
 					return
 				}
 				_ = ws.SetWriteDeadline(time.Now().Add(10 * time.Second))

@@ -317,11 +317,16 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
     [attempt, setAttempt] = useState(0),
     [preparing, setPreparing] = useState(Boolean(session.cli_session_id && !session.closed));
   const revealStartup = useRef();
+  const reconnect = useRef({ id: session.id, failures: 0 });
+  const closedRef = useRef(session.closed);
+  closedRef.current = session.closed;
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const focusedRef = useRef(focused);
   focusedRef.current = focused;
   useEffect(() => {
+    if (reconnect.current.id !== session.id) reconnect.current = { id: session.id, failures: 0 };
+    let retryTimer, stableTimer;
     let disposed = false, emittingPaste = false, inputChain = Promise.resolve();
     const enqueue = (action) => {
       const result = inputChain.then(action);
@@ -403,6 +408,8 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
       } catch {}
     };
     ws.onopen = () => {
+      if (disposed) return;
+      stableTimer = setTimeout(() => { reconnect.current.failures = 0; }, 10000);
       setConnected(true);
       resize();
       if (startupVisible && visibleRef.current && focusedRef.current) terminal.focus();
@@ -443,7 +450,18 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
         });
       } else terminal.write(new Uint8Array(event.data));
     };
-    ws.onclose = () => { if (!disposed) { setConnected(false); reveal(); } };
+    ws.onclose = ({ code }) => {
+      if (disposed) return;
+      clearTimeout(stableTimer);
+      setConnected(false);
+      reveal();
+      if (closedRef.current || ![1006, 1013].includes(code) || reconnect.current.failures >= 3) return;
+      // A fresh viewer gets an atomic history snapshot, never a new PTY.
+      const delay = 300 * 2 ** reconnect.current.failures++;
+      retryTimer = setTimeout(() => {
+        if (!disposed && !closedRef.current) setAttempt((v) => v + 1);
+      }, delay);
+    };
     let inputTimer = null, pendingInput = [];
     const send = (data) => {
       if (disposed || ws.readyState !== WebSocket.OPEN) throw new Error("终端已断开，请重新连接后重试");
@@ -606,6 +624,8 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
     return () => {
       disposed = true;
       clearTimeout(inputTimer);
+      clearTimeout(retryTimer);
+      clearTimeout(stableTimer);
       pendingInput = [];
       clearTimeout(startupTimer);
       revealStartup.current = null;
@@ -657,7 +677,7 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
             ? "终端会话已结束。可点击项目右侧的终端图标新建终端。"
             : "正在连接终端…"}
           {!session.closed && (
-            <button onClick={() => setAttempt((v) => v + 1)}>
+            <button onClick={() => { reconnect.current.failures = 0; setAttempt((v) => v + 1); }}>
               <RefreshCw size={13} />
               重新连接
             </button>
