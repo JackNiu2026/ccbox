@@ -57,9 +57,16 @@ case "$arch" in
   arm64) qemu=qemu-system-aarch64; flags=(-machine virt -cpu max -bios /usr/share/qemu-efi-aarch64/QEMU_EFI.fd);;
   *) exit 2;;
 esac
-accel=tcg
-if [[ -w /dev/kvm ]]; then accel=kvm; flags[3]=host; fi
 for attempt in 1 2; do
+  # Hosted runners can drop the temporary /dev/kvm ACL after a guest exits.
+  # Keep each guest on a fresh disk even if the second requires emulation.
+  if [[ ${GITHUB_ACTIONS:-} == true && -c /dev/kvm && ! -w /dev/kvm ]]; then
+    sudo -n setfacl -m "u:$(id -un):rw" /dev/kvm || echo "KVM unavailable, using software emulation"
+  fi
+  accel=tcg
+  flags[3]=max
+  if [[ -r /dev/kvm && -w /dev/kvm ]]; then accel=kvm; flags[3]=host; fi
+  echo "Boot $attempt ($arch, $accel)"
   echo "instance-id: offline-$attempt" >seed/meta-data
   genisoimage -quiet -o seed.iso -V cidata -J -R seed
   qemu-img create -q -f qcow2 -F qcow2 -b "$disk" "$attempt.qcow2" 18G
@@ -76,8 +83,8 @@ for attempt in 1 2; do
   grep -F CCBOX_OFFLINE_SERVICES_OK "$attempt.log"
 done
 for field in 2 3; do
-  a=$(awk -v n="$field" '/^IDENTITY /{print $n}' 1.log)
-  b=$(awk -v n="$field" '/^IDENTITY /{print $n}' 2.log)
+  a=$(awk -v n="$field" '/^IDENTITY /{sub(/\r$/, ""); print $n}' 1.log)
+  b=$(awk -v n="$field" '/^IDENTITY /{sub(/\r$/, ""); print $n}' 2.log)
   [[ -n "$a" && -n "$b" && "$a" != "$b" ]]
 done
 echo "Independent offline boots passed ($arch)"

@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Runs only on a disposable Windows test user. Does not start a VM.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Installer)
+param([Parameter(Mandatory)][string]$Installer, [string]$UpdateInstaller)
 . (Join-Path $PSScriptRoot 'windows-common.ps1')
 if (-not $IsWindows) { throw 'Installation smoke tests must run on Windows.' }
 $target = Join-Path $env:LOCALAPPDATA ('Programs/Cage-test-' + [guid]::NewGuid().ToString('N'))
@@ -102,9 +102,25 @@ try { Run-Installer -Update -ExpectedExitCode 2 } finally { $locked.Dispose() }
 Assert-PersonalData
 if ((Get-FileHash -LiteralPath (Join-Path $target 'CCBox.exe') -Algorithm SHA256).Hash -ne $before) { throw 'Failed update replaced the existing application.' }
 # Reinstall through the real atomic replacement path. User data must survive.
+if ($UpdateInstaller) {
+    if ($env:CCBOX_PACKAGE_MODE -ne 'full' -or $Installer -eq $UpdateInstaller) { throw 'Expected separate full and update packages.' }
+    $Installer = $UpdateInstaller
+}
 Run-Installer -Update
 Assert-PersonalData
 Assert-Shortcuts $true $true
+if ($UpdateInstaller) {
+    try {
+        $env:CCBOX_PACKAGE_MODE = 'update'
+        Invoke-BuildTool (Join-Path $target 'resources/ccbox-core.exe') @('verify-vm-assets')
+        if (Test-Path -LiteralPath (Join-Path $target 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')) {
+            throw 'A lightweight upgrade left the previous WebView2 installer behind.'
+        }
+        Assert-WindowsWorkbench -AppDirectory $target
+        Assert-PersonalData
+        Write-Host 'Full installation to lightweight update passed with the original personal data.'
+    } finally { $env:CCBOX_PACKAGE_MODE = 'full' }
+}
 Run-Installer -Update -ShortcutOptions @('/DESKTOPSHORTCUT=0', '/STARTMENUSHORTCUT=0')
 Assert-Shortcuts $false $false
 Run-Installer -Update

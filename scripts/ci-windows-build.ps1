@@ -147,8 +147,27 @@ try {
     & (Join-Path $PSScriptRoot 'package-windows.ps1') @packageArguments
     $version = Get-CageVersion $repository
     $suffix = if ($candidate) { '' } else { '-unsigned' }
+    $installTests = @{ Installer = "$repository/_output/releases/$version/windows/CCBox-$version-windows-amd64-setup$suffix.exe" }
+    if (!$candidate -and $env:CCBOX_PACKAGE_MODE -eq 'full') {
+        Enter-CiPhase 'Build a separate lightweight upgrade for the installed full package'
+        $image = $env:CCBOX_BASE_IMAGE_FILE
+        $pin = $env:CCBOX_BASE_IMAGE_SHA512
+        $updateRoot = Join-Path $repository '_output/windows-test-update'
+        try {
+            $env:CCBOX_PACKAGE_MODE = 'update'
+            $env:CCBOX_BASE_IMAGE_FILE = $null
+            $env:CCBOX_BASE_IMAGE_SHA512 = $null
+            & (Join-Path $PSScriptRoot 'build-windows.ps1') -SkipUI -OutputDirectory "$updateRoot/app"
+            & (Join-Path $PSScriptRoot 'package-windows.ps1') -SkipBuild -AppDirectory "$updateRoot/app" -OutputDirectory "$updateRoot/package"
+            $installTests.UpdateInstaller = "$updateRoot/package/CCBox-$version-windows-amd64-setup-unsigned.exe"
+        } finally {
+            $env:CCBOX_PACKAGE_MODE = 'full'
+            $env:CCBOX_BASE_IMAGE_FILE = $image
+            $env:CCBOX_BASE_IMAGE_SHA512 = $pin
+        }
+    }
     Enter-CiPhase 'Install, update and uninstall with isolated data'
-    & (Join-Path $PSScriptRoot 'test-windows-install.ps1') -Installer "$repository/_output/releases/$version/windows/CCBox-$version-windows-amd64-setup$suffix.exe"
+    & (Join-Path $PSScriptRoot 'test-windows-install.ps1') @installTests
     if ($Release) {
         Enter-CiPhase 'Signed automatic update and rollback transactions'
         & (Join-Path $PSScriptRoot 'test-windows-update-flow.ps1')
