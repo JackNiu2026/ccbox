@@ -18,6 +18,56 @@ import (
 	"github.com/pkg/sftp"
 )
 
+func TestProjectReadOnlyProbeDoesNotWriteSource(t *testing.T) {
+	for _, virtual := range []bool{false, true} {
+		root := t.TempDir()
+		server, conn := net.Pipe()
+		share := &projectShare{readOnly: true, transport: projectTransport{server, server}}
+		probe, err := newProjectProbe(root, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		share.probe.Store(probe)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			share.serveProject(root, virtual)
+		}()
+		client, err := sftp.NewClientPipe(conn, conn)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = client.Close(); _ = conn.Close(); <-done }()
+		name := filepath.ToSlash(probe.path)
+		if virtual {
+			name = "/" + filepath.Base(name)
+		}
+		if files, err := os.ReadDir(root); err != nil || len(files) != 0 {
+			t.Fatal("wrote to read-only source", files, err)
+		}
+		info, err := client.Lstat(name)
+		if err != nil || info.Size() != int64(len(probe.challenge)) || info.Mode().Perm()&0222 != 0 {
+			t.Fatal("probe attributes", info, err)
+		}
+		f, err := client.Open(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := io.ReadAll(f)
+		f.Close()
+		if err != nil || string(b) != probe.challenge {
+			t.Fatal("failed proof", err)
+		}
+		if _, err := client.Create(name); err == nil {
+			t.Fatal("writable mount probe")
+		}
+		share.probe.Store(nil)
+		if _, err = client.Stat(name); err == nil {
+			t.Fatal("stale probe remained visible")
+		}
+	}
+}
+
 func TestProjectSelectionKeepsOneVMAndExistingSessionsOffline(t *testing.T) {
 	s := testServer(t)
 	cfg, _ := loadConfig(s.configPath)

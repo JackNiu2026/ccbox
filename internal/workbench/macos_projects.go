@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"path"
 	"path/filepath"
@@ -192,17 +191,14 @@ func macOSLegacyMountID(data []byte) (string, error) {
 }
 
 func (s *Server) probeMacOSProject(ctx context.Context, hostDir, guestDir string, share *projectShare) error {
-	probe, err := os.CreateTemp(hostDir, ".cage-mount-probe-*")
+	probe, err := newProjectProbe(hostDir, share.readOnly)
 	if err != nil {
 		return err
 	}
-	defer os.Remove(probe.Name())
-	challenge := randomToken()
-	_, writeErr := probe.WriteString(challenge)
-	if err := errors.Join(writeErr, probe.Close()); err != nil {
-		return err
-	}
-	cmd := shellescape.QuoteCommand([]string{macProjectAgent, "probe", guestDir, filepath.Base(probe.Name()), challenge})
+	defer probe.remove()
+	share.probe.Store(probe)
+	defer share.probe.Store(nil)
+	cmd := shellescape.QuoteCommand([]string{macProjectAgent, "probe", guestDir, filepath.Base(probe.path), probe.challenge})
 	for {
 		output, err := s.guest(ctx, cmd)
 		if err == nil && strings.TrimSpace(string(output)) == "OK" {

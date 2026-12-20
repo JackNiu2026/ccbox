@@ -9,13 +9,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/lima-vm/sshocker/pkg/reversesshfs"
 	"github.com/sylvinus/agent-vm/internal/guestos"
 )
 
@@ -87,7 +85,7 @@ func startWindowsProjectTransport(cmd *exec.Cmd, hostPath string, binding window
 	share := &projectShare{readOnly: readOnly, cmd: cmd, transport: projectTransport{bufferedProjectOutput{reader, output}, input}, done: make(chan struct{}), windowsProject: &binding}
 	go func() {
 		defer close(share.done)
-		_ = reversesshfs.ServeConfinedVirtual(share.transport, hostPath, readOnly, nil)
+		share.serveProject(hostPath, true)
 		share.stop()
 		_ = cmd.Wait()
 	}()
@@ -131,19 +129,11 @@ func (s *Server) ensureWindowsProjectShare(hostPath string, readOnly bool) error
 			return nil
 		}
 	}
-	probe, err := os.CreateTemp(hostPath, ".cage-mount-probe-*")
+	probe, err := newProjectProbe(hostPath, readOnly)
 	if err != nil {
 		return errors.New("无法验证项目目录读写权限")
 	}
-	defer os.Remove(probe.Name())
-	challenge := randomToken()
-	if _, err = probe.WriteString(challenge); err != nil {
-		probe.Close()
-		return err
-	}
-	if err = probe.Close(); err != nil {
-		return err
-	}
+	defer probe.remove()
 	binding := windowsProjectIdentity(s.profile, hostPath)
 	cmd, err := guestos.WindowsRelayCommand(s.lifetimeContext(), s.profile, "project-mount")
 	if err != nil {
@@ -153,6 +143,8 @@ func (s *Server) ensureWindowsProjectShare(hostPath string, readOnly bool) error
 	if err != nil {
 		return err
 	}
+	share.probe.Store(probe)
+	defer share.probe.Store(nil)
 	published := false
 	defer func() {
 		if !published {
@@ -162,8 +154,8 @@ func (s *Server) ensureWindowsProjectShare(hostPath string, readOnly bool) error
 	ctx, cancel := context.WithTimeout(s.operationContext(), 15*time.Second)
 	defer cancel()
 	for {
-		result, probeErr := s.windowsProjectRequest(ctx, "probe", *share.windowsProject, filepath.Base(probe.Name()))
-		if probeErr == nil && result["mounted"] == true && result["id"] == binding.ID && result["path"] == share.windowsProject.Path && result["proof"] == challenge {
+		result, probeErr := s.windowsProjectRequest(ctx, "probe", *share.windowsProject, filepath.Base(probe.path))
+		if probeErr == nil && result["mounted"] == true && result["id"] == binding.ID && result["path"] == share.windowsProject.Path && result["proof"] == probe.challenge {
 			break
 		}
 		select {

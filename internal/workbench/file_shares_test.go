@@ -142,6 +142,47 @@ func TestFileShareRejectInvalidAndOverlappingGrants(t *testing.T) {
 	}
 }
 
+func TestFileShareLegacyOverlapCanBeRestricted(t *testing.T) {
+	s := testServer(t)
+	parent := shareTestDir(t, s)
+	child := filepath.Join(parent, "child")
+	if err := os.Mkdir(child, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivate(filepath.Join(s.profile, "projects.json"), sharedProjects{Paths: []string{parent, child}}); err != nil {
+		t.Fatal(err)
+	}
+	change := func(path, mode string) error {
+		return s.changeFileShare(t.Context(), fileChange{Action: "mode", Path: path, Mode: mode}, false)
+	}
+	if change(child, shareOff) == nil {
+		t.Fatal("cannot promise revocation under a writable parent")
+	}
+	if err := change(parent, shareOff); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.fileAccess(parent, false); !errors.Is(err, errShareDisabled) {
+		t.Fatal(err)
+	}
+	if ro, err := s.fileAccess(child, false); err != nil || ro {
+		t.Fatal("lost independent grant", err)
+	}
+	if err := change(child, shareRead); err != nil {
+		t.Fatal(err)
+	}
+	if change(parent, shareWrite) == nil {
+		t.Fatal("reintroduced parent overlap")
+	}
+	s.projectShares = map[string]*projectShare{parent: {}}
+	if change(child, shareOff) == nil {
+		t.Fatal("active parent transport still exposes the child")
+	}
+	delete(s.projectShares, parent)
+	if err := change(child, shareOff); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestFileShareTemporaryGrantExpiresAndCannotBePersisted(t *testing.T) {
 	s := testServer(t)
 	path := shareTestDir(t, s)
