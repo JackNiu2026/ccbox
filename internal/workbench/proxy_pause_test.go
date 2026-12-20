@@ -29,6 +29,10 @@ func pendingProxyApply(t *testing.T) (*Server, *cage.EgressGate, <-chan struct{}
 	if err := p.Save(s.profile); err != nil {
 		t.Fatal(err)
 	}
+	// The fixture only has a TCP listener, not a real core control socket.
+	oldRunning := proxyInterfaceCoreRunning
+	t.Cleanup(func() { proxyInterfaceCoreRunning = oldRunning })
+	proxyInterfaceCoreRunning = func(context.Context, string, managedproxy.Store) bool { return true }
 	validate, start, fetch := validateProxyCore, startProxyCore, fetchProxySource
 	t.Cleanup(func() { validateProxyCore, startProxyCore, fetchProxySource = validate, start, fetch })
 	validateProxyCore = func(_ context.Context, profile string, candidate managedproxy.Store) error {

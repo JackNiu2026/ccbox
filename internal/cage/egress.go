@@ -227,6 +227,11 @@ func (e *Egress) DialContext(ctx context.Context, network, addr string) (net.Con
 // ExchangeDNS forwards DNS wire messages over HTTPS via the same upstream.
 // It never calls the host resolver, even when the upstream fails.
 func (e *Egress) ExchangeDNS(ctx context.Context, q *dns.Msg) (*dns.Msg, error) {
+	return e.exchangeDNS(ctx, q, nil)
+}
+
+// Only exchanges that reach the resolver count towards gate health.
+func (e *Egress) exchangeDNS(ctx context.Context, q *dns.Msg, started *time.Time) (*dns.Msg, error) {
 	for _, question := range q.Question {
 		// The initial exit policy monitors IPv4. Do not offer an unmeasured
 		// guest IPv6 route; literal IPv6 destinations are denied by Allows too.
@@ -260,6 +265,9 @@ func (e *Egress) ExchangeDNS(ctx context.Context, q *dns.Msg) (*dns.Msg, error) 
 	// without re-querying the failed endpoint.
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if started != nil {
+		*started = time.Now()
+	}
 	endpoints := e.dnsURLs
 	start := e.dnsStart()
 	attempts := max(3, len(endpoints))

@@ -374,6 +374,43 @@ func releaseDigest(ctx context.Context, client *http.Client, c candidate) (strin
 	return c.SHA256(b)
 }
 
+// Only reuse an intact private file for this exact release. The platform
+// installer still performs its normal signature and package checks.
+func verifiedArchive(ctx context.Context, path string, size int64, digest string) bool {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() != size || host.CheckPrivateFile(path) != nil {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	opened, err := f.Stat()
+	if err != nil || !os.SameFile(info, opened) {
+		return false
+	}
+	hash := sha256.New()
+	buf := make([]byte, 128<<10)
+	var n int64
+	for ctx.Err() == nil {
+		count, err := f.Read(buf)
+		n += int64(count)
+		if n > size {
+			return false
+		}
+		hash.Write(buf[:count])
+		if err == io.EOF {
+			current, e := os.Lstat(path)
+			return e == nil && os.SameFile(info, current) && n == size && hex.EncodeToString(hash.Sum(nil)) == digest
+		}
+		if err != nil {
+			return false
+		}
+	}
+	return false
+}
+
 // download continues a partial file of the same digest and retries dropped
 // connections from the bytes already stored. Only a complete file whose size
 // and SHA-256 match is moved to path.
@@ -382,6 +419,13 @@ func download(ctx context.Context, client *http.Client, a asset, digest, path st
 		return errors.New("发行包大小无效或超过 2 GiB")
 	}
 	if _, err := catalog.DigestValue("sha256:" + digest); err != nil {
+		return err
+	}
+	if verifiedArchive(ctx, path, a.Size, digest) {
+		progress(a.Size)
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
 		return err
 	}
 	partial := path + "." + digest[:16] + ".part"

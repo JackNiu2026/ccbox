@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 	"unicode/utf8"
 
@@ -222,6 +223,9 @@ func OpenGateClient(instanceDir string) (*GateClient, error) {
 	return &GateClient{record: record}, nil
 }
 
+// ErrGateNotListening excludes permission errors, timeouts and rejected requests.
+var ErrGateNotListening = errors.New("网络门槛控制器未监听")
+
 func (c *GateClient) request(ctx context.Context, command *gateCommand) (GateStatus, error) {
 	var state GateStatus
 	transport := &http.Transport{Proxy: nil, DisableKeepAlives: true, DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -246,6 +250,13 @@ func (c *GateClient) request(ctx context.Context, command *gateCommand) (GateSta
 	req.Header.Set("Authorization", "Bearer "+c.record.Token)
 	resp, err := client.Do(req)
 	if err != nil {
+		var op *net.OpError
+		if ctx.Err() == nil && errors.As(err, &op) && op.Op == "dial" && !op.Timeout() && !errors.Is(op, os.ErrPermission) {
+			// Windows can return a generic dial error for a removed AF_UNIX socket.
+			if _, statErr := os.Lstat(c.record.Socket); errors.Is(statErr, os.ErrNotExist) || (statErr == nil && errors.Is(op, syscall.ECONNREFUSED)) {
+				return state, ErrGateNotListening
+			}
+		}
 		return state, errors.New("无法连接 VM 外网络门槛控制器")
 	}
 	defer resp.Body.Close()
