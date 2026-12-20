@@ -27,6 +27,11 @@ test("both CPU images keep runtime identities and Claude out of the image",()=>{
   assert.match(source,/machine-id/);
   const guest=readFileSync("scripts/base-image/provision.sh","utf8");
   assert.match(guest,/chromium-l10n/);
+  for (const dependency of ["pulseaudio", "pulseaudio-utils", "rsync", "iptables", "sshfs", "dbus-user-session"]) {
+    assert.ok(guest.split(/\s+/).includes(dependency), dependency);
+  }
+  assert.match(guest, /offline-v1/);
+  assert.match(source, /sha512sum "\$base" \| tee/);
   assert.match(guest,/code-server/);
   assert.doesNotMatch(guest,/claude-code|\.ssh\/id_/);
   const setup=readFileSync("agent-vm.setup.sh","utf8");

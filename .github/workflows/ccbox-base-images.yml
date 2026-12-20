@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - 'scripts/base-image/**'
+      - 'agent-vm.setup.sh'
       - 'internal/cage/tool-versions.env'
       - 'third_party/lima/templates/_images/debian-13.yaml'
       - '.github/workflows/ccbox-base-images.yml'

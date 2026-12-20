@@ -21,10 +21,13 @@ curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 -o "$di
 printf '%s  %s\n' "$hash" "$dir/source" | sha512sum -c -
 qemu-img create -f qcow2 "$dir/prepared" 9G
 virt-resize --expand /dev/sda1 --format qcow2 --output-format qcow2 "$dir/source" "$dir/prepared"
+sed -n '/^code_server_schemas() {$/,/^}$/p' agent-vm.setup.sh > "$dir/schemas"
+test -s "$dir/schemas"
 virt-customize --format qcow2 -a "$dir/prepared" --network \
+  --upload "$dir/schemas":/tmp/ccbox-editor-schemas \
   --upload internal/cage/tool-versions.env:/tmp/versions \
   --upload scripts/base-image/provision.sh:/tmp/prepare \
-  --run-command 'bash /tmp/prepare' --delete /tmp/versions --delete /tmp/prepare
+  --run-command 'bash /tmp/prepare' --delete /tmp/versions --delete /tmp/prepare --delete /tmp/ccbox-editor-schemas
 virt-sysprep --format qcow2 -a "$dir/prepared" \
   --operations machine-id,ssh-hostkeys,ssh-userdir,logfiles,tmp-files,bash-history,dhcp-client-state,udev-persistent-net
 virt-customize --format qcow2 -a "$dir/prepared" --no-network \
@@ -33,4 +36,4 @@ virt-sparsify --in-place "$dir/prepared"
 qemu-img convert -f qcow2 -O qcow2 -c "$dir/prepared" "$dir/$base"
 qemu-img check "$dir/$base"
 cp "$dir/$base" "_output/images/$base"
-(cd _output/images && sha512sum "$base" > "$base.sha512")
+(cd _output/images && sha512sum "$base" | tee "$base.sha512")

@@ -11,7 +11,8 @@ case "$arch" in
   *) exit 2 ;;
 esac
 apt-get -o APT::Update::Error-Mode=any update
-apt-get -y --no-install-recommends install ca-certificates curl git jq zsh wget build-essential pkgconf patch \
+apt-get -y --no-install-recommends install apt ca-certificates curl git jq zsh wget build-essential pkgconf patch \
+ pulseaudio pulseaudio-utils rsync iptables dbus-user-session uidmap fuse3 \
  ripgrep fd-find htop unzip zip sshfs libssl-dev libreadline-dev zlib1g-dev libyaml-dev libffi-dev \
  python3 python3-pip python3-venv python3-dev chromium chromium-l10n fonts-liberation fonts-dejavu-core \
  xvfb xauth locales tzdata tigervnc-standalone-server openbox xdg-utils x11-xserver-utils tigervnc-tools \
@@ -33,7 +34,17 @@ command -v code-server
 command -v gh
 mkdir -p /usr/local/share/ccbox
 install -m 644 /tmp/mise.tgz "/usr/local/share/ccbox/$mise.tar.gz"
+# Resolve the editor's optional JSON schemas once, never at first boot.
+source /tmp/ccbox-editor-schemas
+code_server_schemas /usr/lib/code-server/lib/vscode/extensions /usr/local/share/ccbox/editor.json
+dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.0.4
+for app in chromium pulseaudio parec rsync sshfs Xtigervnc websockify ibus-daemon openbox xrandr xdotool; do
+  command -v "$app"
+done
+test -x /usr/sbin/iptables
+python3 -c 'import gi; gi.require_version("IBus", "1.0"); gi.require_version("Gtk", "3.0")'
 dpkg-query -W > /usr/local/share/ccbox/preinstalled-packages
+printf '%s\n' "$arch" > /usr/local/share/ccbox/offline-v1
 apt-get clean
 rm -f /tmp/gh.deb /tmp/editor.deb /tmp/mise.tgz
 rm -rf /var/lib/apt/lists/*
