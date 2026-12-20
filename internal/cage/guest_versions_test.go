@@ -470,7 +470,7 @@ func TestGeneratedGuestScriptsParseAsBash(t *testing.T) {
 
 func TestChromiumPrefetchFallsBackButPropagatesCancellation(t *testing.T) {
 	for _, status := range []int{1, 143} {
-		cmd := exec.Command("bash", "-c", fmt.Sprintf("set -e\nsudo() { cat >/dev/null; return %d; }\n", status)+ToolInstallPrelude()+"cage_cache_chromium --only-upgrade chromium\necho normal-apt")
+		cmd := guestToolShell(t, t.TempDir(), ToolInstallPrelude(), fmt.Sprintf("set -e\nsudo() { cat >/dev/null; return %d; }\n", status)+"cage_cache_chromium --only-upgrade chromium\necho normal-apt")
 		out, err := cmd.CombinedOutput()
 		fellBack := err == nil && strings.Contains(string(out), "normal-apt")
 		if (status == 1 && !fellBack) || (status == 143 && (err == nil || cmd.ProcessState.ExitCode() != 143)) {
@@ -495,8 +495,8 @@ func TestPinnedToolInstallerRejectsWrongHashBeforeInstalling(t *testing.T) {
 		}
 	}
 	installed := filepath.Join(dir, "installed")
-	cmd := exec.Command("bash", "-c", ToolInstallPrelude()+"\ncage_install_tool code-server")
-	cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "AUDIT_INSTALL="+installed)
+	cmd := guestToolShell(t, dir, ToolInstallPrelude(), "cage_install_tool code-server")
+	cmd.Env = append(cmd.Env, "AUDIT_INSTALL="+installed)
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "checksum mismatch") {
 		t.Fatalf("changed download accepted: %v %s", err, out)
@@ -520,8 +520,8 @@ func TestPinnedToolVersionIgnoresFirstRunNotices(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command("bash", "-c", ToolInstallPrelude()+"\ncage_install_tool code-server")
-			cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "EXPECTED_VERSION="+version)
+			cmd := guestToolShell(t, dir, ToolInstallPrelude(), "cage_install_tool code-server")
+			cmd.Env = append(cmd.Env, "EXPECTED_VERSION="+version)
 			out, err := cmd.CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "already meets") {
 				t.Fatalf("%v: %s", err, out)
