@@ -238,6 +238,18 @@ func TestImportEndpointChecks(t *testing.T) {
 	}
 }
 
+func TestPortHoppingWithZeroPlaceholder(t *testing.T) {
+	for _, item := range []string{
+		"type: hysteria2, port: 0, ports: '9000-9010'",
+		"type: hysteria, port: '0', ports: '9000-9010'",
+		"type: mieru, port: 0, port-range: '9000-9010'",
+	} {
+		if _, err := Parse([]byte("proxies: [{name: x, server: edge.test, "+item+"}]"), "x"); err != nil {
+			t.Errorf("rejected valid port range %q: %v", item, err)
+		}
+	}
+}
+
 func TestNoticeFilteringAndNativeJSON(t *testing.T) {
 	nodes, skips, err := parseNodes([]byte(`proxies:
  - {name: "当前入口：secret", type: vless, server: 1.1.1.1, tls: false, port: 443}

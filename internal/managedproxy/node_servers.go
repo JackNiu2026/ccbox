@@ -180,6 +180,14 @@ func normalizeImportEndpoints(p map[string]any) error {
 		}
 		ranges, _ := endpointOption(p, key).(string)
 		optional = strings.TrimSpace(ranges) != ""
+		// Some providers explicitly put zero in the single-port field
+		// when the protocol selects its endpoint from a port range.
+		if optional && (p["port"] == 0 || p["port"] == "0") {
+			if _, err := hysteria2Ports(ranges); err != nil {
+				return errors.New("节点端口范围无效")
+			}
+			delete(p, "port")
+		}
 	}
 	return normalizeEndpoint(p, optional)
 }
