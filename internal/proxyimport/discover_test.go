@@ -441,3 +441,14 @@ items:
 		t.Fatalf("mixed DNS not filtered to remote HTTPS DoH: %s", string(byName["MixedDNS"].Data))
 	}
 }
+
+func TestLocalSnapshotKeepsOnlyReferencedHosts(t *testing.T) {
+	raw, _, err := nodeData(t.TempDir(), "", []byte("proxies: [{name: x, type: http, server: n.test, port: 80}]\nhosts: {n.test: origin.test, origin.test: 203.0.113.8, other.test: unrelated.test}"))
+	if err != nil || strings.Contains(string(raw), "unrelated") {
+		t.Fatal(err, string(raw))
+	}
+	nodes, err := managedproxy.Parse(raw, "local")
+	if err != nil || nodes[0].Config["server"] != "203.0.113.8" {
+		t.Fatal(err, nodes)
+	}
+}

@@ -473,9 +473,10 @@ func readWithin(root, relative string) ([]byte, error) {
 
 func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 	var input struct {
-		DNS       yaml.Node        `yaml:"dns"`
-		Proxies   []map[string]any `yaml:"proxies"`
-		Payload   []map[string]any `yaml:"payload"`
+		Hosts     managedproxy.NodeHosts `yaml:"hosts"`
+		DNS       yaml.Node              `yaml:"dns"`
+		Proxies   []map[string]any       `yaml:"proxies"`
+		Payload   []map[string]any       `yaml:"payload"`
 		Providers map[string]struct {
 			Path string `yaml:"path"`
 		} `yaml:"proxy-providers"`
@@ -551,6 +552,9 @@ func nodeData(root, providers string, data []byte) ([]byte, string, error) {
 		}
 	}
 	output := map[string]any{"proxies": unique}
+	if hosts := input.Hosts.ForNodes(unique); len(hosts) > 0 {
+		output["hosts"] = hosts
+	}
 	if len(nodeDNS) > 0 {
 		output["dns"] = map[string]any{"proxy-server-nameserver": nodeDNS}
 	}

@@ -40,6 +40,7 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 		Proxies   []map[string]any `yaml:"proxies"`
 		Payload   []map[string]any `yaml:"payload"`
 		Groups    []map[string]any `yaml:"proxy-groups"`
+		Hosts     NodeHosts        `yaml:"hosts"`
 		Outbounds yaml.Node        `yaml:"outbounds"`
 		Providers yaml.Node        `yaml:"proxy-providers"`
 	}
@@ -143,6 +144,11 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 			} else if local.containsNode(p["server"].(string), hosts) {
 				localCount++
 				issue.Reason = ErrLocalProxyNode.Error()
+			}
+		}
+		if issue.Reason == "" {
+			if err := input.Hosts.apply(p); err != nil {
+				issue.Reason = err.Error()
 			}
 		}
 		issues[i] = issue
