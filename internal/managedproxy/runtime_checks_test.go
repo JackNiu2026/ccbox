@@ -215,3 +215,39 @@ func TestRuntimeRejectsRetiredPeer(t *testing.T) {
 		}
 	}
 }
+
+func TestImportEndpointChecks(t *testing.T) {
+	for _, item := range []string{
+		"type: socks5, server: remote.qa, port: 65536",
+		"type: socks5, server: remote.qa, port: 0",
+		"type: socks5, server: remote.qa, port: 80, Port: 81",
+		"type: socks5, server: a..b, port: 80",
+		"type: socks5, server: ｌｏｃａｌｈｏｓｔ, port: 80",
+		"type: wireguard, server: remote.qa, peers: [{server: ok.qa, port: 12}, {server: bad.qa, port: -1}]",
+	} {
+		if _, err := Parse([]byte("proxies: [{name: x, "+item+"}]"), "x"); err == nil {
+			t.Errorf("accepted %q", item)
+		}
+	}
+	nodes, err := Parse([]byte(`proxies:
+ - {name: bracket, type: socks5, server: '[2001:db8::a]', port: "1080"}
+ - {name: domain, type: http, server: bücher.de, port: 80}
+ - {name: hopping, type: hysteria2, server: remote.qa, ports: "9000-9010"}`), "x")
+	if err != nil || len(nodes) != 3 || nodes[0].Config["server"] != "2001:db8::a" || nodes[1].Config["server"] != "xn--bcher-kva.de" {
+		t.Fatalf("normalization: %v %v", nodes, err)
+	}
+}
+
+func TestNoticeFilteringAndNativeJSON(t *testing.T) {
+	nodes, skips, err := parseNodes([]byte(`proxies:
+ - {name: "当前入口：secret", type: vless, server: 1.1.1.1, tls: false, port: 443}
+ - {name: "剩余流量：secret", type: ss, server: 8.8.8.8, port: 8}
+ - {name: "官网：cdn", type: vless, server: 1.1.1.1, tls: true, port: 443}
+ - {name: normal, type: vless, server: 1.1.1.1, tls: false, port: 443}`), "a")
+	if err != nil || len(nodes) != 2 || len(skips) != 2 || strings.Contains(skips[0].Name+skips[1].Name, "secret") {
+		t.Errorf("filter: %v %v %v", nodes, skips, err)
+	}
+	if _, err := Parse([]byte(`{"outbounds":[]}`), "x"); err == nil || !strings.Contains(err.Error(), "outbounds") {
+		t.Errorf("format error: %v", err)
+	}
+}

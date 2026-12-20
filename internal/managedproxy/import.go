@@ -40,6 +40,7 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 		Proxies   []map[string]any `yaml:"proxies"`
 		Payload   []map[string]any `yaml:"payload"`
 		Groups    []map[string]any `yaml:"proxy-groups"`
+		Outbounds yaml.Node        `yaml:"outbounds"`
 		Providers yaml.Node        `yaml:"proxy-providers"`
 	}
 	yamlErr := yaml.Unmarshal(data, &input)
@@ -56,6 +57,9 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 		presetReasons = append(presetReasons, inlineReasons...)
 	}
 	if len(proxies) == 0 {
+		if yamlErr == nil && input.Outbounds.Kind == yaml.SequenceNode {
+			return nil, nil, errors.New("暂不支持含 outbounds 的原生配置，请导入节点分享链接或 Clash/Mihomo YAML")
+		}
 		// Share-link lists, plain or Base64, are a YAML scalar or an error.
 		if links, reasons, ok := shareLinkNodes(data); ok {
 			proxies, presetReasons, input.Groups = links, reasons, nil
@@ -75,7 +79,7 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 	for i, p := range proxies {
 		// Canonicalize only fields Cage reads or rewrites. Protocol parameters
 		// and opaque maps such as HTTP headers belong to the bundled core.
-		keyErrors[i] = normalizeImportKeys(p, "name", "type", "server", "udp", "dialer-proxy")
+		keyErrors[i] = normalizeImportKeys(p, "name", "type", "server", "port", "udp", "dialer-proxy")
 		name, _ := p["name"].(string)
 		counts[name]++
 	}
@@ -102,6 +106,9 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 			issue.Reason = presetReasons[i]
 		case keyErrors[i] != nil:
 			issue.Reason = keyErrors[i].Error()
+		case subscriptionNotice(name, server, p):
+			issue.Name = ""
+			issue.Reason = "订阅提示信息，已跳过"
 		case strings.TrimSpace(name) == "" || len(name) > 240:
 			issue.Reason = "节点名称为空或过长"
 		case counts[name] > 1:
@@ -126,6 +133,16 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 				if err := normalizeHysteria2(p); err != nil {
 					issue.Reason = err.Error()
 				}
+			}
+		}
+		if issue.Reason == "" {
+			if err := normalizeImportEndpoints(p); err != nil {
+				issue.Reason = err.Error()
+			} else if hosts, ok := nodeServers(p); !ok {
+				issue.Reason = "节点端点格式无效"
+			} else if local.containsNode(p["server"].(string), hosts) {
+				localCount++
+				issue.Reason = ErrLocalProxyNode.Error()
 			}
 		}
 		issues[i] = issue
@@ -513,4 +530,27 @@ func hysteria2Pin(raw any) (string, error) {
 		return "", errors.New("invalid pin")
 	}
 	return hex.EncodeToString(pin), nil
+}
+
+// Never infer a notice just from a shared CDN address or a display name.
+func subscriptionNotice(name, server string, p map[string]any) bool {
+	port := fmt.Sprint(p["port"])
+	placeholder := server == "8.8.8.8" && port == "8"
+	if server == "1.1.1.1" && port == "443" && p["type"] == "vless" && !ambiguousOption(p, "tls") && endpointOption(p, "tls") == false {
+		placeholder = true
+	}
+	if !placeholder {
+		return false
+	}
+	name = strings.TrimSpace(name)
+	if strings.HasPrefix(name, "强烈推荐使用官方客户端") {
+		return true
+	}
+	if i := strings.IndexAny(name, ":："); i >= 0 {
+		switch strings.TrimSpace(name[:i]) {
+		case "剩余流量", "距离下次重置剩余", "套餐到期", "官网", "当前入口":
+			return true
+		}
+	}
+	return false
 }
