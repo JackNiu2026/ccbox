@@ -26,6 +26,10 @@ func TestLocalPreload(t *testing.T) {
 	if len(find("")) != 0 || len(find("invalid")) != 0 {
 		t.Fatal("unpinned image")
 	}
+	got, err := offlineBase(img, "amd64", pin, []string{dir})
+	if err != nil || len(got) != 1 || got[0].Location != path {
+		t.Fatal("full install must not append a network fallback", got, err)
+	}
 	candidates := find(pin)
 	if len(candidates) != 2 || candidates[0].Location != path || candidates[0].Digest.String() != "sha512:"+pin {
 		t.Fatal(candidates)
@@ -38,6 +42,9 @@ func TestLocalPreload(t *testing.T) {
 	}
 	if len(find(pin)) != 1 {
 		t.Fatal("corrupt local file must fall back to pinned download")
+	}
+	if got, err := offlineBase(img, "amd64", pin, []string{dir}); err == nil || len(got) != 0 {
+		t.Fatal("full install silently fell back to the network", got)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "base.qcow2"), []byte("original"), 0600); err != nil {
 		t.Fatal(err)

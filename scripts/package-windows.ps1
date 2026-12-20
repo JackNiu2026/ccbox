@@ -55,8 +55,10 @@ if ($signed) {
         $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $AppDirectory $file)
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:CAGE_WINDOWS_CERT_SHA1) { throw "Invalid release signature: $file" }
     }
-    $webview = Get-AuthenticodeSignature -LiteralPath (Join-Path $AppDirectory 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')
-    if ($webview.Status -ne 'Valid' -or $webview.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw 'WebView2 installer must have a valid Microsoft signature.' }
+    if ($env:CCBOX_PACKAGE_MODE -ne 'update') {
+        $webview = Get-AuthenticodeSignature -LiteralPath (Join-Path $AppDirectory 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')
+        if ($webview.Status -ne 'Valid' -or $webview.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw 'WebView2 installer must have a valid Microsoft signature.' }
+    }
 }
 New-Item -ItemType Directory -Path $OutputDirectory -Force | Out-Null
 # Verify source material before the expensive installer compression.
@@ -79,6 +81,11 @@ $arguments = @("${prefix}V3", "${prefix}INPUTCHARSET", 'UTF8', "${prefix}DAPP_DI
 if ($signed) {
     $arguments += @("${prefix}DSIGN_PWSH=$((Get-Process -Id $PID).Path)", "${prefix}DSIGN_SCRIPT=$(Join-Path $PSScriptRoot 'sign-windows-file.ps1')")
 }
+if ($env:CCBOX_PACKAGE_MODE -eq 'update') {
+    if (Test-Path -LiteralPath (Join-Path $AppDirectory 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')) { throw 'Unexpected WebView2 payload in lightweight update.' }
+    $arguments += "${prefix}DCCBOX_LIGHT_UPDATE"
+}
+if ($env:CCBOX_PACKAGE_MODE -eq 'full') { $arguments += "${prefix}DCCBOX_FULL_INSTALL" }
 $arguments += (Join-Path $repository 'packaging/windows/CCBox.nsi')
 Invoke-BuildTool $makeNSIS $arguments
 Invoke-BuildTool (Get-BuildCommand @('node.exe', 'node')) @(
@@ -86,7 +93,9 @@ Invoke-BuildTool (Get-BuildCommand @('node.exe', 'node')) @(
     $artifact, (Join-Path $repository 'packaging/windows/CCBox.ico'), $sevenZip
 )
 if ($signed) { Sign-CageFile $artifact $signTool }
-if ((Get-Item -LiteralPath $artifact).Length -gt 512MB) { throw 'Installer exceeds the application updater 512 MiB limit.' }
+if ($env:CCBOX_PACKAGE_MODE -eq 'full') {
+    if ((Get-Item -LiteralPath $artifact).Length -ge 2GB) { throw 'Full installer must be smaller than 2 GiB.' }
+} elseif ((Get-Item -LiteralPath $artifact).Length -gt 512MB) { throw 'Installer exceeds the application updater 512 MiB limit.' }
 
 # Source materials travel beside the binary, not inside the application directory.
 $coreSource = Join-Path $OutputDirectory "mihomo-$($dependencies.mihomo.version)-source.tar.gz"
