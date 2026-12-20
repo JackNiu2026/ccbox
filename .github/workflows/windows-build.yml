@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       offline_media:
-        description: Optional offline image run and pins for test packages
+        description: Optional offline image run and pins for desktop packages
         type: string
         default: ''
       ref:
@@ -212,8 +212,17 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      - uses: ./.github/actions/desktop-media
+        if: inputs.offline_media != ''
+        id: media
+        with:
+          arch: amd64
+          media: ${{ inputs.offline_media }}
       - name: Build, sign, test and install the release candidate
         env:
+          CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
+          CCBOX_BASE_IMAGE_FILE: ${{ steps.media.outputs.image }}
+          CCBOX_BASE_IMAGE_SHA512: ${{ steps.media.outputs.pin }}
           CAGE_BUILD_REF: ${{ inputs.ref }}
           CAGE_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
           CAGE_WINDOWS_SIGNING_PROVIDER: ${{ vars.CAGE_WINDOWS_SIGNING_PROVIDER }}
