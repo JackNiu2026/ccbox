@@ -25,6 +25,20 @@ export DEBIAN_FRONTEND=noninteractive
 # stdin (dpkg asking about a changed config file, an npm install script)
 # would swallow the lines after it, which then never run.
 apt_get() {
+  if [[ "${ccbox_offline:-0}" == 1 ]]; then
+    [[ "$1" != update ]] || return 0
+    [[ "$1" == install ]] || return 1
+    shift
+    local pkg
+    for pkg in "$@"; do
+      [[ "$pkg" != -* ]] || continue
+      if [[ "$(dpkg-query -W -f='${Status}' "$pkg")" != 'install ok installed' ]]; then
+        printf 'Incomplete CCBox base image: missing %s\n' "$pkg" >&2
+        return 1
+      fi
+    done
+    return 0
+  fi
   local status before='' retries=3 timeout=60
   if [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
     before="$(awk '$1 == "oom_kill" {print $2}' /proc/vmstat)"
@@ -156,7 +170,29 @@ echo '$nrconf{restart} = '"'"'a'"'"';' | sudo tee /etc/needrestart/conf.d/no-pro
 # avahi-daemon, upower, Vulkan drivers), some of them running daemons. The
 # recommended packages that are used are listed by name instead.
 echo "Installing base packages..."
-if [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
+ccbox_offline=0
+ccbox_seed=/usr/local/share/ccbox
+if [[ "${CLAUDE_CAGE:-}" == 1 && -f "$ccbox_seed/offline-v1" ]]; then
+  # The image digest is pinned by the host. Check the installed contract
+  # before skipping the normal online bootstrap, even on a resumed setup.
+  arch=$(dpkg --print-architecture)
+  [[ "$(cat "$ccbox_seed/offline-v1")" == "$arch" && -s "$ccbox_seed/preinstalled-packages" ]]
+  case "$arch" in
+    amd64) mise_sum=$CAGE_MISE_AMD64_SHA256 ;;
+    arm64) mise_sum=$CAGE_MISE_ARM64_SHA256 ;;
+    *) exit 1 ;;
+  esac
+  printf '%s  %s\n' "$mise_sum" "$ccbox_seed/$mise_sum.tar.gz" | sha256sum -c -
+  jq -e '."json.schemas" | type == "array"' "$ccbox_seed/editor.json" >/dev/null
+  for app in node npm gh code-server chromium pulseaudio parec rsync sshfs Xtigervnc websockify ibus-daemon openbox xrandr xdotool; do
+    command -v "$app" >/dev/null || { echo "Incomplete CCBox image: $app" >&2; exit 1; }
+  done
+  [[ "$(node --version)" == v24.* ]]
+  dpkg --compare-versions "$(dpkg-query -W -f='${Version}' gh)" ge "$CAGE_GH_VERSION"
+  dpkg --compare-versions "$(dpkg-query -W -f='${Version}' code-server)" ge "$CAGE_CODE_SERVER_VERSION"
+  ccbox_offline=1
+  echo "Using verified CCBox base packages."
+elif [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
   # This runs in the guest, through its configured DNS and proxy-only route.
   package_host=$(. /etc/os-release; if [ "$ID" = ubuntu ]; then printf '%s' archive.ubuntu.com; else printf '%s' deb.debian.org; fi)
   echo "Checking guest DNS for system packages..."
@@ -320,7 +356,7 @@ if [[ "$INSTALL_CHROMIUM" == "1" ]]; then
     chromium_binary=/usr/local/lib/workbench-browser/chromium
   else
     chromium_packages=(chromium chromium-l10n fonts-liberation fonts-dejavu-core xvfb xauth)
-    if [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
+    if [[ "${CLAUDE_CAGE:-}" == 1 && "$ccbox_offline" == 0 ]]; then
       cage_cache_chromium --no-install-recommends "${chromium_packages[@]}"
     fi
     apt_get install -y --no-install-recommends "${chromium_packages[@]}"
@@ -336,7 +372,7 @@ fi
 if [[ "$INSTALL_GH" == "1" ]]; then
   if [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
     if [[ -n "${ccbox_gh_prefetch:-}" ]]; then wait "$ccbox_gh_prefetch" || true; fi
-    cage_install_tool gh
+    if [[ "$ccbox_offline" == 0 ]]; then cage_install_tool gh; fi
   else
     # Install GitHub CLI from official repo
     echo "Installing GitHub CLI..."
@@ -354,7 +390,13 @@ if [[ "$INSTALL_CLAUDE" == "1" ]]; then
   if [[ "${CLAUDE_CAGE:-}" == "1" ]]; then
     # Resolve the official npm latest version when the guest installs it.
     # npm retries interrupted package transfers and verifies registry integrity.
-    cage_install_tool claude
+    if [[ "$ccbox_offline" == 1 ]]; then
+      # The workbench starts this optional download after network approval.
+      mkdir -p "$HOME/.config/claude-cage"
+      touch "$HOME/.config/claude-cage/claude-pending"
+    else
+      cage_install_tool claude
+    fi
   else
     curl -fsSL https://claude.ai/install.sh | bash
   fi
@@ -543,7 +585,7 @@ if [[ "$INSTALL_CODE_SERVER" == "1" ]]; then
   echo "Installing code-server..."
   if [[ "${CLAUDE_CAGE:-}" == "1" ]]; then
     if [[ -n "${ccbox_editor_prefetch:-}" ]]; then wait "$ccbox_editor_prefetch" || true; fi
-    cage_install_tool code-server
+    if [[ "$ccbox_offline" == 0 ]]; then cage_install_tool code-server; fi
   else
     curl -fsSL https://code-server.dev/install.sh | sh
   fi
@@ -595,9 +637,13 @@ if [[ "$INSTALL_CODE_SERVER" == "1" ]]; then
   if [[ ! -d "$cs_root/lib/vscode/extensions" ]]; then
     cs_root="$(dirname "$(dirname "$(readlink -f "$(command -v code-server)")")")"
   fi
-  echo "Downloading the JSON schemas the editor uses..."
   cs_machine="$HOME/.local/share/code-server/Machine/settings.json"
-  code_server_schemas "$cs_root/lib/vscode/extensions" "$cs_machine"
+  if [[ "$ccbox_offline" == 1 ]]; then
+    install -D -m 600 "$ccbox_seed/editor.json" "$cs_machine"
+  else
+    echo "Downloading the JSON schemas the editor uses..."
+    code_server_schemas "$cs_root/lib/vscode/extensions" "$cs_machine"
+  fi
   # Claude's conversations start in bypass mode, as the managed settings above
   # do for the CLI. These keys are machine-scoped: code-server ignores them in
   # the user settings.

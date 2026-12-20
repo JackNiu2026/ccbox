@@ -234,7 +234,23 @@ PYCODE
 `
 }
 
-var GuestSetup = APTBootstrapScript + "\n" + guestDependencies + "\n" + browserServices()
+// Keep the installed component protocol independent of how the initial
+// packages are supplied. Only guard the package command, never the account
+// setup that follows it. The online and container recipes are unchanged.
+func initialDependencies() string {
+	lines := strings.Split(guestDependencies, "\n")
+	for i, line := range lines {
+		if _, packages, ok := strings.Cut(line, " apt-get install -y --no-install-recommends "); ok && strings.HasPrefix(line, "sudo env ") {
+			lines[i] = "if [ -f /usr/local/share/ccbox/offline-v1 ]; then\n" +
+				"  for package in " + packages + "; do\n" +
+				"    dpkg-query -W -f='${Status}' \"$package\" | grep -qx 'install ok installed' || { echo \"Incomplete CCBox image: $package\" >&2; exit 1; }\n" +
+				"  done\nelse\n" + line + "\nfi"
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+var GuestSetup = APTBootstrapScript + "\n" + initialDependencies() + "\n" + browserServices()
 
 //go:embed editor-theme.json
 var editorTheme string

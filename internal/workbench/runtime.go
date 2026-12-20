@@ -183,10 +183,11 @@ func (s *Server) attach() error {
 	} else if !s.vmRunning() {
 		return errors.New("环境尚未启动")
 	}
-	b, err := s.guest(ctx, guestConnectionSnapshot)
+	b, err := s.guest(ctx, guestConnectionSnapshot+checkPendingCLI)
 	if err != nil {
 		return errors.New("环境尚未准备好")
 	}
+	b, pendingCLI := splitPendingCLI(b)
 	credentials, manifest, err := parseGuestConnection(b)
 	s.mu.Lock()
 	s.guestManifest = manifest
@@ -228,6 +229,7 @@ func (s *Server) attach() error {
 	}
 	s.mu.Lock()
 	s.credentials = credentials
+	s.pendingCLI = pendingCLI
 	s.ready = true
 	s.mu.Unlock()
 	s.restoreProjectShares()
@@ -583,6 +585,7 @@ func (s *Server) stopEnvironment() error {
 	s.ready = false
 	s.credentials = guestCredentials{}
 	s.guestManifest = nil
+	s.pendingCLI = false
 	s.setGuestUpdateLocked(false, "")
 	s.macComponentsChecked = false
 	s.safety.Error = ""

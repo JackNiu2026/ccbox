@@ -3,6 +3,9 @@
 # remain under the user's control. The preference survives guest cloning.
 sudo env APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" sh -se <<'CAGE_DEBIAN_MIRRORS'
 set -eu
+# No mirror probes on a sealed offline image. Leave the distribution lists
+# intact for a later explicit tools update.
+if [ -f /usr/local/share/ccbox/offline-v1 ]; then exit 0; fi
 preference=auto
 if [ -f /etc/claude-cage/debian-mirror ]; then
   preference=$(cat /etc/claude-cage/debian-mirror)
