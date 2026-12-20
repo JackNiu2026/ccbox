@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       offline_media:
-        description: Optional offline image run and pins for test packages
+        description: Optional offline image run and pins for desktop packages
         type: string
         default: ''
       ref:
@@ -81,7 +81,7 @@ jobs:
           cache-dependency-path: ui/package-lock.json
       - uses: astral-sh/setup-uv@v10.3.3
       - uses: ./.github/actions/desktop-media
-        if: ${{ !inputs.release }}
+        if: ${{ !inputs.release || inputs.offline_media != '' }}
         id: media
         with:
           arch: amd64

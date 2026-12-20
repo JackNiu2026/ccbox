@@ -49,3 +49,31 @@ test("preloaded setup verifies packages locally with no APT requests", t => {
   assert.notEqual(run("apt_get install -y missing").status, 0);
   assert.equal(run("ccbox_offline=0; apt_get update").status, 51);
 });
+
+test("full desktop candidates forward verified media without changing default candidates", () => {
+  const workflow = name => read(".github/workflows/" + name + ".yml");
+  const release = workflow("release-platforms");
+  assert.match(release, /offline_media:\n +description:.*\n +type: string\n +default: ''/);
+  assert.match(release, /actions: read/);
+  assert.match(release, /git merge-base --is-ancestor "\$image_commit" "\$BUILD_REF"/);
+  assert.equal(release.match(/source: previous-run/g)?.length, 2);
+  for (const platform of ["windows","linux","macos","macos-intel"]) {
+    const call = release.split("\n  " + platform + ":\n")[1].split(/\n  [a-z-]+:\n/)[0];
+    assert.ok(call.includes("offline_media: ${{ inputs.offline_media }}"));
+    assert.ok(call.includes("release: true"));
+  }
+  for (const [os, step, arch] of [
+    ["windows","Build, sign, test and install the release candidate","amd64"],
+    ["linux","Build Linux application and package","amd64"],
+    ["macos","Build the release app and verify the single-app ZIP","${{ inputs.architecture }}"]
+  ]) {
+    const [before,after] = workflow(os+"-build").split("- name: "+step);
+    const media = before.slice(before.lastIndexOf("- uses: ./.github/actions/desktop-media"));
+    assert.ok(media.includes("inputs.offline_media != ''"));
+    assert.ok(media.includes("arch: "+arch));
+    assert.ok(media.includes("id: media"));
+    for (const [key, field] of [["PACKAGE_MODE","mode"],["BASE_IMAGE_FILE","image"],["BASE_IMAGE_SHA512","pin"]]) {
+      assert.ok(after.split("\n        run:")[0].includes("CCBOX_"+key+": ${{ steps.media.outputs."+field+" }}"));
+    }
+  }
+});
