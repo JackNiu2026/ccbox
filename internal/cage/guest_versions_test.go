@@ -846,6 +846,16 @@ if [ "$MODE" = pending ]; then
 fi
 jq() { if [ "$1" = -e ]; then grep -q '@anthropic-ai/claude-code' "$3"; else cat; fi; }
 flock() { :; }
+# Use the common BSD/GNU interface in the guest installation helper.
+realpath() { [ "$#" = 1 ] || return 64; command realpath "$1"; }
+mv() { [ "$1" != -T ] || return 64; command mv "$@"; }
+mktemp() {
+  if [ "$#" = 0 ]; then
+    printf "%s\n" "$HOME/temporary log's copy"
+  else
+    command mktemp "$@"
+  fi
+}
 cage_cache_claude() { :; }
 cage_configure_claude_npm_prefix() { :; }
 npm() {
@@ -884,6 +894,9 @@ cage_install_tool claude
 			cmd.Dir = t.TempDir()
 			cmd.Env = append(os.Environ(), "MODE="+mode)
 			out, err := cmd.CombinedOutput()
+			if _, logErr := os.Stat(filepath.Join(cmd.Dir, "temporary log's copy")); !os.IsNotExist(logErr) {
+				t.Fatalf("npm log retained: %v", logErr)
+			}
 			if mode == "personal" {
 				data, _ := os.ReadFile(filepath.Join(cmd.Dir, ".local", "bin", "claude"))
 				if string(data) != "personal\n" || err == nil {

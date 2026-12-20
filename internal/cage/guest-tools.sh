@@ -153,7 +153,9 @@ cage_claude_npm() (
   local wanted="$1" scope="$HOME/.local/lib/node_modules/@anthropic-ai" log fields dest saved rc
   local -a install=(npm install --registry=https://registry.npmjs.org --prefix "$HOME/.local" --global "@anthropic-ai/claude-code@$wanted")
   log="$(mktemp)" || exit 1
-  trap 'rm -f -- "$log"' EXIT
+  # Bash 3.2 drops function locals before a subshell EXIT trap runs.
+  # Capture the file name now, quoted as one shell word.
+  trap "$(printf 'rm -f -- %q' "$log")" EXIT
   "${install[@]}" </dev/null 2>&1 | tee "$log" && exit 0
   rc=$?
   cage_check_claude_link || exit "$rc"
@@ -164,12 +166,12 @@ cage_claude_npm() (
      "$(sed -n 's/^path //p' <<<"$fields")" = "$scope/claude-code" &&
      "${dest%/*}" = "$scope" && "${dest##*/}" =~ ^\.claude-code-[[:alnum:]]{8}$ &&
      -d "$dest" && ! -L "$dest" && ! -L "$dest/package.json" &&
-     "$(realpath -e -- "$scope")" = "$scope" ]] || exit "$rc"
+     "$(cd -P -- "$scope" && pwd -P)" = "$scope" ]] || exit "$rc"
   jq -e '.name == "@anthropic-ai/claude-code"' "$dest/package.json" >/dev/null || exit "$rc"
   saved="$(mktemp -d "$scope/.ccbox-recovery-XXXXXXXX")" || exit "$rc"
   mv -- "$dest" "$saved/previous" || exit "$rc"
   if ! "${install[@]}" </dev/null; then
-    if [[ ! -e "$dest" && ! -L "$dest" ]]; then mv -T -- "$saved/previous" "$dest" && rmdir "$saved"; fi
+    if [[ ! -e "$dest" && ! -L "$dest" ]]; then mv -- "$saved/previous" "$dest" && rmdir "$saved"; fi
     exit "$rc"
   fi
 )
@@ -180,9 +182,10 @@ cage_check_claude_link() {
   local link="$HOME/.local/bin/claude" package="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code" target
   [[ ! -e "$link" && ! -L "$link" ]] && return 0
   if [[ -L "$link" ]]; then
-    target="$(readlink -- "$link")"
+    target="$(readlink "$link")" || return 1
     [[ "$target" = /* ]] || target="${link%/*}/$target"
-    target="$(realpath -ms -- "$target")"
+    # Normalize the recorded path lexically, without following links.
+    target="$(python3 -I -c 'import os,sys;print(os.path.normpath(sys.argv[1]))' "$target")" || return 1
     if [[ "$target" = "$package/cli.js" || "$target" = "$package/bin/claude.exe" ]]; then return 0; fi
   fi
   echo "保留已有的个人命令 $link，请先确认安装位置。" >&2
@@ -254,18 +257,18 @@ cage_install_tool() (
     mkdir -p "$state/pending"
     cage_claude_npm "$wanted" 8>&- || exit $?
     # Repair a missing npm bin link only after the package entry itself
-    # passes verification. ln -sT creates the entry atomically
+    # passes verification. symlink creates the entry atomically
     # and refuses to replace a command added during the install.
     local link="$HOME/.local/bin/claude" pkg="$HOME/.local/lib/node_modules/@anthropic-ai/claude-code" entry
     if [[ ! -L "$link" && ! -e "$link" && -f "$pkg/package.json" ]]; then
       entry="$(jq -er 'select(.name == "@anthropic-ai/claude-code") | .bin.claude' "$pkg/package.json")"
       entry="${entry#./}"
       [[ "$entry" = cli.js || "$entry" = bin/claude.exe ]] || exit 1
-      [[ "$(realpath -e -- "$pkg/$entry")" = "$pkg/$entry" && -x "$pkg/$entry" ]] || exit 1
+      [[ "$(realpath "$pkg/$entry")" = "$pkg/$entry" && -x "$pkg/$entry" ]] || exit 1
       current="$(DISABLE_AUTOUPDATER=1 "$pkg/$entry" --version | cage_tool_version)" || exit 1
       [[ "${current#v}" = "$wanted" ]] || exit 1
       mkdir -p "$HOME/.local/bin"
-      ln -sT "$pkg/$entry" "$link" || exit 1
+      python3 -I -c 'import os,sys;os.symlink(sys.argv[1],sys.argv[2])' "$pkg/$entry" "$link" || exit 1
     fi
     cage_configure_claude_npm_prefix
     current="$(DISABLE_AUTOUPDATER=1 "$HOME/.local/bin/claude" --version | cage_tool_version)" || current=''
