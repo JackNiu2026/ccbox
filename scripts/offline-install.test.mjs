@@ -12,6 +12,13 @@ test("installer inputs cannot silently use a different architecture, artifact or
 });
 const read = name => readFileSync(name, "utf8").replaceAll("\r", "");
 const setup = read("agent-vm.setup.sh");
+test("offline editor schema generation includes its relative URL resolver", () => {
+  const script = read("scripts/base-image/build.sh");
+  for (const name of ["schema_url_resolve", "code_server_schemas"]) {
+    assert.ok(script.includes("^" + name + "() {"), "missing " + name);
+    assert.ok(setup.includes("\n" + name + "() {\n"));
+  }
+});
 test("full media has a separate size budget and updates retain the original ceilings", () => {
   const win=read("scripts/package-windows.ps1"), mac=read("scripts/macos-signing-zip.sh");
   assert.match(win,/CCBOX_PACKAGE_MODE -eq 'full'/);

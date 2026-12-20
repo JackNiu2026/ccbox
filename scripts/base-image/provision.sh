@@ -37,6 +37,7 @@ install -m 644 /tmp/mise.tgz "/usr/local/share/ccbox/$mise.tar.gz"
 # Resolve the editor's optional JSON schemas once, never at first boot.
 source /tmp/ccbox-editor-schemas
 code_server_schemas /usr/lib/code-server/lib/vscode/extensions /usr/local/share/ccbox/editor.json
+jq -e '."json.schemas" | type == "array"' /usr/local/share/ccbox/editor.json >/dev/null
 dpkg --compare-versions "$(dpkg-query -W -f='${Version}' apt)" ge 3.0.4
 for app in chromium pulseaudio parec rsync sshfs Xtigervnc websockify ibus-daemon openbox xrandr xdotool; do
   command -v "$app"

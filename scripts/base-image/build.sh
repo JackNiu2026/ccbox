@@ -21,8 +21,12 @@ curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 -o "$di
 printf '%s  %s\n' "$hash" "$dir/source" | sha512sum -c -
 qemu-img create -f qcow2 "$dir/prepared" 9G
 virt-resize --expand /dev/sda1 --format qcow2 --output-format qcow2 "$dir/source" "$dir/prepared"
-sed -n '/^code_server_schemas() {$/,/^}$/p' agent-vm.setup.sh > "$dir/schemas"
-test -s "$dir/schemas"
+sed -n -e '/^schema_url_resolve() {$/,/^}$/p' -e '/^code_server_schemas() {$/,/^}$/p' agent-vm.setup.sh > "$dir/schemas"
+(
+  source "$dir/schemas"
+  declare -F code_server_schemas >/dev/null
+  [[ "$(schema_url_resolve https://example.org/a/b.json ../c.json)" == https://example.org/c.json ]]
+)
 virt-customize --format qcow2 -a "$dir/prepared" --network \
   --upload "$dir/schemas":/tmp/ccbox-editor-schemas \
   --upload internal/cage/tool-versions.env:/tmp/versions \
