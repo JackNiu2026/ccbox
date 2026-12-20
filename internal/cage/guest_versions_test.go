@@ -288,7 +288,9 @@ install)
   test -f "$HOME/cached" || exit 94
   test "$3" = --prefix && test "$4" = "$HOME/.local" && test "$5" = --global || exit 97
   test "$6" = '@anthropic-ai/claude-code@9.8.7' || exit 97
-  mkdir -p "$4/bin" && cp "$HOME/npm-claude" "$4/bin/claude" || exit 98
+  pkg="$4/lib/node_modules/@anthropic-ai/claude-code"
+  mkdir -p "$4/bin" "$pkg" && cp "$HOME/npm-claude" "$pkg/cli.js" || exit 98
+  ln -sfn "$pkg/cli.js" "$4/bin/claude" || exit 98
   printf installed > "$HOME/installed";;
 prefix)
   test "$2" = --global || exit 99
@@ -470,7 +472,7 @@ func TestGeneratedGuestScriptsParseAsBash(t *testing.T) {
 
 func TestChromiumPrefetchFallsBackButPropagatesCancellation(t *testing.T) {
 	for _, status := range []int{1, 143} {
-		cmd := exec.Command("bash", "-c", fmt.Sprintf("set -e\nsudo() { cat >/dev/null; return %d; }\n", status)+ToolInstallPrelude()+"cage_cache_chromium --only-upgrade chromium\necho normal-apt")
+		cmd := guestToolShell(t, t.TempDir(), ToolInstallPrelude(), fmt.Sprintf("set -e\nsudo() { cat >/dev/null; return %d; }\n", status)+"cage_cache_chromium --only-upgrade chromium\necho normal-apt")
 		out, err := cmd.CombinedOutput()
 		fellBack := err == nil && strings.Contains(string(out), "normal-apt")
 		if (status == 1 && !fellBack) || (status == 143 && (err == nil || cmd.ProcessState.ExitCode() != 143)) {
@@ -495,8 +497,8 @@ func TestPinnedToolInstallerRejectsWrongHashBeforeInstalling(t *testing.T) {
 		}
 	}
 	installed := filepath.Join(dir, "installed")
-	cmd := exec.Command("bash", "-c", ToolInstallPrelude()+"\ncage_install_tool code-server")
-	cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "AUDIT_INSTALL="+installed)
+	cmd := guestToolShell(t, dir, ToolInstallPrelude(), "cage_install_tool code-server")
+	cmd.Env = append(cmd.Env, "AUDIT_INSTALL="+installed)
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), "checksum mismatch") {
 		t.Fatalf("changed download accepted: %v %s", err, out)
@@ -520,8 +522,8 @@ func TestPinnedToolVersionIgnoresFirstRunNotices(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			cmd := exec.Command("bash", "-c", ToolInstallPrelude()+"\ncage_install_tool code-server")
-			cmd.Env = append(os.Environ(), "HOME="+dir, "PATH="+dir+":"+os.Getenv("PATH"), "EXPECTED_VERSION="+version)
+			cmd := guestToolShell(t, dir, ToolInstallPrelude(), "cage_install_tool code-server")
+			cmd.Env = append(cmd.Env, "EXPECTED_VERSION="+version)
 			out, err := cmd.CombinedOutput()
 			if err != nil || !strings.Contains(string(out), "already meets") {
 				t.Fatalf("%v: %s", err, out)
@@ -830,14 +832,30 @@ func TestGuestStartRecoversFromTruncatedGuestFiles(t *testing.T) {
 }
 
 func TestClaudeCLIPostInstallVersion(t *testing.T) {
-	for _, mode := range []string{"correct", "missing", "mismatch", "broken"} {
+	for _, mode := range []string{"correct", "missing", "mismatch", "broken", "personal", "retired", "foreign", "retry-failed", "pending"} {
 		t.Run(mode, func(t *testing.T) {
 			// Use an isolated home, no real registry access and no host CLI.
 			script := ToolInstallPrelude() + `
 export HOME="$PWD"
+if [ "$MODE" = personal ]; then mkdir -p "$HOME/.local/bin"; echo personal > "$HOME/.local/bin/claude"; fi
 dpkg() { if [ "$1" = --print-architecture ]; then echo arm64; else return 1; fi; }
-claude() { echo 1.0.0; }
-jq() { cat; }
+claude() { if [ "$MODE" = pending ]; then echo 9.8.7; else echo 1.0.0; fi; }
+if [ "$MODE" = pending ]; then
+  mkdir -p "$HOME/.cache/workbench/claude-install/pending"
+  dpkg() { if [ "$1" = --print-architecture ]; then echo arm64; else return 0; fi; }
+fi
+jq() { if [ "$1" = -e ]; then grep -q '@anthropic-ai/claude-code' "$3"; else cat; fi; }
+flock() { :; }
+# Use the common BSD/GNU interface in the guest installation helper.
+realpath() { [ "$#" = 1 ] || return 64; command realpath "$1"; }
+mv() { [ "$1" != -T ] || return 64; command mv "$@"; }
+mktemp() {
+  if [ "$#" = 0 ]; then
+    printf "%s\n" "$HOME/temporary log's copy"
+  else
+    command mktemp "$@"
+  fi
+}
 cage_cache_claude() { :; }
 cage_configure_claude_npm_prefix() { :; }
 npm() {
@@ -845,6 +863,19 @@ npm() {
     view) echo 9.8.7 ;;
     install)
       if [ "$MODE" = missing ]; then return 0; fi
+      case "$MODE" in
+        retired|foreign|retry-failed)
+          scope="$HOME/.local/lib/node_modules/@anthropic-ai"
+          dest="$scope/.claude-code-A1B2C3D4"
+          if [ ! -f "$HOME/attempt" ]; then
+            touch "$HOME/attempt"
+            mkdir -p "$dest"
+            if [ "$MODE" = foreign ]; then echo other; else echo @anthropic-ai/claude-code; fi > "$dest/package.json"
+            printf 'npm error code ENOTEMPTY\nnpm error syscall rename\nnpm error path %s/claude-code\nnpm error dest %s\n' "$scope" "$dest" >&2
+            return 91
+          fi
+          [ "$MODE" != retry-failed ] && [ ! -e "$dest" ] || return 92 ;;
+      esac
       mkdir -p "$HOME/.local/bin"
       cat > "$HOME/.local/bin/claude" <<'EOF'
 #!/bin/sh
@@ -863,7 +894,33 @@ cage_install_tool claude
 			cmd.Dir = t.TempDir()
 			cmd.Env = append(os.Environ(), "MODE="+mode)
 			out, err := cmd.CombinedOutput()
-			if (err == nil) != (mode == "correct") || (err != nil && !strings.Contains(string(out), "安装验证失败")) {
+			if _, logErr := os.Stat(filepath.Join(cmd.Dir, "temporary log's copy")); !os.IsNotExist(logErr) {
+				t.Fatalf("npm log retained: %v", logErr)
+			}
+			if mode == "personal" {
+				data, _ := os.ReadFile(filepath.Join(cmd.Dir, ".local", "bin", "claude"))
+				if string(data) != "personal\n" || err == nil {
+					t.Fatalf("unmanaged command overwritten or accepted: %v", err)
+				}
+				return
+			}
+			if mode == "foreign" || mode == "retry-failed" {
+				_, statErr := os.Stat(filepath.Join(cmd.Dir, ".local/lib/node_modules/@anthropic-ai/.claude-code-A1B2C3D4/package.json"))
+				if err == nil || statErr != nil {
+					t.Fatalf("old package not retained: %v %v %s", err, statErr, out)
+				}
+				return
+			}
+			if mode == "pending" || mode == "retired" || mode == "correct" {
+				if _, statErr := os.Stat(filepath.Join(cmd.Dir, ".cache/workbench/claude-install/pending")); err != nil || !os.IsNotExist(statErr) {
+					t.Fatalf("recovery failed: %v %v %s", err, statErr, out)
+				}
+				if _, err := os.Stat(filepath.Join(cmd.Dir, ".local/bin/claude")); err != nil {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err == nil || (err != nil && !strings.Contains(string(out), "安装验证失败")) {
 				t.Fatalf("unexpected result: %v, %s", err, out)
 			}
 		})

@@ -273,7 +273,7 @@ export default class RFB extends EventTargetMixin {
         // before this point, since this can throw an exception
         try {
             const DisplayClass = options.cageBrowserDisplay ? CageBrowserDisplay : Display;
-            this._display = new DisplayClass(this._canvas);
+            this._display = new DisplayClass(this._canvas, () => this._fail("Framebuffer decode failed"));
         } catch (exc) {
             Log.Error("Display exception: " + exc);
             throw exc;
@@ -624,6 +624,7 @@ export default class RFB extends EventTargetMixin {
 
     _disconnect() {
         Log.Debug(">> RFB.disconnect");
+        this._display?.dispose();
         this._cursor.detach();
         this._canvas.removeEventListener("gesturestart", this._eventHandlers.handleGesture);
         this._canvas.removeEventListener("gesturemove", this._eventHandlers.handleGesture);
@@ -2732,6 +2733,7 @@ export default class RFB extends EventTargetMixin {
                 this._display.flush()
                     .then(() => {
                         this._flushing = false;
+                        if (this._rfbConnectionState !== 'connected') return;
                         // Resume processing
                         if (!this._sock.rQwait("message", 1)) {
                             this._handleMessage();

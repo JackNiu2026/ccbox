@@ -59,3 +59,18 @@ func TestImageDownloadFailureNamesHostProxySettings(t *testing.T) {
 		t.Fatalf("reason %q next %q", reason, next)
 	}
 }
+
+func TestLinuxPrerequisiteMessages(t *testing.T) {
+	for line, want := range map[string]string{
+		"/dev/kvm does not exist (KVM unavailable)":                                                        "BIOS",
+		"/dev/kvm exists but you don't have read/write access":                                             "权限",
+		"/dev/kvm does not exist (KVM unavailable). This looks like WSL1, which cannot run VMs":            "WSL1",
+		"/dev/kvm does not exist (KVM unavailable). This looks like WSL2 without nested virtualization":    "WSL2",
+		"Error: Lima needs 'qemu-img' on PATH (not found).\n  Install with: sudo apt-get install injected": "QEMU",
+	} {
+		msg := executionFailure("启动", errors.New("exit status 1"), line+" sensitive").Error()
+		if !strings.Contains(msg, want) || strings.Contains(msg, "sensitive") || strings.Contains(msg, "injected") {
+			t.Errorf("%s => %s", line, msg)
+		}
+	}
+}

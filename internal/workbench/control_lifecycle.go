@@ -2,7 +2,6 @@ package workbench
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -169,26 +168,26 @@ func controllerVMOwners(profile string) ([]string, error) {
 		}
 		return []string{fmt.Sprintf("%s/%d", state.ContainerID, state.PID)}, nil
 	}
-	records, err := filepath.Glob(filepath.Join(profile, "state", "lima", "*", "cage-running.json"))
+	dirs, err := cage.InstanceDirectories(filepath.Join(profile, "state", "lima"))
 	if err != nil {
 		return nil, err
 	}
 	var owners []string
-	for _, path := range records {
-		b, err := os.ReadFile(path)
+	for _, dir := range dirs {
+		pid, driverOnly, err := cage.InstanceOwner(dir)
 		if err != nil {
 			return nil, err
 		}
-		var record struct {
-			PID     int    `json:"pid"`
-			Started string `json:"started"`
+		if pid == 0 {
+			continue
 		}
-		if json.Unmarshal(b, &record) != nil || record.PID <= 0 {
-			return nil, errors.New("环境进程记录无效")
+		owner := fmt.Sprintf("%s/%d", filepath.Base(dir), pid)
+		// A driver on its own blocks an update but must never authorize the
+		// special handoff for an explicitly verified provisioning owner.
+		if driverOnly {
+			owner += "/driver"
 		}
-		if processExists(record.PID) && cage.ProcessStartMatches(record.PID, record.Started) {
-			owners = append(owners, fmt.Sprintf("%s/%d", filepath.Base(filepath.Dir(path)), record.PID))
-		}
+		owners = append(owners, owner)
 	}
 	return owners, nil
 }

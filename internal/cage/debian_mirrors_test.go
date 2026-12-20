@@ -47,9 +47,9 @@ exit 0
 			} {
 				os.WriteFile(filepath.Join(dir, name), []byte(body), 0755)
 			}
-			script := strings.ReplaceAll(DebianMirrorsScript, "/etc/apt/mirrors", mirrors)
-			script = strings.ReplaceAll(script, "/etc/claude-cage/debian-mirror", preference)
-			script = strings.ReplaceAll(script, "/usr/lib/apt/apt-helper", filepath.Join(dir, "apt-helper"))
+			script := strings.ReplaceAll(DebianMirrorsScript, "/etc/apt/mirrors", "./mirrors")
+			script = strings.ReplaceAll(script, "/etc/claude-cage/debian-mirror", "./preference")
+			script = strings.ReplaceAll(script, "/usr/lib/apt/apt-helper", "./apt-helper")
 			suite := "trixie"
 			if mode == "bookworm" {
 				suite = "bookworm"
@@ -58,10 +58,11 @@ exit 0
 			if err := os.WriteFile(osRelease, []byte("VERSION_CODENAME="+suite+"\n"), 0644); err != nil {
 				t.Fatal(err)
 			}
-			script = strings.ReplaceAll(script, "/etc/os-release", osRelease)
+			script = strings.ReplaceAll(script, "/etc/os-release", "./os-release")
 			run := func() ([]byte, error) {
 				cmd := exec.Command("sh", "-c", script)
-				cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FIXTURE="+dir, "MODE="+mode)
+				cmd.Dir = dir
+				cmd.Env = append(os.Environ(), "PATH="+dir+string(os.PathListSeparator)+os.Getenv("PATH"), "FIXTURE=.", "MODE="+mode)
 				return cmd.CombinedOutput()
 			}
 			out, err := run()

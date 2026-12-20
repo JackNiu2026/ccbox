@@ -52,6 +52,7 @@ function fixture({ available = true, deferFiles = false, initial = { text: "host
     native: async (action, value) => {
       if (action === "clipboardRevision") return revision;
       if (action === "clipboardSyncRead") {
+        if (content.busy) return { busy: true };
         const deferred = deferFiles && value?.defer_files === true && typeof content.files === "string";
         reads.push(value?.defer_files === true ? "deferred" : "read");
         const snapshot = deferred ? { revision, files_pending: true, count: 1 } : { ...content, revision };
@@ -409,4 +410,19 @@ test("disconnecting during an explicit file paste cancels the native transfer", 
     assert.equal(f.cancels(), cancels + 1);
     assert.equal(f.sent.some(value => value.files), false);
   } finally { release?.(); f.controller.dispose(); }
+});
+
+test("a locked clipboard keeps the previous selection and retries without a clear", async () => {
+  const f = fixture();
+  try {
+    await settle();
+    const before = f.sent.length;
+    f.host({busy:true});
+    await f.controller.poll();
+    assert.equal(f.sent.length,before);
+    assert.equal(f.socket.readyState,1);
+    f.host({text:"retry"});
+    await f.controller.poll();
+    assert.deepEqual(f.sent.at(-1),{text:"retry"});
+  } finally { f.controller.dispose(); }
 });

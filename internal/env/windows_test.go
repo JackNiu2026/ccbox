@@ -2,27 +2,36 @@ package env
 
 import (
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/sylvinus/agent-vm/internal/paths"
 )
 
-// A project file reached through a link, on Windows, on any host:
-// paths.Windows on and, from a temporary folder, C:/... a relative path.
-// The walk starts at the drive.
+// A project reached through a link, with Windows path semantics on any host.
 func TestProjectRelWindows(t *testing.T) {
 	old := paths.Windows
 	paths.Windows = func() bool { return true }
 	t.Cleanup(func() { paths.Windows = old })
-	t.Chdir(t.TempDir())
-	os.MkdirAll("C:/p", 0o755)
-	os.Symlink("p", "C:/link")
-	for target, want := range map[string]string{"C:/p/.env": ".env", "C:/link/.env": ".env", "C:/link/sub/x": "sub/x"} {
-		if rel, ok := ProjectRel("C:/p", target); !ok || rel != want {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	root := "C:/"
+	if runtime.GOOS == "windows" {
+		root = filepath.ToSlash(dir) + "/"
+	}
+	if err := os.MkdirAll(root+"p", 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink("p", root+"link"); err != nil {
+		t.Fatal(err)
+	}
+	for target, want := range map[string]string{"p/.env": ".env", "link/.env": ".env", "link/sub/x": "sub/x"} {
+		if rel, ok := ProjectRel(root+"p", root+target); !ok || rel != want {
 			t.Errorf("ProjectRel(C:/p, %q) = %q, %v", target, rel, ok)
 		}
 	}
-	if _, ok := ProjectRel("C:/p", "C:/other/.env"); ok {
+	if _, ok := ProjectRel(root+"p", root+"other/.env"); ok {
 		t.Error("C:/other is not in the project")
 	}
 }

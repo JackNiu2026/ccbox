@@ -175,7 +175,7 @@ internal sealed class NativeInput : TextBox
         publish(new() { ["owner"] = owner, ["kind"] = down ? "keydown" : "keyup", ["key"] = text ?? pair.Item1,
             ["code"] = code, ["textKey"] = text != null, ["repeat"] = repeating,
             ["ctrlKey"] = (ModifierKeys & Keys.Control) != 0, ["altKey"] = (ModifierKeys & Keys.Alt) != 0,
-            ["shiftKey"] = (ModifierKeys & Keys.Shift) != 0, ["metaKey"] = false,
+            ["shiftKey"] = (ModifierKeys & Keys.Shift) != 0, ["metaKey"] = GetKeyState((int)Keys.LWin) < 0 || GetKeyState((int)Keys.RWin) < 0,
             ["modifierCapsLock"] = IsKeyLocked(Keys.CapsLock) });
     }
 
@@ -258,6 +258,7 @@ internal sealed class NativeInput : TextBox
     [DllImport("imm32.dll")] private static extern bool ImmSetCandidateWindow(IntPtr context, ref Candidate candidate);
     [DllImport("imm32.dll")] private static extern bool ImmSetCompositionWindow(IntPtr context, ref CompositionForm composition);
     [DllImport("imm32.dll")] private static extern bool ImmNotifyIME(IntPtr context, int action, int index, int value);
+    [DllImport("user32.dll")] private static extern short GetKeyState(int key);
     [DllImport("user32.dll")] private static extern bool HideCaret(IntPtr window);
     [DllImport("user32.dll")] private static extern bool ValidateRect(IntPtr window, IntPtr rect);
 }

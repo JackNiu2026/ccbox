@@ -107,6 +107,8 @@ var errShareLinkUnsupported = errors.New("分享链接的协议暂不支持；�
 
 func parseShareLink(line string) (map[string]any, error) {
 	switch shareLinkScheme(line) {
+	case "socks", "socks5":
+		return encodedSOCKS(line)
 	case "trojan":
 		return parseTrojanLink(line)
 	case "vless":
@@ -584,4 +586,47 @@ func parseAnyTLSLink(line string) (map[string]any, error) {
 		p["skip-cert-verify"] = true
 	}
 	return p, nil
+}
+
+// Accept only the full Shadowrocket authority blob. Split at the last @
+// because passwords can themselves contain @, a colon or a slash.
+func encodedSOCKS(line string) (map[string]any, error) {
+	_, body, _ := strings.Cut(line, "://")
+	body, _, _ = strings.Cut(body, "#")
+	blob, query, _ := strings.Cut(body, "?")
+	credentials, ok := decodeBase64(blob)
+	if !ok || strings.ContainsAny(credentials, "\x00\r\n") {
+		return nil, errShareLinkUnsupported
+	}
+	at := strings.LastIndexByte(credentials, '@')
+	if at <= 0 {
+		return nil, errShareLinkInvalid
+	}
+	user, password, ok := strings.Cut(credentials[:at], ":")
+	host, port, err := net.SplitHostPort(credentials[at+1:])
+	if !ok || user == "" || password == "" || err != nil || host == "" {
+		return nil, errShareLinkInvalid
+	}
+	q, err := url.ParseQuery(query)
+	if err != nil {
+		return nil, errShareLinkInvalid
+	}
+	for key, values := range q {
+		if len(values) != 1 || (key != "remarks" && key != "udp") {
+			return nil, errShareLinkUnsupported
+		}
+	}
+	switch strings.ToLower(q.Get("udp")) {
+	case "", "0", "1", "true", "false":
+	default:
+		return nil, errShareLinkInvalid
+	}
+	name := strings.TrimSpace(q.Get("remarks"))
+	if name == "" {
+		name = shareLinkName(line)
+	}
+	if name == "" {
+		name = host
+	}
+	return map[string]any{"name": name, "type": "socks5", "server": host, "port": port, "username": user, "password": password}, nil
 }

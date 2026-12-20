@@ -182,9 +182,14 @@ func TestSubscriptionNodeDNSValidatesUntrustedEndpoints(t *testing.T) {
 	for _, host := range []string{"+.example.test", "*.example.test", "geosite:cn", "example.test,other.test"} {
 		t.Run(host, func(t *testing.T) {
 			s, _ := Load(t.TempDir())
-			if err := s.Import("source", "", []byte(sourceDNSInput(host, "https://resolver.example/dns-query")), "source", 0, ""); err != nil {
+			if err := s.Import("source", "", []byte(sourceDNSInput(host, "https://resolver.example/dns-query")), "source", 0, ""); err == nil || len(s.Sources) != 0 {
+				t.Fatal("unsafe node server accepted at import")
+			}
+			// Existing stores may predate import checks. Exercise the independent runtime guard too.
+			if err := s.Import("source", "", []byte(sourceDNSInput("node.example.test", "https://resolver.example/dns-query")), "source", 0, ""); err != nil {
 				t.Fatal(err)
 			}
+			s.Sources[0].Nodes[0].Config["server"] = host
 			s.Selected = s.Sources[0].Nodes[0].ID
 			if _, err := s.Runtime(t.TempDir()); err == nil {
 				t.Fatal("node server became a wildcard DNS policy")
@@ -201,5 +206,35 @@ func TestSubscriptionNodeDNSValidatesUntrustedEndpoints(t *testing.T) {
 	s.Selected = s.Sources[0].Nodes[0].ID
 	if _, err := s.Runtime(t.TempDir()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestImportedHostsStayWithinSource(t *testing.T) {
+	const config = `proxies:
+ - {name: mapped, type: vless, server: edge.test, port: 443, tls: true, network: ws}
+ - {name: original, type: trojan, server: n.example.test, port: 443, sni: explicit.test}
+ - {name: blocked, type: socks5, server: private.test, port: 1080}
+hosts:
+ edge.test: alias.test
+ alias.test: ['::1', 203.0.113.8]
+ '*.example.test': 203.0.113.9
+ private.test: 127.0.0.1`
+	nodes, err := Parse([]byte(config), "a")
+	if err != nil || len(nodes) != 3 {
+		t.Fatal(err, nodes)
+	}
+	p := nodes[0].Config
+	if p["server"] != "203.0.113.8" || p["servername"] != "edge.test" || p["ws-opts"].(map[string]any)["headers"].(map[string]any)["Host"] != "edge.test" {
+		t.Errorf("WS/TLS mapping: %v", p)
+	}
+	if nodes[1].Config["server"] != "203.0.113.9" || nodes[1].Config["sni"] != "explicit.test" || nodes[2].Config["server"] != "private.test" {
+		t.Error(nodes)
+	}
+	other, err := Parse([]byte("proxies: [{name: x,type: http, server: edge.test, port: 80}]"), "b")
+	if err != nil || other[0].Config["server"] != "edge.test" {
+		t.Fatal("cross-source mapping", err)
+	}
+	if _, err := Parse([]byte("proxies: [{name: x, type: http, server: a.test, port: 80}]\nhosts: {a.test: b.test, b.test: a.test}"), "a"); err == nil {
+		t.Error("accepted cyclic mapping")
 	}
 }

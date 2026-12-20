@@ -1,4 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { windowIsVisible } from "./window-visibility";
 import { Check, Pencil, Plus, RefreshCw, TerminalSquare, Timer } from "lucide-react";
 import { api } from "./api";
 import { InlineSelect } from "./inline-select";
@@ -72,7 +73,7 @@ function QuotaClock({ accounts, children }) {
     let timer;
     const update = () => {
       clearTimeout(timer);
-      if (document.hidden) return;
+      if (!windowIsVisible()) return;
       const millis = Date.now();
       const seconds = Math.floor(millis / 1000);
       setNow(seconds);
@@ -95,7 +96,8 @@ function QuotaClock({ accounts, children }) {
     };
     update();
     document.addEventListener("visibilitychange", update);
-    return () => { clearTimeout(timer); document.removeEventListener("visibilitychange", update); };
+    window.addEventListener("cage-window-visibility", update);
+    return () => { clearTimeout(timer); window.removeEventListener("cage-window-visibility", update); document.removeEventListener("visibilitychange", update); };
   }, [accounts]);
   return <QuotaTime.Provider value={now}>{children}</QuotaTime.Provider>;
 }
@@ -327,7 +329,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
   useEffect(() => {
     let requested = false, mounted = true;
     const openPanel = () => {
-      if (requested || document.hidden) return;
+      if (requested || !windowIsVisible()) return;
       requested = true;
       setRequestingUsage(running);
       if (running) {
@@ -338,10 +340,11 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
     };
     openPanel();
     document.addEventListener("visibilitychange", openPanel);
-    return () => { mounted = false; document.removeEventListener("visibilitychange", openPanel); };
+    window.addEventListener("cage-window-visibility", openPanel);
+    return () => { mounted = false; window.removeEventListener("cage-window-visibility", openPanel); document.removeEventListener("visibilitychange", openPanel); };
   }, [load, running]);
   useEffect(() => {
-    const timer = setInterval(() => { if (!document.hidden) load(undefined, true); }, checking ? 2000 : 12000);
+    const timer = setInterval(() => { if (windowIsVisible()) load(undefined, true); }, checking ? 2000 : 12000);
     return () => clearInterval(timer);
   }, [load, checking]);
   const perform = async (operation) => {

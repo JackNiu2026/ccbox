@@ -297,3 +297,55 @@ func TestProxyHostnameCannotUseHostResolver(t *testing.T) {
 		t.Fatal("proxy hostname must not trigger bootstrap DNS")
 	}
 }
+
+func TestBusyReusedDoHTunnelRecoversThroughProxy(t *testing.T) {
+	var requests atomic.Int32
+	held, release := make(chan struct{}), make(chan struct{})
+	doh := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		query := new(dns.Msg)
+		if err := query.Unpack(body); err != nil || r.ProtoMajor != 2 {
+			t.Errorf("invalid request: %v %v", err, r.Proto)
+			return
+		}
+		switch requests.Add(1) {
+		case 1:
+			close(held)
+			<-release
+		case 2:
+			<-r.Context().Done()
+			return
+		}
+		reply, _ := new(dns.Msg).SetReply(query).Pack()
+		w.Write(reply)
+	}))
+	doh.EnableHTTP2 = true
+	doh.StartTLS()
+	defer doh.Close()
+	proxy, count := testProxy(t)
+	cfg := DefaultConfig()
+	cfg.ProxyURL, cfg.DNSURL = proxy.URL, doh.URL
+	e, err := NewEgress(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { e.dnsClient().CloseIdleConnections() }()
+	e.client.Transport.(*http.Transport).TLSClientConfig = &tls.Config{RootCAs: doh.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs}
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { _, err := e.ExchangeDNS(ctx, new(dns.Msg).SetQuestion("held.test.", dns.TypeA)); result <- err }()
+	select {
+	case <-held:
+	case <-ctx.Done():
+		close(release)
+		t.Fatal(ctx.Err())
+	}
+	q := new(dns.Msg).SetQuestion("fresh.test.", dns.TypeA)
+	resp, err := e.ExchangeDNS(ctx, q)
+	close(release)
+	first := <-result
+	if err != nil || first != nil || resp == nil || resp.Id != q.Id || count.Load() != 2 {
+		t.Fatalf("new=%v held=%v proxy connections=%d", err, first, count.Load())
+	}
+}

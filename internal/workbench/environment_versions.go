@@ -150,7 +150,7 @@ CAGE_VERSIONS`)
 	allowed := s.toolsNetworkAllowedLocked()
 	identity := s.identity
 	s.mu.Unlock()
-	jsonReply(w, map[string]any{"vm_running": running, "busy": busy, "components": components, "controller": identity, "tools": tools, "tools_update_allowed": allowed && components.Status == "current" && !busy, "error": detail})
+	jsonReply(w, map[string]any{"vm_running": running, "busy": busy, "components": components, "controller": identity, "tools": tools, "tools_update_allowed": allowed && components.Current != nil && components.Current.CanUpdateTools() && !busy, "error": detail})
 }
 
 // Callers hold s.mu. An older version query must not override an attach,
@@ -238,7 +238,7 @@ func (s *Server) upgradeEnvironmentTools() error {
 	if !allowed {
 		return errors.New("工作台正在退出，请稍后重试工具更新。")
 	}
-	if updateRequired || manifest == nil || !manifest.Current() {
+	if updateRequired || manifest == nil || !manifest.CanUpdateTools() {
 		return errGuestUpdateRequired
 	}
 	monitorContext, stopMonitor := context.WithCancel(s.operationContext())

@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 
-const visible = () =>
+export const windowIsVisible = () =>
   document.visibilityState !== "hidden" && window.cageWindowVisible !== false;
 
 function subscribe(notify) {
@@ -13,5 +13,5 @@ function subscribe(notify) {
 }
 
 export function useWindowVisibility() {
-  return useSyncExternalStore(subscribe, visible);
+  return useSyncExternalStore(subscribe, windowIsVisible);
 }

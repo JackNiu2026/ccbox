@@ -7,10 +7,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/google/uuid"
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
+
+	"github.com/google/uuid"
+	"github.com/sylvinus/agent-vm/internal/host"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -184,6 +187,13 @@ func publishBinding(profile, name string, data []byte) error {
 		return err
 	}
 	defer os.Remove(temp.Name())
+	// CreateTemp's 0600 mode does not restrict inherited Windows ACLs.
+	// Set the ACL before writing the identity or publishing its hard link.
+	if name == IntelMacOSIdentityFile && runtime.GOOS == "windows" {
+		if err := host.ProtectFile(temp.Name()); err != nil {
+			return errors.Join(err, temp.Close())
+		}
+	}
 	_, writeErr := temp.Write(data)
 	if err := errors.Join(writeErr, temp.Close()); err != nil {
 		return err
@@ -195,6 +205,11 @@ func publishBinding(profile, name string, data []byte) error {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() != int64(len(data)) {
 		return fmt.Errorf("unexpected existing %s", name)
+	}
+	if name == IntelMacOSIdentityFile {
+		if err := host.CheckPrivateFile(path); err != nil {
+			return err
+		}
 	}
 	prior, err := os.ReadFile(path)
 	if err != nil || !bytes.Equal(data, prior) {

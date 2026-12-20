@@ -524,6 +524,17 @@ func (s *Server) refreshProxySubscriptions() {
 	}
 	for _, src := range p.Sources {
 		if src.URL != "" && src.Interval > 0 && time.Since(src.Updated) >= time.Duration(src.Interval)*time.Hour && time.Since(src.Attempted) > 15*time.Minute {
+			// Don't consume the retry window until the configured route is ready.
+			cfg, err := loadConfig(s.configPath)
+			if err != nil || cfg.RequireManagedProxy(s.profile) != nil {
+				return
+			}
+			ctx, cancel := context.WithTimeout(s.lifetimeContext(), 2*time.Second)
+			ready := proxyInterfaceCoreRunning(ctx, s.profile, p)
+			cancel()
+			if !ready {
+				return
+			}
 			// Automatic refresh never opts into a host-network fallback.
 			_, _ = s.submitJob("proxy-update", func() error { return s.changeProxy("refresh", proxyInput{ID: src.ID}, nil) })
 			return

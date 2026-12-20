@@ -9,13 +9,15 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/sylvinus/agent-vm/internal/paths"
 )
 
 func TestMacMediaRejectsUnknownArchitectureBeforeDownloads(t *testing.T) {
 	for _, script := range []string{"prepare-macos-media.sh", "prepare-macos-cli-kit.sh"} {
 		t.Run(script, func(t *testing.T) {
 			output := filepath.Join(t.TempDir(), "media")
-			cmd := exec.CommandContext(t.Context(), "bash", filepath.Join("..", "..", "scripts", "guest-os", script), output)
+			cmd := exec.CommandContext(t.Context(), "bash", "../../scripts/guest-os/"+script, paths.Guest(output))
 			cmd.Env = append(os.Environ(), "CAGE_MACOS_GUEST_ARCH=unsupported-architecture")
 			data, err := cmd.CombinedOutput()
 			if err == nil || !strings.Contains(string(data), "Unsupported macOS guest architecture") {
@@ -77,7 +79,10 @@ printf 'CAGE_HOST_BYTES %s 7 7\n' "$4"
 		t.Fatal(err)
 	}
 	environment := filepath.Join(dir, "environment.sh")
-	if err := os.WriteFile(environment, []byte(`codesign() { :; }
+	if err := os.WriteFile(environment, []byte(`if ! command -v shasum >/dev/null; then
+  shasum() { [[ $1 == -a && $2 == 256 ]] || return 1; shift 2; sha256sum "$@"; }
+fi
+codesign() { :; }
 plutil() {
   case "$2" in version) printf 2.1.322;; platforms.darwin-*.binary) printf claude;; platforms.darwin-*.checksum) printf '%s' "$FIXTURE_DIGEST";; *) return 1;; esac
 }
@@ -93,8 +98,9 @@ plutil() {
 		t.Fatal(err)
 	}
 	run := func() ([]byte, error) {
-		cmd := exec.CommandContext(t.Context(), "bash", filepath.Join(dir, "prepare-macos-media.sh"), media)
-		cmd.Env = append(os.Environ(), "BASH_ENV="+environment, "CAGE_MACOS_GUEST_ARCH="+arch, "CAGE_HOST_DOWNLOADER="+helper, "CAGE_REFRESH_TOOLS=1", "FIXTURE_MEDIA="+media, "FIXTURE_DIGEST="+digest, "FIXTURE_DOWNLOADS="+filepath.Join(dir, "requests"))
+		cmd := exec.CommandContext(t.Context(), "bash", "./prepare-macos-media.sh", paths.Guest(media))
+		cmd.Dir = dir
+		cmd.Env = append(os.Environ(), "BASH_ENV="+paths.Guest(environment), "CAGE_MACOS_GUEST_ARCH="+arch, "CAGE_HOST_DOWNLOADER="+paths.Guest(helper), "CAGE_REFRESH_TOOLS=1", "FIXTURE_MEDIA="+paths.Guest(media), "FIXTURE_DIGEST="+digest, "FIXTURE_DOWNLOADS="+paths.Guest(filepath.Join(dir, "requests")))
 		return cmd.CombinedOutput()
 	}
 	output, err := run()

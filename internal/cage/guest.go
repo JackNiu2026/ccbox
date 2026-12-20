@@ -458,12 +458,20 @@ func (m GuestManifest) Current() bool {
 	return !m.Updating && m.Protocol == required.Protocol && m.Revision == required.Revision
 }
 
+// The previous 1.3.0 helper and installer have the same wire protocol and
+// tool prerequisites. Keep explicit tool updates available without marking
+// its older guest scripts as current or installing them during attachment.
+func (m GuestManifest) CanUpdateTools() bool {
+	const shipped130 = "ceb8027396f595e159ad72f245fc5ba9e6b1017e97b6b819367dd29586d16baf"
+	return m.Current() || (!m.Updating && m.Protocol == 1 && m.AppVersion == "1.3.0" && m.Revision == shipped130)
+}
+
 // These 0.20.0 builds use the same control protocol. Their existing disks can
 // attach while newer guest features still require explicit component updates.
 func (m GuestManifest) CanAttach() bool {
 	const shipped0200 = "934074036b1e9f32d67b9b30c7cd0aa9a25481db88d51ec14c7189cf267f7f6e"
 	const windowsPreview0200 = "490b498591785b10a317e3b479eb0e446fa8969d416c374f193b5617ffa73d9d"
-	return m.Current() || (!m.Updating && m.Protocol == 1 && m.AppVersion == "0.20.0" &&
+	return m.CanUpdateTools() || (!m.Updating && m.Protocol == 1 && m.AppVersion == "0.20.0" &&
 		(m.Revision == shipped0200 || m.Revision == windowsPreview0200))
 }
 

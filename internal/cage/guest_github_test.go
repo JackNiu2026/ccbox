@@ -34,7 +34,8 @@ sudo() {
 }
 cage_install_tool gh
 `
-				cmd := exec.Command("bash", "-c", script)
+				cmd := exec.CommandContext(t.Context(), "bash", "-s")
+				cmd.Stdin = strings.NewReader(script)
 				cmd.Env = append(os.Environ(), "HOME="+dir, "TEST_ARCH="+arch, "TEST_INSTALLED="+map[bool]string{true: "true", false: "false"}[installed])
 				if out, err := cmd.CombinedOutput(); err != nil {
 					t.Fatalf("%v: %s", err, out)

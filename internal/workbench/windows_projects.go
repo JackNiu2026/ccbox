@@ -30,6 +30,10 @@ type bufferedProjectOutput struct {
 }
 
 func startWindowsProjectTransport(cmd *exec.Cmd, hostPath string, binding windowsProjectBinding, readOnly bool) (*projectShare, error) {
+	origin, err := projectDirectoryIdentity(hostPath)
+	if err != nil {
+		return nil, err
+	}
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -82,7 +86,7 @@ func startWindowsProjectTransport(cmd *exec.Cmd, hostPath string, binding window
 	}
 	admitted = true
 	binding.Path = started.Path
-	share := &projectShare{readOnly: readOnly, cmd: cmd, transport: projectTransport{bufferedProjectOutput{reader, output}, input}, done: make(chan struct{}), windowsProject: &binding}
+	share := &projectShare{origin: origin, readOnly: readOnly, cmd: cmd, transport: projectTransport{bufferedProjectOutput{reader, output}, input}, done: make(chan struct{}), windowsProject: &binding}
 	go func() {
 		defer close(share.done)
 		share.serveProject(hostPath, true)
