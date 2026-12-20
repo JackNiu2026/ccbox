@@ -31,14 +31,17 @@ jobs:
           sudo apt-get update
           firmware=seabios
           if [[ $(dpkg --print-architecture) == arm64 ]]; then firmware=qemu-efi-aarch64; fi
-          sudo apt-get install -y --no-install-recommends qemu-utils libguestfs-tools linux-image-generic passt acl "$firmware"
-          # libguestfs builds an appliance from a host kernel. Give only this
-          # runner read access and keep passt and the image build unprivileged.
+          # On these disposable Ubuntu runners passt cannot create its PID
+          # file. Select libguestfs' built-in QEMU user network fallback.
+          sudo apt-get install -y --no-install-recommends qemu-utils libguestfs-tools linux-image-generic passt- acl "$firmware"
+          # Keep the build unprivileged and allow access to the appliance kernel.
           sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
-          command -v passt
+          if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
       - name: Prepare fresh Debian disk and verify it
         run: |
           test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          # Without KVM the ARM appliance cannot use gic-version=host.
+          if [[ ! -w /dev/kvm ]]; then export LIBGUESTFS_BACKEND_SETTINGS=force_tcg; fi
           bash scripts/base-image/build.sh
         env:
           LIBGUESTFS_DEBUG: '1'

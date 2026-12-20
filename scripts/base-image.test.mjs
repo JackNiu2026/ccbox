@@ -34,9 +34,10 @@ test("both CPU images keep runtime identities and Claude out of the image",()=>{
   assert.match(setup,/cage_install_tool claude/);
 });
 
-test("image runners install the network helper and native firmware explicitly", () => {
+test("standalone image runners handle missing KVM and use QEMU user networking", () => {
   const workflow = readFileSync(".github/workflows/ccbox-base-images.yml", "utf8");
-  assert.match(workflow, /\bpasst\b/);
+  assert.match(workflow, /\bpasst-/);
+  assert.match(workflow, /LIBGUESTFS_BACKEND_SETTINGS=force_tcg/);
   assert.match(workflow, /qemu-efi-aarch64/);
   assert.doesNotMatch(workflow, /sudo bash scripts\/base-image/);
 });
