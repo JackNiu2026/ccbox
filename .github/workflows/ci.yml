@@ -124,7 +124,8 @@ jobs:
           SYSTEM_PACKAGES: ${{ matrix.packages }}
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends acl genisoimage qemu-utils $SYSTEM_PACKAGES
+          read -ra packages <<< "$SYSTEM_PACKAGES"
+          sudo apt-get install -y --no-install-recommends acl genisoimage qemu-utils "${packages[@]}"
           if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
           # Go's workbench embed requires a nonempty local web directory.
           mkdir -p internal/workbench/web
