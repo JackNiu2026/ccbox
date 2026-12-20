@@ -33,7 +33,8 @@ jobs:
           if [[ $(dpkg --print-architecture) == arm64 ]]; then firmware=qemu-efi-aarch64; fi
           # On these disposable Ubuntu runners passt cannot create its PID
           # file. Select libguestfs' built-in QEMU user network fallback.
-          sudo apt-get install -y --no-install-recommends qemu-utils libguestfs-tools linux-image-generic passt- acl "$firmware"
+          # The appliance copies dhclient from the runner to bring up eth0.
+          sudo apt-get install -y --no-install-recommends qemu-utils libguestfs-tools linux-image-generic passt- acl isc-dhcp-client "$firmware"
           # Keep the build unprivileged and allow access to the appliance kernel.
           sudo setfacl -m "u:$(id -un):r" /boot/vmlinuz-*
           if [[ -c /dev/kvm ]]; then sudo setfacl -m "u:$(id -un):rw" /dev/kvm; fi
