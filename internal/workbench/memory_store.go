@@ -142,7 +142,20 @@ func (m *memoryStore) commit() error {
 		return errMemoryFull
 	}
 	if err = m.write("index", data); err != nil {
-		return err
+		if m.guest == nil {
+			return err
+		}
+		// The guest may already have renamed the new index before the
+		// acknowledgement was lost. Never roll back possibly live objects.
+		// Only retire previous versions after authenticating the exact index.
+		m.pending = nil
+		if m.ctx.Err() != nil {
+			return err
+		}
+		published, readErr := m.read("index", 16<<20)
+		if readErr != nil || !bytes.Equal(published, data) {
+			return err
+		}
 	}
 	m.pending = nil
 	for _, id := range m.retired {
@@ -230,6 +243,13 @@ func (m *memoryStore) add(f memoryFile, kind string, data []byte) error {
 		return err
 	}
 	m.pending = append(m.pending, e.ID)
+	if m.guest == nil {
+		if _, err := m.read(e.ID, int64(e.Stored)); err != nil {
+			m.pending = m.pending[:len(m.pending)-1]
+			m.discard(e.ID)
+			return errMemorySave
+		}
+	}
 	if drop >= 0 {
 		m.remove(drop)
 	}

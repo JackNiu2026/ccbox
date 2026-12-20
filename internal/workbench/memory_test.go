@@ -324,6 +324,20 @@ func TestMemoryLocalGuestRoundTrip(t *testing.T) {
 	if b, _ := os.ReadFile(note); string(b) != "keep this note" {
 		t.Fatal("restored data mismatch")
 	}
+	// Ask the actual helper for tiny pages to exercise a continuation even
+	// when all original objects are already backed up.
+	write(filepath.Join(dir, "memory", "zz-last.md"), "last page")
+	pages := 0
+	paged := func(ctx context.Context, input map[string]any) (memoryResponse, error) {
+		if input["op"] == "list" {
+			input["limit"] = 1
+			pages++
+		}
+		return call(ctx, input)
+	}
+	if err := m.capture(accounts, paged); err != nil || pages < 3 || m.index.Entries[0].Name != "zz-last.md" {
+		t.Fatalf("incomplete guest pagination: %d pages, %v", pages, err)
+	}
 }
 
 func TestMemoryOptionsAndDestinations(t *testing.T) {

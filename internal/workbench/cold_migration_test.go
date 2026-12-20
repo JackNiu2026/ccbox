@@ -28,6 +28,73 @@ import (
 
 var migrationPass = []byte("migration archive test")
 
+func TestColdMigrationMemoryPreferences(t *testing.T) {
+	for _, location := range []string{"guest", "host", "legacy"} {
+		t.Run(location, func(t *testing.T) {
+			root, src, _ := makeColdProfile(t)
+			open := func(path string) *Server {
+				t.Helper()
+				account, err := loadLocalAccount(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := account.unlock("test-password"); err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(account.lock)
+				return &Server{account: account, profile: path}
+			}
+			base, p, err := open(src).memorySettings(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			p.Enabled = location != "guest"
+			p.OnPause = false
+			p.Minutes = 45
+			p.Location = location
+			if location == "host" {
+				p.Directory = t.TempDir()
+			}
+			p.LastRun = 123
+			p.LastFailure = true
+			if err = base.saveSettings(p); err != nil {
+				t.Fatal(err)
+			}
+			archive, target := filepath.Join(root, "memory.ccbox"), filepath.Join(root, "B")
+			if err = ExportColdVM(t.Context(), filepath.Join(src, "config.json"), archive, migrationPass); err != nil {
+				t.Fatal(err)
+			}
+			if err = ImportColdVM(t.Context(), archive, target, migrationPass); err != nil {
+				t.Fatal(err)
+			}
+			b := open(target)
+			base, got, err := b.memorySettings(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Minutes != 45 || got.OnPause || got.Enabled != p.Enabled || got.Directory != "" || got.LastFailure || got.LastRun != 0 {
+				t.Fatalf("unexpected settings: %+v", got)
+			}
+			if location == "guest" {
+				if got.Location != "guest" {
+					t.Fatal("guest archive not retained")
+				}
+			} else if _, err := base.destination(got.memoryOptions, nil); !errors.Is(err, errMemoryDirectory) {
+				t.Fatal("expected explicit folder reauthorization")
+			}
+			opt := got.memoryOptions
+			opt.Location = "guest"
+			opt.Minutes = 60
+			if err = b.configureMemory(base, got, opt); err != nil {
+				t.Fatal(err)
+			}
+			if _, again, err := b.memorySettings(t.Context()); err != nil || again.memoryOptions != opt {
+				t.Fatal("new target preferences did not take precedence", err)
+			}
+		})
+	}
+}
+
 func TestColdMigrationDestinationIsolation(t *testing.T) {
 	root, src, _ := makeColdProfile(t)
 	archive := filepath.Join(root, "external.ccbox")

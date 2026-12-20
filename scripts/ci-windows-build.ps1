@@ -62,6 +62,10 @@ try {
     }
     Invoke-BuildTool 'node' @('scripts/check-version.mjs')
     Invoke-BuildTool 'uv' @('run', '--no-project', '--python', '3.13', 'internal/workbench/cache_maintenance_test.py')
+    $guestPython = (Get-Content -Raw 'scripts/guest-os/guest-clipboard-windows/cli-dependencies.json' | ConvertFrom-Json).python.version
+    foreach ($suite in 'windows_cli_channel', 'windows_ccs_context', 'windows_ccs_policy', 'browser_assist', 'memory_guest') {
+        Invoke-BuildTool 'uv' @('run', '--no-project', '--python', $guestPython, 'python', '-I', "internal/workbench/${suite}_test.py")
+    }
     Invoke-BuildTool 'node' @('--test', 'internal/cage/browser-clipboard.test.mjs', 'scripts/windows-native-bridge.test.mjs')
     if ($candidate -and $env:GITHUB_EVENT_NAME -ne 'workflow_dispatch') { throw 'Release candidates require an explicitly dispatched release workflow.' }
     if ($Release) {
