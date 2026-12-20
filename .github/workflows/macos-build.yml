@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       offline_media:
-        description: Optional offline image run and pins for test packages
+        description: Optional offline image run and pins for desktop packages
         type: string
         default: ''
       ref:
@@ -219,8 +219,17 @@ jobs:
           python-version: '3.13'
       - name: Install SSHFS build dependencies
         run: bash scripts/ci-macos-dependencies.sh
+      - uses: ./.github/actions/desktop-media
+        if: inputs.offline_media != ''
+        id: media
+        with:
+          arch: ${{ inputs.architecture }}
+          media: ${{ inputs.offline_media }}
       - name: Build the release app and verify the single-app ZIP
         env:
+          CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
+          CCBOX_BASE_IMAGE_FILE: ${{ steps.media.outputs.image }}
+          CCBOX_BASE_IMAGE_SHA512: ${{ steps.media.outputs.pin }}
           CCBOX_LICENSE_PUBLIC_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
           CCBOX_UNSIGNED_PREVIEW: '1'
         run: |
