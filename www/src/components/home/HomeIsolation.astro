@@ -1,25 +1,21 @@
 ---
 import Icon from '../Icon.astro';
-import type { HomeContext } from '../../lib/home';
+import { type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { story } = Astro.props.ctx;
-const icons = ['network', 'clock', 'monitor'] as const;
+const { story, show } = Astro.props.ctx;
+const icons = ['network','clock','shield'] as const;
 ---
-<section class="wrap section center" id="isolation">
-  <h2>{story.title[0]} <span>{story.title[1]} <em>{story.title[2]}</em></span></h2>
-  <div class="compare-grid">
-    {story.comparisons.map(([title, issue, benefit, solution], i) => (
-      <article>
-        <div>
-          <Icon name={icons[i]} />
-          <h3>{title}</h3><p>{issue}</p>
-        </div>
-        <div>
-          <small><Icon name="check" />{story.withBox}</small>
-          <h3>{benefit}</h3><p>{solution}</p>
-        </div>
-      </article>
-    ))}
+<section id="isolation" class="pale">
+  <div class="wrap block">
+    <h2>{story.title[0]} <span>{story.title[1]} <em>{story.title[2]}</em></span></h2>
+    <div class="triptych">
+      {icons.map((icon,i) => <article>
+        <Icon name={icon}/>
+        <h3>{show.questions[i]}</h3><p>{show.problems[i]}</p>
+        <span class="pointer"><Icon name="arrow"/></span>
+        <h3>{show.answers[i]}</h3><p>{show.benefits[i]}</p>
+      </article>)}
+    </div>
+    <p class="context-note">{show.scope}</p>
   </div>
-  <p class="context-note">{story.scope}</p>
 </section>

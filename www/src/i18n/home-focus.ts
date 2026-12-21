@@ -19,7 +19,7 @@ const zh = {
   ],
   guide: '查看网络与检测指南',
   heading: '一个工作台',
-  highlight: '管理多个 Claude Code 账号',
+  highlight: '管理多个订阅账号',
   lead: '在侧栏「Claude 账号管理」中添加 Claude Code 订阅。网页版和 Claude Desktop 的登录不会自动加入。',
   features: [
     ['添加账号', '点击「登录新账号」逐个完成官方授权。已有终端登录可直接点「加入调度」。各账号分别保存登录凭据。'],
@@ -54,7 +54,7 @@ export const homeFocus: Record<CCBoxLocale, typeof zh> = {
     ],
     guide: '查看網路與檢測指南',
     heading: '一個工作台',
-    highlight: '管理多個 Claude Code 帳號',
+    highlight: '管理多個訂閱帳號',
     lead: '在側欄開啟「Claude 帳號管理」。這裡管理 Claude Code 訂閱，網頁版和 Claude Desktop 的登入不會自動加入。',
     features: [
       ['新增帳號', '點選「登入新帳號」逐一完成官方授權。也可核對環境內已登入的終端機帳號後加入排程。各帳號分開儲存登入憑證。'],

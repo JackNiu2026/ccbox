@@ -27,11 +27,12 @@ theme.addEventListener('click', () => {
   try { localStorage.setItem('ccbox-theme', root.dataset.theme); } catch {}
 });
 
-function setMenu(open: boolean) {
+function setMenu(open: boolean, keyboard = false) {
   menu.setAttribute('aria-expanded', String(open));
   navPanel.classList.toggle('open', open);
+  if (open && keyboard) navPanel.querySelector<HTMLAnchorElement>('.primary-links a')?.focus({ preventScroll: true });
 }
-menu.addEventListener('click', () => setMenu(!navPanel.classList.contains('open')));
+menu.addEventListener('click', event => setMenu(!navPanel.classList.contains('open'), event.detail === 0));
 document.addEventListener('click', event => {
   const target = event.target;
   if (target instanceof Element && !menu.contains(target) && (!navPanel.contains(target) || target.closest('a'))) setMenu(false);
@@ -61,13 +62,6 @@ if (preferred) {
 }
 
 const downloads = document.querySelector<HTMLDialogElement>('.download-dialog')!;
-const ua = navigator.userAgent;
-const system = /Android|iPhone|iPad/.test(ua) ? '' : /Windows/.test(ua) ? 'Windows' : /Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
-for (const tag of downloads.querySelectorAll<HTMLElement>('.platform-recommend')) {
-  const platform = tag.closest<HTMLElement>('[data-platform]')?.dataset.platform;
-  // A Mac UA cannot reliably distinguish the two chip families.
-  tag.hidden = !system || !(platform === system || (system === 'macOS' && platform === 'macOS Intel'));
-}
 for (const button of downloads.querySelectorAll<HTMLButtonElement>('[data-copy-hash]')) {
   const original = button.textContent;
   button.addEventListener('click', async () => {
@@ -78,28 +72,41 @@ for (const button of downloads.querySelectorAll<HTMLButtonElement>('[data-copy-h
     } catch { window.prompt('SHA-256', button.dataset.copyHash); }
   });
 }
-const otherPlatforms = downloads.querySelector<HTMLButtonElement>('[data-all-platforms]')!;
-const cards = [...downloads.querySelectorAll<HTMLElement>('[data-platform]')];
-function showPlatforms(platform = '') {
-  // Both Mac architectures stay visible until the user chooses the installer.
-  for (const card of cards) card.hidden = !card.dataset.platform!.startsWith(platform);
-  downloads.classList.toggle('single-platform', cards.filter(card => !card.hidden).length === 1);
-  downloads.querySelector<HTMLElement>('[data-chooser-title]')!.hidden = !!platform;
-  downloads.querySelector<HTMLElement>('[data-download-title]')!.hidden = !platform;
-  downloads.querySelector<HTMLElement>('[data-mac-hint]')!.hidden = !!platform && platform !== 'macOS';
-  otherPlatforms.hidden = !platform;
-  downloads.scrollTop = 0;
+const osOptions = [...downloads.querySelectorAll<HTMLButtonElement>('[data-os]')];
+const chips = [...downloads.querySelectorAll<HTMLButtonElement>('[data-chip]')];
+const installers = [...downloads.querySelectorAll<HTMLElement>('[data-platform]')];
+const editionButtons = [...downloads.querySelectorAll<HTMLButtonElement>('[data-edition]')];
+const explanation = downloads.querySelector<HTMLElement>('#setup-preview')!;
+const terms = downloads.querySelector<HTMLElement>('.trial-terms')!;
+const mac = downloads.querySelector<HTMLElement>('[data-mac]')!;
+function selectEdition(value?: string) {
+  for (const button of editionButtons) button.setAttribute('aria-pressed',String(button.dataset.edition===value));
+  for (const row of explanation.querySelectorAll<HTMLElement>('[data-steps]')) row.hidden=row.dataset.steps!==value;
+  explanation.hidden = value === undefined;
 }
-otherPlatforms.addEventListener('click', () => {
-  showPlatforms();
-  downloads.querySelector<HTMLElement>('#platform-title')!.focus();
+function selectOS(system:string, chip?:string) {
+  mac.hidden = system !== 'macOS';
+  for(const button of osOptions) button.setAttribute('aria-pressed',String(button.dataset.os===system));
+  if(system==='macOS' && chips.length===1) chip=chips[0].dataset.chip;
+  for(const button of chips) button.setAttribute('aria-pressed',String(button.dataset.chip===chip));
+  for(const option of installers) option.hidden=option.dataset.platform!==(system==='macOS'?chip:system);
+  downloads.querySelector<HTMLElement>('[data-select-chip]')!.hidden=system!=='macOS'||!!chip;
+  selectEdition();
+}
+osOptions.forEach(btn=>btn.onclick=()=>selectOS(btn.dataset.os!));
+chips.forEach(btn=>btn.onclick=()=>selectOS('macOS',btn.dataset.chip));
+editionButtons.forEach(btn=>btn.onclick=()=>{
+  selectEdition(btn.getAttribute('aria-pressed')==='true'?undefined:btn.dataset.edition);
+  if (!explanation.hidden) explanation.scrollIntoView({block:'nearest'});
 });
-function choosePlatform(platform = '', previewFirst = false) {
+function choosePlatform(platform=preferred || 'Windows', trial=false) {
+  selectOS(platform);
+  terms.hidden = !trial;
   const preview = downloads.querySelector<HTMLElement>('#trial')!;
-  if (previewFirst) downloads.querySelector('.dialog-heading')!.after(preview);
-  else downloads.append(preview);
-  showPlatforms(platform);
+  if (trial) preview.prepend(terms);
   downloads.showModal();
+  downloads.scrollTop = 0;
+  downloads.querySelector<HTMLElement>('#platform-title')!.focus({preventScroll:true});
 }
 document.querySelectorAll<HTMLAnchorElement>('[data-download-open]').forEach(link => {
   link.addEventListener('click', event => {
@@ -112,7 +119,7 @@ const openDownloadHash = () => {
   const trial = location.hash === '#trial';
   if ((!trial && location.hash !== '#download') || downloads.open) return;
   openedFromHash = true;
-  choosePlatform('', trial);
+  choosePlatform(undefined, trial);
 };
 window.addEventListener('hashchange', openDownloadHash);
 openDownloadHash();
@@ -132,7 +139,7 @@ function showSlide(index: number) {
 }
 document.querySelectorAll('[data-tour]').forEach(link => link.addEventListener('click', event => {
   event.preventDefault();
-  showSlide(0);
+  showSlide(Number((link as HTMLElement).dataset.tour || currentFrame));
   tour.showModal();
 }));
 tour.querySelectorAll<HTMLButtonElement>('[data-slide]').forEach(button => {
@@ -150,27 +157,72 @@ for (const dialog of [tour, downloads]) {
   });
 }
 const header = document.querySelector<HTMLElement>('.site-header');
-const onScroll = () => header?.classList.toggle('is-scrolled', window.scrollY > 8);
+const shortcuts = [...navPanel.querySelectorAll<HTMLAnchorElement>('.primary-links a[href^="#"]')]
+  .map(link => ({ link, section: document.getElementById(link.hash.slice(1))! }));
+function onScroll() {
+  const marker = Math.max(90, innerHeight * .25);
+  const active = shortcuts.find(({ section }) => {
+    const { top, bottom } = section.getBoundingClientRect();
+    return top <= marker && bottom > marker;
+  });
+  header?.classList.toggle('is-scrolled', window.scrollY > 8);
+  for (const item of shortcuts) {
+    if (item === active) {
+      if (!item.link.hasAttribute('aria-current')) item.link.setAttribute('aria-current', 'location');
+    }
+    else item.link.removeAttribute('aria-current');
+  }
+}
+window.addEventListener('resize', onScroll);
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 
-// Keep floating links away from the mobile download buttons.
-if ('IntersectionObserver' in window) {
-  const visibility = new IntersectionObserver(entries => {
-    for (const entry of entries) entry.target.classList.toggle('in-view', entry.isIntersecting);
-  });
-  document.querySelectorAll('.actions').forEach(section => visibility.observe(section));
+// The animation illustrates the client sequence. No host information is read.
+const scan = document.querySelector<HTMLElement>('[data-scan]')!;
+const rows = [...scan.querySelectorAll<HTMLElement>('.scan-row')];
+const track = scan.querySelector<HTMLElement>('.roll-inner')!;
+const replay = scan.querySelector<HTMLButtonElement>('.replay')!;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+let timer: number|undefined;
+function step(n:number) {
+  const complete=n===rows.length;
+  scan.classList.toggle('ready',complete);
+  scan.querySelector<HTMLElement>('[data-phase]')!.textContent = complete?scan.dataset.done!:scan.dataset.busy!;
+  scan.querySelector<HTMLElement>('[data-total]')!.textContent=String(n);
+  scan.style.setProperty('--progress',100*n/rows.length+'%');
+  track.style.transform='translateY(-'+Math.max(0,Math.min(n-3,rows.length-4))*100/rows.length+'%)';
+  rows.forEach((row,i)=>{row.classList.toggle('pending',i>=n);row.classList.toggle('active',i===n)});
 }
-const reveals = document.querySelectorAll<HTMLElement>('[data-reveal]');
-if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  const observer = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      entry.target.classList.add('is-visible');
-      observer.unobserve(entry.target);
-    }
-  }, { rootMargin: '0px 0px -8% 0px' });
-  reveals.forEach(element => observer.observe(element));
-} else {
-  reveals.forEach(element => element.classList.add('is-visible'));
+function play() {
+  clearInterval(timer);
+  if(reduce.matches) {step(rows.length);return;}
+  let n=0;
+  step(n);
+  timer=window.setInterval(()=>{step(++n);if(n===rows.length) clearInterval(timer)},380);
 }
+step(rows.length);
+replay.onclick=play;
+if('IntersectionObserver' in window && !reduce.matches) {
+  const observer=new IntersectionObserver(entries=>{
+    if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();play()}
+  },{threshold:.3});
+  observer.observe(scan);
+}
+reduce.addEventListener('change',()=>{clearInterval(timer);step(rows.length)});
+const topics=[...document.querySelectorAll<HTMLButtonElement>('[data-topic]')];
+const examples=[...document.querySelectorAll<HTMLElement>('[data-example]')];
+topics.forEach((topic,i)=>topic.onclick=()=>{
+  topics.forEach((t,j)=>{t.setAttribute('aria-expanded',String(j===i));examples[j].hidden=j!==i});
+});
+const gallery = [...document.querySelectorAll<HTMLButtonElement>('[data-frame]')];
+let currentFrame = 0;
+gallery.forEach((btn,i)=>btn.onclick=()=>{
+  const photo = slides[i].querySelector('img')!;
+  const cover = document.querySelector<HTMLAnchorElement>('#preview a')!;
+  const img = cover.querySelector('img')!;
+  img.src=photo.src;
+  img.alt=photo.alt;
+  cover.href=photo.src;
+  currentFrame=i;
+  gallery.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
+});

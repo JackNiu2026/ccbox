@@ -1,18 +1,24 @@
 ---
+import Icon from '../Icon.astro';
 import type { HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { story } = Astro.props.ctx;
+const {show,story}=Astro.props.ctx;
 ---
-<div class="package-preview compact" id="trial">
-  <h3>{story.preview} · {story.trial}</h3>
-  <p>{story.upcoming}</p>
+<div id="trial" class="package-preview">
+  <div class="preview-notice"><strong>{show.newLabel}</strong> {show.previewNote}</div>
   <div class="editions">
-    {story.packages.map(([title, subtitle, text]) => (
-      <details>
-        <summary>{title}<span>{subtitle}</span></summary>
-        <p>{text}</p>
-      </details>
-    ))}
+    {show.formats.map((title,i)=><article>
+      <h3><Icon name={i?'feather':'box'}/>{title}{!i && <small>{show.best}</small>}</h3>
+      <ul>{show.packLines[i].map(line=><li><Icon name="check"/>{line}</li>)}</ul>
+      <div class="reason"><b>{show.why[i]}</b><p>{show.reasons[i]}</p></div>
+      <button class:list={['button',{outline:i===1}]} type="button" data-edition={i} aria-controls="setup-preview" aria-pressed="false">
+        {show.previewButton[i]}<Icon name="arrow"/>
+      </button>
+    </article>)}
   </div>
-  <p class="context-note">{story.terms}</p>
+  <div id="setup-preview" role="status" hidden>
+    {show.start.map((t,i)=><span data-steps={i} hidden>{t}</span>)}
+  </div>
+  <p class="fineprint">{show.equal}</p>
+  <p class="trial-terms" hidden><strong>{story.trial} · {show.newLabel}</strong> {story.terms}</p>
 </div>

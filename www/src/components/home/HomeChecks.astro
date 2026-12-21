@@ -2,18 +2,35 @@
 import Icon from '../Icon.astro';
 import { docHref, type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { focus } = Astro.props.ctx;
+const { show, focus } = Astro.props.ctx;
 ---
-<section id="how" class="wrap section center">
-  <h2><em>{focus.count}</em> {focus.checks}</h2>
-  <p class="lead">{focus.intro}</p>
-  <ol class="inspection-list">
-    {focus.items.map(([title, body], i) => (
-      <li>
-        <span aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
-        <div><h3>{title}</h3><p>{body}</p></div>
-      </li>
-    ))}
-  </ol>
-  <a class="link" href={docHref('network')}>{focus.guide}<Icon name="arrow" /></a>
+<section id="how">
+  <div class="wrap block">
+    <div class="split">
+      <div>
+        <h2>{show.scanTitle}<br/><em>{show.scanLine}</em></h2>
+        <p class="lead">{focus.intro}</p>
+        <a class="link" href="#check-list">{show.more}<Icon name="arrow"/></a>
+      </div>
+      <div class="scanner" data-scan data-busy={show.running} data-done={show.done}>
+        <div class="scan-title">
+          <Icon name="shield"/><strong data-phase>{show.done}</strong>
+          <span>{show.demo}</span><b><span data-total>11</span> / 11</b>
+        </div>
+        <div class="progress"><i></i></div>
+        <div class="roll" aria-hidden="true">
+          <div class="roll-inner">{focus.items.map(([title], i) => <div class="scan-row">
+            <small>{String(i+1).padStart(2,'0')}</small>{title}<span>{show.pass}<Icon name="shield"/></span>
+          </div>)}</div>
+        </div>
+        <button type="button" class="replay"><Icon name="replay"/>{show.replay}</button>
+      </div>
+    </div>
+    <div class="checks-bar" id="check-list"><h3>{show.checkTitle}</h3><a class="link" href={docHref('network')}>{focus.guide}<Icon name="arrow"/></a></div>
+    <ol class="inspection-list">
+      {focus.items.map(([title,body],i) => <li>
+        <span>{String(i+1).padStart(2,'0')}</span><div><h3>{title}</h3><p>{body}</p></div>
+      </li>)}
+    </ol>
+  </div>
 </section>

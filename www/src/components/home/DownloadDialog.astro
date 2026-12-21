@@ -1,54 +1,50 @@
 ---
 import PackagePreview from './PackagePreview.astro';
-import type { HomeContext } from '../../lib/home';
 import Icon from '../Icon.astro';
+import { docHref, type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { base, copy: c, platforms, story, published, ui } = Astro.props.ctx;
-const [copyHash, copied, recommended, changelog] = {
-  zh: ['复制校验值','已复制','当前系统','更新日志'],
-  'zh-TW': ['複製校驗值','已複製','目前系統','更新日誌'],
-  en: ['Copy hash','Copied','Your OS','Release history'],
-}[Astro.props.ctx.locale];
+const {base, copy:c, platforms, show, published,story,locale}=Astro.props.ctx;
+const systems = [['Windows','windows'],['macOS','apple'],['Linux','linux']];
+const [copyHash, copied] = {
+  zh: ['复制校验值','已复制'], 'zh-TW': ['複製校驗值','已複製'], en: ['Copy hash','Copied'],
+}[locale];
 ---
 <dialog class="download-dialog" aria-labelledby="platform-title">
   <div class="dialog-heading">
-    <h2 id="platform-title" tabindex="-1"><span data-chooser-title>{c.platformLabel}</span><span data-download-title hidden>{ui.download} CCBox</span></h2>
+    <h2 id="platform-title" tabindex="-1">{story.download}</h2>
     <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
   </div>
-  <div class="release-label">{story.current} · CCBox v{published.version}</div>
-  <p class="note" data-mac-hint>{story.hint}</p>
-  <div class="platform-options">
+  <div class="selector" role="group" aria-label={c.platformLabel}>
+    {systems.map(([name,icon])=><button type="button" data-os={name}><img src={base+'platforms/'+icon+'.svg'} width="18" height="18" alt=""/>{name}</button>)}
+  </div>
+  <div data-mac hidden>
+    <div class="chips" role="group" aria-label={show.chip}>
+      {platforms.filter(p=>p.name.startsWith('macOS')).map(p=><button type="button" data-chip={p.name}>{p.name==='macOS'?'Apple Silicon':'Intel'}</button>)}
+    </div>
+    <p>{story.hint}</p>
+  </div>
+  <PackagePreview ctx={Astro.props.ctx}/>
+  <section class="released" aria-label={show.still}>
+    <div class="current-placeholder" data-select-chip hidden>{show.need}</div>
     {platforms.map(platform => (
-      <article class="platform-option" data-platform={platform.name}>
-        <div class="platform-heading">
-          <span class="platform-icon" aria-hidden="true"><img src={`${base}platforms/${platform.icon}.svg`} width="32" height="32" alt="" /></span>
-          <div>
-            <h3 dir="ltr">{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name}</h3>
-            <p class="platform-requirements" dir="ltr">{platform.requirements}{platform.size && " · " + (platform.size / 1048576).toFixed(1) + "\u00a0MiB"}</p>
-            <small class="platform-recommend" hidden>{recommended}</small>
-          </div>
+      <article class="platform-option" data-platform={platform.name} hidden>
+        <div>
+          <h3>{show.still} · CCBox v{platform.version || published.version} · {platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name}</h3>
+          <p>{platform.requirements}{platform.size && " · " + (platform.size / 1048576).toFixed(1) + " MiB"}</p>
+          {platform.preview && <small class="platform-status" data-preview>{platform.preview}</small>}
         </div>
-        <p class="platform-status" data-preview={platform.preview ? '' : undefined}><bdi>{platform.preview || (platform.url ? platform.format : c.unavailableLabel)}</bdi>{platform.version && <bdi dir="ltr"> · v{platform.version}</bdi>}</p>
-        <a class:list={['button', { outline: !platform.url }]} href={platform.url || platform.guideURL} download={platform.downloadName}>{platform.url ? c.downloadLabel : c.installGuideLabel} ↗</a>
-        {platform.url && <div class="platform-links">
-          {platform.name === 'Linux' && !platform.preview && <a class="text-link" href={platform.url + '.sig'} download>Ed25519 .sig</a>}
-          {platform.publicKeyURL && <a class="text-link" href={platform.publicKeyURL} download>ccbox-linux.pem</a>}
-          {platform.version && <a class="text-link" href={platform.url.slice(0,platform.url.lastIndexOf('/')+1)+'SHA256SUMS'}>SHA-256</a>}
-          {platform.digest && <button type="button" class="text-link" data-copy-hash={platform.digest} data-copied={copied}>{copyHash}</button>}
-          {platform.notes && <a class="text-link" href={platform.notes}>{c.releaseNotesLabel} ↗</a>}
-          <a class="text-link" href={platform.guideURL}>{c.installGuideLabel} ↗</a>
-        </div>}
+        <a class="button" href={platform.url || platform.guideURL} download={platform.downloadName}>
+          <Icon name="download"/>{platform.url ? show.current : c.installGuideLabel}
+        </a>
+        <div class="verify">
+          {platform.url && !platform.preview && platform.name==='Linux' && <a href={platform.url+'.sig'} download>Ed25519 .sig</a>}
+          {platform.publicKeyURL && <a href={platform.publicKeyURL} download>ccbox-linux.pem</a>}
+          {platform.url && platform.version && <a href={platform.url.slice(0,platform.url.lastIndexOf('/')+1)+'SHA256SUMS'}>SHA-256</a>}
+          {platform.digest && <button type="button" data-copy-hash={platform.digest} data-copied={copied}>{copyHash}</button>}
+          {platform.notes && <a href={platform.notes}>{c.releaseNotesLabel}</a>}
+          <a href={docHref('installation')}>{c.installGuideLabel}</a><a href={base+'releases/'}>{show.historyLink}</a>
+        </div>
       </article>
     ))}
-  </div>
-  <a class="text-link release-history" href="/releases/">{changelog} ↗</a>
-  <button class="other-platforms" data-all-platforms hidden>{ui.allPlatforms}<Icon name="arrow" /></button>
-  <PackagePreview ctx={Astro.props.ctx} />
+  </section>
 </dialog>
-
-<style>
-  .release-history {display:inline-block;margin-top:14px}
-  .platform-recommend {color:#2a7653;font-weight:600}
-  .platform-links button {font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0}
-  .platform-links {flex-wrap:wrap;row-gap:7px}
-</style>

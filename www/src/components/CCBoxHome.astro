@@ -5,9 +5,7 @@ import Icon from './Icon.astro';
 import SiteIcons from './SiteIcons.astro';
 import LanguagePicker from './home/LanguagePicker.astro';
 import HomeHero from './home/HomeHero.astro';
-import HomePrinciples from './home/HomePrinciples.astro';
 import HomeFeatures from './home/HomeFeatures.astro';
-import HomeEvidence from './home/HomeEvidence.astro';
 import HomeChecks from './home/HomeChecks.astro';
 import HomeBoundaries from './home/HomeBoundaries.astro';
 import HomeProjects from './home/HomeProjects.astro';
@@ -22,6 +20,19 @@ interface Props { locale: CCBoxLocale }
 const { locale } = Astro.props;
 const ctx = homeContext(locale);
 const { base, copy: c, hero, ui, published } = ctx;
+const sectionNames = {
+  zh: ['产品优势', '环境检测', '多账号管理', '项目存放'],
+  'zh-TW': ['產品優勢', '環境檢測', '多帳號管理', '專案存放'],
+  en: ['Overview', 'Checks', 'Accounts', 'Projects'],
+}[locale];
+const navItems = [
+  ['#isolation', sectionNames[0], 'box'],
+  ['#how', sectionNames[1], 'shield'],
+  ['#features', sectionNames[2], 'users'],
+  ['#projects', sectionNames[3], 'folder'],
+  [docHref('index'), ui.nav[1], 'book'],
+  [base + 'releases/', ctx.show.historyLink, 'clock'],
+] as const;
 const pageTitle = `CCBox — ${hero.lead} ${hero.emphasis}`;
 const site = Astro.site;
 const canonical = site && new URL(pathFor(locale), site);
@@ -63,13 +74,17 @@ const structuredData = JSON.stringify({
     <div class="wrap nav-inner">
       <a class="brand" href={pathFor(locale)}><img src={base + 'ccbox-icon.svg'} width="40" height="40" alt="" />CCBox</a>
       <div id="navigation">
-        <nav>{['#how', docHref('index'), '#boundaries'].map((url, i) => <a href={url}>{ui.nav[i]}</a>)}</nav>
+        <nav class="primary-links" aria-label={ui.menu}>
+          {navItems.map(([href, label, icon]) => (
+            <a href={href}><Icon name={icon}/>{label}</a>
+          ))}
+        </nav>
         <button id="theme" aria-label={ui.theme} aria-pressed="false">
           <Icon name="moon" class="moon" /><Icon name="sun" class="sun" /><span>{ui.theme}</span>
         </button>
         <LanguagePicker locale={locale} label={c.languageLabel} />
       </div>
-      <a class="button" href="#download" data-download-open aria-haspopup="dialog">{ui.download}</a>
+      <a class="button nav-cta" href="#download" data-download-open aria-haspopup="dialog"><Icon name="download"/>{ui.download}</a>
       <button id="menu" aria-label={ui.menu} aria-controls="navigation" aria-expanded="false"><Icon name="menu" /></button>
     </div>
   </header>
@@ -78,13 +93,11 @@ const structuredData = JSON.stringify({
     <HomeIsolation ctx={ctx} />
     <HomeChecks ctx={ctx} />
     <HomeFeatures ctx={ctx} />
-    <HomeEvidence ctx={ctx} />
     <HomeBoundaries ctx={ctx} />
-    <HomePrinciples ctx={ctx} />
     <HomeFeedback ctx={ctx} />
     <HomeProjects ctx={ctx} />
   </main>
-  <footer class="wrap">
+  <footer><div class="wrap">
     <div class="foot-links">
       <a class="brand" href={pathFor(locale)}><img src={base + 'ccbox-icon.svg'} width="36" height="36" alt="" />CCBox</a>
       <div><strong>CCBox</strong><a href="#how">{ctx.focus.checks}</a><a href="#features">{ui.feature[5]}</a><a href="#projects">{ctx.focus.projects}</a></div>
@@ -92,7 +105,7 @@ const structuredData = JSON.stringify({
       <div><strong>{ui.nav[2]}</strong><a href="#feedback">{ctx.story.feedback}</a><a href="#boundaries">{c.boundary}</a><a href={base + 'privacy/'}>{ui.privacy}</a></div>
     </div>
     <small>© 2026 CCBox <span>{c.independent}</span></small>
-  </footer>
+  </div></footer>
   <DownloadDialog ctx={ctx} />
   <script>import '../scripts/home';</script>
 </body>

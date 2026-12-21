@@ -1,17 +1,24 @@
 ---
-import { docHref, type HomeContext } from '../../lib/home';
+import Icon from '../Icon.astro';
+import { type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { copy: c, ui, base } = Astro.props.ctx;
+const {show,base,ui} = Astro.props.ctx;
+const icons = ['network','folder','users'] as const;
 ---
-<section id="boundaries" class="wrap section">
-  <div class="panel dark">
-    <h2 data-reveal>{ui.limits[0]}<br />{ui.limits[1]}</h2>
-    <p class="lead">{c.whyNote}</p>
-    <div class="grid">
-      {c.boundaries.slice(0,3).map(([title, text],i) =>
-        <article data-reveal><h3>{title || [ui.feature[2],ui.feature[1],ui.networkLabel][i]}</h3><p>{text}</p></article>)}
+<section id="boundaries" class="pale">
+  <div class="wrap block split">
+    <div class="drawing" role="img" aria-label={show.sub}>
+      <img src={base+'isolation-map.svg'} width="620" height="500" alt="" loading="lazy"/>
+      <span class="host-label">{show.host}</span>
+      <span class="guest-label">CCBox · {show.desktop}</span>
+      <span class="path-label">{show.share}</span>
     </div>
-    <a class="link" href={base + 'privacy/'}>{ui.privacy}</a>
-    <a class="link" href={docHref('network')}>{c.checksLabel}</a>
+    <div>
+      <h2>{show.privacy[0]}<br/><em>{show.privacy[1]}</em></h2>
+      <ul class="safety">{[show.network,show.permission,show.identity].map((title,i)=>
+        <li><Icon name={icons[i]}/><div><h3>{title}</h3><p>{show.safety[i]}</p></div></li>)}
+      </ul>
+      <a class="link" href={base+'privacy/'}>{ui.privacy}<Icon name="arrow"/></a>
+    </div>
   </div>
 </section>

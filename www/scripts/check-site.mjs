@@ -164,6 +164,9 @@ for (const code of codes) {
   assert.ok(!html.includes('/Users/'), `${code}: local developer path leaked`);
   if (published.downloadURL) assert.ok(html.includes(`href="${published.downloadURL}"`), code + ": macOS download is missing");
   assert.doesNotMatch(html, /#insurance|days-used|退款|退钱|退錢|refund|无需注册|無需註冊/i);
+  const primary = html.match(/<nav class="primary-links"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
+  assert.deepEqual([...primary.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]),
+    ['#isolation', '#how', '#features', '#projects', '/docs/', '/releases/'], code + ': primary navigation');
   const hero = html.match(/<section class="hero wrap"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(hero?.includes('href="#trial"') && hero.includes('href="#isolation"'));
   assert.doesNotMatch(hero.replace(/<[^>]+>/g, ''), /[，,]|环境就绪后|環境就緒後/);
@@ -176,6 +179,11 @@ for (const code of codes) {
   assert.match(html, /使用场景示例|使用情境範例|sample comments/);
   assert.equal((html.match(/class="editions"/g) ?? []).length, 1);
   const dialog = html.match(/<dialog class="download-dialog"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
+  assert.ok(dialog);
+  assert.doesNotMatch(dialog, /<(?:select|details)\b/);
+  assert.equal((dialog.match(/data-edition="/g) ?? []).length, 2);
+  assert.equal((dialog.match(/class="reason"/g) ?? []).length, 2);
+  assert.equal((html.match(/data-topic="/g) ?? []).length, 4);
   assert.ok(dialog?.includes(`CCBox v${published.version}`), code + ': wrong version in download dialog');
   assert.doesNotMatch(html, /<section[^>]*id="download"|quick-flow|agent-prompt/);
   assert.equal([...html.matchAll(/<a\b[^>]*\bdata-download-open(?:=|\s|>)/g)].length, 4);
@@ -185,7 +193,7 @@ for (const code of codes) {
   if (code === 'zh') assert.deepEqual(titles, assessment({}).rows.map(row => row.title));
   const sections = html.split('</main>')[0].split('<section ');
   assert.ok(sections.at(-1).includes('id="projects"'), code + ': project comparison must come last');
-  assert.equal(sections.filter(section => section.includes('account-grid')).length, 1);
+  assert.equal(sections.filter(section => section.includes('class="topics"')).length, 1);
   assert.ok(html.includes('href="/docs/accounts/"'));
   const heroActions = html.match(/<div class="actions">([\s\S]*?)<\/div>/)?.[1] ?? '';
   assert.deepEqual([...heroActions.matchAll(/data-download-open="([^"]+)"/g)].map(m => m[1]), ['macOS', 'Windows', 'Linux']);
@@ -296,11 +304,11 @@ for (const name of ["install.sh", "cage-install.sh", "agent-bootstrap.mjs", "fir
 }
 assert.ok(fs.readFileSync(path.join(dist, "docs/agent/index.html"), "utf8").includes("JSON 结果和异步任务"), "Rendered Agent guide missing");
 const home = fs.readFileSync(path.join(dist, "index.html"), "utf8");
-for (const name of ["workbench-preview.jpg", "first-launch-preview.jpg", "lines-preview.jpg", "checks-preview.jpg"]) {
+for (const name of ["workbench-preview.jpg", "first-launch-preview.jpg", "lines-preview.jpg", "checks-preview.jpg", "accounts-preview.jpg"]) {
   assert.ok(fs.existsSync(path.join(dist, name)), name + ": preview missing");
   assert.ok(home.includes(`src="/${name}"`), name + ": homepage preview missing");
 }
-assert.ok(home.includes('class="inspection-list"') && home.includes('class="evidence-grid"'), "Homepage preview sections missing");
+assert.ok(home.includes('class="inspection-list"') && home.includes('class="gallery-buttons"'), "Homepage preview sections missing");
 assert.doesNotMatch(home, /(?:browser|network)-checks\.[\w-]+\.png/, "Obsolete client screenshots");
 assert.doesNotMatch(home, /community-browser-check|FuckClaude/i, "Upstream browser-check material remains");
 for (const [file, shots] of Object.entries({

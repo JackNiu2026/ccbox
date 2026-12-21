@@ -1,3 +1,4 @@
+import { show } from '../i18n/showcase';
 import { homeFocus } from '../i18n/home-focus';
 import { ccboxCopy, type CCBoxLocale } from '../i18n/ccbox';
 import { homeHero, homeUi } from '../i18n/home-hero';
@@ -17,7 +18,7 @@ export function homeContext(locale: CCBoxLocale) {
   const base = import.meta.env.BASE_URL;
   const copy = ccboxCopy[locale];
   return {
-    locale, base, copy, published,
+    locale, base, copy, published, show: show[locale],
     hero: homeHero[locale],
     ui: homeUi[locale],
     story: homeStory[locale],

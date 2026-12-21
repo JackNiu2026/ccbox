@@ -2,19 +2,21 @@
 import Icon from '../Icon.astro';
 import { docHref, type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { ui } = Astro.props.ctx;
+const { ui, show } = Astro.props.ctx;
+const icons = ['monitor','box','server'] as const;
+const columns = [1, 3, 2];
 ---
-<section id="projects" class="wrap section center">
-  <h2 data-reveal>{ui.compare[0]}<br />{ui.compare[1]}</h2>
-  <p class="lead">{ui.compareText}</p>
-  <div class="comparison" data-reveal>
-    <table>
-      <thead><tr>{ui.table[0].map(title => <th scope="col">{title}</th>)}</tr></thead>
-      <tbody>{ui.table.slice(1).map(([key,...row]) => <tr>
-        <th scope="row">{key}</th>
-        {row.map((value,i) => <td data-label={ui.table[0][i+1]}>{value}</td>)}
-      </tr>)}</tbody>
-    </table>
+<section id="projects" class="pale">
+  <div class="wrap block">
+    <h2>{ui.compare[0]} <em>{ui.compare[1]}</em></h2>
+    <p class="lead">{ui.compareText}</p>
+    <div class="locations">
+      {columns.map((col,i)=><article class:list={['location',{local:i===1}]}>
+        <Icon name={icons[i]}/>{i===1&&<small>{show.recommended}</small>}
+        <h3>{ui.table[0][col]}</h3>
+        <dl>{ui.table.slice(1).map(row=><div><dt>{row[0]}</dt><dd>{row[col]}</dd></div>)}</dl>
+      </article>)}
+    </div>
+    <a class="link" href={docHref('cloud')}>{ui.feature[6]}<Icon name="arrow"/></a>
   </div>
-  <a class="link" href={docHref('cloud')}>{ui.feature[6]} <Icon name="arrow" /></a>
 </section>
