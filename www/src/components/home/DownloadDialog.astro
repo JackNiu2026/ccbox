@@ -1,14 +1,15 @@
 ---
+import Icon from '../Icon.astro';
 import PackagePreview from './PackagePreview.astro';
 import type { HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { copy:c, platforms, story, editions } = Astro.props.ctx;
-const order = editions ? ['full','lite'] as const : ['lite','full'] as const;
+const { copy:c, platforms, story } = Astro.props.ctx;
+const order = ['lite', 'full'] as const;
 ---
 <dialog class="download-dialog" aria-labelledby="platform-title">
   <div class="dialog-heading">
     <h2 id="platform-title" tabindex="-1">{story.download} <span data-system></span></h2>
-    <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
+    <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}><Icon name="close"/></button></form>
   </div>
   <div class="package-grid">
     {platforms.map(platform => (
@@ -21,7 +22,7 @@ const order = editions ? ['full','lite'] as const : ['lite','full'] as const;
 <dialog class="trial-dialog" id="trial" aria-labelledby="trial-title">
   <div class="dialog-heading">
     <h2 id="trial-title">{story.trial}</h2>
-    <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
+    <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}><Icon name="close"/></button></form>
   </div>
   {!Astro.props.ctx.available && <><strong>{story.preview}</strong><p>{story.upcoming}</p></>}
   <p>{story.terms}</p>

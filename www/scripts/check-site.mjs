@@ -68,7 +68,6 @@ const published = await readSiteRelease(path.join(root, 'www'));
 const sourceVersion = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
 const version = published.version;
 const editions = installerCatalog(published, JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/editions.json'), 'utf8')));
-const available = editions && Object.values(editions.packages).some(pair => pair.full || pair.lite);
 const archive = fs.readFileSync(path.join(dist, 'releases/index.html'), 'utf8');
 const installers = fs.readFileSync(path.join(dist, 'installers/index.html'), 'utf8');
 const historyIds = [...archive.matchAll(/\bid="v(\d+\.\d+\.\d+[^"]*)"/g)].map(m => m[1]);
@@ -240,17 +239,27 @@ for (const code of codes) {
   assert.deepEqual([...primary.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]),
     ['#isolation', '#how', '#features', '#projects', '/docs/', '/releases/'], code + ': primary navigation');
   const hero = html.match(/<section class="hero wrap"[^>]*>([\s\S]*?)<\/section>/)?.[1];
-  assert.ok(hero?.includes('href="#trial"') && hero.includes('href="#isolation"'));
+  assert.ok(hero?.includes('href="#isolation"'));
   assert.doesNotMatch(hero.replace(/<[^>]+>/g, ''), /[，,]|环境就绪后|環境就緒後/);
-  if (available) assert.doesNotMatch(hero, /新版预告|新版預告|Coming soon/);
-  else assert.match(hero, /新版预告|新版預告|Coming soon/);
+  assert.match(hero, /<span class="badge"><strong>(?:新版上线|新版上線|New release)<\/strong><span>[^<]*6[^<]*<\/span><\/span>/);
+  assert.doesNotMatch(hero, /href="#trial"|<a class="badge"/);
+  assert.match(hero, /class="hero-title-line".*class="hero-emphasis"/s);
   for (const id of ['isolation', 'feedback', 'trial']) {
     assert.equal(html.split('id="' + id + '"').length, 2, code + ': missing or duplicate ' + id);
   }
   assert.equal((html.match(/class="byline"/g) ?? []).length, 3);
   assert.equal((html.match(/src="\/avatars\/[123]\.svg"/g) ?? []).length, 3);
   assert.doesNotMatch(html, /使用场景示例|使用情境範例|sample comments|查看网络与检测指南|查看全部检测项|出口 IP 由你提供的线路决定|统计与隐私|连接云端/);
-  assert.ok(html.includes('class="comparison"'));
+  if (code === 'zh') {
+    const title = html.match(/<h2 id="comparison-title">([\s\S]*?)<\/h2>/)?.[1];
+    assert.equal(title?.replace(/<[^>]+>/g, ''), '使用Claude你是否也这么难？');
+  }
+  const comparison = html.match(/<div class="comparison">([\s\S]*?)<\/table>/)?.[1] ?? '';
+  assert.equal((comparison.match(/scope="col"/g) ?? []).length, 4);
+  assert.equal((comparison.match(/scope="row"/g) ?? []).length, 5);
+  assert.equal((comparison.match(/role="cell"/g) ?? []).length, 15);
+  assert.equal((comparison.match(/<strong>/g) ?? []).length, 5);
+  assert.match(comparison, /VPS[\s\S]*CCBox[\s\S]*MCP/);
   const dialog = html.match(/<dialog class="download-dialog"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
   assert.ok(dialog);
   assert.doesNotMatch(dialog, /<(?:select|details|nav)\b|data-os=|data-chip=|class="reason"|class="released"|setup-preview/);

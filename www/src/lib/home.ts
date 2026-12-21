@@ -24,7 +24,7 @@ export function homeContext(locale: CCBoxLocale) {
   return {
     locale, base, copy, published, editions, available, show: show[locale],
     hero: homeHero[locale],
-    ui: available ? { ...homeUi[locale], badge: story.trial } : homeUi[locale],
+    ui: homeUi[locale],
     story,
     focus: homeFocus[locale],
     guideLabel: guideLabels[locale],

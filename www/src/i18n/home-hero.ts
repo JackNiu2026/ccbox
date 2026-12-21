@@ -27,7 +27,7 @@ export const homeHero = {
 const zh = {
   nav: ['功能', '教程', '关于'], menu: '菜单', theme: '深色模式', download: '下载',
   mac: '下载 Mac 版', windows: '下载 Windows 版', linux: '下载 Linux 版', help: '常见问题',
-  badge: '新版预告 · 免费试用 6 小时',
+  badge: '新版上线',
   allPlatforms: '查看其他版本',
   dashboard: '工作台首页（示例数据）', evidenceTitle: '选好线路 启动时逐项检查',
   linesText: '在上方添加或更新订阅，在下方按地区筛选节点、测速。切换前可预览新旧线路，确认后才会生效。',
@@ -57,7 +57,7 @@ export const homeUi: Record<CCBoxLocale, typeof zh> = {
   'zh-TW': {
     nav: ['功能', '教學', '關於'], menu: '選單', theme: '深色模式', download: '下載',
     mac: '下載 Mac 版', windows: '下載 Windows 版', linux: '下載 Linux 版', help: '常見問題',
-    badge: '新版預告 · 免費試用 6 小時',
+    badge: '新版上線',
     allPlatforms: '查看其他版本',
     dashboard: '工作台首頁（示範資料）', evidenceTitle: '選好線路 啟動時逐項檢查',
     linesText: '在上方新增或更新訂閱，在下方依地區篩選節點、測速。切換前可預覽新舊線路，確認後才會生效。',
@@ -85,7 +85,7 @@ export const homeUi: Record<CCBoxLocale, typeof zh> = {
   en: {
     nav: ['Features', 'Guide', 'About'], menu: 'Menu', theme: 'Dark mode', download: 'Download',
     mac: 'Download for Mac', windows: 'Download for Windows', linux: 'Download for Linux', help: 'Get help',
-    badge: 'Coming soon · 6-hour free trial',
+    badge: 'New release',
     allPlatforms: 'View other versions',
     dashboard: 'Workspace home with sample data', evidenceTitle: 'Choose a route and watch the checks run',
     linesText: 'Add or refresh a subscription at the top. Test latency and compare your current and proposed routes before switching.',

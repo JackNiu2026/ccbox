@@ -16,8 +16,8 @@ const downloads = platforms.flatMap(platform => {
 ---
 <div class="opening">
 <section class="hero wrap" aria-labelledby="hero-title">
-  <a class="badge" href="#trial"><Icon name="clock" />{ui.badge}<Icon name="arrow" /></a>
-  <h1 id="hero-title"><img src={claude} alt="" />{hero.lead}<span>{hero.emphasis}</span></h1>
+  <span class="badge"><strong>{ui.badge}</strong><span>{story.trial}</span></span>
+  <h1 id="hero-title"><span class="hero-title-line"><img src={claude} alt="" />{hero.lead}</span><span class="hero-emphasis">{hero.emphasis}</span></h1>
   <p class="lead">{hero.lines.map(line => <span>{line}</span>)}</p>
   <ul class="points">{hero.checks.map(check => <li><Icon name="check" />{check}</li>)}</ul>
   <div class="actions">
@@ -36,7 +36,7 @@ const downloads = platforms.flatMap(platform => {
 <noscript>
   <div id="download" class="wrap center">
     {downloads.map(item => <p><a class="link" href={item.url} download={item.filename}>{item.name} · {item.label}</a></p>)}
-    <p class="context-note"><strong>{ui.badge}</strong><br />{!available && story.upcoming} {story.terms}</p>
+    <p class="context-note">{!available && story.upcoming} {story.terms}</p>
   </div>
 </noscript>
 <section class="wrap workbench" aria-label={c.uiPreviewLabel}>

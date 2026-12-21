@@ -1,9 +1,7 @@
 import type { CCBoxLocale } from './languages';
 
 const zh = {
-  title: ['用 Claude', '为什么要改', '整台电脑？'],
-  withBox: '用 CCBox',
-  local: "直接在本机使用",
+  title: ['使用Claude', '你是否也', '这么难？'],
   usage: "使用场景",
   policy: "隐私政策",
   pending: "待发布",
@@ -26,9 +24,7 @@ const zh = {
 export const homeStory: Record<CCBoxLocale, typeof zh> = {
   zh,
   'zh-TW': {
-    title: ['用 Claude', '為什麼要改', '整台電腦？'],
-    withBox: '用 CCBox',
-    local: "直接在本機使用",
+    title: ['使用Claude', '你是否也', '這麼難？'],
     usage: "使用情境",
     policy: "隱私權政策",
     pending: "待發佈",
@@ -49,9 +45,7 @@ export const homeStory: Record<CCBoxLocale, typeof zh> = {
     terms: '符合條件的裝置首次啟動環境並通過連線檢查後開始連續計時。下載和安裝不計時，關閉應用程式不會暫停計時。試用僅含 CCBox 服務，不含 Claude 訂閱和代理。',
   },
   en: {
-    title: ['Using Claude?', 'Why change', 'your whole computer?'],
-    withBox: 'With CCBox',
-    local: "On your computer",
+    title: ['Is using Claude ', 'this hard ', 'for you too?'],
     usage: "Use cases",
     policy: "Privacy policy",
     pending: "Pending",

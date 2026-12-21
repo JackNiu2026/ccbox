@@ -89,8 +89,8 @@ for (const card of cards) {
 function choosePlatform(system = preferred || 'Windows') {
   downloads.querySelector<HTMLElement>('[data-system]')!.textContent = '· ' + system;
   for (const pair of pairs) pair.hidden = pair.dataset.group !== system;
-  // A Mac browser may report an Intel CPU even on Apple Silicon.
-  selectCard(system === 'macOS' ? undefined : cards.find(card => !card.closest('[hidden]')));
+  // Keep the default explicit even when both Mac architectures are visible.
+  selectCard(cards.find(card => card.dataset.edition === 'lite' && !card.closest('[hidden]')));
   downloads.showModal();
   downloads.scrollTop = 0;
   downloads.querySelector<HTMLElement>('#platform-title')!.focus({preventScroll:true});

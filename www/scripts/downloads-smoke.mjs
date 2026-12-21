@@ -67,7 +67,11 @@ try {
     assert.match(await page.locator('.hero h1').innerText(), /Claude.*CCBox/);
     assert.doesNotMatch(await page.locator('.hero').innerText(), /[，,]|环境就绪后|環境就緒後/);
     assert.equal(await page.locator('#feedback .byline img').count(), 3);
-    assert.equal(await page.locator('#isolation article').count(), 3);
+    assert.equal(await page.locator('#isolation tbody tr').count(), 5);
+    assert.equal(await page.locator('#isolation th[scope="col"]').count(), 4);
+    assert.ok(await page.locator('#isolation thead th').evaluateAll(headers =>
+      headers.every(th => getComputedStyle(th).textAlign === 'center' &&
+        (!th.firstElementChild || getComputedStyle(th.firstElementChild).justifyContent === 'center'))));
     assert.equal(await page.locator('#preview img').count(), 1);
     assert.equal(await page.locator('[data-tour], [data-frame], .gallery-buttons, .tour').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -82,7 +86,17 @@ try {
       assert.equal(await cards.count(), machines.length * 2);
       assert.equal(await dialog.locator('nav,select,details,[data-os],[data-chip],.released').count(), 0);
       assert.equal(await dialog.locator('#platform-title').evaluate(el => el === document.activeElement), true);
-      if (system === 'macOS') assert.equal(await dialog.locator('.selected').count(), 0);
+      assert.equal(await dialog.locator('.selected').count(), 1);
+      assert.equal(await cards.first().getAttribute('data-edition'), 'lite');
+      assert.equal(await cards.first().locator('.pick-package').getAttribute('aria-pressed'), 'true');
+      for (const pair of await dialog.locator('.package-pair:visible').all()) {
+        assert.deepEqual(await pair.locator('.package-card').evaluateAll(nodes => nodes.map(n => n.dataset.edition)), ['lite', 'full']);
+      }
+      assert.ok(await dialog.locator('.dialog-close').evaluate(button => {
+        const b = button.getBoundingClientRect(), icon = button.querySelector('svg').getBoundingClientRect();
+        return Math.abs(b.width - b.height) < 1 && Math.abs(b.left + b.right - icon.left - icon.right) < 1 &&
+          Math.abs(b.top + b.bottom - icon.top - icon.bottom) < 1;
+      }));
       for (const card of await cards.all()) {
         await card.locator('.pick-package').click();
         assert.equal(await dialog.locator('.selected').count(), 1);
@@ -144,7 +158,9 @@ try {
     await page.waitForURL(new URL(route, origin).href);
     await page.locator('#preview img').evaluate(img => img.decode());
     await page.locator('.badge').click();
-    await page.waitForURL(new URL(route + '#trial', origin).href);
+    assert.equal(page.url(), new URL(route, origin).href);
+    assert.equal(await page.locator('dialog[open]').count(), 0);
+    await page.goto(new URL(route + '#trial', origin).href);
     await page.locator('dialog#trial').waitFor({ state: 'visible' });
     await page.keyboard.press('Escape');
     await page.locator('dialog#trial').waitFor({ state: 'hidden' });

@@ -2,29 +2,38 @@
 import Icon from '../Icon.astro';
 import { type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { story, show } = Astro.props.ctx;
-const icons = ['network','clock','shield'] as const;
+const { story, show: { comparison } } = Astro.props.ctx;
+const icons = ['server', 'monitor', 'box'] as const;
 ---
-<section id="isolation" class="pale">
+<section id="isolation" class="pale" aria-labelledby="comparison-title">
   <div class="wrap block">
-    <h2>{story.title[0]} <span>{story.title[1]} <em>{story.title[2]}</em></span></h2>
+    <h2 id="comparison-title">{story.title[0]}<span>{story.title[1]}<em>{story.title[2]}</em></span></h2>
+    <p class="lead">{comparison.intro}</p>
     <div class="comparison">
-      <div class="compare-heading">
-        <h3><Icon name="monitor"/>{story.local}</h3>
-        <h3><Icon name="box"/>{story.withBox}</h3>
-      </div>
-      {icons.map((icon,i) => (
-        <article>
-          <div>
-            <span class="compare-symbol"><Icon name={icon}/></span>
-            <div><h3>{show.questions[i]}</h3><p>{show.problems[i]}</p></div>
-          </div>
-          <div>
-            <span class="compare-symbol"><Icon name="check"/></span>
-            <div><h3>{show.answers[i]}</h3><p>{show.benefits[i]}</p></div>
-          </div>
-        </article>
-      ))}
+      <table aria-labelledby="comparison-title" aria-describedby="comparison-note" role="table">
+        <thead role="rowgroup">
+          <tr role="row">
+            <th scope="col" role="columnheader">{comparison.columns[0]}</th>
+            {icons.map((name, i) => (
+              <th scope="col" role="columnheader"><span><Icon name={name}/>{comparison.columns[i + 1]}</span></th>
+            ))}
+          </tr>
+        </thead>
+        <tbody role="rowgroup">
+          {comparison.rows.map(([topic, vps, local, benefit, detail]) => (
+            <tr role="row">
+              <th scope="row" role="rowheader">{topic}</th>
+              {[vps, local, detail].map((text, i) => (
+                <td role="cell">
+                  <span class="mobile-method" aria-hidden="true">{comparison.columns[i + 1]}</span>
+                  <span>{i === 2 && <strong>{benefit}</strong>}{text}</span>
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
+    <p id="comparison-note">{comparison.note}</p>
   </div>
 </section>
