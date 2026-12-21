@@ -33,24 +33,22 @@
 }
 .release-index { position: sticky; top: 100px; align-self: start; max-height: calc(100dvh - 120px); overflow-y: auto; scrollbar-width: thin; }
 .release-index a { display: block; color: var(--muted); padding: 7px 13px; font-size: 15px; font-weight: 550; }
-.release-index > a { border-radius: 9px; }
+.release-index > a { display:flex; gap: 12px; align-items:center; justify-content:space-between; font-variant-numeric:tabular-nums; border-radius:9px; }
+.release-index span { font-size:12px; font-weight:450; }
 .release-index > a[aria-current] { background: var(--peach); }
 .release-index a[aria-current], .release-index a:hover, .version:hover { color: var(--accent); }
-.version-links { border-top: 1px solid var(--rule); padding-block: 15px; margin-top: 16px; }
-.version-links a { font-size: 14px; padding-block: 4px; font-variant-numeric: tabular-nums; }
 .release-group { padding-left: 29px; position: relative; }
-.release-group + .release-group { margin-top: 60px; }
 .release-group::before {
   content: ""; position: absolute; top: 14px; bottom: 0; left: 4px; width: 1px; background: var(--rule);
 }
-.release-group h2 { font-size: 28px; }
-.group-note { color: var(--muted); font-size: 14px; margin-top: 6px; }
 .change { position: relative; padding: 32px 0; border-bottom: 1px solid var(--rule); }
+.change:first-child { padding-top: 0; }
+.change:first-child::before { top: 12px; }
 .change::before {
   content: ""; position: absolute; left: -30px; top: 45px; width: 9px; height: 9px;
   background: var(--paper); border: 1px solid #b8afa7; border-radius: 50%; box-shadow: 0 0 0 5px var(--paper);
 }
-.change.latest::before,.change:target::before {
+.change.active::before {
   background: #cf6039; border-color: #cf6039; box-shadow: 0 0 0 5px #ffede1;
 }
 .release-meta { display: flex; align-items: center; gap: 13px; flex-wrap: wrap; }
@@ -61,28 +59,26 @@
 }
 .release-meta .current { color: #096852; background: #e3f5ef; }
 .journal time { margin-left: auto; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-.change h3 { margin: 12px 0 17px; font-size: clamp(20px, 2vw, 25px); }
+.change h2 { margin: 12px 0 17px; font-size: clamp(20px, 2vw, 25px); }
 .changes { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
 .changes li { display: grid; grid-template-columns: 70px 1fr; gap: 12px; font-size: 15px; color: #494541; line-height: 1.85; }
 .changes strong { color: var(--accent); font-size: 14px; line-height: 1.98; font-weight: 600; }
 .release-meta .retro { background: #f6f4f1; color: var(--muted); }
-.version-links strong { font-size: 13px; color: var(--muted); display: block; margin: 0 13px 7px; }
 .back { margin-top: 22px; font-size: 14px; display: inline-block; color: var(--accent); }
 @media (max-width: 880px) {
-  .journal-layout { display: block; padding: 0 0 55px; }
-  .release-index { display: flex; position: static; gap: 7px; flex-wrap: wrap; margin: 20px 0 30px; }
-  .release-index a { padding: 5px 8px; font-size: 14px; }
-  .version-links { display: none; }
+  html:has(.releases-page) { scroll-padding-top: 142px; }
+  .journal-layout { display:block; padding: 0 0 55px; }
   .journal-intro { padding-bottom: 28px; }
+  .release-index {
+    display:flex; position:sticky; top:68px; z-index:4; overflow-x:auto;
+    gap:4px; padding:8px 0; margin:0 0 28px; background:var(--paper);
+    border-bottom:1px solid var(--rule);
+  }
+  .release-index a { flex:none; padding:7px 11px; font-size:14px; }
+  .release-index span { display:none; }
 }
 @media (max-width: 690px) {
   .journal-intro p { font-size: 15px; }
-  .release-index { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; }
-  .release-index a { background: #f8f7f5; text-align: center; }
-  .release-index a:nth-child(2){grid-row:2;grid-column:1}
-  .release-index a:nth-child(3){grid-row:2;grid-column:2}
-  .release-index a:nth-child(4){grid-row:2;grid-column:3}
-  .release-index a:first-child{grid-column:span 2}
   .release-group { padding-left: 21px; }
   .change::before { left: -22px; }
   .changes li { display: block; }
@@ -91,7 +87,10 @@
   .release-meta { gap: 8px; }
   .journal time { font-size: 12px; }
   .releases-page .home-nav-links { gap: 12px; }
-  .change h3 { text-wrap: pretty; }
+  .change h2 { text-wrap: pretty; }
+}
+@media (max-width: 560px) {
+  .release-index { top:60px; }
 }
 @media (max-width: 420px) {
   .releases-page .home-nav-links > a:first-child { display: none; }

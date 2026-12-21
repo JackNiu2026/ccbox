@@ -71,8 +71,21 @@ const archive = fs.readFileSync(path.join(dist, 'releases/index.html'), 'utf8');
 const installers = fs.readFileSync(path.join(dist, 'installers/index.html'), 'utf8');
 const historyIds = [...archive.matchAll(/\bid="v(\d+\.\d+\.\d+[^"]*)"/g)].map(m => m[1]);
 assert.equal(new Set(historyIds).size, historyIds.length, 'Duplicate changelog anchors');
-assert.equal(historyIds[0], JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/release.json'), 'utf8')).version,
-  'The current public release must lead the changelog');
+const versionMenu = archive.match(/<nav class="release-index"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
+const menuIds = [...versionMenu.matchAll(/href="#v([\d.]+)"/g)].map(m => m[1]);
+assert.deepEqual(menuIds, historyIds, 'Each changelog entry needs its own navigation link');
+assert.deepEqual(historyIds, [...historyIds].sort((a, b) => compareVersions(b, a)));
+assert.ok(historyIds.includes('1.3.0') && historyIds.includes('1.2.8'));
+assert.doesNotMatch(versionMenu, /系列|开发进展|最近版本/);
+const dated = [...archive.matchAll(/<time datetime="(\d{4}-\d{2}-\d{2})"/g)].map(m => m[1]);
+assert.equal(dated.length, historyIds.length);
+for (const date of dated) assert.equal(new Date(date).toISOString().slice(0,10), date);
+assert.deepEqual(dated, [...dated].sort().reverse());
+for (const v of ['1.2.6', '1.2.7']) assert.equal(dated[historyIds.indexOf(v)], '2026-12-18');
+const liveVersion = JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/release.json'), 'utf8')).version;
+const currentEntry = archive.split('id="v' + liveVersion + '"')[1]?.split('</article>')[0];
+assert.ok(currentEntry?.includes('class="current"'), 'Missing current version marker');
+assert.doesNotMatch(archive, /6\s*小时试用|试用与激活/);
 for (const [minor, end] of [[0, 9], [1, 9], [2, 7]]) {
   for (let patch = 0; patch <= end; patch++) assert.ok(historyIds.includes('1.' + minor + '.' + patch));
 }
