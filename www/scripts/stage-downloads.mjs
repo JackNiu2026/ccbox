@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -126,9 +126,17 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
       if (!groups[mode].length) continue;
       const editionInputs = groups[mode].map(p => p.input);
       const previews = await unsignedPlatforms(editionInputs);
-      const group = await prepareReleaseAssets({ inputs: editionInputs, output: join(output, mode), requireLinuxSignature, manualMode: mode });
+      const group = await prepareReleaseAssets({ inputs: editionInputs, output: join(output, mode), requireLinuxSignature: requireLinuxSignature && mode !== 'full', manualMode: mode });
       staged.push(group);
-      const manifestText = await readFile(join(group.directory, 'SHA256SUMS'), 'utf8');
+      const sumsPath = join(group.directory, 'SHA256SUMS');
+      let manifestText = await readFile(sumsPath, 'utf8');
+      if (group.assets.includes(filenames.linux + '.sig')) {
+        const key = await readFile(new URL('../../internal/linuxsignature/ccbox-linux.pem', import.meta.url));
+        await writeFile(join(group.directory, 'ccbox-linux.pem'), key, { flag: 'wx' });
+        group.assets.push('ccbox-linux.pem');
+        manifestText += createHash('sha256').update(key).digest('hex') + '  ccbox-linux.pem\n';
+        await writeFile(sumsPath, manifestText);
+      }
       const hashes = new Map(manifestText.trim().split('\n').map(line => [line.slice(66), line.slice(0, 64)]));
       const prefix = base + mode + '/';
       links.push(...group.assets.map(name => prefix + name), prefix + 'SHA256SUMS');
@@ -170,7 +178,7 @@ async function main() {
     console.log('Usage: node www/scripts/stage-downloads.mjs --notes FILE PLATFORM_RELEASE_DIRECTORY [...]');
     return;
   }
-  // Offline handoff only. Production assembly always requires the Linux signature.
+  // Offline handoff only. Production requires a signature for Linux Lite and updater packages.
   const result = await stageDownloads({ inputs: positionals, notes: values.notes,
     requireLinuxSignature: !(process.env.CCBOX_UNSIGNED_HANDOFF === '1' && !process.env.GITHUB_ACTIONS) });
   console.log(`Staged CCBox ${result.version} downloads in ${result.directory}`);

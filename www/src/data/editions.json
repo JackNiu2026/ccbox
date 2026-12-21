@@ -2,20 +2,60 @@
   "version": "1.3.0",
   "packages": {
     "Windows": {
-      "lite": null,
-      "full": null
+      "lite": {
+        "path": "lite/CCBox-1.3.0-windows-amd64-setup.exe",
+        "size": 278808681,
+        "sha256": "844d47642294aa025e43db1515f881c215e79a242754ec7fcdc14a88141b6163",
+        "unsigned": true
+      },
+      "full": {
+        "path": "full/CCBox-1.3.0-windows-amd64-setup.exe",
+        "size": 1964058396,
+        "sha256": "f16c3d2b39a8d0d2c96d7ca0b0a45fd85ae667ca6801ac81c47a04b42310350b",
+        "unsigned": true
+      }
     },
     "macOS": {
-      "lite": null,
-      "full": null
+      "lite": {
+        "path": "lite/CCBox-1.3.0-macOS-AppleSilicon-MacSign.zip",
+        "size": 181091573,
+        "sha256": "c3e7f50a88ca4f9544b440f99f510d235895292123e558a506b91ee3316ba372",
+        "unsigned": true
+      },
+      "full": {
+        "path": "full/CCBox-1.3.0-macOS-AppleSilicon-MacSign.zip",
+        "size": 1610000621,
+        "sha256": "bdf8bb67ba86f8fba6b44a226ed7feef782cca406789c91889a759140ecf6781",
+        "unsigned": true
+      }
     },
     "macOS Intel": {
-      "lite": null,
-      "full": null
+      "lite": {
+        "path": "lite/CCBox-1.3.0-macOS-Intel-MacSign.zip",
+        "size": 409201822,
+        "sha256": "0501171b2efbb1ea0ce7e42934aa3cd4983058fade18bec8efbb15bd33a44f93",
+        "unsigned": true
+      },
+      "full": {
+        "path": "full/CCBox-1.3.0-macOS-Intel-MacSign.zip",
+        "size": 1863558522,
+        "sha256": "08a18f35ce1e0d8d08e385656723ae96b9460f767ed4ad06de3c521a61667a83",
+        "unsigned": true
+      }
     },
     "Linux": {
-      "lite": null,
-      "full": null
+      "lite": {
+        "path": "lite/CCBox-1.3.0-linux-amd64.deb",
+        "size": 121058604,
+        "sha256": "8d2fc46effe0c2638bf42a5b248e6a185d5dde7235ef8df42dff0ee5b925c6bf",
+        "unsigned": false
+      },
+      "full": {
+        "path": "full/CCBox-1.3.0-linux-amd64.deb",
+        "size": 1516502242,
+        "sha256": "7f60fa5d3f45e13fb913ca1f54daed5f7d0bcbd01105985ecdcbcf70881cfabf",
+        "unsigned": true
+      }
     }
   }
 }

@@ -198,7 +198,9 @@ for (const { mode, names: expectedDownloads, linux } of downloadGroups) {
   }
   for (const name of expectedDownloads) assert.ok(entries.has(name), `Website checksum missing: ${name}`);
   if (linux?.unsigned) {
-    assert.equal(process.env.CCBOX_UNSIGNED_HANDOFF, '1', 'Unsigned Linux is only allowed for local signing handoff');
+    assert.ok(mode === 'full' || (process.env.CCBOX_UNSIGNED_HANDOFF === '1' && !process.env.GITHUB_ACTIONS),
+      'Linux Lite and updates require a signature outside local handoff');
+    assert.ok(!entries.has(downloadNames.linuxDownloadURL + '.sig'), 'Unsigned package has a signature');
   } else if (linux && compareVersions(version, '1.2.7') >= 0) {
     const name = downloadNames.linuxDownloadURL;
     assert.ok(entries.has(name + '.sig'), 'Linux installer signature is missing from the website');
@@ -302,7 +304,10 @@ for (const code of codes) {
       if (media) {
         assert.ok(card.includes('href="' + media.url + '"'));
         if (media.unsigned) assert.ok(card.includes('data-preview'));
-        if (machine === 'Linux' && !media.unsigned) assert.ok(card.includes('href="' + media.url + '.sig"'));
+        if (machine === 'Linux' && !media.unsigned) {
+          assert.ok(card.includes('href="' + media.url + '.sig"'));
+          assert.ok(card.includes('href="' + media.url.slice(0, media.url.lastIndexOf('/')+1) + 'ccbox-linux.pem"'));
+        }
         assert.ok(card.includes('data-copy-hash="' + media.sha256 + '"'));
       } else {
         assert.match(card, /<button class="button"[^>]*disabled/);
@@ -311,9 +316,16 @@ for (const code of codes) {
       }
     }
   }
-  if (published.editions) {
+  const manual = Object.values(editions?.packages ?? {}).flatMap(pair => Object.values(pair)).filter(Boolean);
+  if (manual.length) {
     const fallback = html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1];
-    for (const [, url] of editionLinks) {
+    const expectedLinks = manual.map(media => media.url).sort();
+    if (published.editions) assert.deepEqual(editionLinks.map(([, url]) => url).sort(), expectedLinks);
+    for (const markup of [dialog, fallback, installers]) {
+      const actual = [...markup.matchAll(/href="([^"]+\.(?:dmg|zip|exe|deb))"/g)].map(m => m[1]).sort();
+      assert.deepEqual(actual, expectedLinks, code + ': wrong edition or old installer link');
+    }
+    for (const { url } of manual) {
       assert.ok(fallback?.includes('href="' + url + '"'), 'Missing no-JavaScript download ' + url);
       assert.ok(installers.includes('href="' + url + '"'), 'Missing installer page download ' + url);
     }

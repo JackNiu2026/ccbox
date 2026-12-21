@@ -11,7 +11,7 @@ const base = import.meta.env.BASE_URL;
 const platforms = platformsFor('zh', '未签名', base);
 const installers = platformsFor('zh', '未签名', base, release).filter(p => p.version === release.version && p.url);
 const editions = editionCatalog(published);
-const current = platforms.flatMap(platform => (['full','lite'] as const).flatMap(mode => {
+const current = platforms.flatMap(platform => (['lite','full'] as const).flatMap(mode => {
   const media = editions?.packages[platform.name]?.[mode];
   return media ? [{ platform, mode, media }] : [];
 }));
@@ -47,7 +47,7 @@ const current = platforms.flatMap(platform => (['full','lite'] as const).flatMap
         ))}
       </div>
     </section>}
-    <section>
+    {current.length === 0 && <section>
       <h2>{release.version} · 桌面版</h2>
       <p>{release.summary}</p>
       <p>{release.platformNotes}</p>
@@ -62,7 +62,7 @@ const current = platforms.flatMap(platform => (['full','lite'] as const).flatMap
         ))}
       </div>
       <a href={base + "downloads/" + release.version + "/release-notes.txt"}>发行说明</a><a href={base + "downloads/" + release.version + "/SHA256SUMS"}>SHA-256</a>
-    </section>
+    </section>}
     <a href={base + "releases/"}>更新日志</a><a href={base + "docs/installation/"}>安装指南</a>
   </main>
   <SiteFooter />

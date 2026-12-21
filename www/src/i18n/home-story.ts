@@ -9,7 +9,7 @@ const zh = {
   original: "下载原版",
   originalTag: "原版安装包",
   full: "内置系统镜像、浏览器和编辑器，适合首次安装。",
-  lite: "只更新客户端，沿用已有的虚拟磁盘和配置。",
+  lite: "首次安装需联网下载系统镜像。升级保留已有环境。",
   copy: "复制校验值",
   copied: "已复制",
   stories: [
@@ -32,7 +32,7 @@ export const homeStory: Record<CCBoxLocale, typeof zh> = {
     original: "下載原版",
     originalTag: "原版安裝程式",
     full: "內建系統映像檔、瀏覽器和編輯器，適合首次安裝。",
-    lite: "僅更新用戶端，沿用已有的虛擬磁碟和設定。",
+    lite: "首次安裝需連網下載系統映像檔。升級保留現有環境。",
     copy: "複製校驗值",
     copied: "已複製",
     stories: [
@@ -53,7 +53,7 @@ export const homeStory: Record<CCBoxLocale, typeof zh> = {
     original: "Download original",
     originalTag: "Original installer",
     full: "Includes the system image, browser and editor for a new workspace.",
-    lite: "Updates the app and keeps your virtual disk and settings.",
+    lite: "New installs download the system image. Upgrades keep your workspace.",
     copy: "Copy hash",
     copied: "Copied",
     stories: [

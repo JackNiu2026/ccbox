@@ -252,3 +252,22 @@ test('download cards enforce the mode, platform, origin and digest of each stage
   linux.sha256 = '';
   assert.throws(() => installerCatalog(release), /Invalid lite installer/);
 });
+
+test('only manual Full Linux may omit its signature, and never ignore a supplied invalid one', async t => {
+  for (const mode of ['full', 'lite']) {
+    const f = await fixture(t);
+    await writeFile(join(f.input, 'build-metadata.json'), JSON.stringify({ platform: 'linux', mode }));
+    const run = () => stage({ inputs: [f.input], siteDirectory: f.site, notes: f.notes });
+    await writeFile(join(f.input, installer + '.sig'), Buffer.alloc(64));
+    await assert.rejects(run, /Invalid CCBox Linux signature/);
+    await rm(join(f.input, installer + '.sig'));
+    if (mode === 'lite') {
+      await assert.rejects(run, /Missing or malformed CCBox Linux signature/);
+    } else {
+      await run();
+      const release = await readSiteRelease(f.site);
+      assert.equal(release.editions.full.linux.unsigned, true);
+      assert.equal(release.updateAssets, undefined);
+    }
+  }
+});

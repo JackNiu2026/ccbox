@@ -23,7 +23,14 @@ for (const [platform, filename] of Object.entries(release.hosted ?? {})) {
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CAGE_TEST_BROWSER_PATH });
 try {
-  if (release.hosted) {
+  const manual = Object.values(editions?.packages ?? {}).flatMap(pair => Object.values(pair)).filter(Boolean);
+  if (manual.length) {
+    const listing = await browser.newPage();
+    await listing.goto(new URL('installers/', origin).href);
+    const urls = await listing.locator('main a.button').evaluateAll(items => items.map(el => el.getAttribute('href')));
+    assert.deepEqual(urls.sort(), manual.map(media => media.url).sort());
+    await listing.close();
+  } else if (release.hosted) {
     const archive = await browser.newPage();
     await archive.goto(new URL('installers/', origin).href);
     for (const [platform, url] of Object.entries(expected)) {
@@ -111,7 +118,14 @@ try {
         const media = editions && editions.packages[machine][edition];
         if (editions) assert.ok((await card.innerText()).includes('v' + editions.version));
         if (media) {
-          assert.equal(await card.locator('a.button').getAttribute('href'), media.url);
+          const link = card.locator('a.button');
+          assert.equal(await link.getAttribute('href'), media.url);
+          assert.equal(await card.locator('[data-preview]').count(), media.unsigned ? 1 : 0);
+          if (!process.env.CCBOX_OFFLINE_PREVIEW && !route && width > 1000) {
+            const response = await page.request.head(new URL(media.url, origin).href);
+            assert.equal(response.status(), 200, media.url);
+            assert.equal(Number(response.headers()['content-length']), media.size);
+          }
           assert.equal(await card.locator('[data-copy-hash]').getAttribute('data-copy-hash'), media.sha256);
         } else if (editions || edition === 'full') {
           if (editions) assert.equal(await card.locator('a[href="/installers/"]').count(), 1);
