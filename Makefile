@@ -39,6 +39,9 @@ endif
 ifneq ($(strip $(CCBOX_BASE_IMAGE_SHA512)),)
 LDFLAGS += -X github.com/sylvinus/agent-vm/internal/vm.baseImageSHA512=$(CCBOX_BASE_IMAGE_SHA512)
 endif
+ifeq ($(CCBOX_PACKAGE_MODE),lite)
+LDFLAGS += -X github.com/sylvinus/agent-vm/internal/vm.baseImageMode=lite
+endif
 ifeq ($(CCBOX_PACKAGE_MODE),full)
 LDFLAGS += -X github.com/sylvinus/agent-vm/internal/vm.baseImageMode=full
 endif

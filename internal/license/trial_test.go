@@ -87,3 +87,36 @@ func TestPaidDeviceCannotRestartAsNewUser(t *testing.T) {
 		t.Fatal(g, e)
 	}
 }
+
+func TestDeviceTrialExpiresAndSurvivesReopening(t *testing.T) {
+	s, pub := accountStore(t)
+	get := func(at time.Time) Trial {
+		signed, err := s.DeviceTrialGrant(deviceA, true, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, e := VerifyTrial(pub, signed, deviceB, DeviceTrialSubject(deviceA)); e == nil {
+			t.Fatal("accepted another device")
+		}
+		trial, err := VerifyTrial(pub, signed, deviceA, DeviceTrialSubject(deviceA))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return trial
+	}
+	first := get(t0)
+	s = NewStore(s.dir, s.key)
+	if g := get(t0.Add(TrialDuration)); g.State != "trial_expired" || g.Expires != first.Expires {
+		t.Fatal(g)
+	}
+	code, err := s.Issue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Redeem(code, deviceA, t0.Add(TrialDuration)); err != nil {
+		t.Fatal(err)
+	}
+	if g := get(t0.Add(TrialDuration + Duration)); g.State != "unavailable" {
+		t.Fatal(g)
+	}
+}

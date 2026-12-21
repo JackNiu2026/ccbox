@@ -40,7 +40,10 @@ test("full builds require an architecture-specific disk, updates refuse embedded
   assert.notEqual(mode("update",file,pin),0);
   assert.notEqual(mode("typo"),0);
   assert.equal(mode("update"),0);
+  assert.equal(mode("lite"),0);
+  assert.notEqual(mode("lite",file,pin),0);
   assert.equal(mode("full",file,pin),0);
+  assert.notEqual(mode("lite"),0);
   assert.notEqual(mode("update"),0, "reject stale staging directory");
 });
 test("both CPU images keep runtime identities and Claude out of the image",()=>{

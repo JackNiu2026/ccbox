@@ -2,11 +2,12 @@ import React, { useEffect, useState, useCallback } from "react";
 import { api, native, nativeAvailable } from "./api";
 import { translate as tr } from "./message-catalog.mjs";
 import "./desktop-license.css";
+import { OnlineAccountSettings, useAccount } from "./account";
 import {remainingDays} from "./service-state.mjs";
 
 const labels = {
   trial: "免费试用中",
-  eligible: "环境就绪后可试用 6 小时",
+  eligible: "环境就绪后开始计时",
   trial_expired: "试用已结束",
   unavailable: "此账户或设备无法再次试用",
   active: "此设备已激活",
@@ -14,6 +15,15 @@ const labels = {
   inactive: "此设备尚未激活",
   invalid: "授权无法验证",
 };
+
+function trialLabel(minutes) {
+  if (!Number.isInteger(minutes) || minutes <= 0) return tr("免注册试用 · 环境就绪后计时");
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  const duration = hours && rest ? tr("{0} 小时 {1} 分钟", hours, rest) :
+    hours ? tr("{0} 小时", hours) : tr("{0} 分钟", rest);
+  return tr("免费试用 {0} · 环境就绪后计时", duration);
+}
 
 export function useDesktopLicense(enabled = true) {
   const [license, setLicense] = useState(null);
@@ -35,6 +45,8 @@ export function useDesktopLicense(enabled = true) {
 }
 
 export function DesktopLicenseForm({ license, onActivated }) {
+  const { account } = useAccount();
+  const [linking, setLinking] = useState(false);
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -67,15 +79,24 @@ export function DesktopLicenseForm({ license, onActivated }) {
     }
   }
 
+  if (linking) return <div className="desktop-license-form">
+    <OnlineAccountSettings afterTrial={license.state === "trial_expired"} onLinked={async () => {
+      onActivated(await api("/desktop-license"));
+      setLinking(false);
+    }} />
+    <button type="button" className="quiet-button" onClick={() => setLinking(false)}>{tr("返回授权")}</button>
+  </div>;
   return <form className="desktop-license-form" onSubmit={activate}>
     <div className="desktop-license-state">
-      <strong>{tr(labels[license.state])}</strong>
+      <strong>{license.state === "eligible" ? trialLabel(license.trial_minutes) : tr(labels[license.state])}</strong>
       {days !== null && <p>{tr("剩余 {0} 天", days)}</p>}
       {expiry && <p>{tr("有效期至 {0}", expiry)}</p>}
       <p>{license.account
         ? tr("激活码兑换到线上账户 {0}，{1}；该账户登录的其他电脑同样可用。", license.account, tr(active ? "在当前到期时间后增加 30 天" : "开通 30 天"))
         : tr(active ? "提前续期会在当前到期时间后增加 30 天。" : "输入激活码，为此设备开通 30 天。")}</p>
     </div>
+    {account?.online_enabled && !license.account && <button type="button" className="quiet-button"
+      disabled={pending} onClick={() => setLinking(true)}>{tr("登录或注册 CCBox 账户")}</button>}
     <label htmlFor="desktop-license-code">{tr("激活码")}</label>
     <input id="desktop-license-code" type="text" value={code} maxLength={64} spellCheck={false}
       autoComplete="off" autoCapitalize="characters" disabled={pending}
@@ -157,7 +178,7 @@ export function TrialIndicator({first, onOpen}) {
       {seconds <= 600 ? tr("请保存工作 · 剩余 {0}",time) : tr("试用剩余 {0} · 激活",time)}
     </button>;
   }
-  if (first && (license.state === "eligible" || (license.state === "inactive" && license.account)))
-    return <button className="cc-trial-time" onClick={onOpen}>{tr("新用户首次启动成功后可试用 6 小时")}</button>;
+  if (first && (license.state === "eligible" || license.state === "inactive"))
+    return <button className="cc-trial-time" onClick={onOpen}>{trialLabel(license.trial_minutes)}</button>;
   return null;
 }

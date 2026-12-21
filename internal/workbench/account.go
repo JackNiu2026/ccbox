@@ -20,6 +20,7 @@ func (s *Server) accountStatus(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) accountView(r *http.Request) accountView {
 	v := s.account.viewFor(s.hasTrustedView(r))
+	v.QuickStart = !v.Exists && s.hasTrustedView(r) && s.canCreateWorkspace()
 	v.MacOSAccountHost = s.macAccountHost()
 	v.BackgroundRunning = s.vmRunning()
 	if s.macosGuest != nil {
@@ -75,6 +76,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Username        string           `json:"username"`
+		Contact         string           `json:"contact"`
 		Password        string           `json:"password"`
 		ConfirmPassword string           `json:"confirm_password"`
 		OldPassword     string           `json:"old_password"`
@@ -107,7 +109,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "两次密码不一致", 400)
 			return
 		}
-		err = s.createWithOnline("register", input.Username, input.Password, input.Avatar, r)
+		err = s.createWithContact("register", input.Username, input.Password, input.Avatar, input.Contact, r)
 	case "login":
 		err = s.createWithOnline("login", input.Username, input.Password, input.Avatar, r)
 	case "link":
@@ -120,8 +122,17 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var reply onlineAuthReply
-		if reply, err = onlineAuthenticate(r.Context(), input.Kind, input.Username, input.Password); err == nil {
+		if reply, err = authenticateWithContact(r.Context(), input.Kind, input.Username, input.Password, input.Contact); err == nil {
 			err = s.saveOnlineSession(reply)
+			if err == nil {
+				// Publish the restored entitlement before the UI reads it. A failed
+				// refresh does not undo a successful sign-in.
+				if reply.Account.Active {
+					_, _ = s.refreshOnlineGrant(r.Context())
+				} else if s.trialView().State != "" {
+					_ = s.fetchTrial(r.Context(), "check")
+				}
+			}
 		}
 	case "online-logout":
 		if _, token, loadErr := s.onlineSession(); loadErr == nil && token != "" {
@@ -215,7 +226,7 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 	if action == "suspend" {
 		s.clearBrowserVault(vaultLease)
 	}
-	if action == "create" || action == "login" || action == "link" || action == "unlock" || action == "device-unlock" {
+	if action == "create" || action == "login" || action == "unlock" || action == "device-unlock" {
 		s.refreshOnlineGrantSoon()
 	}
 	if (action == "password" || action == "prepare-macos") && s.macosGuest != nil && s.vmRunning() {

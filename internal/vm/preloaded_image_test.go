@@ -53,3 +53,16 @@ func TestLocalPreload(t *testing.T) {
 		t.Fatal(images)
 	}
 }
+
+func TestLiteInstallerRequiresSeparateMode(t *testing.T) {
+	mode, pin := baseImageMode, baseImageSHA512
+	defer func() { baseImageMode, baseImageSHA512 = mode, pin }()
+	baseImageMode, baseImageSHA512 = "lite", ""
+	if !LiteInstaller() || FullInstaller() || VerifyInstallMedia("lite") != nil || VerifyInstallMedia("update") == nil {
+		t.Fatal("lite installer confused with update")
+	}
+	baseImageSHA512 = "unexpected"
+	if VerifyInstallMedia("lite") == nil {
+		t.Fatal("lite allowed a pin")
+	}
+}

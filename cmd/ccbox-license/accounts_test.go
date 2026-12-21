@@ -196,3 +196,116 @@ func TestMaxDevicesFromEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestDeviceTrialWithoutRegistration(t *testing.T) {
+	pub, key, _ := ed25519.GenerateKey(nil)
+	mux := http.NewServeMux()
+	store := license.NewStore(t.TempDir(), key)
+	registerAccountAPI(mux, store)
+	device := strings.Repeat("a", 64)
+	call := func(path, target, dev string) *httptest.ResponseRecorder {
+		body, _ := json.Marshal(accountRequest{Device: dev, Target: target})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/v1/account/"+path, strings.NewReader(string(body))))
+		return w
+	}
+	get := func(target string) license.Trial {
+		t.Helper()
+		w := call("device-trial", target, device)
+		var response accountReply
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &response) != nil {
+			t.Fatalf("device trial: %d %s", w.Code, w.Body.String())
+		}
+		g, e := license.VerifyTrial(pub, response.Token, device, "device:"+device)
+		if e != nil {
+			t.Fatal(e)
+		}
+		if _, e := license.Verify(pub, response.Token, device); e == nil {
+			t.Fatal("device trial is not paid access")
+		}
+		return g
+	}
+	if get("check").State != "eligible" || get("check").State != "eligible" {
+		t.Fatal("preparation consumed time")
+	}
+	first := get("start")
+	if first.State != "trial" || first.Expires-first.Issued != 21600 || get("start").Expires != first.Expires {
+		t.Fatal(first)
+	}
+	if call("trial", "check", device).Code != 401 || call("device-trial", "other", device).Code != 400 || call("device-trial", "start", "bad").Code != 400 {
+		t.Fatal("invalid requests accepted")
+	}
+	now := time.Now()
+	token, acct, e := store.Register("link-user", "password1", device, license.DeviceMeta{}, now)
+	if e != nil {
+		t.Fatal(e)
+	}
+	for _, delta := range []time.Duration{time.Minute, 7 * time.Hour} {
+		signed, err := store.TrialGrant(token, device, true, now.Add(delta))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := license.VerifyTrial(pub, signed, device, acct.ID)
+		if err != nil || g.Expires != first.Expires || (delta == time.Minute && g.State != "trial") || (delta > 6*time.Hour && g.State != "trial_expired") {
+			t.Fatal("link reset trial", g, err)
+		}
+	}
+	if get("check").State != "unavailable" {
+		t.Fatal("linked device issued another anonymous trial")
+	}
+}
+
+func TestRegistrationAfterTrialContact(t *testing.T) {
+	_, key, _ := ed25519.GenerateKey(nil)
+	store := license.NewStore(t.TempDir(), key)
+	mux := http.NewServeMux()
+	registerAccountAPI(mux, store)
+	for i, contact := range []string{"", "bad-contact", "user@example.org", "+86 138 0000 0000"} {
+		dev := fmt.Sprintf("%064x", i+50)
+		if _, err := store.DeviceTrialGrant(dev, true, time.Now().Add(-7*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+		body, _ := json.Marshal(map[string]string{"password": "password1", "device": dev, "contact": contact})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/v1/auth/register", strings.NewReader(string(body))))
+		var reply accountReply
+		if err := json.Unmarshal(w.Body.Bytes(), &reply); err != nil {
+			t.Fatal(err)
+		}
+		if i < 2 {
+			if w.Code != 400 || reply.Code != "contact_required" {
+				t.Fatalf("invalid contact accepted: %d %s", w.Code, reply.Code)
+			}
+			continue
+		}
+		if w.Code != 200 || strings.Contains(w.Body.String(), contact) {
+			t.Fatal("contact missing or disclosed", w.Code)
+		}
+		login := "USER@example.org"
+		if i == 3 {
+			login = "+8613800000000"
+		}
+		if err := license.ValidUsername(reply.Account.Username); err != nil {
+			t.Fatal("not a safe local account name", err)
+		}
+		if _, got, err := store.Login(login, "password1", dev, license.DeviceMeta{}, time.Now()); err != nil || got.ID != reply.Account.ID {
+			t.Fatal("contact login failed", err)
+		}
+		if _, _, err := store.Login(login, "wrong-pass", dev, license.DeviceMeta{}, time.Now()); err == nil {
+			t.Fatal("contact cannot prove ownership")
+		}
+		if _, _, err := store.RegisterWithContact("", "password2", dev, license.DeviceMeta{}, login, time.Now()); err == nil {
+			t.Fatal("duplicate contact")
+		}
+		info, err := store.User(reply.Account.ID, time.Now())
+		b, _ := json.Marshal(info)
+		if err != nil || !strings.Contains(string(b), contact) {
+			t.Fatal("missing admin contact", err)
+		}
+		list, _ := store.Users(time.Now())
+		b, _ = json.Marshal(list)
+		if strings.Contains(string(b), contact) {
+			t.Fatal("contact leaked to user list")
+		}
+	}
+}

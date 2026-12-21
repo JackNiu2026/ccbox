@@ -5,6 +5,7 @@ import {pathToFileURL} from "node:url";
 
 export function selectMedia(arch, choice) {
   if (arch !== "amd64" && arch !== "arm64") throw Error("Unknown architecture");
+  if (choice === "lite") return {mode:"lite"};
   if (!choice) return {mode: "update"};
   const parts = /^([1-9][0-9]{0,19}):([a-f0-9]{128}):([a-f0-9]{128})$/.exec(choice);
   if (!parts || parts[0] !== choice || parts[2] === parts[3]) throw Error("Expected run:sha512-amd64:sha512-arm64");

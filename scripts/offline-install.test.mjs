@@ -6,6 +6,7 @@ import { selectMedia } from "./ci-desktop-media.mjs";
 test("installer inputs cannot silently use a different architecture, artifact or URL", () => {
   const a="1".repeat(128), b="2".repeat(128), media=`123:${a}:${b}`;
   assert.deepEqual(selectMedia("amd64",""),{mode:"update"});
+  for(const arch of ["amd64","arm64"]) assert.deepEqual(selectMedia(arch,"lite"),{mode:"lite"});
   assert.equal(selectMedia("amd64",media).pin,a);
   assert.equal(selectMedia("arm64",media).pin,b);
   for(const bad of [media+"\n",a,"https://example.org",`1:${a}:${a}`]) assert.throws(()=>selectMedia("amd64",bad));

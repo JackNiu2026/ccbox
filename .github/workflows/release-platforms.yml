@@ -13,7 +13,7 @@ on:
         default: all
         options: [all, desktop, windows, macos, macos-intel, linux, android]
       offline_media:
-        description: Optional full desktop builds (image run ID and two SHA-512 pins, same format as CI)
+        description: Use lite for online setup or supply full media (image run ID and two SHA-512 pins, same format as CI)
         type: string
         default: ''
       unsigned_preview:
@@ -69,7 +69,7 @@ jobs:
           node scripts/check-ccbox-brand.mjs
           node scripts/check-version.mjs
       - name: Verify the offline image source before copying any artifacts
-        if: inputs.offline_media != ''
+        if: inputs.offline_media != 'lite' && inputs.offline_media != ''
         env:
           GH_TOKEN: ${{ github.token }}
           MEDIA: ${{ inputs.offline_media }}
@@ -84,13 +84,13 @@ jobs:
           [[ "$image_commit" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$image_commit" "$BUILD_REF"
       - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != '' && inputs.platform != 'macos'
+        if: inputs.offline_media != 'lite' && inputs.offline_media != '' && inputs.platform != 'macos'
         with:
           source: previous-run
           arch: amd64
           media: ${{ inputs.offline_media }}
       - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != '' && (inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos')
+        if: inputs.offline_media != 'lite' && inputs.offline_media != '' && (inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos')
         with:
           source: previous-run
           arch: arm64

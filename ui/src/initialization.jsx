@@ -61,14 +61,14 @@ export function InitializationGate({ children, renderFirstHome }) {
       {activation.error ? <><p role="alert">{activation.error}</p><button className="primary" onClick={activation.retry}>{tr("重试")}</button></>
         : activation.license ? <DesktopLicenseForm license={activation.license} onActivated={activation.setLicense} />
         : <p role="status">{tr("正在读取授权状态…")}</p>}
-      <button type="button" onClick={() => setPaymentRequired(false)}>{tr("返回工作台")}</button>
+      <button type="button" onClick={() => setPaymentRequired(false)}>{tr(state?.lite ? "返回安装" : "返回工作台")}</button>
     </section></InitializationFrame>;
   }
   if (account?.initial_mac_setup) return <MacOSAccountGate><MacOSFirstSetup /></MacOSAccountGate>;
   if (error) return <InitializationFrame><section className="initialization-content"><h1>{tr("继续准备 CCBox")}</h1><p role="alert"><SafetyMessage message={error} /></p><button className="primary" onClick={() => retry(value => value + 1)}>{tr("重新连接")}</button><DiagnosticSettings /></section></InitializationFrame>;
   if (!state) return <InitializationFrame><section className="initialization-content"><h1>{tr("正在读取环境状态")}</h1><p role="status"><LoaderCircle size={18} className="spin" />{tr("正在检查已有配置和安装进度…")}</p></section></InitializationFrame>;
-  return state.required ? <MacOSAccountGate><Initialization initial={state} renderFirstHome={renderFirstHome} onLicenseRequired={() => { setPaymentRequired(true); activation.retry(); }}
-    onComplete={() => setState({ required: false })} /></MacOSAccountGate> : children;
+  return state.required ? <Initialization initial={state} renderFirstHome={renderFirstHome} onLicenseRequired={() => { setPaymentRequired(true); activation.retry(); }}
+    onComplete={() => setState({ required: false })} /> : children;
 }
 
 function isRejectedProxyExit(message) {
@@ -78,15 +78,18 @@ function isRejectedProxyExit(message) {
 function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHome }) {
   const { account, refresh } = useAccount();
   const navigation = useSSHNavigation();
-  const [step, setStep] = useState(initial.started || account?.guest_system ? "install" : "home");
+  const lite = Boolean(initial.lite);
+  const [step, setStep] = useState(initial.started || account?.guest_system ? "install" : lite ? "system" : "home");
   const [status, setStatus] = useState(null);
   const [proxy, setProxy] = useState(null);
   const [choice, setChoice] = useState(initial.started ? undefined : {guest_system:"debian-13"});
-  const automatic = useRef(!initial.started && !account?.guest_system);
+  const [installCLI, setInstallCLI] = useState(false);
+  const automatic = useRef(!lite && !initial.started && !account?.guest_system);
   const completed = useRef(false);
   const [guestProfile, setGuestProfile] = useState(null);
   const [storage, setStorage] = useState(null);
   const [pending, setPending] = useState(null);
+  const optionalCLI = initial.full && !initial.started && !initial.prepared && !pending && !account?.guest_system && choice?.guest_system === "debian-13" && !choice.clone;
   const [macRecovery, setMacRecovery] = useState(null);
   const [recoveryError, setRecoveryError] = useState("");
   const [submitting, setSubmitting] = useState("");
@@ -193,7 +196,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   async function install(applied) {
     if (needsProxySetup(null, status, applied?.selected ? applied : proxy)) { setError("请先选择并应用代理节点。"); setStep("proxy"); return; }
     await run(async () => {
-      await api("/environment/initialization", { action: "install" });
+      await api("/environment/initialization", { action: "install", defer_cli: optionalCLI ? !installCLI : undefined });
       const accepted = await api("/start", startOptions());
       if (!alive.current) return;
       setStep("install");
@@ -264,7 +267,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   async function back() {
     if (step === "proxy" && proxyDirty && !await confirm({ title: "放弃尚未应用的代理修改？", body: typeof proxyDirty === "string" ? proxyDirty : "已应用的线路会保留，未保存的编辑将丢失。", discard: true, confirm: "放弃并离开" })) return;
     setProxyDirty(false);
-    setStep(step === "install" ? "proxy" : pending || account?.guest_system ? "install" : "home");
+    setStep(step === "install" ? "proxy" : pending || account?.guest_system ? "install" : lite ? "system" : "home");
   }
   async function nextFromSystem() {
     await run(async () => {
@@ -276,7 +279,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
         if (!alive.current) return;
         setStorage({ location, directory: location.directory });
       }
-      setStep("home");
+      setStep(lite ? "proxy" : "home");
     }, "正在保存存储目录…");
   }
   const failed = Boolean(job.error || error);
@@ -310,6 +313,10 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   // requiring a first-time user to walk through them.
 
   if (firstHome) return renderFirstHome({
+    content: optionalCLI && <label className="cc-first-tools">
+      <input type="checkbox" checked={installCLI} onChange={event => setInstallCLI(event.target.checked)} />
+      {tr("联网检查通过后安装 Claude Code（可选）")}
+    </label>,
     edit: () => { automatic.current = false; setStorage(null); setStep("system"); },
     start: async applied => {
       setError("");
@@ -320,12 +327,18 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
       setStep("proxy");
     },
   });
-  const steps = step === "system" ? setupSteps : launchSteps;
+  // Debian and Windows guests do not share the macOS guest credentials.
+  if (account?.macos_account_host && !account.macos_credentials_ready &&
+      (account.guest_system === "macos" || pending?.system === "macos" ||
+        (step === "proxy" && choice?.guest_system === "macos"))) {
+    return <MacOSAccountGate onBack={pending || account.guest_system ? undefined : back} />;
+  }
+  const steps = lite ? [["system", "确认环境"], ["proxy", "选择线路"], ["install", "安装与检查"]] : step === "system" ? setupSteps : launchSteps;
   const index = steps.findIndex(([key]) => key === step);
   return <InitializationFrame>
     <section className="initialization-content">
       <ol className="initialization-steps" aria-label={tr("初始化步骤")}>{steps.map(([key, label], position) => <li key={key} aria-current={step === key ? "step" : undefined}><span>{position < index ? <Check size={14} /> : position + 1}</span>{tr(label)}</li>)}</ol>
-      <div className="initialization-title"><h1>{tr(title)}</h1><p>{tr(step === "system" ? "确认存储位置后即可进入工作台。首次点击启动开关时，再选择线路并创建独立环境。" : step === "proxy" ? "首次启动需要一条线路。导入自己的订阅或节点，选好并应用后再启动环境。" : ready ? "系统、开发组件和网络检查均已完成，可以进入工作台开始使用。" : "下载、安装、必要授权和检查都在这里完成。中断后可以继续原任务。")}</p></div>
+      <div className="initialization-title"><h1>{tr(title)}</h1><p>{tr(step === "system" ? lite ? "选择系统和存储位置，配置线路后将下载并安装所需组件。安装和检查完成后进入工作台。" : "确认存储位置后即可进入工作台。首次点击启动开关时，再选择线路并创建独立环境。" : step === "proxy" ? "首次启动需要一条线路。导入自己的订阅或节点，选好并应用后再启动环境。" : ready ? "系统、开发组件和网络检查均已完成，可以进入工作台开始使用。" : "下载、安装、必要授权和检查都在这里完成。中断后可以继续原任务。")}</p></div>
       {connectionError && <div className="initialization-notice" role="alert"><SafetyMessage message={connectionError} /><button onClick={() => pollNow.current?.()}>{tr("重新连接")}</button></div>}
       {!status ? <p role="status"><LoaderCircle size={18} className="spin" />{tr("正在读取安装状态…")}</p> : <>
         <div className="initialization-stage" key={step}>
@@ -390,7 +403,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
         {submitting && <p role="status" className="initialization-action-status"><LoaderCircle size={16} className="spin" />{tr(submitting)}</p>}
         <footer className="initialization-actions">
           {step === "system" ? <span /> : <button className="text-button" disabled={busy} onClick={back}><ChevronLeft size={16} />{tr("上一步")}</button>}
-          {step === "system" && <button className="primary" disabled={busy || !storage?.directory.trim() || choice === undefined || (!choice?.clone && !validGuestChoice(choice)) || choice?.clone && choice.guest_system === "windows-11" && !choice.editor_terms || Boolean(connectionError)} onClick={nextFromSystem}>{tr("保存并进入工作台")}</button>}
+          {step === "system" && <button className="primary" disabled={busy || !storage?.directory.trim() || choice === undefined || (!choice?.clone && !validGuestChoice(choice)) || choice?.clone && choice.guest_system === "windows-11" && !choice.editor_terms || Boolean(connectionError)} onClick={nextFromSystem}>{tr(lite ? "下一步，选择线路" : "保存并进入工作台")}</button>}
           {step === "proxy" && (proxy?.sources?.some(source => source.nodes?.length) || proxy?.active) && <button className="primary" disabled={busy || proxyDirty || !account?.guest_system && !pending && !validGuestChoice(choice) || needsProxySetup(null, status, proxy) || Boolean(connectionError)} onClick={install}>{tr(pending || account?.guest_system ? "继续启动" : "创建并启动环境")}</button>}
           {step === "install" && ready && <button className="primary" disabled={Boolean(connectionError)} onClick={enter}>{tr("进入工作台")}</button>}
         </footer>

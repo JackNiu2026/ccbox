@@ -86,7 +86,9 @@ try {
         $ldflags += ' -X github.com/sylvinus/agent-vm/internal/workbench.licenseEndpoint=http://127.0.0.1:8791/v1/redeem'
     }
     Invoke-BuildTool 'node' @('scripts/stage-base-image.mjs', $resources, 'amd64')
-    if ($env:CCBOX_PACKAGE_MODE -eq 'full') {
+    if ($env:CCBOX_PACKAGE_MODE -eq 'lite') {
+        $ldflags += ' -X github.com/sylvinus/agent-vm/internal/vm.baseImageMode=lite'
+    } elseif ($env:CCBOX_PACKAGE_MODE -eq 'full') {
         $ldflags += ' -X github.com/sylvinus/agent-vm/internal/vm.baseImageMode=full'
     }
     if ($env:CCBOX_BASE_IMAGE_SHA512) {

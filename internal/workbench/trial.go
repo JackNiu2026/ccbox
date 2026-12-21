@@ -44,10 +44,15 @@ func (s *Server) trialView() licenseView {
 		return licenseView{}
 	}
 	record, err := s.loadOnlineRecord()
-	if err != nil || record == nil || record.User != g.Account {
+	if err != nil {
 		return licenseView{State: "unavailable"}
 	}
-	v := licenseView{State: g.State, Expires: g.Expires, Device: g.Device, Account: record.Username}
+	v := licenseView{State: g.State, Expires: g.Expires, Device: g.Device, TrialMinutes: g.Minutes}
+	if record != nil && record.User == g.Account {
+		v.Account = record.Username
+	} else if g.Account != license.DeviceTrialSubject(g.Device) {
+		return licenseView{State: "unavailable"}
+	}
 	if g.State == "trial" {
 		left := time.Until(until)
 		// Use both clocks. Rolling the wall clock back cannot extend a running session.
@@ -88,7 +93,7 @@ func (s *Server) fetchTrial(ctx context.Context, action string) error {
 	onlineMu.Lock()
 	defer onlineMu.Unlock()
 	record, err := s.loadOnlineRecord()
-	if err != nil || record == nil {
+	if err != nil || (record == nil && (s.account == nil || !s.account.view().Unlocked || !s.onlineEnabled())) {
 		return errLicenseRequired
 	}
 	device, err := license.DeviceID()
@@ -97,14 +102,21 @@ func (s *Server) fetchTrial(ctx context.Context, action string) error {
 	}
 	var reply struct{ Token string }
 	sent := time.Now()
-	if err := s.signedInCall(ctx, "/v1/account/trial", map[string]string{"target": action}, &reply); err != nil {
+	subject := license.DeviceTrialSubject(device)
+	if record == nil {
+		err = onlineCall(ctx, "/v1/account/device-trial", "", map[string]string{"device": device, "target": action}, &reply)
+	} else {
+		subject = record.User
+		err = s.signedInCall(ctx, "/v1/account/trial", map[string]string{"target": action}, &reply)
+	}
+	if err != nil {
 		return err
 	}
 	key, err := base64.RawURLEncoding.Strict().DecodeString(licensePublicKey)
 	if err != nil {
 		return err
 	}
-	g, err := license.VerifyTrial(ed25519.PublicKey(key), reply.Token, device, record.User)
+	g, err := license.VerifyTrial(ed25519.PublicKey(key), reply.Token, device, subject)
 	if err != nil {
 		return err
 	}

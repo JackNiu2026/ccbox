@@ -20,6 +20,9 @@ import (
 var baseImageSHA512 string
 var baseImageMode string
 
+func LiteInstaller() bool { return baseImageMode == "lite" }
+func FullInstaller() bool { return baseImageMode == "full" }
+
 // Verify the installed backend next to its own payload, without consulting
 // any profile, network, or fallback cache. Called only by packaging checks.
 func VerifyInstallMedia(mode string) error {
@@ -38,6 +41,10 @@ func VerifyInstallMedia(mode string) error {
 			img.Arch = map[string]limatype.Arch{"amd64": "x86_64", "arm64": "aarch64"}[runtime.GOARCH]
 			_, err := offlineBase(img, runtime.GOARCH, baseImageSHA512, []string{dir})
 			return err
+		}
+	case "lite":
+		if _, err := os.Lstat(dir); os.IsNotExist(err) && LiteInstaller() && baseImageSHA512 == "" {
+			return nil
 		}
 	case "update":
 		if _, err := os.Lstat(dir); os.IsNotExist(err) && baseImageMode == "" && baseImageSHA512 == "" {

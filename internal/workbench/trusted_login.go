@@ -90,6 +90,20 @@ func (d *desktopGateway) trustedLogin(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, map[string]bool{"ok": true})
 }
 
+// Only a fresh desktop profile may acquire a passwordless local identity.
+// Never replace an account created after the controller loaded its state.
+func (s *Server) canCreateWorkspace() bool {
+	if s.account == nil || s.account.exists() || s.desktopEntry || !s.localVMStorage() {
+		return false
+	}
+	for _, path := range []string{s.account.path, s.onlinePath()} {
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			return false
+		}
+	}
+	return true
+}
+
 func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
 	var in trustedLoginRequest
 	if !readJSON(w, r, &in) {
@@ -105,8 +119,8 @@ func (s *Server) localTrustedLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer finish()
-	if in.Action == "create" {
-		jsonReply(w, trustedLoginReply{Error: "请先注册 CCBox 用户名和密码，再开始安装"})
+	if in.Action == "create" && !s.canCreateWorkspace() {
+		jsonReply(w, trustedLoginReply{Error: "请使用原有账户登录，或返回本机工作台"})
 		return
 	}
 	base, err := os.UserConfigDir()

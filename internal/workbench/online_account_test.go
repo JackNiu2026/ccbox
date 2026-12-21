@@ -32,7 +32,7 @@ func fakeAccountService(t *testing.T, store *license.Store) *http.Client {
 		switch strings.TrimPrefix(r.URL.String(), strings.TrimSuffix(licenseEndpoint, "/v1/redeem")) {
 		case "/v1/auth/register":
 			var info license.AccountInfo
-			token, info, err = store.Register(input["username"], input["password"], input["device"], license.DeviceMeta{Name: input["device_name"]}, now)
+			token, info, err = store.RegisterWithContact(input["username"], input["password"], input["device"], license.DeviceMeta{Name: input["device_name"]}, input["contact"], now)
 			reply = map[string]any{"token": token, "account": info}
 		case "/v1/auth/login":
 			var info license.AccountInfo
@@ -48,6 +48,13 @@ func fakeAccountService(t *testing.T, store *license.Store) *http.Client {
 			var info license.AccountInfo
 			info, err = store.Account(token, input["device"], now)
 			reply = map[string]any{"account": info}
+		case "/v1/account/device-trial":
+			if r.Header.Get("Authorization") != "" || len(input) != 2 {
+				t.Fatal("unexpected identifying fields")
+			}
+			var signed string
+			signed, err = store.DeviceTrialGrant(input["device"], input["target"] == "start", now)
+			reply = map[string]string{"token": signed}
 		case "/v1/account/trial":
 			var signed string
 			signed, err = store.TrialGrant(token, input["device"], input["target"] == "start", now)
@@ -344,4 +351,99 @@ func TestTrialStartup(t *testing.T) {
 		t.Fatal("paid activation")
 	}
 	s.clearTrial()
+}
+
+func TestAnonymousTrialStartup(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(nil)
+	key, client := licensePublicKey, activationHTTP
+	t.Cleanup(func() { licensePublicKey, activationHTTP = key, client })
+	licensePublicKey = base64.RawURLEncoding.EncodeToString(public)
+	store := license.NewStore(t.TempDir(), private)
+	activationHTTP = fakeAccountService(t, store)
+	s, gate := interfaceMonitorServer(t)
+	var err error
+	s.account, err = loadLocalAccount(s.profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.account.trustedLogin("create", "", t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(s.clearTrial)
+	if err = store.SetTrialMinutes(725); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.admitStartup(); err != nil {
+		t.Fatalf("no account should be necessary: %v", err)
+	}
+	if err = s.completeTrial(t.Context()); err != nil || s.trialView().State != "eligible" || s.requireLicense() == nil {
+		t.Fatal("preparation started a trial", err)
+	}
+	s.ready = true
+	grantTestGate(t, gate)
+	if err = s.completeTrial(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	v := s.trialView()
+	if v.Account != "" || v.State != "trial" || v.Remaining < 43490 || s.requireLicense() != nil {
+		t.Fatal(v)
+	}
+	if r, e := s.loadOnlineRecord(); e != nil || r != nil {
+		t.Fatal("unexpected online registration")
+	}
+	s.trial.mu.Lock()
+	s.trial.timer.Stop()
+	s.trial.state = license.Trial{}
+	s.trial.mu.Unlock()
+	req := httptest.NewRequest("GET", "/api/desktop-license", nil)
+	req.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)})
+	w := httptest.NewRecorder()
+	s.desktopLicense(w, req)
+	var restored licenseView
+	if json.Unmarshal(w.Body.Bytes(), &restored) != nil || restored.State != "trial" || restored.Expires != v.Expires {
+		t.Fatal(w.Body.String())
+	}
+	link := httptest.NewRequest("POST", "/api/account/link", strings.NewReader(`{"kind":"register","username":"LinkedUser","password":"password1","confirm_password":"password1"}`))
+	link.SetPathValue("action", "link")
+	link.Header.Set("Content-Type", "application/json")
+	link.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)})
+	w = httptest.NewRecorder()
+	s.accountAction(w, link)
+	if w.Code != http.StatusOK {
+		t.Fatal(w.Code, w.Body.String())
+	}
+	if s.trialBlocked("/api/terminals", "POST") || s.trialView().State != "trial" || s.trialView().Expires != v.Expires || s.trialView().Account != "LinkedUser" {
+		t.Fatal("link interrupted active trial", s.trialView())
+	}
+}
+
+func TestExpiredTrialContactThroughDesktop(t *testing.T) {
+	_, key, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := license.NewStore(t.TempDir(), key)
+	old := activationHTTP
+	activationHTTP = fakeAccountService(t, store)
+	t.Cleanup(func() { activationHTTP = old })
+	device, err := license.DeviceID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.DeviceTrialGrant(device, true, time.Now().Add(-7*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	for _, contact := range []string{"", "invalid"} {
+		if _, err = authenticateWithContact(t.Context(), "register", "", "password1", contact); err == nil {
+			t.Fatal("missing contact accepted")
+		}
+	}
+	reply, err := authenticateWithContact(t.Context(), "register", "", "password1", "  test@example.org ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	user, err := store.User(reply.Account.ID, time.Now())
+	if err != nil || user.Contact != "test@example.org" {
+		t.Fatal("missing contact", err)
+	}
 }

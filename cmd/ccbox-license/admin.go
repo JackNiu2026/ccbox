@@ -113,6 +113,7 @@ func (a *adminServer) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+adminPrefix+"api/logout", a.api(true, a.logout))
 	mux.HandleFunc("GET "+adminPrefix+"api/overview", a.api(true, a.overview))
 	mux.HandleFunc("GET "+adminPrefix+"api/codes", a.api(true, a.listCodes))
+	mux.HandleFunc("POST "+adminPrefix+"api/trial-settings", a.api(true, a.saveTrialSettings))
 	mux.HandleFunc("POST "+adminPrefix+"api/codes", a.api(true, a.issueCodes))
 	mux.HandleFunc("POST "+adminPrefix+"api/codes/lookup", a.api(true, a.lookupCode))
 	mux.HandleFunc("POST "+adminPrefix+"api/codes/revoke", a.api(true, a.revokeCode))
@@ -399,6 +400,23 @@ type dayCount struct {
 	Redeemed int    `json:"redeemed"`
 }
 
+func (a *adminServer) saveTrialSettings(r *http.Request, _ string) (any, error) {
+	var input struct {
+		Minutes int `json:"minutes"`
+	}
+	if err := decodeBody(r, &input); err != nil {
+		return nil, err
+	}
+	if input.Minutes < 1 || input.Minutes > license.MaxTrialMinutes {
+		return nil, badRequest("请填写 1 至 43200 之间的整数分钟")
+	}
+	if err := a.store.SetTrialMinutes(input.Minutes); err != nil {
+		return nil, err
+	}
+	a.audit.record(a.now(), "trial.settings", strconv.Itoa(input.Minutes)+" 分钟", clientAddress(r))
+	return map[string]int{"trial_minutes": input.Minutes}, nil
+}
+
 func (a *adminServer) overview(r *http.Request, _ string) (any, error) {
 	snapshot, err := a.store.Snapshot()
 	if err != nil {
@@ -468,7 +486,7 @@ func (a *adminServer) overview(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"codes": totals, "devices": deviceTotals, "series": series, "users": userTotals(users, now),
+	return map[string]any{"trial_minutes": snapshot.TrialMinutes, "codes": totals, "devices": deviceTotals, "series": series, "users": userTotals(users, now),
 		"expiring": expiring, "expiring_total": expiringTotal, "batches": batches, "generated": now.Unix()}, nil
 }
 

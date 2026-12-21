@@ -56,7 +56,7 @@ with zipfile.ZipFile(path) as z:
     mode = os.getenv("CCBOX_PACKAGE_MODE")
     limit = 2_147_483_647 if mode == "full" else 1_000_000_000
     media = [p for p in z.namelist() if p.startswith("ccBox.app/Contents/Resources/base-images/") and not p.endswith("/")]
-    if (mode == "full" and len(media) != 1) or (mode == "update" and media):
+    if (mode == "full" and len(media) != 1) or (mode in ("update", "lite") and media):
         raise SystemExit("Signing archive media differs from requested package mode")
     if (os.path.getsize(path) > limit or len(z.infolist()) > 30_000
         or roots - {'ccBox.app', '__MACOSX'} or 'ccBox.app' not in roots):

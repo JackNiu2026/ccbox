@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       offline_media:
-        description: Full test build only (image run ID:amd64 SHA512:arm64 SHA512). Leave empty for lightweight updates.
+        description: Use lite for online setup or supply full media (image run ID:amd64 SHA512:arm64 SHA512). Leave empty for lightweight updates.
         type: string
         default: ''
       macos_intel:
@@ -19,7 +19,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: cage-ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.offline_media && 'full' || 'update' }}
+  group: cage-ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
   cancel-in-progress: true
 jobs:
   workflow-checks:
@@ -79,19 +79,19 @@ jobs:
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 -color
       - run: node --test scripts/offline-install.test.mjs
       - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != ''
+        if: inputs.offline_media != '' && inputs.offline_media != 'lite'
         with:
           media: ${{ inputs.offline_media }}
           arch: amd64
           source: previous-run
       - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != ''
+        if: inputs.offline_media != '' && inputs.offline_media != 'lite'
         with:
           media: ${{ inputs.offline_media }}
           arch: arm64
           source: previous-run
   boot-offline:
-    if: github.event_name == 'workflow_dispatch' && inputs.offline_media != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.offline_media != '' && inputs.offline_media != 'lite'
     needs: workflow-checks
     strategy:
       fail-fast: false
@@ -138,7 +138,7 @@ jobs:
       ref: ${{ github.sha }}
       release: false
       offline_media: ${{ inputs.offline_media || '' }}
-      artifact_name: ccbox-macos-arm64-${{ inputs.offline_media && 'full' || 'update' }}-test
+      artifact_name: ccbox-macos-arm64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
   macos-intel:
     if: github.event_name == 'workflow_dispatch' && inputs.macos_intel
     needs: workflow-checks
@@ -147,7 +147,7 @@ jobs:
       ref: ${{ github.sha }}
       release: false
       offline_media: ${{ inputs.offline_media || '' }}
-      artifact_name: ccbox-macos-amd64-${{ inputs.offline_media && 'full' || 'update' }}-test
+      artifact_name: ccbox-macos-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
       architecture: amd64
   windows:
     if: needs.workflow-checks.outputs.scope == 'all' || needs.workflow-checks.outputs.scope == 'windows'
@@ -157,7 +157,7 @@ jobs:
       ref: ${{ github.sha }}
       release: false
       offline_media: ${{ inputs.offline_media || '' }}
-      artifact_name: ccbox-windows-amd64-${{ inputs.offline_media && 'full' || 'update' }}-test
+      artifact_name: ccbox-windows-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
   linux:
     if: needs.workflow-checks.outputs.scope == 'all' || needs.workflow-checks.outputs.scope == 'linux'
     needs: workflow-checks
@@ -166,4 +166,4 @@ jobs:
       ref: ${{ github.sha }}
       release: false
       offline_media: ${{ inputs.offline_media || '' }}
-      artifact_name: ccbox-linux-amd64-${{ inputs.offline_media && 'full' || 'update' }}-test
+      artifact_name: ccbox-linux-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test

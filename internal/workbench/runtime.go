@@ -188,6 +188,7 @@ func (s *Server) attach() error {
 		return errors.New("环境尚未准备好")
 	}
 	b, pendingCLI := splitPendingCLI(b)
+	pendingCLI = pendingCLI && !s.cliDeferred()
 	credentials, manifest, err := parseGuestConnection(b)
 	s.mu.Lock()
 	s.guestManifest = manifest

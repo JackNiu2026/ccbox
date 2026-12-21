@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/ed25519"
+	"encoding/base64"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -380,5 +381,38 @@ func TestAdminSessionContinuesPastEightHoursWhileActive(t *testing.T) {
 	now = now.Add(sessionIdle)
 	if got := client.do("GET", "api/overview", "", nil); got.Code != http.StatusUnauthorized {
 		t.Fatalf("session survived %v of inactivity: %d", sessionIdle, got.Code)
+	}
+}
+
+func TestAdminTrialDuration(t *testing.T) {
+	client, store, _ := newTestAdmin(t)
+	set := func(minutes int) int {
+		return client.do("POST", "api/trial-settings", testOrigin, map[string]int{"minutes": minutes}).Code
+	}
+	if got := set(90); got != 401 {
+		t.Fatalf("expected private trial settings, got %d", got)
+	}
+	client.cookie = client.do("POST", "api/login", testOrigin, goodLogin).Result().Cookies()[0]
+	minutes := func() int {
+		return int(decode[map[string]any](t, client.do("GET", "api/overview", "", nil))["trial_minutes"].(float64))
+	}
+	if minutes() != 360 || set(-1) != 400 || set(0) != 400 || set(43201) != 400 || set(720) != 200 || minutes() != 720 {
+		t.Fatal("trial configuration")
+	}
+	at := time.Now()
+	trial := func(device string) int64 {
+		tok, err := store.DeviceTrialGrant(device, true, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := base64.RawURLEncoding.DecodeString(strings.Split(tok, ".")[0])
+		var grant license.Trial
+		if err != nil || json.Unmarshal(data, &grant) != nil {
+			t.Fatal("unreadable grant")
+		}
+		return grant.Expires - at.Unix()
+	}
+	if trial(strings.Repeat("a", 64)) != 43200 || set(25) != 200 || minutes() != 25 || trial(strings.Repeat("a", 64)) != 43200 || trial(strings.Repeat("b", 64)) != 1500 {
+		t.Fatal("duration did not apply exclusively to new trials")
 	}
 }

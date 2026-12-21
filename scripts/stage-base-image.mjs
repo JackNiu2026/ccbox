@@ -9,8 +9,8 @@ const source = process.env.CCBOX_BASE_IMAGE_FILE;
 const pin = process.env.CCBOX_BASE_IMAGE_SHA512;
 const mode = process.env.CCBOX_PACKAGE_MODE || "legacy";
 const dir = join(destination,"base-images");
-if (!["legacy","full","update"].includes(mode)) throw Error("Unknown CCBox package mode");
-if (mode === "update") {
+if (!["legacy","full","update","lite"].includes(mode)) throw Error("Unknown CCBox package mode");
+if (mode === "update" || mode === "lite") {
   const stale = await lstat(dir).catch(e => { if (e.code !== "ENOENT") throw e; });
   if (source || pin || stale) throw Error("Updates must not contain a VM disk or download pin");
 }
