@@ -68,6 +68,19 @@ const sourceVersion = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim()
 const version = published.version;
 const editions = published.hosted && JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/editions.json'), 'utf8'));
 const archive = fs.readFileSync(path.join(dist, 'releases/index.html'), 'utf8');
+const installers = fs.readFileSync(path.join(dist, 'installers/index.html'), 'utf8');
+const historyIds = [...archive.matchAll(/\bid="v(\d+\.\d+\.\d+[^"]*)"/g)].map(m => m[1]);
+assert.equal(new Set(historyIds).size, historyIds.length, 'Duplicate changelog anchors');
+assert.equal(historyIds[0], JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/release.json'), 'utf8')).version,
+  'The current public release must lead the changelog');
+for (const [minor, end] of [[0, 9], [1, 9], [2, 7]]) {
+  for (let patch = 0; patch <= end; patch++) assert.ok(historyIds.includes('1.' + minor + '.' + patch));
+}
+assert.match(archive, /datetime="2026-02/);
+assert.doesNotMatch(archive, /<a [^>]*download|href="[^"]*(?:downloads|installers|#download)|class="installers"|SHA-256|下载应用/);
+for (const [, fragment] of archive.matchAll(/href="#([^"]+)"/g)) {
+  assert.ok(archive.includes('id="' + fragment + '"'), 'Broken release anchor ' + fragment);
+}
 const staged = fs.existsSync(path.join(root, 'www/src/data/local-release.json'));
 if (staged || !published.hosted) {
   assert.equal(version, sourceVersion, 'Staged website release version must match VERSION');
@@ -218,12 +231,12 @@ for (const code of codes) {
         assert.ok(card.includes('data-copy-hash="' + media.sha256 + '"'));
       } else {
         assert.match(card, /<button class="button"[^>]*disabled/);
-        assert.ok(card.includes('href="/releases/"'));
+        assert.ok(card.includes('href="/installers/"'));
         assert.doesNotMatch(card, /<a class="button"/);
       }
     }
   }
-  const downloadPages = editions ? archive + html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] : html;
+  const downloadPages = editions ? installers + html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] : html;
   const platformURLs = [
     ['macOS', published.downloadURL || published.macosPreview?.downloadURL],
     ['macOS Intel', published.macosIntelDownloadURL || published.macosIntelPreview?.downloadURL],

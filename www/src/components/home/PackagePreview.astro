@@ -36,7 +36,7 @@ const original = !ctx.editions && isLite && platform.url;
         <div class="verify">
           {media ? <button type="button" data-copy-hash={media.sha256} data-copied={story.copied} title={media.sha256}>SHA-256 · {story.copy}</button>
             : <span>SHA-256 · {story.pending}</span>}
-          {!media && <a href={base + 'releases/'}>{ctx.ui.download} v{published.version}</a>}
+          {!media && <a href={base + 'installers/'}>{ctx.ui.download} v{published.version}</a>}
           <a href={platform.guideURL}>{c.installGuideLabel}</a>
         </div>
       </>

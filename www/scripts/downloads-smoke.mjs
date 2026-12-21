@@ -24,7 +24,7 @@ const browser = await chromium.launch({ headless: true, executablePath: process.
 try {
   if (editions) {
     const archive = await browser.newPage();
-    await archive.goto(new URL('releases/', origin).href);
+    await archive.goto(new URL('installers/', origin).href);
     for (const [platform, url] of Object.entries(expected)) {
       const option = archive.locator('[data-platform="' + platform + '"]');
       assert.equal(await option.locator('a.button').getAttribute('href'), url);
@@ -97,7 +97,7 @@ try {
           assert.equal(await card.locator('a.button').getAttribute('href'), 'https://ccbox.org/downloads/' + editions.version + '/' + media.path);
           assert.equal(await card.locator('[data-copy-hash]').getAttribute('data-copy-hash'), media.sha256);
         } else if (editions || edition === 'full') {
-          if (editions) assert.equal(await card.locator('a[href="/releases/"]').count(), 1);
+          if (editions) assert.equal(await card.locator('a[href="/installers/"]').count(), 1);
           assert.equal(await card.locator('a.button').count(), 0);
           assert.equal(await card.locator('button.button:disabled').count(), 1);
         }
