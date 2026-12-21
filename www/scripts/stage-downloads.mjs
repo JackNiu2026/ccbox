@@ -37,6 +37,25 @@ async function unsignedPlatforms(inputs) {
   return found;
 }
 
+// Keep canonical filenames (notably Linux's signed basename) in distinct
+// directories. Only the legacy/update directory supplies the updater feed.
+async function groupInputs(inputs) {
+  const groups = { update: [], lite: [], full: [] };
+  for (const input of inputs) {
+    let record = {};
+    try {
+      record = JSON.parse(await readFile(join(input, 'build-metadata.json'), 'utf8'));
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+    const mode = record.mode ?? 'update';
+    if (!Object.hasOwn(groups, mode)) throw new Error('Unknown package mode');
+    if (mode !== 'update' && groups[mode].some(p => p.platform === record.platform)) throw new Error('Duplicate manual package');
+    groups[mode].push({ input, platform: record.platform });
+  }
+  return groups;
+}
+
 export async function stageDownloads({ inputs, notes, siteDirectory = site, requireLinuxSignature = true }) {
   const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error('Invalid repository VERSION');
@@ -48,12 +67,22 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
   const output = join(siteDirectory, 'public', 'downloads', version);
   const manifest = metadataFile(siteDirectory);
   await mkdir(dirname(manifest), { recursive: true });
-  const result = await prepareReleaseAssets({ inputs, output, requireLinuxSignature });
+  if (!inputs?.length) throw new Error('No packages');
+  const groups = await groupInputs(inputs);
+  const updates = groups.update.map(p => p.input);
+  const result = updates.length
+    ? await prepareReleaseAssets({ inputs: updates, output, requireLinuxSignature })
+    : { version, directory: output, assets: [] };
+  if (!updates.length) {
+    await mkdir(dirname(output), { recursive: true });
+    await mkdir(output);
+  }
+  const staged = [];
   const notesName = 'release-notes.txt';
   const temporaryManifest = join(dirname(manifest), `.local-release-${randomUUID()}.tmp`);
   const base = `/downloads/${version}/`;
   try {
-    const sums = await readFile(join(output, 'SHA256SUMS'), 'utf8');
+    const sums = updates.length ? await readFile(join(output, 'SHA256SUMS'), 'utf8') : '';
     const metadata = { version, releaseURL: base + notesName };
     const installers = {
       downloadURL: `CCBox-${version}-macos-arm64.dmg`,
@@ -63,7 +92,7 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
       androidDownloadURL: `CCBox-${version}-android-arm64.apk`,
     };
     // Unsigned Windows and macOS packages are listed as labelled previews.
-    const unsigned = await unsignedPlatforms(inputs);
+    const unsigned = await unsignedPlatforms(updates);
     const previewKeys = {
       downloadURL: ['macos', 'macosPreview'],
       macosIntelDownloadURL: ['macos-intel', 'macosIntelPreview'],
@@ -89,12 +118,43 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
       });
       metadata.updateAssets = updateAssets;
     }
-    const listing = result.assets.map(name => base + name).join('\n');
-    await writeFile(join(output, notesName), `${releaseNotes}\n\n${listing}\n${base}SHA256SUMS\n\n${sums}`, { flag: 'wx' });
+    const filenames = { windows: installers.windowsDownloadURL, linux: installers.linuxDownloadURL,
+      macos: installers.downloadURL, 'macos-intel': installers.macosIntelDownloadURL };
+    const links = result.assets.map(name => base + name);
+    if (updates.length) links.push(base + 'SHA256SUMS');
+    for (const mode of ['full', 'lite']) {
+      if (!groups[mode].length) continue;
+      const editionInputs = groups[mode].map(p => p.input);
+      const previews = await unsignedPlatforms(editionInputs);
+      const group = await prepareReleaseAssets({ inputs: editionInputs, output: join(output, mode), requireLinuxSignature, manualMode: mode });
+      staged.push(group);
+      const manifestText = await readFile(join(group.directory, 'SHA256SUMS'), 'utf8');
+      const hashes = new Map(manifestText.trim().split('\n').map(line => [line.slice(66), line.slice(0, 64)]));
+      const prefix = base + mode + '/';
+      links.push(...group.assets.map(name => prefix + name), prefix + 'SHA256SUMS');
+      metadata.editions ??= {};
+      const edition = metadata.editions[mode] = {};
+      for (const { platform } of groups[mode]) {
+        let name = filenames[platform];
+        if (!group.assets.includes(name)) {
+          const chip = platform === 'macos' ? 'AppleSilicon' : 'Intel';
+          name = 'CCBox-' + version + '-macOS-' + chip + '-MacSign.zip';
+        }
+        if (!group.assets.includes(name)) throw new Error('Missing installer for ' + platform);
+        edition[platform] = { downloadURL: prefix + name, sha256: hashes.get(name), size: (await stat(join(group.directory, name))).size,
+          ...(previews.has(platform) || (platform === 'linux' && !group.assets.includes(name + '.sig')) ? { unsigned: true } : {}) };
+      }
+    }
+    const listing = links.join('\n');
+    await writeFile(join(output, notesName), `${releaseNotes}\n\n${listing}\n\n${sums}`, { flag: 'wx' });
     await writeFile(temporaryManifest, `${JSON.stringify(metadata, null, 2)}\n`, { flag: 'wx' });
     await rename(temporaryManifest, manifest);
     return result;
   } catch (error) {
+    for (const group of staged) {
+      for (const name of [...group.assets, 'SHA256SUMS']) await unlink(join(group.directory, name)).catch(() => {});
+      await rmdir(group.directory).catch(() => {});
+    }
     await unlink(temporaryManifest).catch(() => {});
     await Promise.all([...result.assets, 'SHA256SUMS', notesName].map(name => unlink(join(output, name)).catch(() => {})));
     await rmdir(output).catch(() => {});
@@ -110,7 +170,9 @@ async function main() {
     console.log('Usage: node www/scripts/stage-downloads.mjs --notes FILE PLATFORM_RELEASE_DIRECTORY [...]');
     return;
   }
-  const result = await stageDownloads({ inputs: positionals, notes: values.notes });
+  // Offline handoff only. Production assembly always requires the Linux signature.
+  const result = await stageDownloads({ inputs: positionals, notes: values.notes,
+    requireLinuxSignature: !(process.env.CCBOX_UNSIGNED_HANDOFF === '1' && !process.env.GITHUB_ACTIONS) });
   console.log(`Staged CCBox ${result.version} downloads in ${result.directory}`);
 }
 

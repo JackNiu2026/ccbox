@@ -6,6 +6,7 @@ type UpdateAsset = {
   name: string; size: number; browser_download_url: string; state: string; manual?: boolean; digest?: string;
 };
 export type ReleaseMetadata = PlatformRelease & {
+  editions?: Partial<Record<'full' | 'lite', Record<string, {downloadURL: string; size: number; sha256: string; unsigned?: boolean}>>>;
   updateAssets?: UpdateAsset[];
   macosIntelDownloadURL?: string; windowsDownloadURL?: string; linuxDownloadURL?: string; androidDownloadURL?: string;
   macosPreview?: PlatformRelease; macosIntelPreview?: PlatformRelease; windowsPreview?: PlatformRelease; linuxPreview?: PlatformRelease; androidPreview?: PlatformRelease;
@@ -81,5 +82,5 @@ export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: s
     const chip = platform.name === 'macOS Intel' ? 'Intel' : 'AppleSilicon';
     platform.downloadName = `CCBox-${platform.version}-macOS-${chip}.dmg`;
   }
-  return platforms.filter(platform => platform.name !== 'macOS Intel' || platform.url);
+  return platforms.filter(platform => platform.name !== 'macOS Intel' || platform.url || published.editions);
 }

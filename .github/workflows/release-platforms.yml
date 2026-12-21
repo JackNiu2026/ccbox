@@ -28,7 +28,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: cage-local-assembly-platforms
+  group: cage-local-assembly-platforms-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
   cancel-in-progress: false
 jobs:
   validate:

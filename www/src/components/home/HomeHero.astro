@@ -3,7 +3,16 @@ import Icon from '../Icon.astro';
 import { type HomeContext } from '../../lib/home';
 import claude from '../../../../ui/src/claude-logo.svg?url&no-inline';
 interface Props { ctx: HomeContext }
-const { base, copy: c, hero, ui, platforms, story } = Astro.props.ctx;
+const { base, copy: c, hero, ui, platforms, story, editions, available, show } = Astro.props.ctx;
+const downloads = platforms.flatMap(platform => {
+  const name = platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name;
+  const links = (['full', 'lite'] as const).flatMap((mode, index) => {
+    const media = editions?.packages[platform.name]?.[mode];
+    return media ? [{ name, label: show.formats[index], url: media.url, filename: undefined as string | undefined }] : [];
+  });
+  return links.length ? links : [{name, label: platform.preview || platform.format || c.installGuideLabel,
+    url: platform.url || platform.guideURL, filename: platform.downloadName}];
+});
 ---
 <div class="opening">
 <section class="hero wrap" aria-labelledby="hero-title">
@@ -26,8 +35,8 @@ const { base, copy: c, hero, ui, platforms, story } = Astro.props.ctx;
 </section>
 <noscript>
   <div id="download" class="wrap center">
-    {platforms.map(platform => <p><a class="link" href={platform.url || platform.guideURL} download={platform.downloadName}>{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name} · {platform.preview || (platform.url ? platform.format : c.installGuideLabel)}</a></p>)}
-    <p class="context-note"><strong>{ui.badge}</strong><br />{story.upcoming} {story.terms}</p>
+    {downloads.map(item => <p><a class="link" href={item.url} download={item.filename}>{item.name} · {item.label}</a></p>)}
+    <p class="context-note"><strong>{ui.badge}</strong><br />{!available && story.upcoming} {story.terms}</p>
   </div>
 </noscript>
 <section class="wrap workbench" aria-label={c.uiPreviewLabel}>

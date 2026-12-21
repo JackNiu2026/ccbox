@@ -100,7 +100,7 @@ async function verifyAndStage(source, digest, destination, installer) {
   }
 }
 
-export async function prepareReleaseAssets({ inputs, output, requireLinuxSignature = true }) {
+export async function prepareReleaseAssets({ inputs, output, requireLinuxSignature = true, manualMode }) {
   if (!Array.isArray(inputs) || !inputs.length || !output) throw new Error('Provide --output and at least one platform release directory');
   const target = resolve(output);
   try {
@@ -110,6 +110,7 @@ export async function prepareReleaseAssets({ inputs, output, requireLinuxSignatu
     if (error.code !== 'ENOENT') throw error;
   }
   const names = await releaseNames();
+  if (manualMode && !['full', 'lite'].includes(manualMode)) throw new Error('Unknown manual mode');
   const all = new Map();
   const inputsToVerify = [];
   for (const input of inputs) {
@@ -124,8 +125,22 @@ export async function prepareReleaseAssets({ inputs, output, requireLinuxSignatu
       throw new Error(`Android development build cannot be prepared for release: ${directory}`);
     }
     const entries = await readManifest(directory);
-    const mac = entries.has(names.mac);
-    const macIntel = entries.has(names.macIntel);
+    const allowed = { macos: names.mac, 'macos-intel': names.macIntel, windows: names.windows, linux: names.linux, android: names.android };
+    if (manualMode) {
+      const record = JSON.parse(await readFile(join(directory, 'build-metadata.json'), 'utf8'));
+      const { platform, mode, unsigned } = record;
+      if (mode !== manualMode || !Object.hasOwn(allowed, platform) || platform === 'android') throw new Error('Unexpected manual package');
+      // MacSign input is never eligible for the updater or a signed download.
+      if (unsigned === true && (platform === 'macos' || platform === 'macos-intel')) {
+        const chip = platform === 'macos' ? 'AppleSilicon' : 'Intel';
+        const zip = 'CCBox-' + names.version + '-macOS-' + chip + '-MacSign.zip';
+        if (entries.has(zip)) allowed[platform] = zip;
+      }
+      const installers = Object.values(allowed).filter(name => entries.has(name));
+      if (installers.length !== 1 || installers[0] !== allowed[platform]) throw new Error('Installer does not match manual package metadata');
+    }
+    const mac = entries.has(allowed.macos);
+    const macIntel = entries.has(allowed['macos-intel']);
     const windows = entries.has(names.windows);
     const linux = entries.has(names.linux);
     const android = entries.has(names.android);
@@ -151,7 +166,7 @@ export async function prepareReleaseAssets({ inputs, output, requireLinuxSignatu
       all.set(sidecar, digest);
     }
     for (const [name, digest] of entries) {
-      const installer = [names.mac, names.macIntel, names.windows, names.linux, names.android].includes(name);
+      const installer = Object.values(allowed).includes(name);
       if (!installer && ![names.macSource, names.macGuestSource, names.macIntelGuestSource, names.windowsSource, names.linuxSource, names.qemuSource, names.qemuKeymap, names.qemuChanges].includes(name) && !isQemuArchive(name, names)) {
         throw new Error(`Unsupported asset or version in SHA256SUMS: ${name}`);
       }
@@ -169,7 +184,7 @@ export async function prepareReleaseAssets({ inputs, output, requireLinuxSignatu
     // Validate every input, including identical-name duplicates. The output
     // gets these verified snapshots, never a second read of mutable inputs.
     for (const asset of inputsToVerify) {
-      await verifyAndStage(asset.source, asset.digest, asset.first ? join(staging, asset.name) : undefined, asset.installer);
+      await verifyAndStage(asset.source, asset.digest, asset.first ? join(staging, asset.name) : undefined, asset.installer && !manualMode);
     }
     const sorted = [...all].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0);
     const checksums = sorted.map(([name, digest]) => `${digest}  ${name}\n`).join('');

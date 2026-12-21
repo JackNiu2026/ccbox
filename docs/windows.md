@@ -34,7 +34,11 @@ DISM /Online /Enable-Feature /FeatureName:HypervisorPlatform /All
 
 完整版随附 WebView2 离线安装包。轻量版检查本机和当前用户的 WebView2 注册信息，已安装时跳过下载。缺少时先从微软下载，连接超时、下载失败或文件校验失败时自动改用 CCBox 官网。微软下载较慢时可直接点击“切换到官网”。下载期间可点“导入安装包”，也可点“复制微软下载链接”，在其他电脑下载这个版本的 x64 安装包后转移到本机。下载和导入均须通过大小、SHA-256 和微软签名校验。如果已通过其他渠道安装新版 WebView2，点击“重试”即可重新检测。静默安装不弹窗，两个来源均失败时停止安装。此步骤在替换旧程序之前完成，取消或失败不会覆盖原有环境。更新包仍要求已安装 WebView2。
 
-制作官网 Windows 下载产物时，`website-release.yml` 会将校验过的备用文件放在 `www/dist/downloads/webview2/<SHA-256>/MicrosoftEdgeWebView2RuntimeInstallerX64.exe`。部署时请保留旧版哈希目录，避免旧安装器的备用链接失效。
+制作官网 Windows 下载产物时，`website-release.yml` 会将校验过的备用文件放在 `www/dist/downloads/webview2/<SHA-256>/MicrosoftEdgeWebView2RuntimeInstallerX64.exe`。上传前会用 `node www/scripts/stage-webview2.mjs --verify-staged` 复查产物。部署时请保留旧版哈希目录，避免旧安装器的备用链接失效。部署后运行 `node www/scripts/stage-webview2.mjs --verify-live`，从官网实际下载并核对大小与 SHA-256。若返回 404，请先核对静态资源部署路径。
+
+同一版本要提供两种安装包时，分别运行 `release-platforms.yml`，在 `offline_media` 填入完整版镜像参数或 `lite`，把两个成功运行的 ID 一并交给 `website-release.yml`。完整版和轻量版各自在版本目录的 `full/` 和 `lite/` 下提供独立的校验清单。更新包保留版本根目录和原有文件名，仅更新包及兼容旧格式的安装包会进入更新清单。如需更新通道，同时传入更新包的运行 ID。
+
+Linux 每种安装包须用各自的离线签名，分别填写 `linux_full_signature`、`linux_lite_signature` 和 `linux_signature`。macOS 继续默认生成供外部签名的 ZIP。只有明确开启 `macos_website_preview` 时，才为完整版或轻量版同时生成可供官网组装的未公证预览产物。
 
 安装器不设置系统代理，不安装 SSH 服务，不把随附工具加入系统 PATH。WebView2 是 Microsoft 提供的系统浏览器运行时，其安装与维护由 Microsoft 安装程序负责。
 

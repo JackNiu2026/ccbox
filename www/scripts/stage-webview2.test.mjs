@@ -1,10 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { stageWebView2 } from './stage-webview2.mjs';
+import { stageWebView2, verifyWebView2, verifyStagedWebView2 } from './stage-webview2.mjs';
 
 test('stage only the exact pinned Microsoft file at the URL used by Lite', async t => {
   const root = await mkdtemp(join(tmpdir(), 'ccbox-mirror-'));
@@ -23,6 +23,15 @@ test('stage only the exact pinned Microsoft file at the URL used by Lite', async
     return new Response(data);
   });
   assert.deepEqual(await readFile(target), data);
+  await verifyStagedWebView2(root, pin);
+  await writeFile(target, 'changed');
+  await assert.rejects(verifyStagedWebView2(root, pin), /integrity/);
+  await verifyWebView2(pin, async url => {
+    assert.equal(url, 'https://ccbox.org/downloads/webview2/' + hash + '/' + pin.file);
+    return new Response(data);
+  });
+  await assert.rejects(verifyWebView2(pin, async () => new Response('', {status:404})), /404/);
+  await assert.rejects(verifyWebView2(pin, async () => new Response('changed')), /integrity/);
   await assert.rejects(stageWebView2(root, { ...pin, file: '../bad.exe' }, async () => new Response(data)));
   await assert.rejects(stageWebView2(root, { ...pin, url: 'https://example.org/bad.exe' }, async () => new Response(data)));
 });
