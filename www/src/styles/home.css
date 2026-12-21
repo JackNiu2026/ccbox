@@ -185,13 +185,13 @@ html{scroll-padding-top:72px}
 .comparison table{width:100%;table-layout:fixed;border-spacing:0;text-align:left}
 .comparison th,.comparison td{padding:17px clamp(16px,1.65vw,28px);line-height:1.65;vertical-align:middle;text-align:start;text-wrap:pretty}
 .comparison thead th{text-align:center;background:color-mix(in srgb,var(--ink) 6%,var(--surface));font-size:clamp(16px,1.35vw,20px);font-weight:650;padding-block:20px}
-.comparison thead th:first-child{width:18%;color:var(--muted);font-weight:500;font-size:15px}
-.comparison thead span{display:flex;justify-content:center;align-items:center;gap:10px}
+.comparison thead th:first-child{width:22%}
+.comparison thead span{display:flex;justify-content:center;align-items:center;gap:10px;line-height:1.45}
 .comparison thead svg{width:22px;height:22px}
 .comparison thead th:last-child{background:#292320;color:#fff}
 .comparison thead th:last-child svg{color:#ffa580}
 .comparison tbody :is(th,td){border-top:1px solid var(--rule)}
-.comparison tbody th{font-size:clamp(15px,1.18vw,18px);font-weight:620}
+.comparison tbody th{font-size:clamp(15px,1.18vw,18px);font-weight:620;text-wrap:balance}
 .comparison td{font-size:clamp(14px,1.1vw,16px);color:var(--muted)}
 .comparison td:last-child{background:var(--brand-wash);color:var(--ink);font-weight:400}
 .comparison td strong{display:block;margin-bottom:4px;color:var(--accent);font-size:1.075em;font-weight:650;line-height:1.5}
@@ -206,6 +206,7 @@ html{scroll-padding-top:72px}
 @media(max-width:1000px){
  #isolation .wrap{width:calc(100% - 44px)}
  .comparison th,.comparison td{padding:14px}
+ .comparison thead span{gap:7px}
 }
 @media(max-width:800px){
  #isolation .wrap{width:calc(100% - 32px)}

@@ -67,11 +67,13 @@ try {
     assert.match(await page.locator('.hero h1').innerText(), /Claude.*CCBox/);
     assert.doesNotMatch(await page.locator('.hero').innerText(), /[，,]|环境就绪后|環境就緒後/);
     assert.equal(await page.locator('#feedback .byline img').count(), 3);
-    assert.equal(await page.locator('#isolation tbody tr').count(), 5);
+    assert.equal(await page.locator('#isolation tbody tr').count(), 4);
     assert.equal(await page.locator('#isolation th[scope="col"]').count(), 4);
     assert.ok(await page.locator('#isolation thead th').evaluateAll(headers =>
       headers.every(th => getComputedStyle(th).textAlign === 'center' &&
-        (!th.firstElementChild || getComputedStyle(th.firstElementChild).justifyContent === 'center'))));
+        getComputedStyle(th).fontSize === getComputedStyle(headers[0]).fontSize &&
+        getComputedStyle(th).fontWeight === getComputedStyle(headers[0]).fontWeight &&
+        th.querySelector('span > svg') && getComputedStyle(th.firstElementChild).justifyContent === 'center')));
     assert.equal(await page.locator('#preview img').count(), 1);
     assert.equal(await page.locator('[data-tour], [data-frame], .gallery-buttons, .tour').count(), 0);
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

@@ -3,7 +3,7 @@ import Icon from '../Icon.astro';
 import { type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
 const { story, show: { comparison } } = Astro.props.ctx;
-const icons = ['server', 'monitor', 'box'] as const;
+const icons = ['question', 'server', 'monitor', 'box'] as const;
 ---
 <section id="isolation" class="pale" aria-labelledby="comparison-title">
   <div class="wrap block">
@@ -13,9 +13,8 @@ const icons = ['server', 'monitor', 'box'] as const;
       <table aria-labelledby="comparison-title" aria-describedby="comparison-note" role="table">
         <thead role="rowgroup">
           <tr role="row">
-            <th scope="col" role="columnheader">{comparison.columns[0]}</th>
             {icons.map((name, i) => (
-              <th scope="col" role="columnheader"><span><Icon name={name}/>{comparison.columns[i + 1]}</span></th>
+              <th scope="col" role="columnheader"><span><Icon name={name}/>{comparison.columns[i]}</span></th>
             ))}
           </tr>
         </thead>

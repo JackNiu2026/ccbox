@@ -256,9 +256,15 @@ for (const code of codes) {
   }
   const comparison = html.match(/<div class="comparison">([\s\S]*?)<\/table>/)?.[1] ?? '';
   assert.equal((comparison.match(/scope="col"/g) ?? []).length, 4);
-  assert.equal((comparison.match(/scope="row"/g) ?? []).length, 5);
-  assert.equal((comparison.match(/role="cell"/g) ?? []).length, 15);
-  assert.equal((comparison.match(/<strong>/g) ?? []).length, 5);
+  assert.equal((comparison.match(/scope="row"/g) ?? []).length, 4);
+  assert.equal((comparison.match(/role="cell"/g) ?? []).length, 12);
+  assert.equal((comparison.match(/<strong>/g) ?? []).length, 4);
+  if (code === 'zh') {
+    assert.ok(comparison.includes('常见问题'));
+    assert.deepEqual([...comparison.matchAll(/<th scope="row"[^>]*>([^<]+)<\/th>/g)].map(m => m[1]), [
+      '无法更改时区和语言', '文件不允许传到外网', '全局模式无法使用国内软件', '需要用到 MCP 调用某些软件',
+    ]);
+  }
   assert.match(comparison, /VPS[\s\S]*CCBox[\s\S]*MCP/);
   const dialog = html.match(/<dialog class="download-dialog"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
   assert.ok(dialog);
