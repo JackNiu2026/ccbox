@@ -12,6 +12,7 @@ const labels = {
   unavailable: "此账户或设备无法再次试用",
   active: "此设备已激活",
   expired: "授权已到期",
+  trial_offline: "暂时无法确认试用资格，请检查网络后重试",
   inactive: "此设备尚未激活",
   invalid: "授权无法验证",
 };
@@ -148,7 +149,7 @@ export function LicenseReminder({ onOpen }) {
 }
 
 export function TrialIndicator({first, onOpen}) {
-  const {license, retry} = useDesktopLicense();
+  const {license, error, retry} = useDesktopLicense();
   const [seconds, setSeconds] = useState(null);
   useEffect(() => {
     window.addEventListener("ccbox-activated", retry);
@@ -169,6 +170,8 @@ export function TrialIndicator({first, onOpen}) {
     const timer = setInterval(tick, 1000);
     return () => clearInterval(timer);
   }, [license]);
+  if (license?.state === "trial_offline" || (first && error))
+    return <button className="cc-trial-time urgent" onClick={retry}>{tr("试用资格暂时无法确认 · 重试")}</button>;
   if (!license) return null;
   if (license.state === "trial_expired" || license.state === "trial" && seconds === 0)
     return <button role="alert" className="cc-trial-time urgent" onClick={onOpen}>{tr("试用已结束 · 立即激活")}</button>;

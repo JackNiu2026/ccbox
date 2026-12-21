@@ -140,9 +140,11 @@ func (s *Server) desktopLicense(w http.ResponseWriter, r *http.Request) {
 				if v := s.trialView(); v.State != "" {
 					view = v
 				} else if _, err := os.Stat(s.trialPath()); err == nil || (s.account != nil && s.account.view().Unlocked) {
-					_ = s.fetchTrial(r.Context(), "check")
+					checkErr := s.fetchTrial(r.Context(), "check")
 					if v := s.trialView(); v.State != "" {
 						view = v
+					} else if checkErr != nil {
+						view.State = "trial_offline"
 					}
 				}
 			}

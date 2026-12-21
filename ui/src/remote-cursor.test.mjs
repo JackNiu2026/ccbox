@@ -58,3 +58,18 @@ test("non-target displays retain noVNC cursor behavior", () => {
   cursor.change([], 0, 0, 0, 0);
   assert.equal(cursor._target.style.cursor, "remote");
 });
+
+test("touch-capable hosts use one native pointer without a trailing canvas", () => {
+  const cursor = cursorStub();
+  cursor._canvas = { style: { position: "fixed", visibility: "visible" } };
+  installLocalCursorFallback(cursor, false);
+  cursor.change(visibleShape, 0, 0, 1, 1);
+  assert.equal(cursor._target.style.cursor, "default");
+  const next = { style: {} };
+  cursor.detach();
+  cursor.attach(next);
+  cursor.move(180, 240);
+  assert.equal(next.style.cursor, "default");
+  assert.equal(cursor._canvas.style.left, undefined);
+  assert.deepEqual(cursor.changes, []);
+});

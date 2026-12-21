@@ -15,6 +15,7 @@ import (
 )
 
 type initializationRecord struct {
+	CLIChosen bool `json:"cli_chosen,omitempty"`
 	DeferCLI  bool `json:"defer_cli,omitempty"`
 	Version   int  `json:"version"`
 	Completed bool `json:"completed"`
@@ -22,13 +23,14 @@ type initializationRecord struct {
 }
 
 type initializationView struct {
-	DeferCLI bool `json:"defer_cli,omitempty"`
-	Lite     bool `json:"lite,omitempty"`
-	Full     bool `json:"full,omitempty"`
-	Required bool `json:"required"`
-	Started  bool `json:"started"`
-	Tracked  bool `json:"tracked"`
-	Prepared bool `json:"prepared"`
+	CLIChosen bool `json:"cli_chosen,omitempty"`
+	DeferCLI  bool `json:"defer_cli,omitempty"`
+	Lite      bool `json:"lite,omitempty"`
+	Full      bool `json:"full,omitempty"`
+	Required  bool `json:"required"`
+	Started   bool `json:"started"`
+	Tracked   bool `json:"tracked"`
+	Prepared  bool `json:"prepared"`
 }
 
 func (s *Server) initializationState() (initializationView, error) {
@@ -46,7 +48,7 @@ func (s *Server) initializationState() (initializationView, error) {
 			return initializationView{}, err
 		}
 		unboundMac := pending != nil && pending.System == guestos.MacOS && s.macosGuest == nil
-		return initializationView{DeferCLI: record.DeferCLI, Required: !record.Completed || s.macSetupPending() || unboundMac, Started: record.Started || unboundMac, Tracked: true, Prepared: s.environmentPrepared()}, nil
+		return initializationView{CLIChosen: record.CLIChosen, DeferCLI: record.DeferCLI, Required: !record.Completed || s.macSetupPending() || unboundMac, Started: record.Started || unboundMac, Tracked: true, Prepared: s.environmentPrepared()}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return initializationView{}, err
@@ -148,14 +150,24 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 	switch input.Action {
 	case "begin":
 		if state.Required {
-			err = writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Started: state.Started, DeferCLI: state.DeferCLI})
+			err = writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Started: state.Started, CLIChosen: state.CLIChosen, DeferCLI: state.DeferCLI})
 		}
 	case "install":
 		if state.Required {
-			if input.DeferCLI != nil && !state.Prepared && !state.Started {
-				state.DeferCLI = *input.DeferCLI
+			// The first request can precede a rejected /start. Allow an explicit
+			// revision while no VM or pending guest installation owns this choice.
+			if input.DeferCLI != nil && !state.Prepared {
+				pending, loadErr := guestos.LoadInstallation(s.profile)
+				if loadErr != nil {
+					err = loadErr
+					break
+				}
+				if pending == nil && (!state.Started || state.CLIChosen) {
+					state.CLIChosen = true
+					state.DeferCLI = *input.DeferCLI
+				}
 			}
-			err = writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Started: true, DeferCLI: state.DeferCLI})
+			err = writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Started: true, CLIChosen: state.CLIChosen, DeferCLI: state.DeferCLI})
 		}
 	case "complete":
 		if err = s.completeTrial(r.Context()); err != nil {

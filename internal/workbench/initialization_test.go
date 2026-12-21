@@ -236,3 +236,21 @@ func TestDeferCLIPersistsAcrossInitialization(t *testing.T) {
 		}
 	}
 }
+
+func TestChangeCLIChoiceBeforeProvisioning(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		s := testServer(t)
+		if w := initializationRequest(s, "begin", true); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+		for _, choice := range []bool{first, !first} {
+			if w := initializationRequest(s, "install", true, choice); w.Code != 200 {
+				t.Fatal(w.Body)
+			}
+			state, err := s.initializationState()
+			if err != nil || state.Prepared || s.cliDeferred() != choice {
+				t.Fatalf("retry defer_cli=%t: %+v %v", choice, state, err)
+			}
+		}
+	}
+}

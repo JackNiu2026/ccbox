@@ -2,6 +2,10 @@ name: Build CCBox for macOS
 on:
   workflow_call:
     inputs:
+      website_preview:
+        description: Also assemble a clearly labelled manual ZIP preview
+        type: boolean
+        default: false
       offline_media:
         description: Optional offline image run and pins for desktop packages
         type: string
@@ -248,6 +252,19 @@ jobs:
           node scripts/release-version.mjs metadata "$platform" "$release/build-metadata.json"
           (cd "$release" && ln "../../macos-signing/$zip" "$zip" && shasum -a 256 --check SHA256SUMS)
           echo "CCBOX_SIGNING_ZIP=_output/macos-signing/$zip" >> "$GITHUB_ENV"
+      - name: Collect optional website preview with its exact source and checksums
+        if: inputs.website_preview && inputs.offline_media != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact_name }}
+          path: |
+            _output/releases/*/*.tar.gz
+            _output/releases/*/*-MacSign.zip
+            _output/releases/*/SHA256SUMS
+            _output/releases/*/build-metadata.json
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 14
       - name: Upload corresponding sources and provenance separately
         uses: actions/upload-artifact@v4
         with:

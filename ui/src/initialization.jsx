@@ -67,7 +67,12 @@ export function InitializationGate({ children, renderFirstHome }) {
   if (account?.initial_mac_setup) return <MacOSAccountGate><MacOSFirstSetup /></MacOSAccountGate>;
   if (error) return <InitializationFrame><section className="initialization-content"><h1>{tr("继续准备 CCBox")}</h1><p role="alert"><SafetyMessage message={error} /></p><button className="primary" onClick={() => retry(value => value + 1)}>{tr("重新连接")}</button><DiagnosticSettings /></section></InitializationFrame>;
   if (!state) return <InitializationFrame><section className="initialization-content"><h1>{tr("正在读取环境状态")}</h1><p role="status"><LoaderCircle size={18} className="spin" />{tr("正在检查已有配置和安装进度…")}</p></section></InitializationFrame>;
-  return state.required ? <Initialization initial={state} renderFirstHome={renderFirstHome} onLicenseRequired={() => { setPaymentRequired(true); activation.retry(); }}
+  function requireLicense(selected) {
+    if (selected !== undefined) setState(previous => ({ ...previous, cli_chosen: true, defer_cli: !selected }));
+    setPaymentRequired(true);
+    activation.retry();
+  }
+  return state.required ? <Initialization initial={state} renderFirstHome={renderFirstHome} onLicenseRequired={requireLicense}
     onComplete={() => setState({ required: false })} /> : children;
 }
 
@@ -83,13 +88,13 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   const [status, setStatus] = useState(null);
   const [proxy, setProxy] = useState(null);
   const [choice, setChoice] = useState(initial.started ? undefined : {guest_system:"debian-13"});
-  const [installCLI, setInstallCLI] = useState(false);
+  const [installCLI, setInstallCLI] = useState(Boolean(initial.cli_chosen && !initial.defer_cli));
   const automatic = useRef(!lite && !initial.started && !account?.guest_system);
   const completed = useRef(false);
   const [guestProfile, setGuestProfile] = useState(null);
   const [storage, setStorage] = useState(null);
   const [pending, setPending] = useState(null);
-  const optionalCLI = initial.full && !initial.started && !initial.prepared && !pending && !account?.guest_system && choice?.guest_system === "debian-13" && !choice.clone;
+  const optionalCLI = initial.full && (!initial.started || initial.cli_chosen) && !initial.prepared && !pending && !account?.guest_system && choice?.guest_system === "debian-13" && !choice.clone;
   const [macRecovery, setMacRecovery] = useState(null);
   const [recoveryError, setRecoveryError] = useState("");
   const [submitting, setSubmitting] = useState("");
@@ -145,7 +150,13 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
           setPending(install?.pending || null);
           if (!restored.current) {
             restored.current = true;
-            if (initial.started && !initial.prepared && !account?.guest_system && !install?.pending && !next.job?.running && !next.job?.setup_progress && !next.ready) setStep("system");
+            if (initial.started && !initial.prepared && !account?.guest_system && !install?.pending && !next.job?.running && !next.job?.setup_progress && !next.ready) {
+              if (initial.full && initial.cli_chosen) {
+                setChoice({guest_system:"debian-13"});
+                automatic.current = true;
+                setStep("home");
+              } else setStep("system");
+            }
           }
           if (install?.activate && !activation.current) {
             activation.current = true;
@@ -181,7 +192,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
     try { await operation(); }
     catch (error) {
       if (!alive.current) return;
-      if (error.status === 402) onLicenseRequired();
+      if (error.status === 402) onLicenseRequired(optionalCLI ? installCLI : undefined);
       setError(error.message);
     }
     finally { actionPending.current = false; if (alive.current) { setSubmitting(""); pollNow.current?.(); } }

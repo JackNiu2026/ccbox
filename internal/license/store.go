@@ -130,7 +130,7 @@ func writeLedger(dir, path string, value ledger) error {
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), path); err != nil {
+	if err := replaceLedger(file.Name(), path); err != nil {
 		return err
 	}
 	return syncLedgerDirectory(dir)

@@ -18,6 +18,8 @@ func lockLedger(file *os.File) error {
 	}
 }
 
+func replaceLedger(source, path string) error { return os.Rename(source, path) }
+
 func syncLedgerDirectory(dir string) error {
 	file, err := os.Open(dir)
 	if err != nil {

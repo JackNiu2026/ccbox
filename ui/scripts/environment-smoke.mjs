@@ -109,9 +109,9 @@ try {
   await page.waitForFunction(
     () =>
       document.querySelector('[aria-label="网页地址或搜索"]')?.value ===
-      "https://www.bing.com/",
+      "https://www.ippure.com/",
   );
-  assert.equal(state.tabs[0].url, "https://www.bing.com/");
+  assert.equal(state.tabs[0].url, "https://www.ippure.com/");
   await page.getByRole("button", { name: "浏览器菜单", exact: true }).click();
   await page.getByRole("menuitem", { name: "设置", exact: true }).click();
   await page.getByLabel("新标签页地址", { exact: true }).fill("https://example.com/start");
@@ -183,7 +183,7 @@ try {
       "先启动环境，无需选择项目",
       "侧栏保持固定，线路页分为订阅和节点两个模块",
       "有效放行时显示绿色带对钩盾牌，过期及停止时撤销",
-      "默认 Bing、自定义网站保存并刷新读回、下次打开生效",
+      "默认 IPPure、自定义网站保存并刷新读回、下次打开生效",
       "默认网站保存无需重启",
       "820×558 和 375px 布局",
     ],

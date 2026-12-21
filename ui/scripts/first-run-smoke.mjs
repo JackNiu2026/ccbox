@@ -3,7 +3,7 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 import { assessment } from "../src/control-center.mjs";
 
 const calls=[];
-let trial={state:"eligible",trial_minutes:95};
+let trial={state:"trial_offline"};
 const workspaceActions=[];
 const clientContext={mode:"local",desktop_gateway:true,connection_id:"local",client_platform:"windows",server_platform:"windows",connection:{state:"connected"}};
 const {page,browser,state,errors}=await createWorkbench({
@@ -52,6 +52,11 @@ try {
   await tool.uncheck();
   assert.deepEqual(workspaceActions,["create"]);
   assert.equal(state.requests.some(r=>["/account/create","/account/login","/account/link"].includes(r.path)),false);
+  await page.getByText("待首次设置", {exact:true}).waitFor();
+  const unavailable=page.getByRole("button",{name:"试用资格暂时无法确认 · 重试"});
+  await unavailable.waitFor();
+  trial={state:"eligible",trial_minutes:95};
+  await unavailable.click();
   await page.locator(".cc-trial-time").filter({hasText:"1 小时 35 分钟"}).waitFor();
   assert.equal(calls.length,0);
   assert.equal(await page.locator("#desktop-license-code").count(),0);
@@ -114,7 +119,7 @@ finally {await browser.close();}
 
 // An ineligible account still reaches the workbench and can return to settings.
 const denied = await createWorkbench({
-  waitForReady:false, initialization:{required:true},
+  waitForReady:false, initialization:{required:true,full:true},
   beforeNavigate:async (page,state)=>{
     state.status.local_vm_storage=true;
     await page.route("**/api/desktop-license", r=>r.fulfill({json:{state:"unavailable",account:"Alice"}}));
@@ -125,10 +130,17 @@ const denied = await createWorkbench({
 try {
   const p=denied.page;
   p.setDefaultTimeout(8500);
+  const cli=p.getByRole("checkbox",{name:/安装 Claude Code/});
+  await cli.check();
   await p.getByRole("button",{name:"首次启动 CCBox 环境"}).click();
   await p.locator("#desktop-license-code").waitFor();
   await p.getByRole("button",{name:"返回工作台"}).click();
   await p.getByRole("heading",{name:"准备启动 CCBox"}).waitFor();
+  assert.equal(await cli.isChecked(),true);
+  await cli.uncheck();
+  await p.getByRole("button",{name:"首次启动 CCBox 环境"}).click();
+  await p.locator("#desktop-license-code").waitFor();
+  assert.deepEqual(denied.state.requests.filter(r=>r.path==="/environment/initialization" && r.body?.action==="install").map(r=>r.body.defer_cli),[false,true]);
   assert.equal(denied.state.initialization.required,true);
   console.log("PASS activation requested only on denied start, with a return to home");
 } finally { await denied.browser.close(); }

@@ -1,4 +1,7 @@
 {
+  "待首次设置": "First setup pending",
+  "试用资格暂时无法确认 · 重试": "Trial eligibility could not be verified · Retry",
+  "暂时无法确认试用资格，请检查网络后重试": "Unable to verify trial eligibility. Check your connection and try again.",
   "手机号、邮箱或原用户名": "Mobile number, email or existing username",
   "手机号或邮箱用于登录，无需验证码。": "Sign in with this number or email. No verification code required.",
   "正在打开本机工作区…": "Opening your local workspace…",

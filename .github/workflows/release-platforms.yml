@@ -16,6 +16,10 @@ on:
         description: Use lite for online setup or supply full media (image run ID and two SHA-512 pins, same format as CI)
         type: string
         default: ''
+      macos_website_preview:
+        description: Include the unsigned Mac ZIPs as labelled full or lite manual previews
+        type: boolean
+        default: false
       unsigned_preview:
         description: Build Windows without signing. Mac builds always produce external-signing ZIPs.
         type: boolean
@@ -123,6 +127,7 @@ jobs:
       ref: ${{ inputs.ref }}
       release: true
       offline_media: ${{ inputs.offline_media }}
+      website_preview: ${{ inputs.macos_website_preview }}
       artifact_name: release-macos
   macos-intel:
     needs: validate
@@ -132,6 +137,7 @@ jobs:
       ref: ${{ inputs.ref }}
       release: true
       offline_media: ${{ inputs.offline_media }}
+      website_preview: ${{ inputs.macos_website_preview }}
       artifact_name: release-macos-intel
       architecture: amd64
   android:

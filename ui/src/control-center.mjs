@@ -36,7 +36,7 @@ export function connectionView(status, { setupProxy, disconnected, activate, fir
     return result("正在检查网络", "检查中", null);
   if (job?.running) return result(job.kind === "start" ? "正在启动环境" : "正在应用更改", "处理中", null);
   if (!status.vm_running && activate) return result("环境已安装", "待启用", "activate");
-  if (firstLaunch && !status.vm_running) return result("准备启动 CCBox", "已完成设置", "first");
+  if (firstLaunch && !status.vm_running) return result("准备启动 CCBox", "待首次设置", "first");
   if (setupProxy) return result("先配置网络线路", "待配置", "lines");
   if (!status.vm_running) return result("先启动 CCBox 环境", "未连接", "start");
   const { confirmRestart } = networkStartAction(status);
