@@ -11,19 +11,26 @@ import (
 
 	"github.com/sylvinus/agent-vm/internal/cage"
 	"github.com/sylvinus/agent-vm/internal/guestos"
+	"github.com/sylvinus/agent-vm/internal/vm"
 )
 
 type initializationRecord struct {
+	CLIChosen bool `json:"cli_chosen,omitempty"`
+	DeferCLI  bool `json:"defer_cli,omitempty"`
 	Version   int  `json:"version"`
 	Completed bool `json:"completed"`
 	Started   bool `json:"started,omitempty"`
 }
 
 type initializationView struct {
-	Required bool `json:"required"`
-	Started  bool `json:"started"`
-	Tracked  bool `json:"tracked"`
-	Prepared bool `json:"prepared"`
+	CLIChosen bool `json:"cli_chosen,omitempty"`
+	DeferCLI  bool `json:"defer_cli,omitempty"`
+	Lite      bool `json:"lite,omitempty"`
+	Full      bool `json:"full,omitempty"`
+	Required  bool `json:"required"`
+	Started   bool `json:"started"`
+	Tracked   bool `json:"tracked"`
+	Prepared  bool `json:"prepared"`
 }
 
 func (s *Server) initializationState() (initializationView, error) {
@@ -41,7 +48,7 @@ func (s *Server) initializationState() (initializationView, error) {
 			return initializationView{}, err
 		}
 		unboundMac := pending != nil && pending.System == guestos.MacOS && s.macosGuest == nil
-		return initializationView{Required: !record.Completed || s.macSetupPending() || unboundMac, Started: record.Started || unboundMac, Tracked: true, Prepared: s.environmentPrepared()}, nil
+		return initializationView{CLIChosen: record.CLIChosen, DeferCLI: record.DeferCLI, Required: !record.Completed || s.macSetupPending() || unboundMac, Started: record.Started || unboundMac, Tracked: true, Prepared: s.environmentPrepared()}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return initializationView{}, err
@@ -56,6 +63,17 @@ func (s *Server) initializationState() (initializationView, error) {
 	}
 	prepared := s.environmentPrepared()
 	return initializationView{Required: pending != nil || !prepared, Started: pending != nil, Prepared: prepared}, nil
+}
+
+// A pending component may outlive setup. Respect the original choice even
+// after upgrading the host with a different installer.
+func (s *Server) cliDeferred() bool {
+	data, err := os.ReadFile(filepath.Join(s.profile, "initialization.json"))
+	if os.IsNotExist(err) {
+		return false
+	}
+	var record initializationRecord
+	return err != nil || json.Unmarshal(data, &record) != nil || record.Version != 1 || record.DeferCLI
 }
 
 func (s *Server) finishInitialization() error {
@@ -78,7 +96,7 @@ func (s *Server) finishInitialization() error {
 	if gate == nil || gate.Mode != cage.GateOpen || !gate.PolicyVerified || gate.Fault || gate.Report == nil || !gate.Until.After(time.Now()) || gate.Configuration != cfg.Fingerprint() || gate.Report.Authorizes(gate.RunID, cfg.Fingerprint(), time.Now()) != nil {
 		return errors.New("环境网络检查尚未通过，请在初始化界面重新检查")
 	}
-	return writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Completed: true})
+	return writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Completed: true, DeferCLI: s.cliDeferred()})
 }
 
 // Earlier builds removed the initial-provision marker even while the guest's
@@ -100,6 +118,8 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 			requestError(w, err)
 			return
 		}
+		state.Lite = state.Required && vm.LiteInstaller()
+		state.Full = state.Required && vm.FullInstaller()
 		jsonReply(w, state)
 		return
 	}
@@ -108,7 +128,8 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Action string `json:"action"`
+		Action   string `json:"action"`
+		DeferCLI *bool  `json:"defer_cli"`
 	}
 	if !readJSON(w, r, &input) {
 		return
@@ -129,11 +150,24 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 	switch input.Action {
 	case "begin":
 		if state.Required {
-			err = writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Started: state.Started})
+			err = writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Started: state.Started, CLIChosen: state.CLIChosen, DeferCLI: state.DeferCLI})
 		}
 	case "install":
 		if state.Required {
-			err = writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Started: true})
+			// The first request can precede a rejected /start. Allow an explicit
+			// revision while no VM or pending guest installation owns this choice.
+			if input.DeferCLI != nil && !state.Prepared {
+				pending, loadErr := guestos.LoadInstallation(s.profile)
+				if loadErr != nil {
+					err = loadErr
+					break
+				}
+				if pending == nil && (!state.Started || state.CLIChosen) {
+					state.CLIChosen = true
+					state.DeferCLI = *input.DeferCLI
+				}
+			}
+			err = writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Started: true, CLIChosen: state.CLIChosen, DeferCLI: state.DeferCLI})
 		}
 	case "complete":
 		if err = s.completeTrial(r.Context()); err != nil {

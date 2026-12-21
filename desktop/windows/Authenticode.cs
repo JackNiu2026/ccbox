@@ -10,6 +10,10 @@ internal static class Authenticode
 
     public static string Publisher(string path) => Identity(path).Key;
 
+#if CCBOX_LITE
+    internal static bool IsMicrosoft(string path) => Identity(path).Organization == "US\nMicrosoft Corporation";
+#endif
+
     // Key identifies one certificate. Organization is the publisher Windows
     // verified in the subject, which stays the same when a certificate is
     // renewed with a new key.

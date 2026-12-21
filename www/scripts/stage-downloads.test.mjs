@@ -4,6 +4,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
+import { installerCatalog } from '../src/lib/edition-routes.mjs';
 import { readSiteRelease, stageDownloads as stage } from './stage-downloads.mjs';
 const stageDownloads = options => stage({ ...options, requireLinuxSignature: false });
 
@@ -153,4 +154,101 @@ test('stages Apple Silicon and Intel Mac installers with distinct architecture a
   assert.equal(metadata.updateAssets.find(asset => asset.name === archive.macos).manual, undefined);
   assert.equal(metadata.updateAssets.find(asset => asset.name === archive['macos-intel']).manual, true);
   assert.equal(await readFile(join(result.directory, `cage-macos-guest-${version}-amd64-source.tar.gz`), 'utf8'), 'amd64');
+});
+
+test('full and lite have isolated manifests and never replace the upgrade asset', async (t) => {
+  const f = await fixture(t);
+  const inputs = [f.input];
+  for (const mode of ['lite', 'full']) {
+    const dir = join(f.input, '..', mode);
+    await mkdir(dir);
+    await writeFile(join(dir, 'build-metadata.json'), JSON.stringify({ platform: 'linux', mode }));
+    await writeFile(join(dir, installer), mode);
+    await writeFile(join(dir, source), f.assets[source]);
+    await writeFile(
+      join(dir, 'SHA256SUMS'),
+      digest(mode) + '  ' + installer + '\n' + digest(f.assets[source]) + '  ' + source + '\n',
+    );
+    inputs.push(dir);
+  }
+  const result = await stageDownloads({ inputs, siteDirectory: f.site, notes: f.notes });
+  const release = await readSiteRelease(f.site);
+  assert.equal(release.updateAssets.filter((a) => a.name === installer).length, 1);
+  assert.equal(release.updateAssets[0].size, Buffer.byteLength(f.assets[installer]));
+  for (const mode of ['lite', 'full']) {
+    assert.equal(release.editions[mode].linux.sha256, digest(mode));
+    assert.equal(release.editions[mode].linux.downloadURL, '/downloads/' + version + '/' + mode + '/' + installer);
+    assert.equal(await readFile(join(result.directory, mode, installer), 'utf8'), mode);
+    assert.ok((await readFile(join(result.directory, mode, 'SHA256SUMS'), 'utf8')).includes(digest(mode)));
+  }
+});
+
+test('manual Mac previews keep both architectures separate and out of the feed', async (t) => {
+  const f = await fixture(t);
+  const core = (await readFile(new URL('../../scripts/fetch-proxy-core.sh', import.meta.url), 'utf8')).match(
+    /^version=(v[\d.]+)$/m,
+  )[1];
+  const inputs = [];
+  for (const mode of ['lite', 'full']) {
+    for (const intel of [false, true]) {
+      const platform = intel ? 'macos-intel' : 'macos';
+      const name = `CCBox-${version}-macOS-${intel ? 'Intel' : 'AppleSilicon'}-MacSign.zip`;
+      const dir = join(f.input, mode + '-' + platform);
+      await mkdir(dir);
+      inputs.push(dir);
+      const files = {
+        [name]: mode,
+        [`mihomo-${core}-source.tar.gz`]: 'core',
+        [`cage-macos-guest-${version}${intel ? '-amd64' : ''}-source.tar.gz`]: 'guest',
+      };
+      for (const [file, data] of Object.entries(files)) await writeFile(join(dir, file), data);
+      await writeFile(
+        join(dir, 'SHA256SUMS'),
+        Object.entries(files)
+          .map(([file, data]) => digest(data) + '  ' + file + '\n')
+          .join(''),
+      );
+      await writeFile(join(dir, 'build-metadata.json'), JSON.stringify({ platform, mode, unsigned: true }));
+    }
+  }
+  await stageDownloads({ inputs, siteDirectory: f.site, notes: f.notes });
+  const release = await readSiteRelease(f.site);
+  assert.equal(release.updateAssets, undefined);
+  for (const mode of ['lite', 'full']) {
+    assert.equal(release.editions[mode].macos.unsigned, true);
+    assert.match(release.editions[mode].macos.downloadURL, /-AppleSilicon-MacSign\.zip$/);
+    assert.match(release.editions[mode]['macos-intel'].downloadURL, /-Intel-MacSign\.zip$/);
+  }
+});
+
+test('manual staging rolls back when another edition fails validation', async (t) => {
+  const f = await fixture(t);
+  const lite = join(f.input, 'lite');
+  await mkdir(lite);
+  await writeFile(join(lite, 'build-metadata.json'), JSON.stringify({ platform: 'linux', mode: 'lite' }));
+  await writeFile(join(lite, 'SHA256SUMS'), await readFile(join(f.input, 'SHA256SUMS')));
+  await writeFile(join(lite, installer), 'broken package');
+  await assert.rejects(
+    stageDownloads({ inputs: [f.input, lite], siteDirectory: f.site, notes: f.notes }),
+    /SHA-256 mismatch/,
+  );
+  await assert.rejects(lstat(join(f.site, 'public', 'downloads', version)), { code: 'ENOENT' });
+  assert.deepEqual(await readSiteRelease(f.site, { version }), { version });
+});
+
+test('download cards enforce the mode, platform, origin and digest of each staged file', () => {
+  const url = '/downloads/' + version + '/lite/' + installer;
+  const linux = { downloadURL: url, size: 42, sha256: digest('lite') };
+  const release = { version, editions: { lite: { linux } } };
+  const cards = installerCatalog(release).packages;
+  assert.equal(cards.Linux.lite.url, url);
+  assert.equal(cards.Linux.full, null);
+  assert.equal(cards.Windows.lite, null);
+  for (const downloadURL of [url.replace('/lite/', '/full/'), 'https://example.org' + url, url.replace('linux-amd64.deb', 'windows-amd64-setup.exe')]) {
+    linux.downloadURL = downloadURL;
+    assert.throws(() => installerCatalog(release), /Invalid lite installer/);
+  }
+  linux.downloadURL = url;
+  linux.sha256 = '';
+  assert.throws(() => installerCatalog(release), /Invalid lite installer/);
 });

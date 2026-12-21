@@ -36,7 +36,7 @@ type Preferences struct {
 	TLSClientHelloSplit   bool   `json:"tls_client_hello_split,omitempty"`
 }
 
-const defaultBrowserHomeURL = "https://www.bing.com/"
+const defaultBrowserHomeURL = "https://www.ippure.com/"
 
 func defaultPreferences() Preferences {
 	return Preferences{Keyboard: defaultKeyboard(), AutoTimezone: true, AutoLanguage: true, BalancedDisplay: true, ProjectFileCache: true}

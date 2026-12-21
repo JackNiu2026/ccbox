@@ -1,3 +1,4 @@
+import { installerCatalog } from '../src/lib/edition-routes.mjs';
 import { assessment } from '../../ui/src/control-center.mjs';
 // Check emitted pages, not just the locale configuration: catch missing routes,
 // broken project subpaths and languages drifting away from the README menu.
@@ -66,7 +67,8 @@ assert.equal(fs.readFileSync(path.join(dist, 'LICENSE.txt'), 'utf8'), fs.readFil
 const published = await readSiteRelease(path.join(root, 'www'));
 const sourceVersion = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
 const version = published.version;
-const editions = published.hosted && JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/editions.json'), 'utf8'));
+const editions = installerCatalog(published, JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/editions.json'), 'utf8')));
+const available = editions && Object.values(editions.packages).some(pair => pair.full || pair.lite);
 const archive = fs.readFileSync(path.join(dist, 'releases/index.html'), 'utf8');
 const installers = fs.readFileSync(path.join(dist, 'installers/index.html'), 'utf8');
 const historyIds = [...archive.matchAll(/\bid="v(\d+\.\d+\.\d+[^"]*)"/g)].map(m => m[1]);
@@ -146,8 +148,39 @@ for (const [field, legacyName] of previewLinks) {
   assert.equal(preview.releaseURL, releaseBase + notesName);
   expectedDownloads.push(name);
 }
-if (expectedDownloads.length) {
-  const folder = path.join(dist, 'downloads', version);
+const editionLinks = [];
+const downloadGroups = [{ mode: '', names: expectedDownloads, linux: published.linuxDownloadURL }];
+const desktopNames = { macos: 'macOS', 'macos-intel': 'macOS Intel', linux: 'Linux', windows: 'Windows' };
+for (const [mode, edition] of Object.entries(published.editions ?? {})) {
+  assert.ok(['full', 'lite'].includes(mode));
+  const group = { mode, names: [], linux: edition.linux };
+  for (const [platform, entry] of Object.entries(edition)) {
+    const fields = { windows: 'windowsDownloadURL', linux: 'linuxDownloadURL', macos: 'downloadURL', 'macos-intel': 'macosIntelDownloadURL' };
+    assert.ok(Object.hasOwn(fields, platform));
+    let name = downloadNames[fields[platform]];
+    if (entry.downloadURL.endsWith('.zip')) {
+      assert.ok(entry.unsigned && ['macos', 'macos-intel'].includes(platform));
+      name = 'CCBox-' + version + '-macOS-' + (platform === 'macos' ? 'AppleSilicon' : 'Intel') + '-MacSign.zip';
+    }
+    assert.equal(entry.downloadURL, releaseBase + mode + '/' + name);
+    assert.equal(fs.statSync(path.join(dist, entry.downloadURL)).size, entry.size);
+    group.names.push(name);
+    editionLinks.push([desktopNames[platform], entry.downloadURL, entry.unsigned]);
+  }
+  downloadGroups.push(group);
+}
+if (editionLinks.length) {
+  const catalog = JSON.parse(fs.readFileSync(path.join(dist, 'downloads', 'catalog.json'), 'utf8'));
+  const feed = published.updateAssets?.length ? published : JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/release.json'), 'utf8'));
+  assert.deepEqual(catalog, feed.updateAssets?.length ? [{ tag_name: 'v' + feed.version, assets: feed.updateAssets }] : []);
+  for (const asset of published.updateAssets ?? []) {
+    assert.equal(asset.browser_download_url, 'https://ccbox.org' + releaseBase + asset.name);
+    assert.ok(asset.name === 'SHA256SUMS' || expectedDownloads.includes(asset.name), 'Manual edition in updater feed');
+  }
+}
+for (const { mode, names: expectedDownloads, linux } of downloadGroups) {
+  if (!expectedDownloads.length) continue;
+  const folder = path.join(dist, 'downloads', version, mode);
   const entries = new Set();
   let linuxDigest;
   for (const line of fs.readFileSync(path.join(folder, 'SHA256SUMS'), 'utf8').trim().split('\n')) {
@@ -157,17 +190,23 @@ if (expectedDownloads.length) {
     const hash = createHash('sha256');
     for await (const chunk of fs.createReadStream(path.join(folder, name))) hash.update(chunk);
     assert.equal(hash.digest('hex'), expectedHash, `Website download checksum mismatch: ${name}`);
+    if (mode && expectedDownloads.includes(name)) {
+      const asset = Object.values(published.editions[mode]).find(e => e.downloadURL === releaseBase + mode + '/' + name);
+      assert.equal(asset?.sha256, expectedHash, 'Download card digest differs from installer');
+    }
     if (name === downloadNames.linuxDownloadURL) linuxDigest = expectedHash;
     entries.add(name);
   }
   for (const name of expectedDownloads) assert.ok(entries.has(name), `Website checksum missing: ${name}`);
-  if (published.linuxDownloadURL && compareVersions(version, '1.2.7') >= 0) {
+  if (linux?.unsigned) {
+    assert.equal(process.env.CCBOX_UNSIGNED_HANDOFF, '1', 'Unsigned Linux is only allowed for local signing handoff');
+  } else if (linux && compareVersions(version, '1.2.7') >= 0) {
     const name = downloadNames.linuxDownloadURL;
     assert.ok(entries.has(name + '.sig'), 'Linux installer signature is missing from the website');
     const key = createPublicKey(fs.readFileSync(path.join(root, 'internal/linuxsignature/ccbox-linux.pem')));
     verifySignature(key, name, linuxDigest, fs.readFileSync(path.join(folder, name + '.sig')));
   }
-  const availableInstallers = [...entries].filter(name => /\.(dmg|exe|deb|apk)$/i.test(name)).sort();
+  const availableInstallers = [...entries].filter(name => /(?:\.(dmg|exe|deb|apk)|-MacSign\.zip)$/i.test(name)).sort();
   assert.deepEqual(availableInstallers, expectedDownloads.sort(), 'Website contains an unmapped or unofficial installer');
 }
 for (const [field] of previewLinks) {
@@ -195,7 +234,7 @@ for (const code of codes) {
     assert.ok(fs.existsSync(target), `${code}: broken local asset or link ${match[1]}`);
   }
   assert.ok(!html.includes('/Users/'), `${code}: local developer path leaked`);
-  if (published.downloadURL) assert.ok(html.includes(`href="${published.downloadURL}"`), code + ": macOS download is missing");
+  if (!published.editions && published.downloadURL) assert.ok(html.includes(`href="${published.downloadURL}"`), code + ": macOS download is missing");
   assert.doesNotMatch(html, /#insurance|days-used|退款|退钱|退錢|refund|无需注册|無需註冊/i);
   const primary = html.match(/<nav class="primary-links"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
   assert.deepEqual([...primary.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]),
@@ -203,7 +242,8 @@ for (const code of codes) {
   const hero = html.match(/<section class="hero wrap"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(hero?.includes('href="#trial"') && hero.includes('href="#isolation"'));
   assert.doesNotMatch(hero.replace(/<[^>]+>/g, ''), /[，,]|环境就绪后|環境就緒後/);
-  assert.match(hero, /新版预告|新版預告|Coming soon/);
+  if (available) assert.doesNotMatch(hero, /新版预告|新版預告|Coming soon/);
+  else assert.match(hero, /新版预告|新版預告|Coming soon/);
   for (const id of ['isolation', 'feedback', 'trial']) {
     assert.equal(html.split('id="' + id + '"').length, 2, code + ': missing or duplicate ' + id);
   }
@@ -217,7 +257,7 @@ for (const code of codes) {
   const groups = [...dialog.matchAll(/data-group="([^"]+)"/g)].map(m => m[1]);
   assert.equal(groups.filter(p => p === 'Windows').length, 1);
   assert.equal(groups.filter(p => p === 'Linux').length, 1);
-  assert.equal(groups.filter(p => p === 'macOS').length, published.macosIntelDownloadURL || published.macosIntelPreview || published.hosted?.['macOS Intel'] ? 2 : 1);
+  assert.equal(groups.filter(p => p === 'macOS').length, editions || published.macosIntelDownloadURL || published.macosIntelPreview ? 2 : 1);
   for (const edition of ['lite','full']) assert.equal(dialog.split('data-edition="' + edition + '"').length - 1, groups.length);
   assert.equal((html.match(/data-topic="/g) ?? []).length, 4);
   assert.ok(dialog.includes(`CCBox v${editions?.version ?? published.version}`), code + ': wrong version in download dialog');
@@ -245,7 +285,9 @@ for (const code of codes) {
     for (const [, edition, machine, card] of cards) {
       const media = editions.packages[machine][edition];
       if (media) {
-        assert.ok(card.includes('href="https://ccbox.org/downloads/' + editions.version + '/' + media.path + '"'));
+        assert.ok(card.includes('href="' + media.url + '"'));
+        if (media.unsigned) assert.ok(card.includes('data-preview'));
+        if (machine === 'Linux' && !media.unsigned) assert.ok(card.includes('href="' + media.url + '.sig"'));
         assert.ok(card.includes('data-copy-hash="' + media.sha256 + '"'));
       } else {
         assert.match(card, /<button class="button"[^>]*disabled/);
@@ -253,6 +295,15 @@ for (const code of codes) {
         assert.doesNotMatch(card, /<a class="button"/);
       }
     }
+  }
+  if (published.editions) {
+    const fallback = html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1];
+    for (const [, url] of editionLinks) {
+      assert.ok(fallback?.includes('href="' + url + '"'), 'Missing no-JavaScript download ' + url);
+      assert.ok(installers.includes('href="' + url + '"'), 'Missing installer page download ' + url);
+    }
+    assert.doesNotMatch(html, /data-platform="(?:Android|iOS)"|mobile-platforms|href="[^"]*\.apk"/i);
+    continue;
   }
   const downloadPages = editions ? installers + html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] : html;
   const platformURLs = [

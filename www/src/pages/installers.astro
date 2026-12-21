@@ -5,9 +5,16 @@ import SiteFooter from '../components/SiteFooter.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteIcons from '../components/SiteIcons.astro';
 import release from '../data/release.json';
-import { platformsFor } from '../lib/release';
+import { platformsFor, published } from '../lib/release';
+import { editionCatalog } from '../lib/edition-catalog';
 const base = import.meta.env.BASE_URL;
-const installers = platformsFor('zh', '未签名', base).filter(p => p.version === release.version && p.url);
+const platforms = platformsFor('zh', '未签名', base);
+const installers = platformsFor('zh', '未签名', base, release).filter(p => p.version === release.version && p.url);
+const editions = editionCatalog(published);
+const current = platforms.flatMap(platform => (['full','lite'] as const).flatMap(mode => {
+  const media = editions?.packages[platform.name]?.[mode];
+  return media ? [{ platform, mode, media }] : [];
+}));
 
 ---
 <!doctype html>
@@ -26,6 +33,20 @@ const installers = platformsFor('zh', '未签名', base).filter(p => p.version =
   <main class="wrap service">
     <h1>桌面客户端下载</h1>
     <p>升级前请保存工作、停止环境并退出 CCBox。保留原安装位置、存储目录和虚拟磁盘。</p>
+    {current.length > 0 && <section>
+      <h2>{editions?.version} · 桌面版</h2>
+      <div class="installers">
+        {current.map(({ platform, mode, media }) => (
+          <article data-machine={platform.name} data-edition={mode}>
+            <a class="button" href={media.url} download>{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name} · {mode === 'full' ? '完整版' : '轻量版'}</a>
+            <div>{platform.requirements} · {(media.size / 1048576).toFixed(1)} MiB</div>
+            {media.unsigned && <small class="platform-status">未签名预览版</small>}
+            <div><a href={media.url.slice(0,media.url.lastIndexOf('/')+1)+'SHA256SUMS'}>SHA-256</a>
+            {platform.name === 'Linux' && !media.unsigned && <a href={media.url+'.sig'} download>Ed25519 .sig</a>}</div>
+          </article>
+        ))}
+      </div>
+    </section>}
     <section>
       <h2>{release.version} · 桌面版</h2>
       <p>{release.summary}</p>

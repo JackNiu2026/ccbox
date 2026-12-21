@@ -195,3 +195,14 @@ test('metadata marks an explicitly requested unsigned preview, only for Windows 
   assert.equal(signed.status, 0, signed.stderr);
   assert.equal(JSON.parse(readFileSync(join(directory, 'macos.json'), 'utf8')).unsigned, undefined);
 });
+
+test('desktop channels are unique per platform and mode', () => {
+  const ref = 'a'.repeat(40),
+    version = '1.3.0';
+  for (const platform of ['windows', 'macos', 'macos-intel', 'linux']) {
+    const records = ['update', 'lite', 'full'].map((mode) => ({ schema: 1, platform, version, commitSha: ref, mode }));
+    selectReleasePackages(platform, records, { version, ref });
+    assert.throws(() => selectReleasePackages(platform, [...records, records[1]], { version, ref }), /duplicate/i);
+    assert.throws(() => selectReleasePackages(platform, [{ ...records[0], mode: 'bad' }], { version, ref }), /mode/i);
+  }
+});

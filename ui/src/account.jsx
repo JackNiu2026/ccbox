@@ -147,9 +147,9 @@ export function AccountAvatar({ account, large = false }) {
   );
 }
 
-export function MacOSAccountGate({ children }) {
+export function MacOSAccountGate({ children, onBack }) {
   const { account, act } = useAccount();
-  const [name, setName] = useState(account?.macos_guest_user || account?.username || "");
+  const [name, setName] = useState(account?.macos_guest_user || (account?.trusted_local ? "" : account?.username) || "");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
@@ -166,7 +166,7 @@ export function MacOSAccountGate({ children }) {
   }
   return <main className="account-gate"><div className="account-brand"><img src={logo} alt="" />CCBox</div><section className="account-entry">
     <h1>设置 CCBox 与 macOS 共用账密</h1>
-    <p className="account-entry-intro">{account.trusted_local ? "先设置 CCBox 用户名和密码，再继续客机安装。已有账户、文件和登录状态会保留。" : "输入当前 CCBox 密码，确认用于 macOS 客机。已有客机保留用户名和用户目录。"}</p>
+    <p className="account-entry-intro">{tr(account.trusted_local ? "macOS 客机需要本地用户名和密码。保存后也会用于解锁这台电脑上的 CCBox，无需注册线上账户。" : "输入当前 CCBox 密码，确认用于 macOS 客机。已有客机保留用户名和用户目录。")}</p>
     <form onSubmit={submit}><fieldset disabled={busy}>
       <label className="account-field">{tr("用户名")}<input required value={name} onChange={event => setName(event.target.value)} maxLength={31} pattern="[a-z][a-z0-9_]{0,30}" readOnly={Boolean(account.macos_guest_user)} autoComplete="username" /></label>
       <p className="field-help">小写字母开头，1–31 个小写字母、数字或下划线。密码使用 8–256 个英文键盘可输入的字符。</p>
@@ -174,6 +174,7 @@ export function MacOSAccountGate({ children }) {
       <PasswordField label="确认密码" value={confirmation} onChange={setConfirmation} autoComplete={account.trusted_local ? "new-password" : "current-password"} />
       {error && <p role="alert" className="account-error">{error}</p>}
       <button className="primary account-submit" disabled={busy}>{busy ? "正在保存…" : "保存账密并继续"}</button>
+      {onBack && <button type="button" className="quiet-button" onClick={onBack}>{tr("返回工作台")}</button>}
     </fieldset></form>
   </section></main>;
 }
@@ -221,11 +222,13 @@ export function AccountGate({ children }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [mode, setMode] = useState("register");
+  const [contact, setContact] = useState("");
   const [resetCode, setResetCode] = useState("");
   const [notice, setNotice] = useState("");
   const automaticAttempt = useRef("");
   const gateAcknowledged = useRef(false);
   const trustedAttempt = useRef(false);
+  const quickStart = account?.quick_start && !account.exists && localDesktop() && !account.require_authentication;
   const enterTrusted = async (action) => {
     setBusy(true); setError("");
     try { await trustedLogin(action); await refresh(); }
@@ -235,10 +238,10 @@ export function AccountGate({ children }) {
   useEffect(() => {
     if (account?.unlocked) { trustedAttempt.current = false; setRememberLogin(null); return; }
     if (!account || !localDesktop() || trustedAttempt.current || account.require_authentication) return;
-    if (!(account.trusted_local || account.trusted_login)) return;
+    if (!quickStart && !(account.trusted_local || account.trusted_login)) return;
     trustedAttempt.current = true;
-    void enterTrusted("resume");
-  }, [account?.unlocked, account?.exists, account?.guest_system, account?.trusted_local, account?.trusted_login, account?.require_authentication]);
+    void enterTrusted(quickStart ? "create" : "resume");
+  }, [quickStart, account?.unlocked, account?.exists, account?.guest_system, account?.trusted_local, account?.trusted_login, account?.require_authentication]);
   useEffect(() => {
     if (!account || account.unlocked || connectionError || gateAcknowledged.current || !nativeAvailable()) return;
     // A working lock/setup screen is a valid upgraded UI. Waiting for the
@@ -255,11 +258,17 @@ export function AccountGate({ children }) {
     deviceAction("unlock", "automatic").catch((e) => setError(e.message)).finally(() => setBusy(false));
   }, [account?.unlocked, account?.devices?.automatic, account?.require_authentication, deviceSupport]);
   if (account?.unlocked) return children;
+  if ((quickStart || (account?.trusted_local && localDesktop() && !account.require_authentication)) && !error && !connectionError) {
+    return <main className="account-gate"><div className="account-brand" role="status">
+      <img src={logo} alt="" />{tr("正在打开本机工作区…")}
+    </div></main>;
+  }
   const creating = account && !account.exists;
   const online = Boolean(creating && account.online_enabled);
   const signingIn = online && mode === "login";
   const resetting = Boolean(account?.online_enabled && mode === "reset");
-  const needsUsername = creating || resetting;
+  const contactSignup = online && mode === "register";
+  const needsUsername = (creating || resetting) && !contactSignup;
   const needsPasswordConfirmation = resetting || (creating && !signingIn);
   const switchMode = (next) => { setMode(next); setError(""); setNotice(""); setPassword(""); setConfirmation(""); setResetCode(""); };
   const openOnlineReset = () => {
@@ -287,7 +296,7 @@ export function AccountGate({ children }) {
       await act(
         creating ? signingIn ? "login" : "create" : "unlock",
         creating
-          ? { username, password, confirm_password: confirmation }
+          ? { username: contactSignup ? undefined : username, password, confirm_password: confirmation, contact: contactSignup ? contact.trim() : undefined }
           : { password },
       );
       if (localDesktop()) {
@@ -348,6 +357,8 @@ export function AccountGate({ children }) {
           <div className="account-background">
             <i />{tr("后台环境仍在运行，任务没有停止")}</div>
         )}
+        {quickStart && error && <button type="button" className="quiet-button" disabled={busy}
+          onClick={() => enterTrusted("create")}>{tr("重试免注册进入")}</button>}
         {account?.trusted_local && <div className="account-trust-choice">
           <p>{localDesktop() ? "使用当前系统用户的本机信任凭据进入工作区。" : "请回到受信任的桌面设置账户密码，再从此处登录。"}</p>
           {localDesktop() && <button className="quiet-button" disabled={busy} onClick={() => enterTrusted("resume")}>{busy ? "正在进入…" : "重新进入本机工作区"}</button>}
@@ -356,20 +367,21 @@ export function AccountGate({ children }) {
         {account && !account.trusted_local && (
           <form onSubmit={submit}>
             <fieldset disabled={busy}>
+              {contactSignup && <ContactField value={contact} onChange={setContact} />}
               {needsUsername && (
                 <><label className="account-field">{tr("用户名")}<input
                     autoFocus
                     autoComplete="username"
-                    maxLength={account.macos_account_host && !signingIn && !resetting ? 31 : online ? 32 : 40}
+                    maxLength={account.macos_account_host && !signingIn && !resetting ? 31 : online || resetting ? 254 : 40}
                     pattern={account.macos_account_host && !signingIn && !resetting ? "[a-z][a-z0-9_]{0,30}" : undefined}
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder={tr(account.macos_account_host ? "例如：shihao" : "你希望怎样被称呼")}
+                    placeholder={tr(online || resetting ? "手机号、邮箱或原用户名" : account.macos_account_host ? "例如：shihao" : "你希望怎样被称呼")}
                   />
                 </label>
                 {account.macos_account_host && !signingIn && !resetting && <p className="field-help">与 macOS 客机共用：小写字母开头，1–31 个小写字母、数字或下划线。</p>}
-                {online && !account.macos_account_host && mode === "register" && <p className="field-help">{tr("3–32 个字母、数字、下划线、连字符或点。")}</p>}</>
+                </>
               )}
               {resetting && (
                 <label className="account-field">
@@ -477,7 +489,7 @@ export function AccountIdentity({ onStatus }) {
       <AccountAvatar account={account} />
       <span className="sidebar-account-name">
         <strong title={account.username}>{account.username}</strong>
-        <small>{account.trusted_local ? "受信任的本机" : isRemoteClient() ? "云端账户" : "本地账户"}</small>
+        <small>{account.trusted_local ? (account.online_username || tr("本机工作区")) : isRemoteClient() ? "云端账户" : "本地账户"}</small>
       </span>
     </div>
   );
@@ -642,7 +654,7 @@ export function AccountSettings({ busy: environmentBusy, onDirty, onConfirm }) {
         <fieldset disabled={busy || environmentBusy}>
           <h4>{tr("账户密码")}</h4>
           <p className="field-help">
-            修改密码不会清除 Claude 的登录状态。{account.macos_credentials_ready && "CCBox 与 macOS 客机共用密码，客机关闭时会在下次启动后同步。"}
+            {account.trusted_local ? tr("当前系统用户可直接打开工作区。共用电脑或冷迁移前，建议设置本地密码。") : tr("修改密码不会清除 Claude 的登录状态。")}{account.macos_credentials_ready && "CCBox 与 macOS 客机共用密码，客机关闭时会在下次启动后同步。"}
           </p>
           {!account.trusted_local && <PasswordField
             label="当前密码"
@@ -665,7 +677,7 @@ export function AccountSettings({ busy: environmentBusy, onDirty, onConfirm }) {
             className="quiet-button"
             disabled={busy || (!account.trusted_local && !oldPassword) || !password || !confirmation}
           >
-            {account.trusted_local ? "设置密码并关闭免账号登录" : "修改密码"}
+            {tr(account.trusted_local ? "设置本地密码" : "修改密码")}
           </button>
         </fieldset>
       </form>
@@ -673,7 +685,7 @@ export function AccountSettings({ busy: environmentBusy, onDirty, onConfirm }) {
       {feedbackTarget === "password" && feedback}
       {localDesktop() && !account.trusted_local && <TrustedDeviceSettings />}
       {!account.trusted_local && <AccountDeviceSettings />}
-      {account.online_enabled && !account.trusted_local && <OnlineAccountSettings />}
+      {account.online_enabled && <OnlineAccountSettings />}
       {!account.trusted_local && <>
         <div className="account-section-divider" />
         <button type="button" className="quiet-button" disabled={busy || environmentBusy} onClick={async () => {
@@ -790,7 +802,15 @@ function AccountShowcase({ online }) {
 const onlineDate = (seconds) => new Date(seconds * 1000).toLocaleDateString("zh-CN", { year: "numeric", month: "long", day: "numeric" });
 
 // Settings › 账户: the online CCBox account this device is signed in to.
-function OnlineAccountSettings() {
+function ContactField({ value, onChange, afterTrial = false }) {
+  return <>
+    <label className="account-field">{tr("手机号或邮箱")}<input value={value} onChange={e => onChange(e.target.value)} required maxLength={254} autoComplete="username" /></label>
+    <p className="field-help">{tr(afterTrial ? "试用已结束，请填写一种联系方式，无需验证码。" : "手机号或邮箱用于登录，无需验证码。")}</p>
+  </>;
+}
+
+export function OnlineAccountSettings({ onLinked, afterTrial = false }) {
+  const [contact, setContact] = useState("");
   const { act } = useAccount();
   const [view, setView] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -800,6 +820,11 @@ function OnlineAccountSettings() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmation, setConfirmation] = useState("");
+  const [resetCode, setResetCode] = useState("");
+  const changeMode = next => {
+    setMode(next); setError(""); setMessage("");
+    setPassword(""); setConfirmation(""); setResetCode("");
+  };
   const load = async (body) => {
     setView(await api("/account/online", body));
   };
@@ -812,10 +837,21 @@ function OnlineAccountSettings() {
   };
   const link = (event) => {
     event.preventDefault();
-    if (mode === "register" && password !== confirmation) { setError("两次密码不一致"); return; }
+    if (busy) return;
+    if (mode !== "login" && password !== confirmation) { setError("两次密码不一致"); return; }
+    if (mode === "reset") {
+      void run(async () => {
+        await act("online-reset", { username, reset_code: resetCode.trim(), password, confirm_password: confirmation });
+        changeMode("login");
+      }, tr("线上密码已重置，请使用新密码登录。"));
+      return;
+    }
     void run(async () => {
-      await act("link", { kind: mode, username, password, confirm_password: confirmation });
+      await act("link", { kind: mode, username: mode === "register" ? undefined : username, password, confirm_password: confirmation, contact: mode === "register" ? contact.trim() : undefined });
+      setContact("");
       setPassword(""); setConfirmation("");
+      window.dispatchEvent(new Event("ccbox-activated"));
+      if (onLinked) { await onLinked(); return; }
       await load();
     }, mode === "register" ? "已注册并登录线上账户" : "已登录线上账户");
   };
@@ -839,20 +875,23 @@ function OnlineAccountSettings() {
       {info && <p className="field-help">每个账户最多同时登录 {info.max_devices} 台设备。</p>}
       <div className="account-online-actions">
         <button type="button" className="quiet-button" disabled={busy} onClick={() => run(() => load({ action: "refresh" }), "已同步授权")}>同步授权</button>
-        <button type="button" className="quiet-button" disabled={busy} onClick={() => run(async () => { await act("online-logout"); await load(); }, "已退出线上账户，本机授权在到期前仍可使用")}>退出线上账户</button>
+        <button type="button" className="quiet-button" disabled={busy} onClick={() => run(async () => { await act("online-logout"); window.dispatchEvent(new Event("ccbox-activated")); await load(); }, "已退出线上账户，本机授权在到期前仍可使用")}>退出线上账户</button>
       </div>
     </> : <form onSubmit={link}>
       <fieldset disabled={busy}>
-        <p className="field-help">{view.error ? `${view.error}。` : ""}登录或注册 CCBox 账户后，授权跟随账户，可在其他电脑登录使用。本机解锁密码保持不变。</p>
-        <label className="account-field">{tr("用户名")}<input autoComplete="username" maxLength={32} required value={username} onChange={(e) => setUsername(e.target.value)} />
-        </label>
-        <PasswordField label={mode === "register" ? "设置账户密码" : "账户密码"} value={password} onChange={setPassword} autoComplete={mode === "register" ? "new-password" : "current-password"} />
-        {mode === "register" && <PasswordField label="确认账户密码" value={confirmation} onChange={setConfirmation} autoComplete="new-password" />}
+        <p className="field-help">{view.error ? `${view.error}。` : ""}{tr(mode === "reset" ? "输入客服提供的重置码，为线上账户设置新密码。" : "登录可恢复购买的授权。注册或登录后兑换的激活码可在其他电脑使用，本机解锁方式保持不变。")}</p>
+        {mode === "register" ? <ContactField value={contact} onChange={setContact} afterTrial={afterTrial || view?.trial_expired} /> :
+          <label className="account-field">{tr("用户名")}<input autoComplete="username" placeholder={tr("手机号、邮箱或原用户名")} maxLength={254} required value={username} onChange={(e) => setUsername(e.target.value)} />
+          </label>}
+        {mode === "reset" && <label className="account-field">{tr("重置码")}<input autoComplete="one-time-code" maxLength={20} required value={resetCode} onChange={event => setResetCode(event.target.value)} /></label>}
+        <PasswordField label={tr(mode === "reset" ? "新密码" : mode === "register" ? "设置账户密码" : "账户密码")} value={password} onChange={setPassword} autoComplete={mode === "login" ? "current-password" : "new-password"} />
+        {mode !== "login" && <PasswordField label={tr("确认账户密码")} value={confirmation} onChange={setConfirmation} autoComplete="new-password" />}
         <div className="account-online-actions">
-          <button className="quiet-button" disabled={!username.trim() || !password}>{mode === "register" ? "注册并登录" : "登录"}</button>
-          <button type="button" className="text-button" onClick={() => { setMode(mode === "register" ? "login" : "register"); setError(""); setConfirmation(""); }}>
-            {mode === "register" ? "已有账户？登录" : "没有账户？注册"}
+          <button className="quiet-button" disabled={(mode !== "register" && !username.trim()) || !password}>{tr(mode === "reset" ? "重置密码" : mode === "register" ? "注册并登录" : "登录")}</button>
+          <button type="button" className="text-button" onClick={() => changeMode(mode === "login" ? "register" : "login")}>
+            {tr(mode === "login" ? "没有账户？注册" : "已有账户？登录")}
           </button>
+          {mode === "login" && <button type="button" className="text-button" onClick={() => changeMode("reset")}>{tr("忘记密码？")}</button>}
         </div>
       </fieldset>
     </form>}

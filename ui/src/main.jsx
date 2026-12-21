@@ -521,7 +521,7 @@ function App({ firstLaunch }) {
   };
   const openBrowserPage = async (
     url = status?.guest_system === "windows-remote" && !guestCapability(status, "network")
-      ? "about:blank" : settings?.browser_home_url || "https://www.bing.com/",
+      ? "about:blank" : settings?.browser_home_url || "https://www.ippure.com/",
     incognito = Boolean(current?.incognito),
   ) => {
     if (!browserAvailable) {

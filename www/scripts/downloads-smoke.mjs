@@ -1,20 +1,21 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
+import { installerCatalog } from '../src/lib/edition-routes.mjs';
 import { readSiteRelease } from './stage-downloads.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CAGE_PLAYWRIGHT_MODULE || 'playwright');
 const origin = process.env.CAGE_SITE_URL || 'http://127.0.0.1:4833/';
 const output = process.env.CAGE_SITE_REPORT || '_output/platform-publication/site';
 const release = await readSiteRelease();
-const editions = release.hosted && require('../src/data/editions.json');
+const editions = installerCatalog(release, require('../src/data/editions.json'));
 const expected = {
   macOS: release.downloadURL || release.macosPreview?.downloadURL || '/docs/installation/',
   Windows: release.windowsDownloadURL || release.windowsPreview?.downloadURL || '/docs/installation/',
   Linux: release.linuxDownloadURL || release.linuxPreview?.downloadURL || '/docs/installation/',
 };
-if (release.macosIntelDownloadURL || release.macosIntelPreview) {
-  expected['macOS Intel'] = release.macosIntelDownloadURL || release.macosIntelPreview.downloadURL;
+if (editions || release.macosIntelDownloadURL || release.macosIntelPreview) {
+  expected['macOS Intel'] = release.macosIntelDownloadURL || release.macosIntelPreview?.downloadURL || '/docs/installation/';
 }
 for (const [platform, filename] of Object.entries(release.hosted ?? {})) {
   expected[platform] = `https://ccbox.org/downloads/${release.version}/${filename}`;
@@ -22,7 +23,7 @@ for (const [platform, filename] of Object.entries(release.hosted ?? {})) {
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CAGE_TEST_BROWSER_PATH });
 try {
-  if (editions) {
+  if (release.hosted) {
     const archive = await browser.newPage();
     await archive.goto(new URL('installers/', origin).href);
     for (const [platform, url] of Object.entries(expected)) {
@@ -94,7 +95,7 @@ try {
         const media = editions && editions.packages[machine][edition];
         if (editions) assert.ok((await card.innerText()).includes('v' + editions.version));
         if (media) {
-          assert.equal(await card.locator('a.button').getAttribute('href'), 'https://ccbox.org/downloads/' + editions.version + '/' + media.path);
+          assert.equal(await card.locator('a.button').getAttribute('href'), media.url);
           assert.equal(await card.locator('[data-copy-hash]').getAttribute('data-copy-hash'), media.sha256);
         } else if (editions || edition === 'full') {
           if (editions) assert.equal(await card.locator('a[href="/installers/"]').count(), 1);
@@ -168,8 +169,12 @@ try {
   }
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage(); await page.goto(origin);
-  assert.equal(await page.locator('noscript a').count(), Object.keys(expected).length);
-  for (const url of new Set(Object.values(expected))) await page.locator(`noscript a[href="${url}"]`).first().waitFor({ state: 'visible' });
+  const fallback = Object.entries(expected).flatMap(([machine, url]) => {
+    const links = Object.values(editions?.packages[machine] ?? {}).filter(Boolean).map(item => item.url);
+    return links.length ? links : [url];
+  });
+  assert.equal(await page.locator('noscript a').count(), fallback.length);
+  for (const url of new Set(fallback)) await page.locator(`noscript a[href="${url}"]`).first().waitFor({ state: 'visible' });
   await context.close();
   console.log('PASS: configured packages or local installation guides, desktop/mobile/localized layout, modal open/close, deep link and no-JavaScript downloads');
 } finally { await browser.close(); }

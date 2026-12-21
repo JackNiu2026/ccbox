@@ -13,6 +13,8 @@
 .client-workbench { flex:1; min-width:0; min-height:0; overflow:hidden; }
 .client-workbench > .app, .client-workbench .account-gate { height:100%; min-height:0; }
 .client-workbench .boot-screen { height:100%; }
+/* Keep the fixed setup rail inside the workbench while the SSH sidebar is open. */
+.ssh-sidebar + .client-workbench:has(.initialization) { contain: paint; }
 .client-loading { flex:1; display:flex; align-items:center; justify-content:center; gap:12px; color:var(--muted); }
 .client-error { display:flex; align-items:center; gap:12px; justify-content:space-between; margin:12px; }
 .ssh-sidebar { width:var(--sidebar-width); flex:0 0 var(--sidebar-width); min-width:0; }

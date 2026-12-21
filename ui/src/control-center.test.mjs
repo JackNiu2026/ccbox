@@ -43,6 +43,7 @@ test("first use opens line setup, paused sessions check without restarting", () 
   assert.equal(view(off,{activate:true,setupProxy:true}).action, "activate");
   const fresh = {firstLaunch:true, setupProxy:true};
   assert.equal(view(off, fresh).action, "first");
+  assert.equal(view(off, fresh).label, "待首次设置");
   assert.equal(view(off, {...fresh, disconnected:true}).action, null);
   assert.equal(view({...off, job:{running:true,kind:"start"}}, fresh).action, null);
   assert.equal(view({}, fresh).action, "pause");

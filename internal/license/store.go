@@ -64,10 +64,11 @@ type batchRecord struct {
 }
 
 type ledger struct {
-	Trials  []Trial                `json:"trials,omitempty"`
-	Codes   map[string]codeRecord  `json:"codes"`
-	Expires map[string]int64       `json:"expires"`
-	Batches map[string]batchRecord `json:"batches,omitempty"`
+	TrialMinutes int                    `json:"trial_minutes,omitempty"`
+	Trials       []Trial                `json:"trials,omitempty"`
+	Codes        map[string]codeRecord  `json:"codes"`
+	Expires      map[string]int64       `json:"expires"`
+	Batches      map[string]batchRecord `json:"batches,omitempty"`
 	// Online accounts. Names maps a normalized username to its user ID,
 	// Sessions maps a token digest to its session, and Owners records which
 	// account a device's legacy activation was moved into.
@@ -129,7 +130,7 @@ func writeLedger(dir, path string, value ledger) error {
 	if err = errors.Join(err, file.Close()); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), path); err != nil {
+	if err := replaceLedger(file.Name(), path); err != nil {
 		return err
 	}
 	return syncLedgerDirectory(dir)
@@ -372,9 +373,10 @@ type BatchInfo struct {
 }
 
 type Snapshot struct {
-	Codes   []CodeInfo
-	Expires map[string]int64
-	Batches []BatchInfo
+	TrialMinutes int
+	Codes        []CodeInfo
+	Expires      map[string]int64
+	Batches      []BatchInfo
 }
 
 // Code statuses shown to administrators.
@@ -418,6 +420,7 @@ func (record codeRecord) info(id string) CodeInfo {
 func (s *Store) Snapshot() (Snapshot, error) {
 	var snapshot Snapshot
 	err := s.update(func(state *ledger) (bool, error) {
+		snapshot.TrialMinutes = state.trialMinutes()
 		snapshot.Codes = make([]CodeInfo, 0, len(state.Codes))
 		for id, record := range state.Codes {
 			snapshot.Codes = append(snapshot.Codes, record.info(id))

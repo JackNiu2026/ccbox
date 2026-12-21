@@ -13,9 +13,13 @@ on:
         default: all
         options: [all, desktop, windows, macos, macos-intel, linux, android]
       offline_media:
-        description: Optional full desktop builds (image run ID and two SHA-512 pins, same format as CI)
+        description: Use lite for online setup or supply full media (image run ID and two SHA-512 pins, same format as CI)
         type: string
         default: ''
+      macos_website_preview:
+        description: Include the unsigned Mac ZIPs as labelled full or lite manual previews
+        type: boolean
+        default: false
       unsigned_preview:
         description: Build Windows without signing. Mac builds always produce external-signing ZIPs.
         type: boolean
@@ -24,7 +28,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: cage-local-assembly-platforms
+  group: cage-local-assembly-platforms-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
   cancel-in-progress: false
 jobs:
   validate:
@@ -69,7 +73,7 @@ jobs:
           node scripts/check-ccbox-brand.mjs
           node scripts/check-version.mjs
       - name: Verify the offline image source before copying any artifacts
-        if: inputs.offline_media != ''
+        if: inputs.offline_media != 'lite' && inputs.offline_media != ''
         env:
           GH_TOKEN: ${{ github.token }}
           MEDIA: ${{ inputs.offline_media }}
@@ -84,13 +88,13 @@ jobs:
           [[ "$image_commit" =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor "$image_commit" "$BUILD_REF"
       - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != '' && inputs.platform != 'macos'
+        if: inputs.offline_media != 'lite' && inputs.offline_media != '' && inputs.platform != 'macos'
         with:
           source: previous-run
           arch: amd64
           media: ${{ inputs.offline_media }}
       - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != '' && (inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos')
+        if: inputs.offline_media != 'lite' && inputs.offline_media != '' && (inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos')
         with:
           source: previous-run
           arch: arm64
@@ -123,6 +127,7 @@ jobs:
       ref: ${{ inputs.ref }}
       release: true
       offline_media: ${{ inputs.offline_media }}
+      website_preview: ${{ inputs.macos_website_preview }}
       artifact_name: release-macos
   macos-intel:
     needs: validate
@@ -132,6 +137,7 @@ jobs:
       ref: ${{ inputs.ref }}
       release: true
       offline_media: ${{ inputs.offline_media }}
+      website_preview: ${{ inputs.macos_website_preview }}
       artifact_name: release-macos-intel
       architecture: amd64
   android:

@@ -169,9 +169,13 @@ export function selectReleasePackages(platforms, packages, { version, ref }) {
     expected.add(platform);
   }
   const found = new Set();
-  for (const { schema, platform, version: packageVersion, commitSha } of packages) {
+  const channels = new Set();
+  for (const { schema, platform, version: packageVersion, commitSha, mode = 'update' } of packages) {
     if (!expected.has(platform)) throw new Error(`Unexpected package for ${platform}`);
-    if (found.has(platform)) throw new Error(`Duplicate package for ${platform}`);
+    if (!['full', 'lite', 'update'].includes(mode) || (platform === 'android' && mode !== 'update')) throw new Error('Invalid package mode');
+    const key = platform + '/' + mode;
+    if (channels.has(key)) throw new Error('Duplicate package for ' + key);
+    channels.add(key);
     if (schema !== 1 || packageVersion !== version || commitSha !== ref) throw new Error(`Release metadata mismatch for ${platform}`);
     found.add(platform);
   }
@@ -204,6 +208,11 @@ function main([command, ...args]) {
   const destination = resolve(output);
   mkdirSync(dirname(destination), { recursive: true });
   const record = { schema: 1, platform, version, commitSha };
+  const mode = process.env.CCBOX_PACKAGE_MODE;
+  if (mode && platform !== 'android') {
+    if (!['full', 'lite', 'update'].includes(mode)) throw new Error('Invalid package mode');
+    record.mode = mode;
+  }
   // An explicitly requested unsigned preview is labelled as such on the site.
   if (process.env.CCBOX_UNSIGNED_PREVIEW === '1') {
     if (!['windows', 'macos', 'macos-intel'].includes(platform)) throw new Error('Only Windows and macOS have unsigned previews');

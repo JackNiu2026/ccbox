@@ -13,7 +13,9 @@ const cage = process.argv[2];
 assert.ok(path.isAbsolute(cage || ""), "Supply an absolute CCBox helper path");
 const run = promisify(execFile);
 const root = await fs.mkdtemp(path.join(os.tmpdir(), "cage-remember-live-"));
-const env = { ...process.env, HOME: root, LOCALAPPDATA: root, CCBOX_CONFIG: path.join(root, "profile", "config.json") };
+const home=path.join(root,"home");
+await fs.mkdir(home);
+const env={...process.env,HOME:home,USERPROFILE:home,LOCALAPPDATA:path.join(home,"AppData","Local"),APPDATA:path.join(home,"AppData","Roaming"),XDG_CONFIG_HOME:path.join(home,".config"),CCBOX_CONFIG:path.join(root,"profile","config.json")};
 const require = createRequire(import.meta.url);
 const { chromium, webkit } = require(process.env.CAGE_PLAYWRIGHT_MODULE || "playwright");
 const engine = process.env.CAGE_TEST_BROWSER === "webkit" ? webkit : chromium;
@@ -47,17 +49,20 @@ const unlock = async (enabled) => {
 };
 try {
   await restart();
-  await page.getByRole("heading", { name: "注册 CCBox 账户", exact: true }).waitFor();
-  await remember().waitFor();
-  assert.equal(await remember().isChecked(), true);
-  await remember().uncheck();
-  await page.getByLabel("用户名", { exact: true }).fill("remember_live_qa");
-  await page.getByLabel("设置密码", { exact: true }).fill(password);
-  await page.getByLabel("确认密码", { exact: true }).fill(password);
-  const created = page.waitForResponse(r => r.url().endsWith("/api/client/trusted-login"));
-  await page.getByRole("button", { name: "创建本地账户", exact: true }).click();
-  assert.equal((await created).status(), 200);
   await settings().waitFor();
+  assert.equal((await account()).trusted_local,true);
+  assert.equal(await page.getByRole("heading",{name:"注册 CCBox 账户"}).count(),0);
+  await restart();
+  await settings().waitFor();
+  assert.equal((await account()).unlocked,true);
+  await settings().click();
+  await page.getByRole("navigation", {name:"设置分组"}).getByRole("button",{name:"账户",exact:true}).click();
+  await page.getByLabel("新密码",{exact:true}).fill(password);
+  await page.getByLabel("确认新密码",{exact:true}).fill(password);
+  const protectedLogin = page.waitForResponse(r => r.url().endsWith("/api/client/trusted-login"));
+  await page.getByRole("button",{name:"设置本地密码",exact:true}).click();
+  assert.equal((await protectedLogin).status(),200);
+  await page.getByLabel("当前密码",{exact:true}).waitFor();
   assert.equal(Boolean((await account()).trusted_login), false);
 
   await restart();
@@ -93,7 +98,7 @@ try {
   const final = JSON.parse(await fs.readFile(path.join(root, "profile", "account.json"), "utf8"));
   assert.equal(final.sealed_key, record.sealed_key, "workspace password-wrapped key changed");
   assert.deepEqual(errors, []);
-  console.log("PASS: real production UI/controller, isolated OS trust, create opt-out, password opt-in, controller restart, remembered login, settings opt-out, restart, logout revocation and unchanged workspace key");
+  console.log("PASS: real production UI/controller, isolated OS trust, passwordless first run, trusted resume, password protection, password opt-in, controller restart, remembered login, settings opt-out, restart, logout revocation and unchanged workspace key");
 } finally {
   await browser.close();
   await command("prepare-update", "--json");

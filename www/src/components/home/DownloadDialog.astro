@@ -23,7 +23,6 @@ const order = editions ? ['full','lite'] as const : ['lite','full'] as const;
     <h2 id="trial-title">{story.trial}</h2>
     <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
   </div>
-  <strong>{story.preview}</strong>
-  <p>{story.upcoming}</p>
+  {!Astro.props.ctx.available && <><strong>{story.preview}</strong><p>{story.upcoming}</p></>}
   <p>{story.terms}</p>
 </dialog>

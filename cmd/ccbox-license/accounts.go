@@ -94,6 +94,7 @@ type accountAPI struct {
 }
 
 type accountRequest struct {
+	Contact     string `json:"contact"`
 	Username    string `json:"username"`
 	Password    string `json:"password"`
 	OldPassword string `json:"old_password"`
@@ -111,6 +112,7 @@ func registerAccountAPI(mux *http.ServeMux, store *license.Store) {
 	mux.HandleFunc("POST /v1/auth/logout", a.handle(false, a.logout))
 	mux.HandleFunc("POST /v1/auth/reset", a.handle(false, a.reset))
 	mux.HandleFunc("POST /v1/account", a.handle(true, a.account))
+	mux.HandleFunc("POST /v1/account/device-trial", a.handle(false, a.deviceTrial))
 	mux.HandleFunc("POST /v1/account/trial", a.handle(true, a.trial))
 	mux.HandleFunc("POST /v1/account/grant", a.handle(true, a.grant))
 	mux.HandleFunc("POST /v1/account/redeem", a.handle(true, a.redeem))
@@ -166,6 +168,8 @@ func writePublicError(w http.ResponseWriter, err error) {
 		status int
 		code   string
 	}{
+		{license.ErrContactTaken, http.StatusConflict, "contact_taken"},
+		{license.ErrContactRequired, http.StatusBadRequest, "contact_required"},
 		{license.ErrCredentials, http.StatusUnauthorized, "credentials"},
 		{license.ErrSession, http.StatusUnauthorized, "session"},
 		{license.ErrAccountOff, http.StatusForbidden, "disabled"},
@@ -203,7 +207,11 @@ func tooMany() error {
 }
 
 func validCredentials(input accountRequest) error {
-	if err := license.ValidUsername(input.Username); err != nil {
+	if strings.TrimSpace(input.Username) == "" {
+		if !license.ValidContact(strings.TrimSpace(input.Contact)) {
+			return reject(http.StatusBadRequest, "contact_required", license.ErrContactRequired.Error())
+		}
+	} else if err := license.ValidUsername(input.Username); err != nil {
 		return reject(http.StatusBadRequest, "invalid_username", err.Error())
 	}
 	if err := license.ValidPassword(input.Password); err != nil {
@@ -259,7 +267,7 @@ func (a *accountAPI) register(r *http.Request, input accountRequest, _ string) (
 	); wait > 0 {
 		return nil, registrationCooldown(wait)
 	}
-	token, info, err := a.store.Register(input.Username, input.Password, input.Device, license.DeviceMeta{Name: input.DeviceName, Platform: input.Platform}, now)
+	token, info, err := a.store.RegisterWithContact(input.Username, input.Password, input.Device, license.DeviceMeta{Name: input.DeviceName, Platform: input.Platform}, input.Contact, now)
 	if err != nil {
 		return nil, err
 	}
@@ -278,7 +286,7 @@ func (a *accountAPI) login(r *http.Request, input accountRequest, _ string) (any
 		return nil, license.ErrCredentials
 	}
 	now := a.now()
-	nameKey := "login-name:" + strings.ToLower(strings.TrimSpace(input.Username))
+	nameKey := "login-name:" + license.LoginKey(input.Username)
 	if !a.limiter.allow("login:"+clientAddress(r), maxAddressLogins, loginWindowPublic, now) ||
 		a.limiter.count(nameKey, loginWindowPublic, now) >= maxNameFailures {
 		return nil, tooMany()
@@ -324,6 +332,21 @@ func (a *accountAPI) account(_ *http.Request, input accountRequest, token string
 		return nil, err
 	}
 	return map[string]any{"account": info}, nil
+}
+
+func (a *accountAPI) deviceTrial(r *http.Request, input accountRequest, _ string) (any, error) {
+	if !license.ValidDevice(input.Device) || (input.Target != "check" && input.Target != "start") {
+		return nil, reject(http.StatusBadRequest, "invalid", "请检查设备与试用操作")
+	}
+	now := a.now()
+	if a.limiter.reserve(now, rateBudget{"trial-ip:" + clientAddress(r), 240, time.Minute}, rateBudget{"trial-device:" + input.Device, 30, time.Minute}) > 0 {
+		return nil, tooMany()
+	}
+	signed, err := a.store.DeviceTrialGrant(input.Device, input.Target == "start", now)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]string{"token": signed}, nil
 }
 
 func (a *accountAPI) trial(_ *http.Request, input accountRequest, token string) (any, error) {

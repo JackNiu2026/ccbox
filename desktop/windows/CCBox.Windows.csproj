@@ -24,6 +24,12 @@
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(CCBoxLite)' == 'true'">
+    <DefineConstants>$(DefineConstants);CCBOX_LITE</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(CCBoxLite)' == 'true'">
+    <EmbeddedResource Include="../../packaging/windows/dependencies.json" LogicalName="CCBox.Dependencies.json" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4314.35" />
     <EmbeddedResource Include="../../packaging/windows/installation-files.ps1" LogicalName="Cage.InstallationFiles.ps1" />

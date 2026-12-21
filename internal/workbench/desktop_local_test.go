@@ -198,3 +198,37 @@ func TestDesktopLocalAuthenticatedViewAndIdleExit(t *testing.T) {
 		t.Fatalf("released controller record still exists: %v", err)
 	}
 }
+
+func TestDesktopLocalHandoffAfterTransientProbe(t *testing.T) {
+	profile := t.TempDir()
+	lock, err := openControllerLock(profile, os.O_CREATE|os.O_RDWR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err = lockController(lock); err != nil {
+		t.Fatal(err)
+	}
+	d := &desktopLocal{profile: profile}
+	// No controller record is published by an idle status probe. While the
+	// lock is held, the launcher must neither start nor replace a controller.
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if handed, err := d.handoffOldLocal(ctx); err == nil || handed {
+		t.Fatal("occupied profile treated as retired")
+	}
+	released := make(chan error, 1)
+	go func() { time.Sleep(80 * time.Millisecond); released <- unlockController(lock) }()
+	ctx2, stop := context.WithTimeout(context.Background(), 3*time.Second)
+	defer stop()
+	handed, err := d.handoffOldLocal(ctx2)
+	if e := <-released; e != nil {
+		t.Fatal(e)
+	}
+	if err != nil || !handed {
+		t.Fatalf("status probe was mistaken for an unauthenticated controller: %v", err)
+	}
+	if _, e := os.Stat(filepath.Join(profile, "control.json")); !os.IsNotExist(e) {
+		t.Fatal("probe caused a launch")
+	}
+}

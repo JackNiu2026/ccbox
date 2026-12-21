@@ -145,6 +145,8 @@ jobs:
           version=$(cat VERSION)
           bash scripts/test-linux-install.sh "_output/releases/$version/linux/CCBox-$version-linux-amd64.deb"
       - name: Record release candidate identity
+        env:
+          CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
         if: ${{ inputs.release }}
         run: |
           version=$(cat VERSION)

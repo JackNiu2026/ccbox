@@ -8,7 +8,7 @@ for (const platform of ["darwin", "windows", "linux"]) {
   let creates = 0, installs = 0;
   const fixture = await createWorkbench({
     waitForReady:false,
-    initialization:{required:true,tracked:true,started:false},
+    initialization:{required:true,tracked:true,started:false,lite:true},
     clientContext:{mode:"local",desktop_gateway:true,connection_id:"local",client_platform:platform,server_platform:platform,connection:{state:"connected"}},
     async beforeNavigate(page,state) {
       await page.route("**/api/desktop-license", route => route.fulfill({ json: { state: "active" } }));

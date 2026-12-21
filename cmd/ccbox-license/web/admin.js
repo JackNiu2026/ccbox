@@ -123,6 +123,7 @@ const AUDIT_ACTION = {
   logout: "退出登录",
   "updates.publish": "推送新版",
   "updates.pause": "暂停更新推送",
+  "trial.settings": "调整试用时长",
   "codes.issue": "生成激活码",
   "codes.revoke": "停用激活码",
   "batches.revoke": "停用批次",
@@ -751,6 +752,30 @@ function barChart(series) {
   return svg;
 }
 
+function trialDialog(minutes, reload) {
+  const input = h("input", { id: "trial-minutes", type: "number", min: 1, max: 43200, step: 1, value: minutes, required: true });
+  const submit = h("button", { class: "btn primary", form: "trial-form", type: "submit" }, "保存");
+  const error = h("p", { role: "alert", hidden: true });
+  const dialog = openDialog({
+    title: "试用时长",
+    description: "按首次成功启动时的设置计时，已开始的试用保持原到期时间。下载和安装不计时。",
+    body: h("form", { id: "trial-form", onsubmit: async event => {
+      event.preventDefault();
+      try {
+        await busy(submit, "正在保存…", () => api("trial-settings", { minutes: Number(input.value) }));
+        dialog.close();
+        toast("试用时长已保存");
+        reload();
+      } catch (failure) {
+        error.textContent = failure.message;
+        error.hidden = false;
+      }
+    } }, h("label", { for: "trial-minutes" }, "时长（分钟）"), input,
+      h("p", { class: "muted" }, "可设置 1 至 43200 分钟。60 分钟为 1 小时，1440 分钟为 1 天。"), error),
+    footer: [h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "取消"), submit],
+  });
+}
+
 async function renderOverview(view, _params, alive) {
   const data = await api("overview");
   if (!alive()) return;
@@ -763,6 +788,8 @@ async function renderOverview(view, _params, alive) {
   const reload = () => route();
   view.replaceChildren(
     pageHead("概览", `数据更新于 ${fmtTime(data.generated)}`,
+      h("button", { class: "btn", type: "button", onclick: () => trialDialog(data.trial_minutes, reload) },
+        `试用时长 · ${data.trial_minutes} 分钟`),
       h("button", { class: "btn", type: "button", onclick: reload }, icon("refresh"), "刷新"),
       h("button", { class: "btn", type: "button", onclick: () => transferDialog("", reload) }, icon("transfer"), "换机"),
       h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "生成激活码")),
@@ -1090,6 +1117,7 @@ async function userDialog(id, onChange) {
         h("dt", {}, "状态"), h("dd", {}, badge(USER_STATUS[user.status] || [user.status, ""]), disabled && user.disabled_reason ? h("span", { class: "muted" }, ` ${user.disabled_reason}`) : null),
         h("dt", {}, "授权到期"), h("dd", {}, user.expires ? `${fmtTime(user.expires)}（${remaining(user.expires)}）` : "—"),
         h("dt", {}, "设备"), h("dd", {}, `${user.device_count} / ${user.max_devices} · 有效会话 ${user.sessions}`),
+        h("dt", {}, "联系方式"), h("dd", {}, user.contact ? `${user.contact}（未验证）` : "未填写"),
         h("dt", {}, "注册时间"), h("dd", {}, fmtTime(user.created)),
         h("dt", {}, "最近登录"), h("dd", {}, fmtTime(user.last_login)),
         user.reset_pending ? [h("dt", {}, "重置码"), h("dd", {}, "已发放，尚未使用")] : null),

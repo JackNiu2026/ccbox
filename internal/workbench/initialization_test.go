@@ -14,10 +14,15 @@ import (
 	"github.com/sylvinus/agent-vm/internal/guestos"
 )
 
-func initializationRequest(s *Server, action string, trusted bool) *httptest.ResponseRecorder {
+func initializationRequest(s *Server, action string, trusted bool, deferCLI ...bool) *httptest.ResponseRecorder {
 	method, body := http.MethodGet, ""
 	if action != "" {
-		method, body = http.MethodPost, `{"action":"`+action+`"}`
+		params := map[string]any{"action": action}
+		if len(deferCLI) > 0 {
+			params["defer_cli"] = deferCLI[0]
+		}
+		data, _ := json.Marshal(params)
+		method, body = http.MethodPost, string(data)
 	}
 	r := httptest.NewRequest(method, s.origin+"/api/environment/initialization", strings.NewReader(body))
 	r.Header.Set("Origin", s.origin)
@@ -210,5 +215,42 @@ func TestInitializationCompletionRequiresReadyGuestAndCurrentNetworkEvidence(t *
 	s.windowsState.Running = false
 	if view, err := s.initializationState(); err != nil || view.Required {
 		t.Fatalf("completed stopped environment lost initialization: %+v %v", view, err)
+	}
+}
+
+func TestDeferCLIPersistsAcrossInitialization(t *testing.T) {
+	s := testServer(t)
+	if w := initializationRequest(s, "begin", true); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := initializationRequest(s, "install", true, true); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	for _, a := range []string{"install", "begin"} {
+		if w := initializationRequest(s, a, true); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+		state, err := s.initializationState()
+		if err != nil || !state.DeferCLI || !s.cliDeferred() {
+			t.Fatal(state, err)
+		}
+	}
+}
+
+func TestChangeCLIChoiceBeforeProvisioning(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		s := testServer(t)
+		if w := initializationRequest(s, "begin", true); w.Code != 200 {
+			t.Fatal(w.Body)
+		}
+		for _, choice := range []bool{first, !first} {
+			if w := initializationRequest(s, "install", true, choice); w.Code != 200 {
+				t.Fatal(w.Body)
+			}
+			state, err := s.initializationState()
+			if err != nil || state.Prepared || s.cliDeferred() != choice {
+				t.Fatalf("retry defer_cli=%t: %+v %v", choice, state, err)
+			}
+		}
 	}
 }

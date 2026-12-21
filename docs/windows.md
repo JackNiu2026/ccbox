@@ -28,9 +28,17 @@ DISM /Online /Enable-Feature /FeatureName:HypervisorPlatform /All
 ## 安装并开始工作
 
 1. 从 CCBox 安装包提供方取得 `CCBox-<版本>-windows-amd64-setup.exe` 和 `SHA256SUMS`，核对 SHA-256。未签名的开发预览包带有 `-unsigned.exe` 后缀。
-2. 运行安装程序，选择安装位置。首次安装时，默认选择本地 D 盘的 `D:\CCBox`；没有本地 D 盘时使用当前用户的 `%LOCALAPPDATA%\Programs\CCBox`。已有安装沿用原目录，也可以手动选择其他位置。安装器随附 .NET 桌面运行组件、WebView2 安装程序、QEMU、OpenSSH 客户端和代理核心，无需另装 Go、Node.js 或 Clash。
+2. 运行安装程序，选择安装位置。首次安装时，默认选择本地 D 盘的 `D:\CCBox`；没有本地 D 盘时使用当前用户的 `%LOCALAPPDATA%\Programs\CCBox`。已有安装沿用原目录，也可以手动选择其他位置。安装器随附 .NET 桌面运行组件、QEMU、OpenSSH 客户端和代理核心，无需另装 Go、Node.js 或 Clash。
 3. 在“快捷方式”页选择“添加桌面快捷方式”和“添加到开始菜单”。首次安装默认勾选两项，覆盖安装沿用上次选择，旧安装按已有快捷方式恢复选择。卸载会清理 CCBox 创建的快捷方式。
 4. 从选中的快捷方式启动 CCBox，选择客机系统。如果 C 盘空间有限，在工作台点击“选择环境存储位置”，选择其他磁盘的专用空文件夹，再导入代理并启动环境。镜像、工具和虚拟磁盘按所选系统准备；已有环境也可以从设置迁移。见[选盘与迁移步骤](getting-started.md#选择环境存储位置)和[客机系统指南](guide/guest-systems.md)。
+
+完整版随附 WebView2 离线安装包。轻量版检查本机和当前用户的 WebView2 注册信息，已安装时跳过下载。缺少时先从微软下载，连接超时、下载失败或文件校验失败时自动改用 CCBox 官网。微软下载较慢时可直接点击“切换到官网”。下载期间可点“导入安装包”，也可点“复制微软下载链接”，在其他电脑下载这个版本的 x64 安装包后转移到本机。下载和导入均须通过大小、SHA-256 和微软签名校验。如果已通过其他渠道安装新版 WebView2，点击“重试”即可重新检测。静默安装不弹窗，两个来源均失败时停止安装。此步骤在替换旧程序之前完成，取消或失败不会覆盖原有环境。更新包仍要求已安装 WebView2。
+
+制作官网 Windows 下载产物时，`website-release.yml` 会将校验过的备用文件放在 `www/dist/downloads/webview2/<SHA-256>/MicrosoftEdgeWebView2RuntimeInstallerX64.exe`。上传前会用 `node www/scripts/stage-webview2.mjs --verify-staged` 复查产物。部署时请保留旧版哈希目录，避免旧安装器的备用链接失效。部署后运行 `node www/scripts/stage-webview2.mjs --verify-live`，从官网实际下载并核对大小与 SHA-256。若返回 404，请先核对静态资源部署路径。
+
+同一版本要提供两种安装包时，分别运行 `release-platforms.yml`，在 `offline_media` 填入完整版镜像参数或 `lite`，把两个成功运行的 ID 一并交给 `website-release.yml`。完整版和轻量版各自在版本目录的 `full/` 和 `lite/` 下提供独立的校验清单。更新包保留版本根目录和原有文件名，仅更新包及兼容旧格式的安装包会进入更新清单。如需更新通道，同时传入更新包的运行 ID。
+
+Linux 每种安装包须用各自的离线签名，分别填写 `linux_full_signature`、`linux_lite_signature` 和 `linux_signature`。macOS 继续默认生成供外部签名的 ZIP。只有明确开启 `macos_website_preview` 时，才为完整版或轻量版同时生成可供官网组装的未公证预览产物。
 
 安装器不设置系统代理，不安装 SSH 服务，不把随附工具加入系统 PATH。WebView2 是 Microsoft 提供的系统浏览器运行时，其安装与维护由 Microsoft 安装程序负责。
 
@@ -67,7 +75,7 @@ Windows Hypervisor Platform 已启用时，QEMU 仍可能因嵌套虚拟化初�
 CCBox 支持含中文的安装目录。启动时优先读取随附 QEMU 的 UEFI 固件，无需在用户目录另存副本。在默认虚拟 CPU 配置下，CCBox 会向 Windows 虚拟机监控程序平台查询可用指令；Claude Code 需要客机提供 SSE4.2。自行指定了虚拟 CPU 型号的环境仍沿用该设置。
 
 - 提示虚拟化不可用：检查 BIOS/UEFI 的虚拟化开关及 Windows 虚拟机监控程序平台，重启后再试。远程或嵌套虚拟机还需要外层宿主允许嵌套虚拟化。
-- 提示缺少 WebView2：重新运行完整安装程序。不要从第三方站点下载同名 DLL。
+- 提示缺少 WebView2 时，可以在轻量版中重试或导入，也可运行完整安装程序。不要从第三方站点下载同名 DLL。
 - 工作台能打开，环境不能联网：检查 CCBox 内是否已选择节点及网络检查结果。Windows 浏览器能联网不表示 CCBox 节点已配置。
 - 提示权限或路径不可用：使用当前用户有权限访问的本地目录，不把 CCBox 安装目录、私有配置或磁盘根目录作为共享项目。更新器拒绝含符号链接或目录联接的安装路径。
 

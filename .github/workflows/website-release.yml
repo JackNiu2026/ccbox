@@ -15,8 +15,16 @@ on:
         description: Successful release candidate run IDs, separated by spaces
         required: true
         type: string
+      linux_full_signature:
+        description: Base64 offline signature for the full Linux package
+        required: false
+        type: string
+      linux_lite_signature:
+        description: Base64 offline signature for the lite Linux package
+        required: false
+        type: string
       linux_signature:
-        description: Base64 of the offline .deb.sig file (required for Linux)
+        description: Base64 of the offline .deb.sig for the Linux update or legacy installer
         required: false
         type: string
 permissions:
@@ -27,7 +35,7 @@ jobs:
   assemble:
     if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       GH_TOKEN: ${{ github.token }}
       BUILD_REF: ${{ inputs.ref }}
@@ -53,7 +61,7 @@ jobs:
           set -euo pipefail
           node scripts/release-version.mjs source "$BUILD_REF"
           git merge-base --is-ancestor "$BUILD_REF" origin/main
-          [[ "$RELEASE_RUNS" =~ ^[0-9]+([[:blank:]]+[0-9]+){0,4}$ ]]
+          [[ "$RELEASE_RUNS" =~ ^[0-9]+([[:blank:]]+[0-9]+){0,14}$ ]]
           node --input-type=module -e '
             const url = new URL(process.env.SITE_URL);
             if (url.href !== "https://ccbox.org/") throw Error("Set SITE_URL to https://ccbox.org");
@@ -69,10 +77,12 @@ jobs:
           done
       - name: Verify package identities and build the website
         env:
+          LINUX_FULL_SIGNATURE: ${{ inputs.linux_full_signature }}
+          LINUX_LITE_SIGNATURE: ${{ inputs.linux_lite_signature }}
           LINUX_SIGNATURE: ${{ inputs.linux_signature }}
         run: |
           set -euo pipefail
-          node --test www/scripts/stage-downloads.test.mjs
+          node --test www/scripts/stage-downloads.test.mjs www/scripts/stage-webview2.test.mjs
           version=$(tr -d '\r\n' < VERSION)
           packages=()
           metadata_files=()
@@ -83,8 +93,15 @@ jobs:
             expected_platform="${artifact##*/release-}"
             node -e 'const [file, platform] = process.argv.slice(1); if (JSON.parse(require("node:fs").readFileSync(file, "utf8")).platform !== platform) throw Error("Artifact name and metadata platform differ");' "${metadata[0]}" "$expected_platform"
             if [[ "$expected_platform" == linux ]]; then
-              [[ "$LINUX_SIGNATURE" =~ ^[A-Za-z0-9+/]{86}==$ ]] || { echo "Missing offline Linux signature"; exit 1; }
-              printf '%s' "$LINUX_SIGNATURE" | base64 --decode > "$(dirname "${metadata[0]}")/CCBox-$version-linux-amd64.deb.sig"
+              mode=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).mode || "update"' "${metadata[0]}")
+              case "$mode" in
+                full) signature="$LINUX_FULL_SIGNATURE" ;;
+                lite) signature="$LINUX_LITE_SIGNATURE" ;;
+                update) signature="$LINUX_SIGNATURE" ;;
+                *) exit 1 ;;
+              esac
+              [[ "$signature" =~ ^[A-Za-z0-9+/]{86}==$ ]] || { echo "Missing offline Linux signature"; exit 1; }
+              printf '%s' "$signature" | base64 --decode > "$(dirname "${metadata[0]}")/CCBox-$version-linux-amd64.deb.sig"
             fi
             metadata_files+=("${metadata[0]}")
             packages+=("$(dirname "${metadata[0]}")")
@@ -99,14 +116,10 @@ jobs:
             const platforms = {windows:["windowsDownloadURL","windowsPreview"], macos:["downloadURL","macosPreview"], "macos-intel":["macosIntelDownloadURL","macosIntelPreview"], linux:["linuxDownloadURL"], android:["androidDownloadURL"]};
             const expected = new Set(process.env.RELEASE_PLATFORMS.trim().split(/\s+/));
             for (const [platform, fields] of Object.entries(platforms)) {
-              if (fields.some(field => release[field]) !== expected.has(platform)) throw Error("Staged installer does not match the selected platforms: " + platform);
+              if ((fields.some(field => release[field]) || Object.values(release.editions ?? {}).some(group => group[platform])) !== expected.has(platform)) throw Error("Staged installer does not match the selected platforms: " + platform);
             }
           '
-          # Apply download labels together with the checker, without replacing any tagged package.
-          for page in www/src/lib/release.ts www/src/components/home/DownloadDialog.astro www/src/components/home/HomeDownload.astro; do
-            git show "$GITHUB_WORKFLOW_SHA:$page" > "$RUNNER_TEMP/ccbox-download-page"
-            cp "$RUNNER_TEMP/ccbox-download-page" "$page"
-          done
+          # The tagged website and its edition manifest must use the same schema.
           # Apply the first-party website guide edits without changing the tagged package inputs.
           for guide in docs/guide/network.md docs/guide/desktop.md docs/guide/guest-systems.md; do
             git show "$GITHUB_WORKFLOW_SHA:$guide" > "$RUNNER_TEMP/ccbox-guide.md"
@@ -119,6 +132,10 @@ jobs:
           git show "$GITHUB_WORKFLOW_SHA:www/scripts/check-site.mjs" > "$RUNNER_TEMP/ccbox-check-site.mjs"
           cp "$RUNNER_TEMP/ccbox-check-site.mjs" www/scripts/check-site.mjs
           node www/scripts/check-site.mjs
+          if [[ " $RELEASE_PLATFORMS " =~ [[:blank:]]windows[[:blank:]] ]]; then
+            node www/scripts/stage-webview2.mjs
+            node www/scripts/stage-webview2.mjs --verify-staged
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ccbox-website-release

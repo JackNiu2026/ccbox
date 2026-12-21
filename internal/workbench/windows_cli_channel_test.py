@@ -34,6 +34,24 @@ class NativeChannelTests(unittest.TestCase):
                 self.assertEqual(result.returncode,0)
             finally:file.close();Path(file.name).unlink()
             self.assertEqual(list(Path(folder).iterdir()),[])
+    def test_lock_on_first_use_does_not_write_before_acquisition(self):
+        spec = importlib.util.spec_from_file_location('native_lock', Path(__file__).with_name('windows_cli_platform.py'))
+        platform = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(platform)
+        lock = platform.FileLock
+        with tempfile.TemporaryDirectory() as folder:
+            for initial in (b'', b'\0'):
+                path = Path(folder) / 'rpc-client.lock'
+                path.write_bytes(initial)
+                with path.open('a') as first, path.open('a') as second:
+                    lock.flock(first, lock.LOCK_EX)
+                    self.assertEqual(os.fstat(first.fileno()).st_size, len(initial))
+                    with self.assertRaises(BlockingIOError):
+                        lock.flock(second, lock.LOCK_EX | lock.LOCK_NB)
+                with path.open('a') as third:
+                    lock.flock(third, lock.LOCK_EX | lock.LOCK_NB)
+                self.assertEqual(path.read_bytes(), initial)
+
     def test_native_mcp_and_hooks_preserve_receipt_and_permission(self):
         source = Path(__file__).with_name('cli_channel.py').resolve()
         with tempfile.TemporaryDirectory(prefix='cage-cli-native-') as temporary:
@@ -55,7 +73,8 @@ class NativeChannelTests(unittest.TestCase):
                 child.stdin.write(json.dumps({'jsonrpc':'2.0',**value})+'\n');child.stdin.flush()
             def invoke(mode,value):
                 result=subprocess.run([sys.executable,'-X','utf8','-I',str(source),mode,'-' if mode=='rpc' else connection],
-                    env=env,input=json.dumps(value),text=True,encoding='utf-8',capture_output=True,timeout=5,check=True)
+                    env=env,input=json.dumps(value),text=True,encoding='utf-8',capture_output=True,timeout=5)
+                self.assertEqual(result.returncode,0,result.stderr)
                 return json.loads(result.stdout)
             def rpc(**fields): return invoke('rpc',{'cli_id':connection,'connection':connection,**fields})
             try:

@@ -151,7 +151,7 @@ export function createNativeBrowserService(options = {}) {
   const uploadDirectory = path.join(directory, "Uploads");
   const destination = options.downloadDirectory ?? path.join(homedir(), "Downloads", "Cage");
   let context, owner, browserCDP, initialized, closing, proxy, networkMode = "proxy", configured = false;
-  let active = "", home = options.homepage ?? "https://www.bing.com/", displayScale = options.displayScale ?? 2;
+  let active = "", home = options.homepage ?? "https://www.ippure.com/", displayScale = options.displayScale ?? 2;
   // The density the controller starts with. A viewer that names its own
   // screen's density replaces displayScale; one that names none restores this.
   let configuredScale = displayScale;

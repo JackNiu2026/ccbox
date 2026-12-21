@@ -132,14 +132,26 @@ type onlineAuthReply struct {
 
 // onlineAuthenticate registers or signs in this device.
 func onlineAuthenticate(ctx context.Context, mode, username, password string) (onlineAuthReply, error) {
+	return authenticateWithContact(ctx, mode, username, password, "")
+}
+func authenticateWithContact(ctx context.Context, mode, username, password, contact string) (onlineAuthReply, error) {
 	device, err := license.DeviceID()
 	if err != nil {
 		return onlineAuthReply{}, err
 	}
 	name, platform := onlineDeviceMeta()
 	var reply onlineAuthReply
-	err = onlineCall(ctx, "/v1/auth/"+mode, "", map[string]string{"username": strings.TrimSpace(username), "password": password,
-		"device": device, "device_name": name, "platform": platform}, &reply)
+	body := map[string]string{"username": strings.TrimSpace(username), "password": password, "device": device, "device_name": name, "platform": platform}
+	if contact = strings.TrimSpace(contact); mode == "register" && contact != "" {
+		if !license.ValidContact(contact) {
+			return onlineAuthReply{}, license.ErrContactRequired
+		}
+		body["contact"] = contact
+		if body["username"] == "" {
+			delete(body, "username")
+		}
+	}
+	err = onlineCall(ctx, "/v1/auth/"+mode, "", body, &reply)
 	if err == nil && (len(reply.Token) != 64 || reply.Account.ID == "") {
 		err = errOnlineNetwork
 	}
@@ -313,11 +325,12 @@ func (s *Server) redeemOnline(ctx context.Context, code string) (licenseView, er
 
 // onlineAccountView is what the settings page shows about the online account.
 type onlineAccountView struct {
-	Enabled  bool           `json:"enabled"`
-	Linked   bool           `json:"linked"`
-	Username string         `json:"username,omitempty"`
-	Account  *onlineAccount `json:"account,omitempty"`
-	Error    string         `json:"error,omitempty"`
+	TrialExpired bool           `json:"trial_expired,omitempty"`
+	Enabled      bool           `json:"enabled"`
+	Linked       bool           `json:"linked"`
+	Username     string         `json:"username,omitempty"`
+	Account      *onlineAccount `json:"account,omitempty"`
+	Error        string         `json:"error,omitempty"`
 }
 
 // onlineAccountRoute serves GET /api/account/online and the signed-in
@@ -328,7 +341,7 @@ func (s *Server) onlineAccountRoute(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "请在本机 CCBox 窗口解锁后管理线上账户", http.StatusForbidden)
 		return
 	}
-	view := onlineAccountView{Enabled: s.onlineEnabled()}
+	view := onlineAccountView{Enabled: s.onlineEnabled(), TrialExpired: s.trialView().State == "trial_expired"}
 	if !view.Enabled {
 		jsonReply(w, view)
 		return
@@ -389,6 +402,9 @@ func (s *Server) onlineAccountRoute(w http.ResponseWriter, r *http.Request) {
 // in online, so both use the same username and password. Builds without the
 // online service keep the local-only account.
 func (s *Server) createWithOnline(mode, username, password, avatar string, r *http.Request) error {
+	return s.createWithContact(mode, username, password, avatar, "", r)
+}
+func (s *Server) createWithContact(mode, username, password, avatar, contact string, r *http.Request) error {
 	mac := s.macAccountHost()
 	if !s.onlineEnabled() {
 		if mode == "login" {
@@ -403,7 +419,7 @@ func (s *Server) createWithOnline(mode, username, password, avatar string, r *ht
 	if err := validAccountPassword(password); err != nil {
 		return err
 	}
-	if mode == "register" {
+	if mode == "register" && (name != "" || contact == "") {
 		if err := validAccountName(name); err != nil {
 			return err
 		}
@@ -415,7 +431,7 @@ func (s *Server) createWithOnline(mode, username, password, avatar string, r *ht
 			return err
 		}
 	}
-	reply, err := onlineAuthenticate(r.Context(), mode, username, password)
+	reply, err := authenticateWithContact(r.Context(), mode, username, password, contact)
 	if err != nil {
 		return err
 	}

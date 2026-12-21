@@ -6,6 +6,8 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
+	"net/mail"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -50,6 +52,7 @@ const (
 )
 
 type userRecord struct {
+	Contact        string                `json:"contact,omitempty"`
 	Username       string                `json:"username"`
 	Password       string                `json:"password"`
 	Created        int64                 `json:"created"`
@@ -280,6 +283,7 @@ func (s *Store) attach(state *ledger, id string, user *userRecord, device string
 		state.Owners[device] = id
 		user.raiseTo(now, state.Expires[device], SourceLegacy, device[:12])
 	}
+	state.linkDeviceTrial(device, id)
 	user.LastLogin = now.Unix()
 	token, err := randomHex(32)
 	if err != nil {
@@ -300,7 +304,65 @@ func (s *Store) accountInfo(id string, user userRecord, device string, now time.
 
 // Register creates an account and signs the device in.
 func (s *Store) Register(username, password, device string, meta DeviceMeta, now time.Time) (string, AccountInfo, error) {
+	return s.RegisterWithContact(username, password, device, meta, "", now)
+}
+
+// New desktop registrations use the unverified contact as a login name
+// only. Authentication still requires a password or an admin reset code.
+var ErrContactTaken = errors.New("该手机号或邮箱已注册，请登录")
+var ErrContactRequired = errors.New("请填写有效的手机号或邮箱，无需验证码")
+var phoneContact = regexp.MustCompile(`^\+?[0-9]{7,15}$`)
+
+var phoneFormat = strings.NewReplacer(" ", "", "-", "", "(", "", ")", "")
+
+// Preserve exact legacy names (including numeric ones) before looking up
+// normalized phone numbers. Keep contact data out of public account views.
+func LoginKey(name string) string {
+	key := normalizeName(name)
+	if len(key) <= 32 {
+		if phone := phoneFormat.Replace(key); phoneContact.MatchString(phone) {
+			return phone
+		}
+	}
+	return key
+}
+
+func (state *ledger) loginID(name string) string {
+	if id := state.Names[normalizeName(name)]; id != "" {
+		return id
+	}
+	return state.Names[LoginKey(name)]
+}
+
+func ValidContact(contact string) bool {
+	if len(contact) > 254 || strings.ContainsAny(contact, "\r\n\x00") {
+		return false
+	}
+	if len(contact) <= 32 && phoneContact.MatchString(phoneFormat.Replace(contact)) {
+		return true
+	}
+	a, err := mail.ParseAddress(contact)
+	_, domain, found := strings.Cut(contact, "@")
+	return err == nil && a.Address == contact && found && strings.Contains(domain, ".") && !strings.Contains(domain, "@")
+}
+
+func (s *Store) RegisterWithContact(username, password, device string, meta DeviceMeta, contact string, now time.Time) (string, AccountInfo, error) {
+	contact = strings.TrimSpace(contact)
+	if contact != "" && !ValidContact(contact) {
+		return "", AccountInfo{}, ErrContactRequired
+	}
 	username = strings.TrimSpace(username)
+	contactLogin := username == ""
+	if contactLogin {
+		if contact == "" {
+			return "", AccountInfo{}, ErrContactRequired
+		}
+		suffix, err := randomHex(8)
+		if err != nil {
+			return "", AccountInfo{}, err
+		}
+		username = "ccbox_" + suffix
+	}
 	if err := ValidUsername(username); err != nil {
 		return "", AccountInfo{}, err
 	}
@@ -318,20 +380,33 @@ func (s *Store) Register(username, password, device string, meta DeviceMeta, now
 	var info AccountInfo
 	err = s.update(func(state *ledger) (bool, error) {
 		ensureAccounts(state)
+		if contact == "" {
+			for _, trial := range state.Trials {
+				if trial.Device == device && trial.Expires <= now.Unix() {
+					return false, ErrContactRequired
+				}
+			}
+		}
 		key := normalizeName(username)
-		if _, taken := state.Names[key]; taken {
+		if contactLogin && state.loginID(contact) != "" {
+			return false, ErrContactTaken
+		}
+		if state.loginID(username) != "" {
 			return false, ErrUsernameTaken
 		}
 		id, err := randomHex(16)
 		if err != nil {
 			return false, err
 		}
-		user := userRecord{Username: username, Password: hash, Created: now.Unix()}
+		user := userRecord{Username: username, Contact: contact, Password: hash, Created: now.Unix()}
 		if token, err = s.attach(state, id, &user, device, meta, now); err != nil {
 			return false, err
 		}
 		state.Users[id] = user
 		state.Names[key] = id
+		if contactLogin {
+			state.Names[LoginKey(contact)] = id
+		}
 		info = s.accountInfo(id, user, device, now)
 		return true, nil
 	})
@@ -346,7 +421,7 @@ func (s *Store) Login(username, password, device string, meta DeviceMeta, now ti
 	}
 	var id, hash string
 	if err := s.read(func(state *ledger) {
-		id = state.Names[normalizeName(username)]
+		id = state.loginID(username)
 		hash = state.Users[id].Password
 	}); err != nil {
 		return "", AccountInfo{}, err
@@ -598,7 +673,7 @@ func (s *Store) ResetPassword(username, code, password string, now time.Time) er
 	digest := tokenDigest(strings.ToUpper(strings.ReplaceAll(strings.TrimSpace(code), "-", "")))
 	return s.update(func(state *ledger) (bool, error) {
 		ensureAccounts(state)
-		id := state.Names[normalizeName(username)]
+		id := state.loginID(username)
 		user, ok := state.Users[id]
 		if !ok || user.Reset == nil || user.Reset.Expires <= now.Unix() ||
 			subtle.ConstantTimeCompare([]byte(user.Reset.Digest), []byte(digest)) != 1 {
@@ -637,6 +712,7 @@ const (
 // UserInfo is the administrator view of an account. It never includes the
 // password hash, session tokens or reset codes.
 type UserInfo struct {
+	Contact        string             `json:"contact,omitempty"`
 	ID             string             `json:"id"`
 	Username       string             `json:"username"`
 	Status         string             `json:"status"`
@@ -673,6 +749,7 @@ func (s *Store) userInfo(state *ledger, id string, user userRecord, now time.Tim
 		}
 	}
 	if detail {
+		info.Contact = user.Contact
 		info.Devices = s.accountInfo(id, user, "", now).Devices
 		info.Events = slices.Clone(user.Events)
 		slices.Reverse(info.Events)

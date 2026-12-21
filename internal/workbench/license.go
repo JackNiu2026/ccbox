@@ -34,10 +34,11 @@ var (
 )
 
 type licenseView struct {
-	Remaining int64  `json:"remaining,omitempty"`
-	State     string `json:"state"`
-	Device    string `json:"device,omitempty"`
-	Expires   int64  `json:"expires,omitempty"`
+	Remaining    int64  `json:"remaining,omitempty"`
+	TrialMinutes int    `json:"trial_minutes,omitempty"`
+	State        string `json:"state"`
+	Device       string `json:"device,omitempty"`
+	Expires      int64  `json:"expires,omitempty"`
 	// Account is the online account codes are redeemed into, when signed in,
 	// and AccountExpires the end of its term.
 	Account        string `json:"account,omitempty"`
@@ -134,18 +135,22 @@ func (s *Server) desktopLicense(w http.ResponseWriter, r *http.Request) {
 			requestError(w, err)
 			return
 		}
-		if record, _ := s.loadOnlineRecord(); record != nil && s.onlineEnabled() {
+		if s.onlineEnabled() {
 			if view.State == "inactive" {
 				if v := s.trialView(); v.State != "" {
 					view = v
-				} else if _, err := os.Stat(s.trialPath()); err == nil {
-					_ = s.fetchTrial(r.Context(), "check")
+				} else if _, err := os.Stat(s.trialPath()); err == nil || (s.account != nil && s.account.view().Unlocked) {
+					checkErr := s.fetchTrial(r.Context(), "check")
 					if v := s.trialView(); v.State != "" {
 						view = v
+					} else if checkErr != nil {
+						view.State = "trial_offline"
 					}
 				}
 			}
-			view.Account, view.AccountExpires = record.Username, record.Expires
+			if record, _ := s.loadOnlineRecord(); record != nil {
+				view.Account, view.AccountExpires = record.Username, record.Expires
+			}
 		}
 		jsonReply(w, view)
 		return

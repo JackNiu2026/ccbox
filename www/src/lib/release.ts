@@ -6,6 +6,7 @@ type UpdateAsset = {
   name: string; size: number; browser_download_url: string; state: string; manual?: boolean; digest?: string;
 };
 export type ReleaseMetadata = PlatformRelease & {
+  editions?: Partial<Record<'full' | 'lite', Record<string, {downloadURL: string; size: number; sha256: string; unsigned?: boolean}>>>;
   updateAssets?: UpdateAsset[];
   macosIntelDownloadURL?: string; windowsDownloadURL?: string; linuxDownloadURL?: string; androidDownloadURL?: string;
   macosPreview?: PlatformRelease; macosIntelPreview?: PlatformRelease; windowsPreview?: PlatformRelease; linuxPreview?: PlatformRelease; androidPreview?: PlatformRelease;
@@ -33,24 +34,24 @@ function previewLabels(locale: CCBoxLocale) {
   return ['Preview · not Apple-notarized', 'Preview'];
 }
 
-function platformRelease(download: string | undefined, preview: PlatformRelease | undefined, label: string) {
-  if (download) return { url: download, version: published.version, notes: published.releaseURL };
+function platformRelease(source: ReleaseMetadata, download: string | undefined, preview: PlatformRelease | undefined, label: string) {
+  if (download) return { url: download, version: source.version, notes: source.releaseURL };
   return { url: preview?.downloadURL, version: preview?.version, notes: preview?.releaseURL, preview: preview?.downloadURL ? label : undefined };
 }
 
-export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: string): Platform[] {
+export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: string, source: ReleaseMetadata = published): Platform[] {
   const [unnotarized, preview] = previewLabels(locale);
   const install = `${base}docs/installation/`;
-  const intel = platformRelease(published.macosIntelDownloadURL, published.macosIntelPreview, unnotarized);
+  const intel = platformRelease(source, source.macosIntelDownloadURL, source.macosIntelPreview, unnotarized);
   const platforms: Platform[] = [
-    { name: 'macOS', icon: 'apple', requirements: 'Apple Silicon · macOS 14+', format: '.dmg', ...platformRelease(published.downloadURL, published.macosPreview, unnotarized), guideURL: install },
+    { name: 'macOS', icon: 'apple', requirements: 'Apple Silicon · macOS 14+', format: '.dmg', ...platformRelease(source, source.downloadURL, source.macosPreview, unnotarized), guideURL: install },
     { name: 'macOS Intel', icon: 'apple', requirements: 'Intel · macOS 14+', format: '.dmg', ...intel, guideURL: install },
-    { name: 'Windows', icon: 'windows', requirements: 'Windows 10 22H2 / 11 · x64', format: '.exe', ...platformRelease(published.windowsDownloadURL, published.windowsPreview, unsignedLabel), guideURL: install },
-    { name: 'Linux', icon: 'linux', requirements: 'Debian 12 / Ubuntu 22.04 / 24.04 · x86_64', format: '.deb', ...platformRelease(published.linuxDownloadURL, published.linuxPreview, preview), guideURL: install },
+    { name: 'Windows', icon: 'windows', requirements: 'Windows 10 22H2 / 11 · x64', format: '.exe', ...platformRelease(source, source.windowsDownloadURL, source.windowsPreview, unsignedLabel), guideURL: install },
+    { name: 'Linux', icon: 'linux', requirements: 'Debian 12 / Ubuntu 22.04 / 24.04 · x86_64', format: '.deb', ...platformRelease(source, source.linuxDownloadURL, source.linuxPreview, preview), guideURL: install },
   ];
   // A standalone website build links to the existing official packages.
   // Staged releases always own their full list, even when a platform is missing.
-  if (published === releaseData) {
+  if (source === releaseData) {
     const hosted: Record<string, string> = releaseData.hosted;
     const statuses: Record<string, string> = releaseData.hostedStatus;
     const [notarizedManual, previewManual] = {
@@ -59,12 +60,12 @@ export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: s
       en: ['Notarized · manual install', 'Preview · manual install'],
     }[locale];
     const labels: Record<string, string> = { notarizedManual, previewManual, unnotarized };
-    const prefix = `https://ccbox.org/downloads/${published.version}/`;
+    const prefix = `https://ccbox.org/downloads/${source.version}/`;
     for (const platform of platforms) {
       const filename = hosted[platform.name];
       if (!filename) continue;
       platform.url = prefix + filename;
-      platform.version = published.version;
+      platform.version = source.version;
       platform.notes = prefix + 'release-notes.txt';
       platform.preview = labels[statuses[platform.name]];
       if (platform.name === 'Linux' && releaseData.hostedLinuxPublicKey) {
@@ -72,14 +73,14 @@ export function platformsFor(locale: CCBoxLocale, unsignedLabel: string, base: s
       }
     }
   }
-  // Keep published asset URLs stable for installed updaters.
+  // Keep source asset URLs stable for installed updaters.
   for (const platform of platforms) {
-    const asset = published.updateAssets?.find(a => a.name === platform.url?.split('/').pop());
+    const asset = source.updateAssets?.find(a => a.name === platform.url?.split('/').pop());
     platform.size = asset?.size;
     if (asset?.digest?.match(/^sha256:[a-f0-9]{64}$/)) platform.digest = asset.digest.slice(7);
     if (!platform.url || !platform.version || platform.format !== '.dmg') continue;
     const chip = platform.name === 'macOS Intel' ? 'Intel' : 'AppleSilicon';
     platform.downloadName = `CCBox-${platform.version}-macOS-${chip}.dmg`;
   }
-  return platforms.filter(platform => platform.name !== 'macOS Intel' || platform.url);
+  return platforms.filter(platform => platform.name !== 'macOS Intel' || platform.url || source.editions);
 }

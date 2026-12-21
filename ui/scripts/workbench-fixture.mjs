@@ -58,7 +58,7 @@ export async function createWorkbench({
     failAccountSave: false,
     settings: {
       workspace: "/Users/shihao/.ccbox-workspace",
-      browser_home_url: "https://www.bing.com/",
+      browser_home_url: "https://www.ippure.com/",
       dns_url: "https://cloudflare-dns.com/dns-query",
       timezone: "Asia/Shanghai",
       locale: "zh_CN.UTF-8",

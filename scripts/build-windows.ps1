@@ -86,7 +86,9 @@ try {
         $ldflags += ' -X github.com/sylvinus/agent-vm/internal/workbench.licenseEndpoint=http://127.0.0.1:8791/v1/redeem'
     }
     Invoke-BuildTool 'node' @('scripts/stage-base-image.mjs', $resources, 'amd64')
-    if ($env:CCBOX_PACKAGE_MODE -eq 'full') {
+    if ($env:CCBOX_PACKAGE_MODE -eq 'lite') {
+        $ldflags += ' -X github.com/sylvinus/agent-vm/internal/vm.baseImageMode=lite'
+    } elseif ($env:CCBOX_PACKAGE_MODE -eq 'full') {
         $ldflags += ' -X github.com/sylvinus/agent-vm/internal/vm.baseImageMode=full'
     }
     if ($env:CCBOX_BASE_IMAGE_SHA512) {
@@ -97,7 +99,7 @@ try {
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-vm-assets')
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-web-assets')
     Invoke-BuildTool $dotnet @('publish', 'desktop/windows/CCBox.Windows.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
-        '-p:EnableWindowsTargeting=true', '-p:PublishSingleFile=true', '-p:RestoreLockedMode=true', "-p:Version=$version", "-p:InformationalVersion=$version", '-o', $app)
+        "-p:CCBoxLite=$($env:CCBOX_PACKAGE_MODE -eq 'lite')", '-p:EnableWindowsTargeting=true', '-p:PublishSingleFile=true', '-p:RestoreLockedMode=true', "-p:Version=$version", "-p:InformationalVersion=$version", '-o', $app)
     Get-ChildItem -LiteralPath $app -File | Where-Object { $_.Extension -in @('.pdb', '.xml') } | Remove-Item -Force
     node scripts/bundle-cloud-kit.mjs $resources
     if ($LASTEXITCODE -ne 0) { throw "Cloud deployment kit verification failed." }
@@ -147,7 +149,7 @@ try {
     }
     Remove-Item -LiteralPath (Join-Path $qemuTarget '$PLUGINSDIR') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path $qemuTarget 'qemu-uninstall.exe') -Force -ErrorAction SilentlyContinue
-    if ($env:CCBOX_PACKAGE_MODE -ne 'update') {
+    if ($env:CCBOX_PACKAGE_MODE -notin @('update', 'lite')) {
         $webviewArchive = Get-VerifiedDependency $dependencies.webview2 $DependencyCache
         Copy-Item -LiteralPath $webviewArchive -Destination (Join-Path $resources 'runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')
     }

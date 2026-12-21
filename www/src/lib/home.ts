@@ -18,11 +18,14 @@ export const docHref = (slug: string) => `${import.meta.env.BASE_URL}docs/${slug
 export function homeContext(locale: CCBoxLocale) {
   const base = import.meta.env.BASE_URL;
   const copy = ccboxCopy[locale];
+  const editions = editionCatalog(published);
+  const available = editions && Object.values(editions.packages).some(pair => pair.full || pair.lite);
+  const story = homeStory[locale];
   return {
-    locale, base, copy, published, editions: 'hosted' in published ? editionCatalog() : undefined, show: show[locale],
+    locale, base, copy, published, editions, available, show: show[locale],
     hero: homeHero[locale],
-    ui: homeUi[locale],
-    story: homeStory[locale],
+    ui: available ? { ...homeUi[locale], badge: story.trial } : homeUi[locale],
+    story,
     focus: homeFocus[locale],
     guideLabel: guideLabels[locale],
     platforms: platformsFor(locale, copy.unsignedLabel, base),

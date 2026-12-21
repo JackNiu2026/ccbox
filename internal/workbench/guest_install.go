@@ -228,7 +228,7 @@ func guestInstallFailureMessage(system string, err error) error {
 
 func (s *Server) beginGuestInstallMode(w http.ResponseWriter, r *http.Request, in guestInstallRequest, guiAuthorize bool, recoveryUser string) {
 	if in.System == guestos.MacOS && !s.account.view().MacOSCredentialsReady {
-		http.Error(w, "请先注册或确认 CCBox 账密，再安装 macOS 客机", http.StatusConflict)
+		http.Error(w, "请先设置或确认本机用户名和密码，再安装 macOS 客机", http.StatusConflict)
 		return
 	}
 	v, err := s.guestInstallView()
