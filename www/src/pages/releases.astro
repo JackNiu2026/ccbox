@@ -9,6 +9,9 @@ import { changelog, retrospective } from '../data/changelog';
 import '../styles/releases.css';
 
 const base = import.meta.env.BASE_URL;
+const recentCount = 10;
+const recent = changelog.slice(0, recentCount);
+const earlier = changelog.slice(recentCount);
 ---
 <!doctype html>
 <html lang="zh-CN">
@@ -37,12 +40,24 @@ const base = import.meta.env.BASE_URL;
     </header>
     <div class="journal-layout">
       <nav class="release-index" aria-label="按版本查看">
-        {changelog.map(entry => (
-          <a href={'#v'+entry.version}>
-            v{entry.version}
-            <span aria-hidden="true">{entry.date.slice(5).replace('-', '.')}</span>
-          </a>
-        ))}
+        <div class="version-list">
+          {[recent, earlier].map((entries, index) => (
+            <div id={index === 1 ? 'earlier-versions' : undefined}>
+              {entries.map(entry => (
+                <a href={'#v'+entry.version}>
+                  v{entry.version}
+                  <span aria-hidden="true">{entry.date.slice(5).replace('-', '.')}</span>
+                </a>
+              ))}
+            </div>
+          ))}
+        </div>
+        <button type="button" class="version-toggle" aria-controls="earlier-versions" aria-expanded="false" hidden>
+          <span>更早版本</span>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+            <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </button>
       </nav>
       <div class="release-group">
         {changelog.map(entry => (
@@ -67,11 +82,50 @@ const base = import.meta.env.BASE_URL;
   <SiteFooter privacyLabel="隐私政策"/>
   <script>
     const menu = document.querySelector<HTMLElement>('.release-index')!;
-    const links = Array.from(menu.querySelectorAll('a'), link => ({
+    const list = menu.querySelector<HTMLElement>('.version-list')!;
+    const older = document.getElementById('earlier-versions')!;
+    const toggle = menu.querySelector('button')!;
+    const label = toggle.querySelector('span')!;
+    const links = Array.from(list.querySelectorAll('a'), link => ({
       link, target:document.getElementById(link.hash.slice(1))!
     }));
     const narrow = matchMedia('(max-width: 880px)');
     let previous: typeof links[number] | undefined;
+
+    function setExpanded(expanded: boolean) {
+      older.hidden = !expanded;
+      toggle.setAttribute('aria-expanded', String(expanded));
+      label.textContent = expanded ? '收起更早版本' : '更早版本';
+    }
+
+    function reveal(link: HTMLAnchorElement, center = false) {
+      const box = list.getBoundingClientRect();
+      const item = link.getBoundingClientRect();
+      if (narrow.matches) {
+        if (center || item.left < box.left || item.right > box.right)
+          list.scrollLeft += item.left - box.left - (box.width - item.width) / 2;
+      } else if (center || item.top < box.top || item.bottom > box.bottom) {
+        list.scrollTop += item.top - box.top - (box.height - item.height) / 2;
+      }
+    }
+
+    const firstOlder = older.querySelector('a');
+    if (firstOlder) {
+      setExpanded(false);
+      toggle.hidden = false;
+      toggle.addEventListener('click', event => {
+        const expand = older.hasAttribute('hidden');
+        setExpanded(expand);
+        if (expand) {
+          const target = previous && older.contains(previous.link) ? previous.link : firstOlder;
+          reveal(target, true);
+          if (event.detail === 0) target.focus({ preventScroll:true });
+        } else {
+          reveal(previous && !older.contains(previous.link) ? previous.link : links[0].link, true);
+        }
+      });
+    }
+
     function markPosition(event?: Event) {
       const top = narrow.matches ? 160 : 118;
       const atEnd = scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
@@ -82,18 +136,16 @@ const base = import.meta.env.BASE_URL;
         if (atEnd && location.hash === row.link.hash && rect.top >= top - 36 && rect.top < innerHeight) break;
       }
       if (previous === active && event?.type !== 'resize' && event?.type !== 'hashchange') return;
+      const enteringOlder = older.contains(active.link) && !older.contains(previous?.link ?? null);
+      const olderAnchor = event?.type === 'hashchange' &&
+        links.some(({link}) => link.hash === location.hash && older.contains(link));
+      if (older.hidden && (enteringOlder || olderAnchor)) setExpanded(true);
       previous?.link.removeAttribute('aria-current');
       previous?.target.classList.remove('active');
       previous = active;
       active.link.setAttribute('aria-current','location');
       active.target.classList.add('active');
-      const box = menu.getBoundingClientRect();
-      const item = active.link.getBoundingClientRect();
-      if (narrow.matches) {
-        if (item.left < box.left || item.right > box.right) menu.scrollLeft += item.left - box.left - 15;
-      } else if (item.top < box.top || item.bottom > box.bottom) {
-        menu.scrollTop += item.top - box.top - (box.height - item.height) / 2;
-      }
+      if (active.link.getClientRects().length) reveal(active.link);
     }
     markPosition();
     window.addEventListener('scroll', markPosition, {passive:true});

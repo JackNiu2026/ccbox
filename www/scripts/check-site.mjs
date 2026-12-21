@@ -73,6 +73,10 @@ const historyIds = [...archive.matchAll(/\bid="v(\d+\.\d+\.\d+[^"]*)"/g)].map(m 
 assert.equal(new Set(historyIds).size, historyIds.length, 'Duplicate changelog anchors');
 const versionMenu = archive.match(/<nav class="release-index"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
 const menuIds = [...versionMenu.matchAll(/href="#v([\d.]+)"/g)].map(m => m[1]);
+const [recentMenu, earlierMenu] = versionMenu.split('id="earlier-versions"');
+assert.equal((recentMenu.match(/href="#v/g) ?? []).length, 10);
+assert.equal((earlierMenu.match(/href="#v/g) ?? []).length, historyIds.length - 10);
+assert.match(earlierMenu, /aria-controls="earlier-versions" aria-expanded="false"/);
 assert.deepEqual(menuIds, historyIds, 'Each changelog entry needs its own navigation link');
 assert.deepEqual(historyIds, [...historyIds].sort((a, b) => compareVersions(b, a)));
 assert.ok(historyIds.includes('1.3.0') && historyIds.includes('1.2.8'));
