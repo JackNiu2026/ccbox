@@ -69,6 +69,10 @@ Assert-Shortcuts $true $true
 $registration = Get-ItemProperty -LiteralPath $savedKey
 if ($registration.Publisher -ne 'CCBox' -or $registration.URLInfoAbout -ne 'https://ccbox.org/') { throw 'Incorrect CCBox publisher or homepage.' }
 if (-not (Test-Path -LiteralPath (Join-Path $target 'CCBox.exe'))) { throw 'Installer did not create CCBox.exe.' }
+$runtimeBundled = Test-Path -LiteralPath (Join-Path $target 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')
+if ($runtimeBundled -ne ($env:CCBOX_PACKAGE_MODE -notin @('lite', 'update'))) {
+    throw "WebView2 payload differs from expected package mode: $env:CCBOX_PACKAGE_MODE"
+}
 foreach ($program in @('CCBox.exe', 'resources/ccbox-core.exe')) {
     $identity = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $target $program))
     if ($identity.FileDescription -cne 'CCBox' -or $identity.ProductName -cne 'CCBox') {

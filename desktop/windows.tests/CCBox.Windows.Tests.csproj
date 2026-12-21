@@ -9,6 +9,7 @@
   <PropertyGroup Condition="'$(WindowsNativeInputTests)' == 'true'">
     <TargetFramework>net10.0-windows</TargetFramework>
     <UseWindowsForms>true</UseWindowsForms>
+    <DefineConstants>$(DefineConstants);CCBOX_LITE</DefineConstants>
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="../../packaging/windows/installation-files.ps1" LogicalName="Cage.InstallationFiles.ps1" />
@@ -22,6 +23,9 @@
     <Compile Include="../windows/WindowLayout.cs" Link="WindowLayout.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(WindowsNativeInputTests)' == 'true'">
+    <Compile Include="../windows/WebViewSetup.cs" Link="WebViewSetup.cs" />
+    <Compile Include="../windows/WebViewRuntime.cs" Link="WebViewRuntime.cs" />
+    <EmbeddedResource Include="../../packaging/windows/dependencies.json" LogicalName="CCBox.Dependencies.json" />
     <Compile Include="../windows/ClipboardReader.cs" Link="ClipboardReader.cs" />
     <Compile Include="../windows/NativeInput.cs" Link="NativeInput.cs" />
   </ItemGroup>

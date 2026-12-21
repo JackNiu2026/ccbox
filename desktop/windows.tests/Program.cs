@@ -32,6 +32,7 @@ if (args is ["prepare-update", "--json", "--stop"])
 
 #if WINDOWS
 NativeInputTests.Run();
+await WebViewRuntimeTests.Run();
 var caller = Environment.CurrentManagedThreadId;
 var capture = ClipboardReader.Run(() => (Environment.CurrentManagedThreadId,Thread.CurrentThread.GetApartmentState()),CancellationToken.None).GetAwaiter().GetResult();
 if (capture.Item1 == caller || capture.Item2 != ApartmentState.STA) throw new Exception("Clipboard read did not use an independent STA");

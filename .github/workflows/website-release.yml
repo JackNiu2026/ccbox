@@ -72,7 +72,7 @@ jobs:
           LINUX_SIGNATURE: ${{ inputs.linux_signature }}
         run: |
           set -euo pipefail
-          node --test www/scripts/stage-downloads.test.mjs
+          node --test www/scripts/stage-downloads.test.mjs www/scripts/stage-webview2.test.mjs
           version=$(tr -d '\r\n' < VERSION)
           packages=()
           metadata_files=()
@@ -119,6 +119,9 @@ jobs:
           git show "$GITHUB_WORKFLOW_SHA:www/scripts/check-site.mjs" > "$RUNNER_TEMP/ccbox-check-site.mjs"
           cp "$RUNNER_TEMP/ccbox-check-site.mjs" www/scripts/check-site.mjs
           node www/scripts/check-site.mjs
+          if [[ " $RELEASE_PLATFORMS " == *" windows "* ]]; then
+            node www/scripts/stage-webview2.mjs
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: ccbox-website-release

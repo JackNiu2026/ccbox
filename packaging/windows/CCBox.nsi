@@ -620,8 +620,31 @@ Section "CCBox" Main
     Abort "$(CageUnpackFailed)"
   ${EndIf}
 
-  ; Install the bundled offline runtime only when WebView2 is absent.
   !insertmacro InstallPhase "detecting_webview_runtime"
+!ifdef CCBOX_LITE_INSTALL
+  ; The staged launcher can run native setup without WebView2 or a CCBox profile.
+  StrCpy $1 "interactive"
+  ${If} ${Silent}
+    StrCpy $1 "silent"
+  ${EndIf}
+  ClearErrors
+  ExecWait '"$StageDir\CCBox.exe" --setup-webview2 $LANGUAGE $1' $0
+  ${If} ${Errors}
+    StrCpy $0 1
+  ${EndIf}
+  StrCpy $HelperExit $0
+  Call WriteInstallDiagnostic
+  ${If} $0 != 0
+    SetOutPath "$TEMP"
+    RMDir /r "$StageDir"
+    ${If} $0 == 1602
+      SetErrorLevel 1602
+      Quit
+    ${EndIf}
+    SetErrorLevel 2
+    Abort "$(CageWebViewFailed)"
+  ${EndIf}
+!else
   SetRegView 32
   ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\${WEBVIEW2_APP_ID}" "pv"
   ReadRegStr $1 HKCU "Software\Microsoft\EdgeUpdate\Clients\${WEBVIEW2_APP_ID}" "pv"
@@ -649,6 +672,7 @@ Section "CCBox" Main
       ${EndIf}
     ${EndIf}
   ${EndIf}
+!endif
 
   SetOutPath "$TEMP"
   StrCpy $BackupDir ""

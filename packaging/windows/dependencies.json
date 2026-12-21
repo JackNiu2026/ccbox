@@ -29,6 +29,7 @@
   "webview2": {
     "version": "Evergreen snapshot 2026-11-01",
     "file": "MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
+    "size": 215017168,
     "url": "https://msedge.sf.dl.delivery.mp.microsoft.com/filestreamingservice/files/d5cc3c1c-bb59-4158-aedc-db0035e44466/MicrosoftEdgeWebView2RuntimeInstallerX64.exe",
     "algorithm": "SHA256",
     "hash": "62863f0f0611a16ccf124b4f15650c3b66624504eba74d7cde1e2ae5d951249b",

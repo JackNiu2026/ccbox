@@ -10,7 +10,11 @@ For a first installation, the default is D:\CCBox when D: is a local fixed
 drive, or %LOCALAPPDATA%\Programs\CCBox otherwise. Upgrades keep the existing
 installation folder. You can choose another location in the installer.
 No Go, Node.js, .NET SDK, QEMU, OpenSSH or Clash installation is required.
-The installer includes the Microsoft WebView2 offline runtime installer.
+Full setup includes the Microsoft WebView2 offline installer. Lite setup
+uses the installed runtime or downloads it from Microsoft with ccbox.org
+as a backup. To import the exact x64 installer, copy the Microsoft link in
+setup and transfer the downloaded file to this computer. Update packages
+require WebView2 to be installed already.
 
 Requirements: Windows 10 22H2 (build 19045) or Windows 11, Intel/AMD 64-bit
 processor with hardware virtualization enabled, and Windows Hypervisor Platform.

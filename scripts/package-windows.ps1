@@ -55,7 +55,7 @@ if ($signed) {
         $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $AppDirectory $file)
         if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $env:CAGE_WINDOWS_CERT_SHA1) { throw "Invalid release signature: $file" }
     }
-    if ($env:CCBOX_PACKAGE_MODE -ne 'update') {
+    if ($env:CCBOX_PACKAGE_MODE -notin @('update', 'lite')) {
         $webview = Get-AuthenticodeSignature -LiteralPath (Join-Path $AppDirectory 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')
         if ($webview.Status -ne 'Valid' -or $webview.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') { throw 'WebView2 installer must have a valid Microsoft signature.' }
     }
@@ -81,9 +81,13 @@ $arguments = @("${prefix}V3", "${prefix}INPUTCHARSET", 'UTF8', "${prefix}DAPP_DI
 if ($signed) {
     $arguments += @("${prefix}DSIGN_PWSH=$((Get-Process -Id $PID).Path)", "${prefix}DSIGN_SCRIPT=$(Join-Path $PSScriptRoot 'sign-windows-file.ps1')")
 }
-if ($env:CCBOX_PACKAGE_MODE -eq 'update') {
-    if (Test-Path -LiteralPath (Join-Path $AppDirectory 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')) { throw 'Unexpected WebView2 payload in lightweight update.' }
-    $arguments += "${prefix}DCCBOX_LIGHT_UPDATE"
+if ($env:CCBOX_PACKAGE_MODE -in @('update', 'lite')) {
+    if (Test-Path -LiteralPath (Join-Path $AppDirectory 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')) { throw 'Unexpected WebView2 payload in lite or update package.' }
+    if ($env:CCBOX_PACKAGE_MODE -eq 'lite') {
+        $arguments += "${prefix}DCCBOX_LITE_INSTALL"
+    } else {
+        $arguments += "${prefix}DCCBOX_LIGHT_UPDATE"
+    }
 }
 if ($env:CCBOX_PACKAGE_MODE -eq 'full') { $arguments += "${prefix}DCCBOX_FULL_INSTALL" }
 $arguments += (Join-Path $repository 'packaging/windows/CCBox.nsi')

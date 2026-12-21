@@ -78,3 +78,20 @@ test("full desktop candidates forward verified media without changing default ca
     }
   }
 });
+
+test("Windows Lite prepares WebView2 before replacing application files", () => {
+  const installer = read("packaging/windows/CCBox.nsi");
+  const setup = installer.indexOf('"$StageDir\\CCBox.exe" --setup-webview2 $LANGUAGE $1');
+  assert.ok(setup > installer.indexOf("!ifdef CCBOX_LITE_INSTALL"));
+  assert.ok(setup < installer.indexOf('InstallPhase "preparing_file_transaction"'));
+  assert.match(installer.slice(setup, installer.indexOf("!ifdef CCBOX_LIGHT_UPDATE", setup)),
+    /RMDir \/r "\$StageDir"[\s\S]*Abort "\$\(CageWebViewFailed\)"/);
+  const build = read("scripts/build-windows.ps1");
+  assert.match(build, /CCBoxLite=\$\(\$env:CCBOX_PACKAGE_MODE -eq 'lite'\)/);
+  assert.match(build, /CCBOX_PACKAGE_MODE -notin @\('update', 'lite'\)[^{]*\{\s*\$webviewArchive/);
+  const pin = JSON.parse(read("packaging/windows/dependencies.json")).webview2;
+  assert.equal(pin.algorithm, "SHA256");
+  assert.equal(new URL(pin.url).pathname.split("/").at(-1), pin.file);
+  assert.match(pin.hash, /^[0-9a-f]{64}$/);
+  assert.ok(pin.size > 0);
+});

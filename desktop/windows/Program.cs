@@ -14,6 +14,10 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+#if CCBOX_LITE
+        if (args is ["--setup-webview2", var language, "interactive" or "silent"])
+            return WebViewSetup.Run(language, args[2] == "silent");
+#endif
         if (args is ["--install-update"]) return UpdateInstaller.Run().GetAwaiter().GetResult();
         if (args is ["--smoke-test", var output] && Path.IsPathFullyQualified(output))
         {
