@@ -1,50 +1,29 @@
 ---
 import PackagePreview from './PackagePreview.astro';
-import Icon from '../Icon.astro';
-import { docHref, type HomeContext } from '../../lib/home';
+import type { HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const {base, copy:c, platforms, show, published,story,locale}=Astro.props.ctx;
-const systems = [['Windows','windows'],['macOS','apple'],['Linux','linux']];
-const [copyHash, copied] = {
-  zh: ['复制校验值','已复制'], 'zh-TW': ['複製校驗值','已複製'], en: ['Copy hash','Copied'],
-}[locale];
+const { copy:c, platforms, story, editions } = Astro.props.ctx;
+const order = editions ? ['full','lite'] as const : ['lite','full'] as const;
 ---
 <dialog class="download-dialog" aria-labelledby="platform-title">
   <div class="dialog-heading">
-    <h2 id="platform-title" tabindex="-1">{story.download}</h2>
+    <h2 id="platform-title" tabindex="-1">{story.download} <span data-system></span></h2>
     <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
   </div>
-  <div class="selector" role="group" aria-label={c.platformLabel}>
-    {systems.map(([name,icon])=><button type="button" data-os={name}><img src={base+'platforms/'+icon+'.svg'} width="18" height="18" alt=""/>{name}</button>)}
-  </div>
-  <div data-mac hidden>
-    <div class="chips" role="group" aria-label={show.chip}>
-      {platforms.filter(p=>p.name.startsWith('macOS')).map(p=><button type="button" data-chip={p.name}>{p.name==='macOS'?'Apple Silicon':'Intel'}</button>)}
-    </div>
-    <p>{story.hint}</p>
-  </div>
-  <PackagePreview ctx={Astro.props.ctx}/>
-  <section class="released" aria-label={show.still}>
-    <div class="current-placeholder" data-select-chip hidden>{show.need}</div>
+  <div class="package-grid">
     {platforms.map(platform => (
-      <article class="platform-option" data-platform={platform.name} hidden>
-        <div>
-          <h3>{show.still} · CCBox v{platform.version || published.version} · {platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name}</h3>
-          <p>{platform.requirements}{platform.size && " · " + (platform.size / 1048576).toFixed(1) + " MiB"}</p>
-          {platform.preview && <small class="platform-status" data-preview>{platform.preview}</small>}
-        </div>
-        <a class="button" href={platform.url || platform.guideURL} download={platform.downloadName}>
-          <Icon name="download"/>{platform.url ? show.current : c.installGuideLabel}
-        </a>
-        <div class="verify">
-          {platform.url && !platform.preview && platform.name==='Linux' && <a href={platform.url+'.sig'} download>Ed25519 .sig</a>}
-          {platform.publicKeyURL && <a href={platform.publicKeyURL} download>ccbox-linux.pem</a>}
-          {platform.url && platform.version && <a href={platform.url.slice(0,platform.url.lastIndexOf('/')+1)+'SHA256SUMS'}>SHA-256</a>}
-          {platform.digest && <button type="button" data-copy-hash={platform.digest} data-copied={copied}>{copyHash}</button>}
-          {platform.notes && <a href={platform.notes}>{c.releaseNotesLabel}</a>}
-          <a href={docHref('installation')}>{c.installGuideLabel}</a><a href={base+'releases/'}>{show.historyLink}</a>
-        </div>
-      </article>
+      <div class="package-pair" data-group={platform.name.startsWith('macOS') ? 'macOS' : platform.name} hidden>
+        {order.map(edition => <PackagePreview ctx={Astro.props.ctx} platform={platform} edition={edition}/>)}
+      </div>
     ))}
-  </section>
+  </div>
+</dialog>
+<dialog class="trial-dialog" id="trial" aria-labelledby="trial-title">
+  <div class="dialog-heading">
+    <h2 id="trial-title">{story.trial}</h2>
+    <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
+  </div>
+  <strong>{story.preview}</strong>
+  <p>{story.upcoming}</p>
+  <p>{story.terms}</p>
 </dialog>

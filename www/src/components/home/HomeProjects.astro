@@ -1,6 +1,6 @@
 ---
 import Icon from '../Icon.astro';
-import { docHref, type HomeContext } from '../../lib/home';
+import { type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
 const { ui, show } = Astro.props.ctx;
 const icons = ['monitor','box','server'] as const;
@@ -17,6 +17,5 @@ const columns = [1, 3, 2];
         <dl>{ui.table.slice(1).map(row=><div><dt>{row[0]}</dt><dd>{row[col]}</dd></div>)}</dl>
       </article>)}
     </div>
-    <a class="link" href={docHref('cloud')}>{ui.feature[6]}<Icon name="arrow"/></a>
   </div>
 </section>

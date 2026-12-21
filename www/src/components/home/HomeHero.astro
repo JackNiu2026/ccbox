@@ -3,14 +3,7 @@ import Icon from '../Icon.astro';
 import { type HomeContext } from '../../lib/home';
 import claude from '../../../../ui/src/claude-logo.svg?url&no-inline';
 interface Props { ctx: HomeContext }
-const { base, copy: c, hero, ui, platforms, story, show } = Astro.props.ctx;
-const slides = [
-  [base + 'workbench-preview.jpg', c.uiPreviewLabel],
-  [base + 'first-launch-preview.jpg', c.firstLookLabel],
-  [base + 'lines-preview.jpg', c.linesLabel],
-  [base + 'checks-preview.jpg', c.checksLabel],
-  [base + 'accounts-preview.jpg', ui.feature[5]],
-];
+const { base, copy: c, hero, ui, platforms, story } = Astro.props.ctx;
 ---
 <div class="opening">
 <section class="hero wrap" aria-labelledby="hero-title">
@@ -45,15 +38,7 @@ const slides = [
     </svg>
   </div>
   <figure id="preview">
-    <a href={slides[0][0]} data-tour aria-haspopup="dialog"><img src={slides[0][0]} width="1440" height="900" alt={c.uiPreviewLabel} /></a>
-
+    <img src={base + 'workbench-preview.jpg'} width="1440" height="900" alt={c.uiPreviewLabel} />
   </figure>
-  <div class="gallery-buttons">{show.gallery.map((title,i)=><button data-frame={i} aria-pressed={i===0?'true':'false'}>{title}</button>)}</div>
 </section>
 </div>
-<dialog class="tour" aria-label={c.uiPreviewLabel}>
-  <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
-  {slides.map(([src,label],i) => <figure hidden={i !== 0}><img src={src} alt={label} loading="lazy" /><figcaption>{i+1} / {slides.length} · {label}</figcaption></figure>)}
-  <button data-slide="-1" aria-label={ui.prev}><Icon name="arrow" /></button>
-  <button data-slide="1" aria-label={ui.next}><Icon name="arrow" /></button>
-</dialog>

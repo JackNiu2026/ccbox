@@ -102,7 +102,7 @@ const structuredData = JSON.stringify({
       <a class="brand" href={pathFor(locale)}><img src={base + 'ccbox-icon.svg'} width="36" height="36" alt="" />CCBox</a>
       <div><strong>CCBox</strong><a href="#how">{ctx.focus.checks}</a><a href="#features">{ui.feature[5]}</a><a href="#projects">{ctx.focus.projects}</a></div>
       <div id="docs"><strong>{ui.nav[1]}</strong><a href={docHref('index')}>{c.docsTitle}</a><a href={docHref('installation')}>{c.installGuideLabel}</a><a href={docHref('troubleshooting')}>{ui.help}</a></div>
-      <div><strong>{ui.nav[2]}</strong><a href="#feedback">{ctx.story.feedback}</a><a href="#boundaries">{c.boundary}</a><a href={base + 'privacy/'}>{ui.privacy}</a></div>
+      <div><strong>{ui.nav[2]}</strong><a href="#feedback">{ctx.story.usage}</a><a href="#boundaries">{c.boundary}</a><a href={base + 'privacy/'}>{ctx.story.policy}</a></div>
     </div>
     <small>© 2026 CCBox <span>{c.independent}</span></small>
   </div></footer>

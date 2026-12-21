@@ -1,6 +1,6 @@
 ---
 import Icon from '../Icon.astro';
-import { docHref, type HomeContext } from '../../lib/home';
+import { type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
 const { show, focus } = Astro.props.ctx;
 ---
@@ -10,7 +10,6 @@ const { show, focus } = Astro.props.ctx;
       <div>
         <h2>{show.scanTitle}<br/><em>{show.scanLine}</em></h2>
         <p class="lead">{focus.intro}</p>
-        <a class="link" href="#check-list">{show.more}<Icon name="arrow"/></a>
       </div>
       <div class="scanner" data-scan data-busy={show.running} data-done={show.done}>
         <div class="scan-title">
@@ -26,7 +25,7 @@ const { show, focus } = Astro.props.ctx;
         <button type="button" class="replay"><Icon name="replay"/>{show.replay}</button>
       </div>
     </div>
-    <div class="checks-bar" id="check-list"><h3>{show.checkTitle}</h3><a class="link" href={docHref('network')}>{focus.guide}<Icon name="arrow"/></a></div>
+    <div class="checks-bar" id="check-list"><h3>{show.checkTitle}</h3></div>
     <ol class="inspection-list">
       {focus.items.map(([title,body],i) => <li>
         <span>{String(i+1).padStart(2,'0')}</span><div><h3>{title}</h3><p>{body}</p></div>

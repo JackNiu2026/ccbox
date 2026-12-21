@@ -1,24 +1,74 @@
 ---
 import Icon from '../Icon.astro';
 import type { HomeContext } from '../../lib/home';
-interface Props { ctx: HomeContext }
-const {show,story}=Astro.props.ctx;
+import type { Platform } from '../../lib/release';
+interface Props { ctx: HomeContext; platform: Platform; edition: 'lite' | 'full' }
+const {ctx, platform, edition} = Astro.props;
+const {story, show, copy:c, base, published} = ctx;
+const isLite = edition === 'lite';
+const name = platform.name === 'macOS' ? 'Apple Silicon' : platform.name === 'macOS Intel' ? 'Intel' : platform.name;
+const title = show.formats[isLite ? 1 : 0];
+const version = ctx.editions?.version ?? platform.version ?? published.version;
+const media = ctx.editions?.packages[platform.name]?.[edition];
+const url = media ? 'https://ccbox.org/downloads/' + version + '/' + media.path : undefined;
+// The published 1.2.7 installers predate the Lite / Full split. Offer the original
+// once per architecture without assigning the same URL to either upcoming edition.
+const original = !ctx.editions && isLite && platform.url;
 ---
-<div id="trial" class="package-preview">
-  <div class="preview-notice"><strong>{show.newLabel}</strong> {show.previewNote}</div>
-  <div class="editions">
-    {show.formats.map((title,i)=><article>
-      <h3><Icon name={i?'feather':'box'}/>{title}{!i && <small>{show.best}</small>}</h3>
-      <ul>{show.packLines[i].map(line=><li><Icon name="check"/>{line}</li>)}</ul>
-      <div class="reason"><b>{show.why[i]}</b><p>{show.reasons[i]}</p></div>
-      <button class:list={['button',{outline:i===1}]} type="button" data-edition={i} aria-controls="setup-preview" aria-pressed="false">
-        {show.previewButton[i]}<Icon name="arrow"/>
-      </button>
-    </article>)}
+<article class="package-card" data-edition={edition} data-machine={platform.name} data-platform={isLite ? platform.name : undefined}>
+  <h3>
+    <button type="button" class="pick-package" aria-pressed="false">
+      <img src={base+'platforms/'+platform.icon+'.svg'} width="21" height="21" alt=""/>
+      <span>{name} · {title}</span>
+      {!media && <small class="edition-status">{story.missing}</small>}
+      <span class="pick-mark"><Icon name="check"/></span>
+    </button>
+  </h3>
+  <p class="package-info">{story[edition]}</p>
+  <div class="package-meta">
+    {ctx.editions ? (
+      <>
+        <div class="version-row">
+          <strong>CCBox v{version}</strong>
+          <span>{platform.format} · {media ? (media.size / 1048576).toFixed(1) + ' MiB' : story.pending}</span>
+        </div>
+        <div>{platform.requirements}</div>
+        <div class="verify">
+          {media ? <button type="button" data-copy-hash={media.sha256} data-copied={story.copied} title={media.sha256}>SHA-256 · {story.copy}</button>
+            : <span>SHA-256 · {story.pending}</span>}
+          {!media && <a href={base + 'releases/'}>{ctx.ui.download} v{published.version}</a>}
+          <a href={platform.guideURL}>{c.installGuideLabel}</a>
+        </div>
+      </>
+    ) : original ? (
+      <>
+        <div class="version-row"><strong>{story.originalTag} · CCBox v{version}</strong>
+          <span>{platform.size && (platform.size / 1048576).toFixed(1) + ' MiB'} {platform.format}</span>
+        </div>
+        <div>{platform.requirements}</div>
+        {platform.preview && <small class="platform-status" data-preview>{platform.preview}</small>}
+        <div class="verify">
+          <a href={original.slice(0, original.lastIndexOf('/') + 1) + 'SHA256SUMS'}>SHA-256</a>
+          {platform.digest && <button type="button" data-copy-hash={platform.digest} data-copied={story.copied} title={platform.digest}>{story.copy}</button>}
+          {platform.notes && <a href={platform.notes}>{c.releaseNotesLabel}</a>}
+          <a href={platform.guideURL}>{c.installGuideLabel}</a>
+          {!platform.preview && platform.name==='Linux' && <a href={original+'.sig'} download>Ed25519 .sig</a>}
+          {platform.publicKeyURL && <a href={platform.publicKeyURL} download>ccbox-linux.pem</a>}
+        </div>
+      </>
+    ) : (
+      <>
+        <div>{platform.requirements}</div>
+        {platform.name.startsWith('macOS') && <p>{story.hint}</p>}
+      </>
+    )}
   </div>
-  <div id="setup-preview" role="status" hidden>
-    {show.start.map((t,i)=><span data-steps={i} hidden>{t}</span>)}
-  </div>
-  <p class="fineprint">{show.equal}</p>
-  <p class="trial-terms" hidden><strong>{story.trial} · {show.newLabel}</strong> {story.terms}</p>
-</div>
+  {ctx.editions ? (
+    url ? <a class="button" href={url} download><Icon name="download"/>{ctx.ui.download} {title}</a>
+      : <button class="button" type="button" disabled><Icon name="download"/>{ctx.ui.download} {title}</button>
+  ) : original ? (
+    <a class="button" href={original} download={platform.downloadName} aria-label={story.original+' · '+name+' v'+version}>
+      <Icon name="download"/>{story.original} v{version}
+    </a>
+  ) : <button class="button" type="button" disabled>{title} · {story.missing}</button>}
+</article>

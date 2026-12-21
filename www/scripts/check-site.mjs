@@ -66,6 +66,8 @@ assert.equal(fs.readFileSync(path.join(dist, 'LICENSE.txt'), 'utf8'), fs.readFil
 const published = await readSiteRelease(path.join(root, 'www'));
 const sourceVersion = fs.readFileSync(path.join(root, 'VERSION'), 'utf8').trim();
 const version = published.version;
+const editions = published.hosted && JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/editions.json'), 'utf8'));
+const archive = fs.readFileSync(path.join(dist, 'releases/index.html'), 'utf8');
 const staged = fs.existsSync(path.join(root, 'www/src/data/local-release.json'));
 if (staged || !published.hosted) {
   assert.equal(version, sourceVersion, 'Staged website release version must match VERSION');
@@ -174,17 +176,20 @@ for (const code of codes) {
   for (const id of ['isolation', 'feedback', 'trial']) {
     assert.equal(html.split('id="' + id + '"').length, 2, code + ': missing or duplicate ' + id);
   }
-  assert.equal((html.match(/<blockquote>/g) ?? []).length, 3);
+  assert.equal((html.match(/class="byline"/g) ?? []).length, 3);
   assert.equal((html.match(/src="\/avatars\/[123]\.svg"/g) ?? []).length, 3);
-  assert.match(html, /使用场景示例|使用情境範例|sample comments/);
-  assert.equal((html.match(/class="editions"/g) ?? []).length, 1);
+  assert.doesNotMatch(html, /使用场景示例|使用情境範例|sample comments|查看网络与检测指南|查看全部检测项|出口 IP 由你提供的线路决定|统计与隐私|连接云端/);
+  assert.ok(html.includes('class="comparison"'));
   const dialog = html.match(/<dialog class="download-dialog"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
   assert.ok(dialog);
-  assert.doesNotMatch(dialog, /<(?:select|details)\b/);
-  assert.equal((dialog.match(/data-edition="/g) ?? []).length, 2);
-  assert.equal((dialog.match(/class="reason"/g) ?? []).length, 2);
+  assert.doesNotMatch(dialog, /<(?:select|details|nav)\b|data-os=|data-chip=|class="reason"|class="released"|setup-preview/);
+  const groups = [...dialog.matchAll(/data-group="([^"]+)"/g)].map(m => m[1]);
+  assert.equal(groups.filter(p => p === 'Windows').length, 1);
+  assert.equal(groups.filter(p => p === 'Linux').length, 1);
+  assert.equal(groups.filter(p => p === 'macOS').length, published.macosIntelDownloadURL || published.macosIntelPreview || published.hosted?.['macOS Intel'] ? 2 : 1);
+  for (const edition of ['lite','full']) assert.equal(dialog.split('data-edition="' + edition + '"').length - 1, groups.length);
   assert.equal((html.match(/data-topic="/g) ?? []).length, 4);
-  assert.ok(dialog?.includes(`CCBox v${published.version}`), code + ': wrong version in download dialog');
+  assert.ok(dialog.includes(`CCBox v${editions?.version ?? published.version}`), code + ': wrong version in download dialog');
   assert.doesNotMatch(html, /<section[^>]*id="download"|quick-flow|agent-prompt/);
   assert.equal([...html.matchAll(/<a\b[^>]*\bdata-download-open(?:=|\s|>)/g)].length, 4);
   const checks = html.match(/<ol class="inspection-list">([\s\S]*?)<\/ol>/)?.[1] ?? '';
@@ -202,6 +207,23 @@ for (const code of codes) {
   for (const platform of ['macOS', 'Windows', 'Linux']) {
     assert.ok(html.includes(`data-platform="${platform}"`), `${code}: missing ${platform} choice`);
   }
+  if (editions) {
+    const cards = [...dialog.matchAll(/<article [^>]*data-edition="([^"]+)" data-machine="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)];
+    assert.equal(cards.length, 8);
+    assert.equal(new Set(cards.map(([, edition, machine]) => machine + edition)).size, 8);
+    for (const [, edition, machine, card] of cards) {
+      const media = editions.packages[machine][edition];
+      if (media) {
+        assert.ok(card.includes('href="https://ccbox.org/downloads/' + editions.version + '/' + media.path + '"'));
+        assert.ok(card.includes('data-copy-hash="' + media.sha256 + '"'));
+      } else {
+        assert.match(card, /<button class="button"[^>]*disabled/);
+        assert.ok(card.includes('href="/releases/"'));
+        assert.doesNotMatch(card, /<a class="button"/);
+      }
+    }
+  }
+  const downloadPages = editions ? archive + html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1] : html;
   const platformURLs = [
     ['macOS', published.downloadURL || published.macosPreview?.downloadURL],
     ['macOS Intel', published.macosIntelDownloadURL || published.macosIntelPreview?.downloadURL],
@@ -217,27 +239,28 @@ for (const code of codes) {
   }
   const linuxURL = platformURLs.find(([platform, url]) => platform === 'Linux' && url)?.[1];
   if (linuxURL && !published.linuxPreview && compareVersions(version, '1.2.7') >= 0) {
-    assert.ok(html.includes(`href="${linuxURL}.sig"`), `${code}: Linux signature link missing`);
+    assert.ok(downloadPages.includes(`href="${linuxURL}.sig"`), `${code}: Linux signature link missing`);
     if (published.hostedLinuxPublicKey) {
       const keyURL = new URL('ccbox-linux.pem', linuxURL).href;
-      assert.ok(html.includes(`href="${keyURL}"`), `${code}: Linux public key missing`);
+      assert.ok(downloadPages.includes(`href="${keyURL}"`), `${code}: Linux public key missing`);
     }
   }
   if (published.hostedStatus?.Windows === 'previewManual') {
     const label = { zh: '预览版 · 手动安装', 'zh-TW': '預覽版 · 手動安裝', en: 'Preview · manual install' }[code];
-    const windows = html.match(/<article\b[^>]*data-platform="Windows"[^>]*>([\s\S]*?)<\/article>/)?.[1];
-    assert.ok(windows?.includes(label), `${code}: Windows manual preview label missing`);
+    const windows = downloadPages.match(/<article\b[^>]*data-platform="Windows"[^>]*>([\s\S]*?)<\/article>/)?.[1];
+    if (editions) assert.ok(html.includes(label), code + ': missing local Windows manual download label');
+    assert.ok(windows?.includes(editions ? '预览版 · 手动安装' : label), `${code}: Windows manual preview label missing`);
   }
-  const installerLinks = [...html.matchAll(/href="([^"]+\.(?:dmg|exe|deb|apk))"/g)].map(match => match[1]);
+  const installerLinks = [...downloadPages.matchAll(/href="([^"]+\.(?:dmg|exe|deb|apk))"/g)].map(match => match[1]);
   for (const [platform, url] of platformURLs) {
     if (!url) continue;
     if (platform === 'macOS' || platform === 'macOS Intel') {
       const chip = platform === 'macOS Intel' ? 'Intel' : 'AppleSilicon';
       const name = `CCBox-${version}-macOS-${chip}.dmg`;
-      const links = [...html.matchAll(/<a\b[^>]*>/g)].map(m => m[0]).filter(link => link.includes(`href="${url}"`));
+      const links = [...downloadPages.matchAll(/<a\b[^>]*>/g)].map(m => m[0]).filter(link => link.includes(`href="${url}"`));
       assert.equal(links.filter(link => link.includes(`download="${name}"`)).length, 2, `${code}: wrong filename for ${chip}`);
     }
-    assert.equal(installerLinks.filter(link => link === url).length, 2, `${code}: ${platform} installer must appear in its platform card and fallback`);
+    assert.equal(installerLinks.filter(link => link === url).length, 2, `${code}: ${platform} installer must appear in its download entry and fallback`);
   }
   assert.equal(installerLinks.length, 2 * platformURLs.filter(([, url]) => url).length, `${code}: unexpected installer link`);
   for (const [platform, field] of [['macOS', 'macosPreview'], ['macOS Intel', 'macosIntelPreview'], ['Windows', 'windowsPreview'], ['Linux', 'linuxPreview']]) {
@@ -304,11 +327,12 @@ for (const name of ["install.sh", "cage-install.sh", "agent-bootstrap.mjs", "fir
 }
 assert.ok(fs.readFileSync(path.join(dist, "docs/agent/index.html"), "utf8").includes("JSON 结果和异步任务"), "Rendered Agent guide missing");
 const home = fs.readFileSync(path.join(dist, "index.html"), "utf8");
-for (const name of ["workbench-preview.jpg", "first-launch-preview.jpg", "lines-preview.jpg", "checks-preview.jpg", "accounts-preview.jpg"]) {
+for (const name of ["workbench-preview.jpg", "accounts-preview.jpg"]) {
   assert.ok(fs.existsSync(path.join(dist, name)), name + ": preview missing");
   assert.ok(home.includes(`src="/${name}"`), name + ": homepage preview missing");
 }
-assert.ok(home.includes('class="inspection-list"') && home.includes('class="gallery-buttons"'), "Homepage preview sections missing");
+assert.ok(home.includes('class="inspection-list"') && !home.includes('class="gallery-buttons"'), "Homepage preview sections missing");
+assert.doesNotMatch(home, /data-frame=|data-slide=|data-tour|first-launch-preview\.jpg|lines-preview\.jpg|checks-preview\.jpg/);
 assert.doesNotMatch(home, /(?:browser|network)-checks\.[\w-]+\.png/, "Obsolete client screenshots");
 assert.doesNotMatch(home, /community-browser-check|FuckClaude/i, "Upstream browser-check material remains");
 for (const [file, shots] of Object.entries({

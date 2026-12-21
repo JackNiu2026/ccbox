@@ -72,38 +72,25 @@ for (const button of downloads.querySelectorAll<HTMLButtonElement>('[data-copy-h
     } catch { window.prompt('SHA-256', button.dataset.copyHash); }
   });
 }
-const osOptions = [...downloads.querySelectorAll<HTMLButtonElement>('[data-os]')];
-const chips = [...downloads.querySelectorAll<HTMLButtonElement>('[data-chip]')];
-const installers = [...downloads.querySelectorAll<HTMLElement>('[data-platform]')];
-const editionButtons = [...downloads.querySelectorAll<HTMLButtonElement>('[data-edition]')];
-const explanation = downloads.querySelector<HTMLElement>('#setup-preview')!;
-const terms = downloads.querySelector<HTMLElement>('.trial-terms')!;
-const mac = downloads.querySelector<HTMLElement>('[data-mac]')!;
-function selectEdition(value?: string) {
-  for (const button of editionButtons) button.setAttribute('aria-pressed',String(button.dataset.edition===value));
-  for (const row of explanation.querySelectorAll<HTMLElement>('[data-steps]')) row.hidden=row.dataset.steps!==value;
-  explanation.hidden = value === undefined;
+const trial = document.querySelector<HTMLDialogElement>('#trial')!;
+const pairs = [...downloads.querySelectorAll<HTMLElement>('[data-group]')];
+const cards = [...downloads.querySelectorAll<HTMLElement>('.package-card')];
+
+function selectCard(selected?: HTMLElement) {
+  for (const card of cards) {
+    card.classList.toggle('selected', card === selected);
+    card.querySelector('.pick-package')!.setAttribute('aria-pressed', String(card === selected));
+  }
 }
-function selectOS(system:string, chip?:string) {
-  mac.hidden = system !== 'macOS';
-  for(const button of osOptions) button.setAttribute('aria-pressed',String(button.dataset.os===system));
-  if(system==='macOS' && chips.length===1) chip=chips[0].dataset.chip;
-  for(const button of chips) button.setAttribute('aria-pressed',String(button.dataset.chip===chip));
-  for(const option of installers) option.hidden=option.dataset.platform!==(system==='macOS'?chip:system);
-  downloads.querySelector<HTMLElement>('[data-select-chip]')!.hidden=system!=='macOS'||!!chip;
-  selectEdition();
+for (const card of cards) {
+  card.addEventListener('click', () => selectCard(card));
+  card.addEventListener('focusin', () => selectCard(card));
 }
-osOptions.forEach(btn=>btn.onclick=()=>selectOS(btn.dataset.os!));
-chips.forEach(btn=>btn.onclick=()=>selectOS('macOS',btn.dataset.chip));
-editionButtons.forEach(btn=>btn.onclick=()=>{
-  selectEdition(btn.getAttribute('aria-pressed')==='true'?undefined:btn.dataset.edition);
-  if (!explanation.hidden) explanation.scrollIntoView({block:'nearest'});
-});
-function choosePlatform(platform=preferred || 'Windows', trial=false) {
-  selectOS(platform);
-  terms.hidden = !trial;
-  const preview = downloads.querySelector<HTMLElement>('#trial')!;
-  if (trial) preview.prepend(terms);
+function choosePlatform(system = preferred || 'Windows') {
+  downloads.querySelector<HTMLElement>('[data-system]')!.textContent = '· ' + system;
+  for (const pair of pairs) pair.hidden = pair.dataset.group !== system;
+  // A Mac browser may report an Intel CPU even on Apple Silicon.
+  selectCard(system === 'macOS' ? undefined : cards.find(card => !card.closest('[hidden]')));
   downloads.showModal();
   downloads.scrollTop = 0;
   downloads.querySelector<HTMLElement>('#platform-title')!.focus({preventScroll:true});
@@ -111,51 +98,29 @@ function choosePlatform(platform=preferred || 'Windows', trial=false) {
 document.querySelectorAll<HTMLAnchorElement>('[data-download-open]').forEach(link => {
   link.addEventListener('click', event => {
     event.preventDefault();
-    choosePlatform(link.dataset.downloadOpen);
+    choosePlatform(link.dataset.downloadOpen || preferred);
   });
 });
-let openedFromHash = false;
-const openDownloadHash = () => {
-  const trial = location.hash === '#trial';
-  if ((!trial && location.hash !== '#download') || downloads.open) return;
-  openedFromHash = true;
-  choosePlatform(undefined, trial);
-};
-window.addEventListener('hashchange', openDownloadHash);
-openDownloadHash();
-downloads.addEventListener('close', () => {
-  // A delayed close from a platform button must not clear a new deep link.
-  if (downloads.open || !openedFromHash) return;
-  openedFromHash = false;
-  if (location.hash === '#download' || location.hash === '#trial') history.replaceState(null, '', location.pathname + location.search);
-});
-
-const tour = document.querySelector<HTMLDialogElement>('.tour')!;
-const slides = [...tour.querySelectorAll('figure')];
-let current = 0;
-function showSlide(index: number) {
-  current = (index + slides.length) % slides.length;
-  slides.forEach((slide, i) => { slide.hidden = i !== current; });
+function openFromHash() {
+  if (location.hash !== '#download' && downloads.open) downloads.close();
+  if (location.hash !== '#trial' && trial.open) trial.close();
+  if (location.hash === '#trial' && !trial.open) trial.showModal();
+  if (location.hash === '#download' && !downloads.open) choosePlatform();
 }
-document.querySelectorAll('[data-tour]').forEach(link => link.addEventListener('click', event => {
-  event.preventDefault();
-  showSlide(Number((link as HTMLElement).dataset.tour || currentFrame));
-  tour.showModal();
-}));
-tour.querySelectorAll<HTMLButtonElement>('[data-slide]').forEach(button => {
-  button.addEventListener('click', () => showSlide(current + Number(button.dataset.slide)));
-});
-tour.addEventListener('keydown', event => {
-  if (event.key === 'ArrowLeft') showSlide(current - 1);
-  if (event.key === 'ArrowRight') showSlide(current + 1);
-});
-for (const dialog of [tour, downloads]) {
+for (const dialog of [trial, downloads]) {
+  dialog.addEventListener('close', () => {
+    if (!dialog.open && location.hash === (dialog === trial ? '#trial' : '#download')) {
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  });
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
     const bounds = dialog.getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
   });
 }
+window.addEventListener('hashchange', openFromHash);
+openFromHash();
 const header = document.querySelector<HTMLElement>('.site-header');
 const shortcuts = [...navPanel.querySelectorAll<HTMLAnchorElement>('.primary-links a[href^="#"]')]
   .map(link => ({ link, section: document.getElementById(link.hash.slice(1))! }));
@@ -213,16 +178,4 @@ const topics=[...document.querySelectorAll<HTMLButtonElement>('[data-topic]')];
 const examples=[...document.querySelectorAll<HTMLElement>('[data-example]')];
 topics.forEach((topic,i)=>topic.onclick=()=>{
   topics.forEach((t,j)=>{t.setAttribute('aria-expanded',String(j===i));examples[j].hidden=j!==i});
-});
-const gallery = [...document.querySelectorAll<HTMLButtonElement>('[data-frame]')];
-let currentFrame = 0;
-gallery.forEach((btn,i)=>btn.onclick=()=>{
-  const photo = slides[i].querySelector('img')!;
-  const cover = document.querySelector<HTMLAnchorElement>('#preview a')!;
-  const img = cover.querySelector('img')!;
-  img.src=photo.src;
-  img.alt=photo.alt;
-  cover.href=photo.src;
-  currentFrame=i;
-  gallery.forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));
 });

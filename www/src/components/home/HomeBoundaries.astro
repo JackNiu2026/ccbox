@@ -2,7 +2,7 @@
 import Icon from '../Icon.astro';
 import { type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const {show,base,ui} = Astro.props.ctx;
+const {show,base} = Astro.props.ctx;
 const icons = ['network','folder','users'] as const;
 ---
 <section id="boundaries" class="pale">
@@ -18,7 +18,6 @@ const icons = ['network','folder','users'] as const;
       <ul class="safety">{[show.network,show.permission,show.identity].map((title,i)=>
         <li><Icon name={icons[i]}/><div><h3>{title}</h3><p>{show.safety[i]}</p></div></li>)}
       </ul>
-      <a class="link" href={base+'privacy/'}>{ui.privacy}<Icon name="arrow"/></a>
     </div>
   </div>
 </section>
