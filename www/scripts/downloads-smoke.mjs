@@ -11,8 +11,6 @@ const expected = {
   macOS: release.downloadURL || release.macosPreview?.downloadURL || '/docs/installation/',
   Windows: release.windowsDownloadURL || release.windowsPreview?.downloadURL || '/docs/installation/',
   Linux: release.linuxDownloadURL || release.linuxPreview?.downloadURL || '/docs/installation/',
-  Android: release.androidDownloadURL || release.androidPreview?.downloadURL || '/docs/mobile/',
-  iOS: '/docs/mobile/',
 };
 if (release.macosIntelDownloadURL || release.macosIntelPreview) {
   expected['macOS Intel'] = release.macosIntelDownloadURL || release.macosIntelPreview.downloadURL;
@@ -46,7 +44,7 @@ try {
     assert.deepEqual(await visiblePlatforms(), ['Linux']);
     await dialog.locator('[data-all-platforms]').click();
     assert.equal(await dialog.locator('[data-all-platforms]').isVisible(), false);
-    assert.deepEqual(await visiblePlatforms(), ['macOS', ...('macOS Intel' in expected ? ['macOS Intel'] : []), 'Windows', 'Linux', 'Android', 'iOS']);
+    assert.deepEqual(await visiblePlatforms(), ['macOS', ...('macOS Intel' in expected ? ['macOS Intel'] : []), 'Windows', 'Linux']);
     assert.equal(await dialog.locator('#platform-title').evaluate(el => el === document.activeElement), true);
     for (const [platform, target] of Object.entries(expected)) {
       const option = dialog.locator(`[data-platform="${platform}"]`);
@@ -110,6 +108,7 @@ try {
   }
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage(); await page.goto(origin);
+  assert.equal(await page.locator('noscript a').count(), Object.keys(expected).length);
   for (const url of new Set(Object.values(expected))) await page.locator(`noscript a[href="${url}"]`).first().waitFor({ state: 'visible' });
   await context.close();
   console.log('PASS: configured packages or local installation guides, desktop/mobile/localized layout, modal open/close, deep link and no-JavaScript downloads');

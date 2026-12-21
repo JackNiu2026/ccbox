@@ -84,7 +84,6 @@ function showPlatforms(platform = '') {
   // Both Mac architectures stay visible until the user chooses the installer.
   for (const card of cards) card.hidden = !card.dataset.platform!.startsWith(platform);
   downloads.classList.toggle('single-platform', cards.filter(card => !card.hidden).length === 1);
-  downloads.querySelector<HTMLElement>('.mobile-platforms')!.hidden = !!platform;
   downloads.querySelector<HTMLElement>('[data-chooser-title]')!.hidden = !!platform;
   downloads.querySelector<HTMLElement>('[data-download-title]')!.hidden = !platform;
   downloads.querySelector<HTMLElement>('[data-mac-hint]')!.hidden = !!platform && platform !== 'macOS';

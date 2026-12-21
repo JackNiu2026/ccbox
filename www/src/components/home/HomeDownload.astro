@@ -12,5 +12,5 @@ const releaseURL = published.releaseURL ?? platforms.find(p => p.notes?.startsWi
   <p class="note">CCBox · v{published.version}</p>
   {releaseURL && <a class="link" href={releaseURL}>{c.releaseNotesLabel}</a>}
   <PackagePreview ctx={Astro.props.ctx} />
-  <noscript>{platforms.map(platform => <p><a class="link" href={platform.url || platform.guideURL} download={platform.downloadName}>{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name} · {platform.localBuild ? c.buildGuideLabel : platform.preview || (platform.url ? platform.format : c.installGuideLabel)}</a></p>)}</noscript>
+  <noscript>{platforms.map(platform => <p><a class="link" href={platform.url || platform.guideURL} download={platform.downloadName}>{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name} · {platform.preview || (platform.url ? platform.format : c.installGuideLabel)}</a></p>)}</noscript>
 </section>

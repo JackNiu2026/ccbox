@@ -182,7 +182,7 @@ for (const code of codes) {
   assert.deepEqual([...heroActions.matchAll(/data-download-open="([^"]+)"/g)].map(m => m[1]), ['macOS', 'Windows', 'Linux']);
   assert.doesNotMatch(heroActions, /data-tour|<video|观看介绍|觀看介紹|Take a tour/);
   assert.ok(html.includes('aria-labelledby="platform-title"'), `${code}: platform dialog has no accessible title`);
-  for (const platform of ['macOS', 'Windows', 'Linux', 'Android', 'iOS']) {
+  for (const platform of ['macOS', 'Windows', 'Linux']) {
     assert.ok(html.includes(`data-platform="${platform}"`), `${code}: missing ${platform} choice`);
   }
   const platformURLs = [
@@ -190,7 +190,6 @@ for (const code of codes) {
     ['macOS Intel', published.macosIntelDownloadURL || published.macosIntelPreview?.downloadURL],
     ['Windows', published.windowsDownloadURL || published.windowsPreview?.downloadURL],
     ['Linux', published.linuxDownloadURL || published.linuxPreview?.downloadURL],
-    ['Android', published.androidDownloadURL || published.androidPreview?.downloadURL],
   ];
   for (const [platform, name] of Object.entries(published.hosted ?? {})) {
     assert.ok(Object.values(downloadNames).includes(name), `Unexpected hosted package: ${name}`);
@@ -224,18 +223,14 @@ for (const code of codes) {
     assert.equal(installerLinks.filter(link => link === url).length, 2, `${code}: ${platform} installer must appear in its platform card and fallback`);
   }
   assert.equal(installerLinks.length, 2 * platformURLs.filter(([, url]) => url).length, `${code}: unexpected installer link`);
-  for (const [platform, field] of [['macOS', 'macosPreview'], ['macOS Intel', 'macosIntelPreview'], ['Windows', 'windowsPreview'], ['Linux', 'linuxPreview'], ['Android', 'androidPreview']]) {
+  for (const [platform, field] of [['macOS', 'macosPreview'], ['macOS Intel', 'macosIntelPreview'], ['Windows', 'windowsPreview'], ['Linux', 'linuxPreview']]) {
     if (!published[field]) continue;
     const card = html.match(new RegExp(`<article\\b[^>]*data-platform="${platform}"[^>]*>([\\s\\S]*?)<\\/article>`))?.[1];
     assert.ok(card?.includes('data-preview'), `${code}: ${platform} preview status is missing`);
     assert.ok(card?.includes(`href="${published[field].downloadURL}"`), `${code}: ${platform} preview download is missing`);
     assert.ok(card?.includes(`href="${published[field].releaseURL}"`), `${code}: ${platform} preview notes are missing`);
   }
-  const ios = html.match(/<article\b[^>]*data-platform="iOS"[^>]*>([\s\S]*?)<\/article>/)?.[1];
-  assert.ok(ios?.includes('href="/docs/mobile/"'), `${code}: iOS needs its local build guide`);
-  assert.ok(ios?.includes('/platforms/apple.svg'), `${code}: iOS platform icon is missing`);
-  const android = html.match(/<article\b[^>]*data-platform="Android"[^>]*>([\s\S]*?)<\/article>/)?.[1];
-  assert.ok(android?.includes('/platforms/android.svg'), `${code}: Android platform icon is missing`);
+  assert.doesNotMatch(html, /data-platform="(?:Android|iOS)"|mobile-platforms|\/platforms\/android\.svg|href="[^"]*\.apk"|href="\/docs\/mobile\/"/i, code + ': mobile download entry remains');
 }
 for (const retired of ['ru', 'ar', 'fa', 'ko', 'es', 'my', 'be', 'ps', 'prs', 'am', 'so', 'ti', 'fr']) {
   assert.ok(!fs.existsSync(path.join(dist, retired, 'index.html')), `${retired}: retired language page still published`);

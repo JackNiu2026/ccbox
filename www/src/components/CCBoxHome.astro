@@ -27,7 +27,7 @@ const site = Astro.site;
 const canonical = site && new URL(pathFor(locale), site);
 const structuredData = JSON.stringify({
   '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'CCBox',
-  applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS 14+, Windows 10/11, Debian 12, Ubuntu 22.04/24.04, Android 8+',
+  applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS 14+, Windows 10/11, Debian 12, Ubuntu 22.04/24.04',
   softwareVersion: published.version, description: hero.description, inLanguage: c.lang,
   ...(canonical ? { url: canonical.href } : {}),
 }).replaceAll('<', '\\u003c');

@@ -185,12 +185,6 @@ body:has(.download-dialog[open]) {
   color: var(--accent);
 }
 .other-platforms:hover { text-decoration: underline; text-underline-offset: 4px; }
-.mobile-platforms {
-  margin-top: 24px;
-  border-top: 1px solid var(--line);
-  padding-top: 18px;
-}
-.mobile-platforms strong { display: block; margin-bottom: 12px; }
 .platform-options {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
