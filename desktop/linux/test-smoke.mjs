@@ -20,6 +20,13 @@ const root = await mkdtemp(join(tmpdir(), 'cage-linux-smoke-'));
 // Keep the selected gateway alive for the two native storage phases. The
 // native windows register their own owners in addition to this test process.
 const env = { ...process.env, CCBOX_CONFIG: join(root, 'profile', 'config.json'), CAGE_DESKTOP_OWNER_PID: String(process.pid) };
+// Do not contact the production trial service from the package test. A fresh
+// unlocked release profile must report offline eligibility without a grant.
+const release = process.env.CAGE_RELEASE === 'true';
+if (release) {
+  env.HTTPS_PROXY = env.https_proxy = 'http://127.0.0.1:0';
+  env.NO_PROXY = env.no_proxy = 'localhost,127.0.0.1,::1';
+}
 let clean = false;
 let verified;
 
@@ -139,8 +146,12 @@ try {
   const firstRun = await api('environment/initialization', undefined, generation);
   if (!firstRun.required || firstRun.tracked) throw new Error('A new profile must require first-time setup.');
   const activation = await api('desktop-license', undefined, generation);
-  const expectedActivation = process.env.CAGE_RELEASE === 'true' ? 'inactive' : 'disabled';
-  if (activation.state !== expectedActivation) throw new Error('First-run activation state did not match the package type.');
+  const expectedActivation = release ? 'trial_offline' : 'disabled';
+  if (activation.state !== expectedActivation || (release && !activation.device) ||
+      activation.account || activation.expires || activation.remaining) {
+    throw new Error(`Expected ${expectedActivation} without a grant, received ${activation.state}.`);
+  }
+  console.log(`PASS: isolated first-run activation state ${expectedActivation}, no grant.`);
 
   // The rest of the package smoke tests use a returning user's profile.
   // Guest installation and license redemption require separate acceptance.
