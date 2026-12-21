@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"time"
 )
 
 const previousLocalWorkbench = "请用 cage desktop --existing 打开已有本机工作台，保存并停止任务后重试"
@@ -17,7 +18,15 @@ const previousLocalWorkbench = "请用 cage desktop --existing 打开已有本�
 // can release an idle profile via its own authenticated update handoff. Its
 // process and workloads remain under its control throughout this exchange.
 func (d *desktopLocal) handoffOldLocal(ctx context.Context) (bool, error) {
-	c, err := connectController(d.profile)
+	// Another status probe can take the lock after Connect's last check.
+	// Wait for a published controller or confirmed lock release. In the
+	// latter case Connect still checks for an idle VM and proxy before launch.
+	wait, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	c, err := waitControllerReady(wait, d.profile)
+	if errors.Is(err, errControllerUnavailable) {
+		return true, nil
+	}
 	if err != nil {
 		return false, errors.New("无法认证已有本机后台。" + previousLocalWorkbench)
 	}
