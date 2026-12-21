@@ -5,20 +5,13 @@ import SiteFooter from '../components/SiteFooter.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteIcons from '../components/SiteIcons.astro';
 import release from '../data/release.json';
-import { desktop, development, retrospective } from '../data/changelog';
+import { changelog, retrospective } from '../data/changelog';
 import '../styles/releases.css';
 
 const base = import.meta.env.BASE_URL;
-const timeline = [...desktop, ...retrospective].sort((a, b) =>
-  b.version.localeCompare(a.version, 'en', { numeric: true })
-);
-const groups = [
-  {id:'recent', title:'近期更新', entries:desktop.slice(0,3)},
-  {id:'series-12', title:'1.2 系列', entries:timeline.filter(e => e.version.startsWith('1.2.') && !desktop.slice(0,3).includes(e))},
-  {id:'series-11', title:'1.1 系列', entries:timeline.filter(e => e.version.startsWith('1.1.'))},
-  {id:'series-10', title:'1.0 系列', entries:timeline.filter(e => e.version.startsWith('1.0.'))},
-  {id:'development', title:'开发进展', entries:development},
-];
+const recentCount = 10;
+const recent = changelog.slice(0, recentCount);
+const earlier = changelog.slice(recentCount);
 ---
 <!doctype html>
 <html lang="zh-CN">
@@ -43,63 +36,58 @@ const groups = [
   <main class="journal" id="top">
     <header class="journal-intro">
       <h1>更新日志</h1>
-      <p>从第一版工作台到现在，了解 CCBox 的新功能、体验改进与问题修复。</p>
+      <p>按版本查看新功能、体验改进与问题修复。标注「功能回顾」的版本号和日期为回溯编排，其余日期取自发布或开发记录。</p>
     </header>
     <div class="journal-layout">
-      <nav class="release-index" aria-label="更新日志目录">
-        {groups.map(group => <a href={'#'+group.id}>{group.title}</a>)}
-        <div class="version-links">
-          <strong>最近版本</strong>
-          {desktop.slice(0,3).map(entry => <a href={'#v'+entry.version}>v{entry.version}</a>)}
+      <nav class="release-index" aria-label="按版本查看">
+        <div class="version-list">
+          {recent.map(entry => (
+            <a href={'#v'+entry.version}>
+              v{entry.version}
+              <span aria-hidden="true">{entry.date.slice(5).replace('-', '.')}</span>
+            </a>
+          ))}
         </div>
+        {earlier.length > 0 && (
+          <details class="earlier-versions">
+            <summary>
+              <span class="expand-label">展开全部版本</span>
+              <span class="collapse-label">收起更早版本</span>
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 16 16" fill="none">
+                <path d="m4 6 4 4 4-4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </summary>
+            <div class="version-list">
+              {earlier.map(entry => (
+                <a href={'#v'+entry.version}>
+                  v{entry.version}
+                  <span aria-hidden="true">{entry.date.slice(5).replace('-', '.')}</span>
+                </a>
+              ))}
+            </div>
+          </details>
+        )}
       </nav>
-      <div class="journal-content">
-        {groups.map(group => (
-          <section id={group.id} class="release-group">
-            <h2>{group.title}</h2>
-            {group.id === 'development' && <p class="group-note">下列版本仍在开发或内部测试中，日期为开发记录时间。</p>}
-            {group.id === 'series-12' && <p class="group-note">仅标月份的条目按功能演进回溯整理，版本号与月份为编排标记。</p>}
-            {group.entries.map(entry => (
-              <article class:list={['change', {latest:entry.version === release.version}]} id={'v'+entry.version}>
-                <header class="release-meta">
-                  <a class="version" href={'#v'+entry.version}>v{entry.version}</a>
-                  {entry.version === release.version && <span class="current">当前版本</span>}
-                  {entry.status && <span>{entry.status}</span>}
-                  {entry.date.length === 7 && <span class="retro">功能回顾</span>}
-                  <time datetime={entry.date}>{entry.date.replace(/-/g, '.')}</time>
-                </header>
-                <h3>{entry.title}</h3>
-                <ul class="changes">
-                  {entry.changes.map(([kind,detail]) => <li><strong>{kind}</strong><span>{detail}</span></li>)}
-                </ul>
-              </article>
-            ))}
-          </section>
+      <div class="release-group">
+        {changelog.map(entry => (
+          <article class="change" id={'v'+entry.version} aria-labelledby={'title-'+entry.version}>
+            <header class="release-meta">
+              <a class="version" href={'#v'+entry.version}>v{entry.version}</a>
+              {entry.version === release.version && <span class="current">当前版本</span>}
+              {entry.status && <span>{entry.status}</span>}
+              {retrospective.includes(entry) && <span class="retro">功能回顾</span>}
+              <time datetime={entry.date}>{entry.date.replace(/-/g, '.')}</time>
+            </header>
+            <h2 id={'title-'+entry.version}>{entry.title}</h2>
+            <ul class="changes">
+              {entry.changes.map(([kind,detail]) => <li><strong>{kind}</strong><span>{detail}</span></li>)}
+            </ul>
+          </article>
         ))}
         <a class="back" href="#top">返回顶部 ↑</a>
       </div>
     </div>
   </main>
   <SiteFooter privacyLabel="隐私政策"/>
-  <script>
-    const links = [...document.querySelectorAll<HTMLAnchorElement>('.release-index a')].map(link => ({
-      link, target:document.getElementById(link.hash.slice(1))!
-    }));
-    function markPosition() {
-      const marker = Math.min(190, window.innerHeight * .32);
-      const active = links.filter(({target}) => {
-        const {top,bottom} = target.getBoundingClientRect();
-        return top <= marker && bottom > marker;
-      });
-      if (!active.length && window.scrollY < 250) active.push(links[0]);
-      for (const item of links) {
-        if (active.includes(item)) item.link.setAttribute('aria-current','location');
-        else item.link.removeAttribute('aria-current');
-      }
-    }
-    markPosition();
-    window.addEventListener('scroll', markPosition, {passive:true});
-    window.addEventListener('resize', markPosition);
-  </script>
 </body>
 </html>
