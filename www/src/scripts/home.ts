@@ -94,7 +94,10 @@ otherPlatforms.addEventListener('click', () => {
   showPlatforms();
   downloads.querySelector<HTMLElement>('#platform-title')!.focus();
 });
-function choosePlatform(platform = '') {
+function choosePlatform(platform = '', previewFirst = false) {
+  const preview = downloads.querySelector<HTMLElement>('#trial')!;
+  if (previewFirst) downloads.querySelector('.dialog-heading')!.after(preview);
+  else downloads.append(preview);
   showPlatforms(platform);
   downloads.showModal();
 }
@@ -106,9 +109,10 @@ document.querySelectorAll<HTMLAnchorElement>('[data-download-open]').forEach(lin
 });
 let openedFromHash = false;
 const openDownloadHash = () => {
-  if (location.hash !== '#download' || downloads.open) return;
+  const trial = location.hash === '#trial';
+  if ((!trial && location.hash !== '#download') || downloads.open) return;
   openedFromHash = true;
-  choosePlatform();
+  choosePlatform('', trial);
 };
 window.addEventListener('hashchange', openDownloadHash);
 openDownloadHash();
@@ -116,7 +120,7 @@ downloads.addEventListener('close', () => {
   // A delayed close from a platform button must not clear a new deep link.
   if (downloads.open || !openedFromHash) return;
   openedFromHash = false;
-  if (location.hash === '#download') history.replaceState(null, '', location.pathname + location.search);
+  if (location.hash === '#download' || location.hash === '#trial') history.replaceState(null, '', location.pathname + location.search);
 });
 
 const tour = document.querySelector<HTMLDialogElement>('.tour')!;
@@ -145,39 +149,17 @@ for (const dialog of [tour, downloads]) {
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
   });
 }
-document.querySelectorAll<HTMLButtonElement>('[data-copy-target]').forEach(button => {
-  const source = document.getElementById(button.dataset.copyTarget!);
-  const label = button.querySelector('span')!;
-  const original = label.textContent;
-  if (!source || !navigator.clipboard) return;
-  button.hidden = false;
-  button.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(source.textContent!.trim());
-      label.textContent = button.dataset.copied!;
-      button.classList.add('is-copied');
-      setTimeout(() => { label.textContent = original; button.classList.remove('is-copied'); }, 1800);
-    } catch {
-      const range = document.createRange();
-      range.selectNodeContents(source);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-  });
-});
-
 const header = document.querySelector<HTMLElement>('.site-header');
 const onScroll = () => header?.classList.toggle('is-scrolled', window.scrollY > 8);
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 
-// Keep floating links away from the mobile download buttons and package details.
+// Keep floating links away from the mobile download buttons.
 if ('IntersectionObserver' in window) {
   const visibility = new IntersectionObserver(entries => {
     for (const entry of entries) entry.target.classList.toggle('in-view', entry.isIntersecting);
   });
-  document.querySelectorAll('.actions, #download').forEach(section => visibility.observe(section));
+  document.querySelectorAll('.actions').forEach(section => visibility.observe(section));
 }
 const reveals = document.querySelectorAll<HTMLElement>('[data-reveal]');
 if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {

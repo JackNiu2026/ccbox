@@ -1,3 +1,4 @@
+import { homeFocus } from '../i18n/home-focus';
 import { ccboxCopy, type CCBoxLocale } from '../i18n/ccbox';
 import { homeHero, homeUi } from '../i18n/home-hero';
 import { homeStory } from '../i18n/home-story';
@@ -20,6 +21,7 @@ export function homeContext(locale: CCBoxLocale) {
     hero: homeHero[locale],
     ui: homeUi[locale],
     story: homeStory[locale],
+    focus: homeFocus[locale],
     guideLabel: guideLabels[locale],
     platforms: platformsFor(locale, copy.unsignedLabel, base),
   };

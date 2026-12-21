@@ -9,7 +9,7 @@ const { copy: c, ui, base } = Astro.props.ctx;
     <p class="lead">{c.whyNote}</p>
     <div class="grid">
       {c.boundaries.slice(0,3).map(([title, text],i) =>
-        <article data-reveal><h3>{title || [ui.feature[2],ui.feature[1],ui.group[0]][i]}</h3><p>{text}</p></article>)}
+        <article data-reveal><h3>{title || [ui.feature[2],ui.feature[1],ui.networkLabel][i]}</h3><p>{text}</p></article>)}
     </div>
     <a class="link" href={base + 'privacy/'}>{ui.privacy}</a>
     <a class="link" href={docHref('network')}>{c.checksLabel}</a>

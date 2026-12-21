@@ -1,23 +1,21 @@
 ---
 import Icon from '../Icon.astro';
-import { featureIcons } from '../../lib/icons';
 import { docHref, type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { ui, copy: c } = Astro.props.ctx;
+const { focus } = Astro.props.ctx;
+const icons = ['users', 'pulse', 'mesh', 'link', 'network', 'folder'] as const;
 ---
-{[[1,2,3],[4,5,6,7]].map((items,group) =>
-  <section class="wrap section">
-    <h2 data-reveal>{ui.group[group]}</h2>
-    <p class="lead">{ui.groupText[group]}</p>
-    <div class="grid">
-      {items.map(i => {
-        const { text, guide } = c.features[i];
-        return <article data-reveal>
-          <h3><Icon name={featureIcons[i]} />{ui.feature[i]}</h3>
-          <p>{text}</p>
-          {guide && <a class="link" href={docHref(guide.slug)}>{guide.label} <Icon name="arrow" /></a>}
-        </article>;
-      })}
-    </div>
-  </section>
-)}
+<section id="features" class="wrap section center">
+  <h2>{focus.heading}<br /><em>{focus.highlight}</em></h2>
+  <p class="lead">{focus.lead}</p>
+  <div class="grid account-grid">
+    {focus.features.map(([title, text], i) => (
+      <article data-reveal>
+        <h3><Icon name={icons[i]} />{title}</h3>
+        <p>{text}</p>
+      </article>
+    ))}
+  </div>
+  <p class="context-note">{focus.note}</p>
+  <a class="link" href={docHref('accounts')}>{focus.accountGuide}<Icon name="arrow" /></a>
+</section>

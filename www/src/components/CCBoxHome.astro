@@ -8,9 +8,9 @@ import HomeHero from './home/HomeHero.astro';
 import HomePrinciples from './home/HomePrinciples.astro';
 import HomeFeatures from './home/HomeFeatures.astro';
 import HomeEvidence from './home/HomeEvidence.astro';
-import HomeQuickStart from './home/HomeQuickStart.astro';
+import HomeChecks from './home/HomeChecks.astro';
 import HomeBoundaries from './home/HomeBoundaries.astro';
-import HomeDownload from './home/HomeDownload.astro';
+import HomeProjects from './home/HomeProjects.astro';
 import HomeFeedback from './home/HomeFeedback.astro';
 import HomeIsolation from './home/HomeIsolation.astro';
 import DownloadDialog from './home/DownloadDialog.astro';
@@ -63,7 +63,7 @@ const structuredData = JSON.stringify({
     <div class="wrap nav-inner">
       <a class="brand" href={pathFor(locale)}><img src={base + 'ccbox-icon.svg'} width="40" height="40" alt="" />CCBox</a>
       <div id="navigation">
-        <nav>{['#features', docHref('index'), '#boundaries'].map((url, i) => <a href={url}>{ui.nav[i]}</a>)}</nav>
+        <nav>{['#how', docHref('index'), '#boundaries'].map((url, i) => <a href={url}>{ui.nav[i]}</a>)}</nav>
         <button id="theme" aria-label={ui.theme} aria-pressed="false">
           <Icon name="moon" class="moon" /><Icon name="sun" class="sun" /><span>{ui.theme}</span>
         </button>
@@ -76,18 +76,18 @@ const structuredData = JSON.stringify({
   <main id="main">
     <HomeHero ctx={ctx} />
     <HomeIsolation ctx={ctx} />
-    <HomeQuickStart ctx={ctx} />
+    <HomeChecks ctx={ctx} />
     <HomeFeatures ctx={ctx} />
     <HomeEvidence ctx={ctx} />
     <HomeBoundaries ctx={ctx} />
     <HomePrinciples ctx={ctx} />
     <HomeFeedback ctx={ctx} />
-    <HomeDownload ctx={ctx} />
+    <HomeProjects ctx={ctx} />
   </main>
   <footer class="wrap">
     <div class="foot-links">
       <a class="brand" href={pathFor(locale)}><img src={base + 'ccbox-icon.svg'} width="36" height="36" alt="" />CCBox</a>
-      <div><strong>CCBox</strong><a href="#features">{ui.nav[0]}</a><a href="#how">{c.start}</a><a href="#download">{ui.download}</a></div>
+      <div><strong>CCBox</strong><a href="#how">{ctx.focus.checks}</a><a href="#features">{ui.feature[5]}</a><a href="#projects">{ctx.focus.projects}</a></div>
       <div id="docs"><strong>{ui.nav[1]}</strong><a href={docHref('index')}>{c.docsTitle}</a><a href={docHref('installation')}>{c.installGuideLabel}</a><a href={docHref('troubleshooting')}>{ui.help}</a></div>
       <div><strong>{ui.nav[2]}</strong><a href="#feedback">{ctx.story.feedback}</a><a href="#boundaries">{c.boundary}</a><a href={base + 'privacy/'}>{ui.privacy}</a></div>
     </div>

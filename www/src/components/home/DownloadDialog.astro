@@ -43,7 +43,7 @@ const [copyHash, copied, recommended, changelog] = {
   </div>
   <a class="text-link release-history" href="/releases/">{changelog} ↗</a>
   <button class="other-platforms" data-all-platforms hidden>{ui.allPlatforms}<Icon name="arrow" /></button>
-  <PackagePreview ctx={Astro.props.ctx} compact />
+  <PackagePreview ctx={Astro.props.ctx} />
 </dialog>
 
 <style>

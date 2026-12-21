@@ -1,3 +1,4 @@
+import { assessment } from '../../ui/src/control-center.mjs';
 // Check emitted pages, not just the locale configuration: catch missing routes,
 // broken project subpaths and languages drifting away from the README menu.
 import assert from 'node:assert/strict';
@@ -173,11 +174,19 @@ for (const code of codes) {
   assert.equal((html.match(/<blockquote>/g) ?? []).length, 3);
   assert.equal((html.match(/src="\/avatars\/[123]\.svg"/g) ?? []).length, 3);
   assert.match(html, /使用场景示例|使用情境範例|sample comments/);
-  assert.equal((html.match(/class="editions"/g) ?? []).length, 2);
-  const downloadSection = html.match(/<section\b[^>]*id="download"[^>]*>([\s\S]*?)<\/section>/)?.[1];
-  assert.ok(downloadSection?.includes(`CCBox · v${published.version}`), `${code}: download release label must follow published metadata`);
-  assert.ok(!downloadSection?.includes('CLAUDE CAGE · ALPHA'), `${code}: stale release channel label`);
-  assert.equal([...html.matchAll(/<a\b[^>]*\bdata-download-open(?:=|\s|>)/g)].length, 5, `${code}: all download entries must open the platform chooser`);
+  assert.equal((html.match(/class="editions"/g) ?? []).length, 1);
+  const dialog = html.match(/<dialog class="download-dialog"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
+  assert.ok(dialog?.includes(`CCBox v${published.version}`), code + ': wrong version in download dialog');
+  assert.doesNotMatch(html, /<section[^>]*id="download"|quick-flow|agent-prompt/);
+  assert.equal([...html.matchAll(/<a\b[^>]*\bdata-download-open(?:=|\s|>)/g)].length, 4);
+  const checks = html.match(/<ol class="inspection-list">([\s\S]*?)<\/ol>/)?.[1] ?? '';
+  const titles = [...checks.matchAll(/<h3>([^<]+)<\/h3>\s*<p>[^<]+<\/p>/g)].map(m => m[1]);
+  assert.equal(titles.length, 11, code + ': expected an explanation for every check');
+  if (code === 'zh') assert.deepEqual(titles, assessment({}).rows.map(row => row.title));
+  const sections = html.split('</main>')[0].split('<section ');
+  assert.ok(sections.at(-1).includes('id="projects"'), code + ': project comparison must come last');
+  assert.equal(sections.filter(section => section.includes('account-grid')).length, 1);
+  assert.ok(html.includes('href="/docs/accounts/"'));
   const heroActions = html.match(/<div class="actions">([\s\S]*?)<\/div>/)?.[1] ?? '';
   assert.deepEqual([...heroActions.matchAll(/data-download-open="([^"]+)"/g)].map(m => m[1]), ['macOS', 'Windows', 'Linux']);
   assert.doesNotMatch(heroActions, /data-tour|<video|观看介绍|觀看介紹|Take a tour/);
@@ -291,7 +300,7 @@ for (const name of ["workbench-preview.jpg", "first-launch-preview.jpg", "lines-
   assert.ok(fs.existsSync(path.join(dist, name)), name + ": preview missing");
   assert.ok(home.includes(`src="/${name}"`), name + ": homepage preview missing");
 }
-assert.ok(home.includes('class="first-look"') && home.includes('class="evidence-grid"'), "Homepage preview sections missing");
+assert.ok(home.includes('class="inspection-list"') && home.includes('class="evidence-grid"'), "Homepage preview sections missing");
 assert.doesNotMatch(home, /(?:browser|network)-checks\.[\w-]+\.png/, "Obsolete client screenshots");
 assert.doesNotMatch(home, /community-browser-check|FuckClaude/i, "Upstream browser-check material remains");
 for (const [file, shots] of Object.entries({

@@ -97,10 +97,17 @@ try {
     await gallery.waitFor({ state: 'hidden' });
     await page.locator('.badge').click();
     await page.waitForURL(new URL(route + '#trial', origin).href);
+    await dialog.locator('.dialog-heading + #trial').waitFor({ state: 'visible' });
     for (const summary of await page.locator('#trial summary').all()) {
       await summary.click();
       assert.ok(await summary.evaluate(el => el.parentElement.open));
     }
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#how li').count(), 11);
+    assert.equal(await page.locator('#features article').count(), 6);
+    assert.equal(await page.locator('main > section').last().getAttribute('id'), 'projects');
+    assert.equal(await page.locator('section#download').count(), 0);
     await page.locator('#feedback').scrollIntoViewIfNeeded();
     await page.locator('#feedback img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
     assert.deepEqual(errors, []);

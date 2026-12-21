@@ -1,0 +1,20 @@
+---
+import Icon from '../Icon.astro';
+import { docHref, type HomeContext } from '../../lib/home';
+interface Props { ctx: HomeContext }
+const { ui } = Astro.props.ctx;
+---
+<section id="projects" class="wrap section center">
+  <h2 data-reveal>{ui.compare[0]}<br />{ui.compare[1]}</h2>
+  <p class="lead">{ui.compareText}</p>
+  <div class="comparison" data-reveal>
+    <table>
+      <thead><tr>{ui.table[0].map(title => <th scope="col">{title}</th>)}</tr></thead>
+      <tbody>{ui.table.slice(1).map(([key,...row]) => <tr>
+        <th scope="row">{key}</th>
+        {row.map((value,i) => <td data-label={ui.table[0][i+1]}>{value}</td>)}
+      </tr>)}</tbody>
+    </table>
+  </div>
+  <a class="link" href={docHref('cloud')}>{ui.feature[6]} <Icon name="arrow" /></a>
+</section>

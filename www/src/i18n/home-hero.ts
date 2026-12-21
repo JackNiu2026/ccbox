@@ -40,8 +40,6 @@ const zh = {
     ['订阅由你管理', '直接向 Claude 官方付费。已有订阅可以继续用，还可以在工作台查看 Claude Code 额度，为新会话选择账号。', '管理订阅与额度'],
     ['身份验证自己做', '需要验证时，按 Claude 官方页面的提示操作。先在工作台检查网络出口，再用内置浏览器继续。', '检查网络环境'],
   ],
-  setup: ['从下载到使用','只需','三步'], setupText: '安装时确认存储位置即可。首次打开工作台右上角的开关，再按提示选择线路。',
-  prompt: '也可以让你的 Agent 帮你安装',
   compare: ['项目放在哪里', '由你决定'], compareText: '本机使用独立虚拟机，也可以通过 SSH 连接自己的 Linux 服务器。',
   table: [
     ['工作方式', '本机直接运行', '自有 Linux 服务器', 'CCBox 本地环境'],
@@ -50,9 +48,9 @@ const zh = {
     ['网络设置', '沿用本机配置', '按服务器配置', '独立代理与联网检查'],
     ['工具和登录状态', '保存在主机', '保存在服务器', '保存在虚拟磁盘'],
   ],
-  group: ['独立联网', '随时接着做'], groupText: ['检查当前网络出口和隔离状态，关键检查未通过时暂停外网。', '保留环境、管理账号，也可以把任务放在自己的服务器上。'],
+  networkLabel: '独立联网',
   feature: ['集中工作', '快速设置', '共享项目', '一键启动', '保留工作进度', 'Claude 账号管理', '连接云端', '访问私网'],
-  limits: ['共享哪些文件', '先看清边界'], privacy: '统计与隐私', copy: '复制', copied: '已复制',
+  limits: ['共享哪些文件', '先看清边界'], privacy: '统计与隐私',
 };
 export const homeUi: Record<CCBoxLocale, typeof zh> = {
   zh,
@@ -72,8 +70,6 @@ export const homeUi: Record<CCBoxLocale, typeof zh> = {
       ['訂閱由你管理', '直接向 Claude 官方付費。原有訂閱可以繼續用，也可以在工作台查看 Claude Code 額度，為新工作階段選擇帳號。', '管理訂閱與額度'],
       ['身分驗證自己做', '需要驗證時，依照 Claude 官方頁面的提示操作。先在工作台檢查網路出口，再用內建瀏覽器繼續。', '檢查網路環境'],
     ],
-    setup: ['從下載到使用','只要','三步'], setupText: '安裝時確認儲存位置即可。首次開啟工作台右上角的開關，再依照指引選擇線路。',
-    prompt: '也可以讓你的 Agent 幫你安裝',
     compare: ['專案放在哪裡', '由你決定'], compareText: '本機使用獨立虛擬機，也可以透過 SSH 連接自己的 Linux 伺服器。',
     table: [
       ['工作方式', '本機直接執行', '自有 Linux 伺服器', 'CCBox 本機環境'],
@@ -82,9 +78,9 @@ export const homeUi: Record<CCBoxLocale, typeof zh> = {
       ['網路設定', '沿用本機設定', '依伺服器設定', '獨立代理與連線檢查'],
       ['工具和登入狀態', '保存在主機', '保存在伺服器', '保存在虛擬磁碟'],
     ],
-    group: ['獨立連線', '隨時接著做'], groupText: ['檢查網路出口和隔離狀態，關鍵檢查未通過時暫停外網。', '保留環境、管理帳號，也能將工作放在自己的伺服器上。'],
+    networkLabel: '獨立連線',
     feature: ['集中工作', '快速設定', '共用專案', '一鍵啟動', '保留工作進度', 'Claude 帳號管理', '連接雲端', '存取私網'],
-    limits: ['共用哪些檔案', '先看清界線'], privacy: '統計與隱私', copy: '複製', copied: '已複製',
+    limits: ['共用哪些檔案', '先看清界線'], privacy: '統計與隱私',
   },
   en: {
     nav: ['Features', 'Guide', 'About'], menu: 'Menu', theme: 'Dark mode', download: 'Download',
@@ -102,8 +98,6 @@ export const homeUi: Record<CCBoxLocale, typeof zh> = {
       ['Pay Claude directly', 'Keep your existing subscription. Check Claude Code usage and choose an account for each new session in CCBox.', 'Manage subscriptions'],
       ['Verify your identity', 'Check your network in CCBox, then follow any verification prompts directly on the official Claude site.', 'Check your network'],
     ],
-    setup: ['Get started','in ','three steps'], setupText: 'Confirm storage during setup. Choose a route when you first turn on the switch at the top right.',
-    prompt: 'Ask your agent to install CCBox',
     compare: ['Choose where', 'your project lives'], compareText: 'Use a local VM or connect to your own Linux server over SSH.',
     table: [
       ['Workspace', 'Host system', 'Your Linux server', 'CCBox local VM'],
@@ -112,8 +106,8 @@ export const homeUi: Record<CCBoxLocale, typeof zh> = {
       ['Network', 'Host settings', 'Server settings', 'Separate proxy and checks'],
       ['Tools and sessions', 'On your host', 'On your server', 'On the virtual disk'],
     ],
-    group: ['Separate networking', 'Pick up where you left off'], groupText: ['If critical checks fail, the environment stays offline.', 'Keep your tools, manage accounts and connect to your server.'],
+    networkLabel: 'Separate networking',
     feature: ['Work in one window', 'Quick setup', 'Share projects', 'One-click startup', 'Save your progress', 'Manage accounts', 'Connect via SSH', 'Private networks'],
-    limits: ['Know what', 'you share'], privacy: 'Privacy', copy: 'Copy', copied: 'Copied',
+    limits: ['Know what', 'you share'], privacy: 'Privacy',
   },
 };

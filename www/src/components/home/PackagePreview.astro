@@ -1,9 +1,9 @@
 ---
 import type { HomeContext } from '../../lib/home';
-interface Props { ctx: HomeContext; compact?: boolean }
-const { ctx: { story }, compact } = Astro.props;
+interface Props { ctx: HomeContext }
+const { story } = Astro.props.ctx;
 ---
-<div class:list={['package-preview', { compact }]} id={compact ? undefined : 'trial'}>
+<div class="package-preview compact" id="trial">
   <h3>{story.preview} · {story.trial}</h3>
   <p>{story.upcoming}</p>
   <div class="editions">
@@ -14,5 +14,5 @@ const { ctx: { story }, compact } = Astro.props;
       </details>
     ))}
   </div>
-  {!compact && <p class="context-note">{story.terms}</p>}
+  <p class="context-note">{story.terms}</p>
 </div>

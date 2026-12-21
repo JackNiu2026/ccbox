@@ -1,0 +1,19 @@
+---
+import Icon from '../Icon.astro';
+import { docHref, type HomeContext } from '../../lib/home';
+interface Props { ctx: HomeContext }
+const { focus } = Astro.props.ctx;
+---
+<section id="how" class="wrap section center">
+  <h2><em>{focus.count}</em> {focus.checks}</h2>
+  <p class="lead">{focus.intro}</p>
+  <ol class="inspection-list">
+    {focus.items.map(([title, body], i) => (
+      <li>
+        <span aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+        <div><h3>{title}</h3><p>{body}</p></div>
+      </li>
+    ))}
+  </ol>
+  <a class="link" href={docHref('network')}>{focus.guide}<Icon name="arrow" /></a>
+</section>
