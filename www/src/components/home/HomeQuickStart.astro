@@ -7,17 +7,9 @@ const { base, copy: c, ui } = Astro.props.ctx;
 <section id="how" class="wrap section center">
   <h2 data-reveal>{ui.setup[0]}<br />{ui.setup[1]}<em>{ui.setup[2]}</em></h2>
   <p class="lead">{ui.setupText}</p>
-  <div class="pair">
-    <article data-reveal>
-      <p>{ui.manual}</p><strong>{ui.tasks}</strong>
-      <ul>{ui.todo.map(task => <li>{task}</li>)}</ul>
-    </article>
-    <article class="dark" data-reveal>
-      <p>{ui.ready}</p><strong>{ui.setup[2]}</strong>
-      <ol>{c.steps.map(step => <li>{step.title}</li>)}</ol>
-      <p>{ui.resume}</p>
-    </article>
-  </div>
+  <ol class="quick-flow">
+    {c.steps.map(step => <li>{step.title}</li>)}
+  </ol>
   <article class="agent" data-reveal>
     <div><h3>{ui.prompt}</h3><code id="agent-prompt">{c.prompt}</code></div>
     <button class="button outline" data-copy-target="agent-prompt" data-copied={ui.copied} hidden>
@@ -29,7 +21,7 @@ const { base, copy: c, ui } = Astro.props.ctx;
     <img src={base + 'first-launch-preview.jpg'} width="1440" height="900" alt={c.firstLookLabel} loading="lazy" />
   </details>
 </section>
-<section class="wrap section center">
+<section id="features" class="wrap section center">
   <h2 data-reveal>{ui.compare[0]}<br />{ui.compare[1]}</h2>
   <p class="lead">{ui.compareText}</p>
   <div class="comparison" data-reveal>

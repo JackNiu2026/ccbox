@@ -1,8 +1,9 @@
 ---
+import PackagePreview from './PackagePreview.astro';
 import type { HomeContext } from '../../lib/home';
 import Icon from '../Icon.astro';
 interface Props { ctx: HomeContext }
-const { base, copy: c, platforms, ui } = Astro.props.ctx;
+const { base, copy: c, platforms, story, published, ui } = Astro.props.ctx;
 const [copyHash, copied, recommended, changelog] = {
   zh: ['复制校验值','已复制','当前系统','更新日志'],
   'zh-TW': ['複製校驗值','已複製','目前系統','更新日誌'],
@@ -18,6 +19,8 @@ const groups = [
     <h2 id="platform-title" tabindex="-1"><span data-chooser-title>{c.platformLabel}</span><span data-download-title hidden>{ui.download} CCBox</span></h2>
     <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
   </div>
+  <div class="release-label">{story.current} · CCBox v{published.version}</div>
+  <p class="note" data-mac-hint>{story.hint}</p>
   {groups.map(({ title, items }) => (
     <div class:list={['platform-group', { 'mobile-platforms': title }]}>
       {title && <strong>{title}</strong>}
@@ -49,6 +52,7 @@ const groups = [
   ))}
   <a class="text-link release-history" href="/releases/">{changelog} ↗</a>
   <button class="other-platforms" data-all-platforms hidden>{ui.allPlatforms}<Icon name="arrow" /></button>
+  <PackagePreview ctx={Astro.props.ctx} compact />
 </dialog>
 
 <style>

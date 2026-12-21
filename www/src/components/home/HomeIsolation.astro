@@ -1,0 +1,25 @@
+---
+import Icon from '../Icon.astro';
+import type { HomeContext } from '../../lib/home';
+interface Props { ctx: HomeContext }
+const { story } = Astro.props.ctx;
+const icons = ['network', 'clock', 'monitor'] as const;
+---
+<section class="wrap section center" id="isolation">
+  <h2>{story.title[0]} <span>{story.title[1]} <em>{story.title[2]}</em></span></h2>
+  <div class="compare-grid">
+    {story.comparisons.map(([title, issue, benefit, solution], i) => (
+      <article>
+        <div>
+          <Icon name={icons[i]} />
+          <h3>{title}</h3><p>{issue}</p>
+        </div>
+        <div>
+          <small><Icon name="check" />{story.withBox}</small>
+          <h3>{benefit}</h3><p>{solution}</p>
+        </div>
+      </article>
+    ))}
+  </div>
+  <p class="context-note">{story.scope}</p>
+</section>

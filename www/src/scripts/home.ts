@@ -87,6 +87,7 @@ function showPlatforms(platform = '') {
   downloads.querySelector<HTMLElement>('.mobile-platforms')!.hidden = !!platform;
   downloads.querySelector<HTMLElement>('[data-chooser-title]')!.hidden = !!platform;
   downloads.querySelector<HTMLElement>('[data-download-title]')!.hidden = !platform;
+  downloads.querySelector<HTMLElement>('[data-mac-hint]')!.hidden = !!platform && platform !== 'macOS';
   otherPlatforms.hidden = !platform;
   downloads.scrollTop = 0;
 }
@@ -172,12 +173,12 @@ const onScroll = () => header?.classList.toggle('is-scrolled', window.scrollY > 
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 
-// Keep floating links away from the mobile download buttons and refund slider.
+// Keep floating links away from the mobile download buttons and package details.
 if ('IntersectionObserver' in window) {
   const visibility = new IntersectionObserver(entries => {
     for (const entry of entries) entry.target.classList.toggle('in-view', entry.isIntersecting);
   });
-  document.querySelectorAll('.actions, #insurance').forEach(section => visibility.observe(section));
+  document.querySelectorAll('.actions, #download').forEach(section => visibility.observe(section));
 }
 const reveals = document.querySelectorAll<HTMLElement>('[data-reveal]');
 if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {

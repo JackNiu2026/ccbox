@@ -38,7 +38,7 @@ for (const file of htmlFiles) {
   const homepageLocale = codes.find(code => file === (code === 'zh' ? 'index.html' : path.join(code, 'index.html')));
   if (homepageLocale) {
     const docsTitle = { zh: '使用文档', 'zh-TW': '使用文件', en: 'User guide' }[homepageLocale];
-    assert.ok(html.includes('<h2 id="docs-title">' + docsTitle + '</h2>'), file + ': user guide heading is missing');
+    assert.ok(html.includes('href="/docs/">' + docsTitle + '</a>'), file + ': user guide link is missing');
     assert.doesNotMatch(html, /<section[^>]*aria-labelledby="license-title"/, file + ': source and license module is still present');
     assert.doesNotMatch(html, /href="\/LICENSE\.txt"|opensource\.org\/licenses\/MIT/i, file + ': homepage exposes a license link');
   }
@@ -162,10 +162,18 @@ for (const code of codes) {
   }
   assert.ok(!html.includes('/Users/'), `${code}: local developer path leaked`);
   if (published.downloadURL) assert.ok(html.includes(`href="${published.downloadURL}"`), code + ": macOS download is missing");
-  assert.equal([...html.matchAll(/href="#insurance"/g)].length, 2, `${code}: missing hero or footer refund link`);
-  assert.ok(html.includes('id="insurance"') && html.includes('id="days-used"'), `${code}: missing refund example`);
-  const refundScope = { zh: '按未使用的天数退还 CCBox 服务费', 'zh-TW': '按未使用的天數退還 CCBox 服務費', en: 'refund the unused days of your CCBox service' };
-  assert.ok(html.includes(refundScope[code]), `${code}: incorrect refund scope`);
+  assert.doesNotMatch(html, /#insurance|days-used|退款|退钱|退錢|refund|无需注册|無需註冊/i);
+  const hero = html.match(/<section class="hero wrap"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+  assert.ok(hero?.includes('href="#trial"') && hero.includes('href="#isolation"'));
+  assert.doesNotMatch(hero.replace(/<[^>]+>/g, ''), /[，,]|环境就绪后|環境就緒後/);
+  assert.match(hero, /新版预告|新版預告|Coming soon/);
+  for (const id of ['isolation', 'feedback', 'trial']) {
+    assert.equal(html.split('id="' + id + '"').length, 2, code + ': missing or duplicate ' + id);
+  }
+  assert.equal((html.match(/<blockquote>/g) ?? []).length, 3);
+  assert.equal((html.match(/src="\/avatars\/[123]\.svg"/g) ?? []).length, 3);
+  assert.match(html, /使用场景示例|使用情境範例|sample comments/);
+  assert.equal((html.match(/class="editions"/g) ?? []).length, 2);
   const downloadSection = html.match(/<section\b[^>]*id="download"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(downloadSection?.includes(`CCBox · v${published.version}`), `${code}: download release label must follow published metadata`);
   assert.ok(!downloadSection?.includes('CLAUDE CAGE · ALPHA'), `${code}: stale release channel label`);

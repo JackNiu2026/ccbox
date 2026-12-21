@@ -11,8 +11,8 @@ import HomeEvidence from './home/HomeEvidence.astro';
 import HomeQuickStart from './home/HomeQuickStart.astro';
 import HomeBoundaries from './home/HomeBoundaries.astro';
 import HomeDownload from './home/HomeDownload.astro';
-import HomeRefund from './home/HomeRefund.astro';
-import HomeDocs from './home/HomeDocs.astro';
+import HomeFeedback from './home/HomeFeedback.astro';
+import HomeIsolation from './home/HomeIsolation.astro';
 import DownloadDialog from './home/DownloadDialog.astro';
 import '../styles/ccbox.css';
 import '../styles/home.css';
@@ -75,21 +75,21 @@ const structuredData = JSON.stringify({
   </header>
   <main id="main">
     <HomeHero ctx={ctx} />
-    <HomePrinciples ctx={ctx} />
+    <HomeIsolation ctx={ctx} />
     <HomeQuickStart ctx={ctx} />
     <HomeFeatures ctx={ctx} />
     <HomeEvidence ctx={ctx} />
     <HomeBoundaries ctx={ctx} />
-    <HomeDocs ctx={ctx} />
-    <HomeRefund locale={locale} />
+    <HomePrinciples ctx={ctx} />
+    <HomeFeedback ctx={ctx} />
     <HomeDownload ctx={ctx} />
   </main>
   <footer class="wrap">
     <div class="foot-links">
       <a class="brand" href={pathFor(locale)}><img src={base + 'ccbox-icon.svg'} width="36" height="36" alt="" />CCBox</a>
       <div><strong>CCBox</strong><a href="#features">{ui.nav[0]}</a><a href="#how">{c.start}</a><a href="#download">{ui.download}</a></div>
-      <div><strong>{ui.nav[1]}</strong><a href={docHref('index')}>{c.docsTitle}</a><a href={docHref('installation')}>{c.installGuideLabel}</a><a href={docHref('troubleshooting')}>{ui.help}</a></div>
-      <div><strong>{ui.nav[2]}</strong><a href="#insurance">{ui.badgeLink}</a><a href="#boundaries">{c.boundary}</a><a href={base + 'privacy/'}>{ui.privacy}</a></div>
+      <div id="docs"><strong>{ui.nav[1]}</strong><a href={docHref('index')}>{c.docsTitle}</a><a href={docHref('installation')}>{c.installGuideLabel}</a><a href={docHref('troubleshooting')}>{ui.help}</a></div>
+      <div><strong>{ui.nav[2]}</strong><a href="#feedback">{ctx.story.feedback}</a><a href="#boundaries">{c.boundary}</a><a href={base + 'privacy/'}>{ui.privacy}</a></div>
     </div>
     <small>© 2026 CCBox <span>{c.independent}</span></small>
   </footer>

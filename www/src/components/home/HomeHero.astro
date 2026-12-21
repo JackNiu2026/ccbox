@@ -3,8 +3,7 @@ import Icon from '../Icon.astro';
 import { docHref, type HomeContext } from '../../lib/home';
 import claude from '../../../../ui/src/claude-logo.svg?url&no-inline';
 interface Props { ctx: HomeContext }
-const { base, copy: c, hero, ui, published, locale } = Astro.props.ctx;
-const [brand, ...headline] = hero.lead.split(' ');
+const { base, copy: c, hero, ui, published } = Astro.props.ctx;
 const slides = [
   [base + 'workbench-preview.jpg', c.uiPreviewLabel],
   [base + 'first-launch-preview.jpg', c.firstLookLabel],
@@ -13,9 +12,9 @@ const slides = [
 ];
 ---
 <section class="hero wrap" aria-labelledby="hero-title">
-  <a class="badge" href="#insurance"><b><Icon name="shield" />{ui.badge}</b><span>{ui.coverage}</span><Icon name="arrow" /></a>
-  <h1 id="hero-title"><img src={claude} alt="" />{brand} <span>{headline.join(' ')}</span><br />{hero.emphasis}</h1>
-  <p class="lead">{hero.lines.map(line => <span>{locale === 'en' ? line : line.split(/(?<=，)/).map(part => <span>{part}</span>)}</span>)}</p>
+  <a class="badge" href="#trial"><Icon name="clock" />{ui.badge}<Icon name="arrow" /></a>
+  <h1 id="hero-title"><img src={claude} alt="" />{hero.lead}<span>{hero.emphasis}</span></h1>
+  <p class="lead">{hero.lines.map(line => <span>{line}</span>)}</p>
   <ul class="points">{hero.checks.map(check => <li><Icon name="check" />{check}</li>)}</ul>
   <div class="actions">
     <a class="button large" href="#download" data-download-open="macOS" aria-haspopup="dialog">
@@ -28,7 +27,9 @@ const slides = [
       <img src={base + 'platforms/linux.svg'} width="18" height="18" alt="" />{ui.linux}
     </a>
   </div>
-  <p class="note">{ui.note} <a class="link" href="#features">{ui.accountLink} <Icon name="arrow" /></a></p>
+  <p class="note">{ui.note} <a class="link" href="#isolation">{ui.isolationLink} <Icon name="arrow" /></a></p>
+</section>
+<section class="wrap workbench" aria-label={c.uiPreviewLabel}>
   <figure id="preview">
     <a href={slides[0][0]} data-tour aria-haspopup="dialog"><img src={slides[0][0]} width="1440" height="900" alt={c.uiPreviewLabel} /></a>
     <figcaption>CCBox v{published.version} · {ui.dashboard}</figcaption>

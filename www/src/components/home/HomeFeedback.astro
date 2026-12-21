@@ -1,0 +1,22 @@
+---
+import type { HomeContext } from '../../lib/home';
+interface Props { ctx: HomeContext }
+const { story, base } = Astro.props.ctx;
+---
+<section id="feedback" class="wrap section center" aria-labelledby="reviews-title">
+  <h2 id="reviews-title">{story.feedback}</h2>
+  <p class="lead">{story.intro}</p>
+  <div class="voices">
+    {story.stories.map(([name, role, quote], i) => (
+      <article>
+        <div class="byline">
+          <img src={base + 'avatars/' + (i+1) + '.svg'} width="50" height="50" alt="" loading="lazy" />
+          <div><h3>{name}</h3><span>{role}</span></div>
+          <small>{story.example}</small>
+        </div>
+        <blockquote><p>“{quote}”</p></blockquote>
+      </article>
+    ))}
+  </div>
+  <p class="context-note">{story.disclaimer}</p>
+</section>

@@ -1,5 +1,6 @@
 import { ccboxCopy, type CCBoxLocale } from '../i18n/ccbox';
 import { homeHero, homeUi } from '../i18n/home-hero';
+import { homeStory } from '../i18n/home-story';
 import { platformsFor, published } from './release';
 
 // The user guide is written in Chinese; other languages say so in the label.
@@ -18,6 +19,7 @@ export function homeContext(locale: CCBoxLocale) {
     locale, base, copy, published,
     hero: homeHero[locale],
     ui: homeUi[locale],
+    story: homeStory[locale],
     guideLabel: guideLabels[locale],
     platforms: platformsFor(locale, copy.unsignedLabel, base),
   };

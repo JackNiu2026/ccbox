@@ -1,0 +1,18 @@
+---
+import type { HomeContext } from '../../lib/home';
+interface Props { ctx: HomeContext; compact?: boolean }
+const { ctx: { story }, compact } = Astro.props;
+---
+<div class:list={['package-preview', { compact }]} id={compact ? undefined : 'trial'}>
+  <h3>{story.preview} · {story.trial}</h3>
+  <p>{story.upcoming}</p>
+  <div class="editions">
+    {story.packages.map(([title, subtitle, text]) => (
+      <details>
+        <summary>{title}<span>{subtitle}</span></summary>
+        <p>{text}</p>
+      </details>
+    ))}
+  </div>
+  {!compact && <p class="context-note">{story.terms}</p>}
+</div>

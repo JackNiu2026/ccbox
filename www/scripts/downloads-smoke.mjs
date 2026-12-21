@@ -32,7 +32,12 @@ try {
     assert.equal(await page.locator('.actions [data-tour]').count(), 0);
     assert.equal(await page.locator('.float[href="#preview"]').count(), 0);
     assert.equal(await page.locator('.points li').count(), 4);
-    assert.match(await page.locator('.hero .lead').innerText(), /^CCBox /);
+    assert.match(await page.locator('.hero h1').innerText(), /Claude.*CCBox/);
+    assert.doesNotMatch(await page.locator('.hero').innerText(), /[，,]|环境就绪后|環境就緒後/);
+    assert.equal(await page.locator('#feedback .byline img').count(), 3);
+    assert.equal(await page.locator('#isolation article').count(), 3);
+    assert.equal(await page.locator('#trial .editions details').count(), 2);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: `${output}/hero-${route.replaceAll('/', '') || 'zh'}-${width}.png`, animations: 'disabled' });
     await page.locator('.actions [data-download-open="Linux"]').click();
     const dialog = page.getByRole('dialog');
@@ -93,11 +98,13 @@ try {
     await page.keyboard.press('Escape');
     await gallery.waitFor({ state: 'hidden' });
     await page.locator('.badge').click();
-    const days = page.locator('#days-used');
-    for (const [key, amount] of [['Home', '150'], ['End', '0'], ['ArrowLeft', '5']]) {
-      await days.press(key);
-      assert.equal(await page.locator('[data-amount]').innerText(), amount);
+    await page.waitForURL(new URL(route + '#trial', origin).href);
+    for (const summary of await page.locator('#trial summary').all()) {
+      await summary.click();
+      assert.ok(await summary.evaluate(el => el.parentElement.open));
     }
+    await page.locator('#feedback').scrollIntoViewIfNeeded();
+    await page.locator('#feedback img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
     assert.deepEqual(errors, []);
     await page.close();
   }

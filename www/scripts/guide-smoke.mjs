@@ -6,14 +6,15 @@ const { chromium } = require(process.env.CAGE_PLAYWRIGHT_MODULE || 'playwright')
 const origin = process.env.CAGE_SITE_URL || 'http://127.0.0.1:4822/';
 const output = process.env.CAGE_SITE_REPORT || '_output/docs-website-20261107/shots';
 await mkdir(output, { recursive: true });
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CAGE_TEST_BROWSER_PATH });
 const errors = [];
 try {
   for (const width of [1280, 390]) {
     const page = await browser.newPage({ viewport: { width, height: width === 390 ? 844 : 900 } });
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin);
-    await page.locator('header nav').getByRole('link', { name: '使用文档', exact: true }).click();
+    if (await page.locator('#menu').isVisible()) await page.locator('#menu').click();
+    await page.locator('#navigation nav').getByRole('link', { name: '教程', exact: true }).click();
     await page.getByRole('heading', { level: 1, name: '从这里开始' }).waitFor();
     assert.equal(await page.locator('body').evaluate(body => body.scrollWidth <= innerWidth + 1), true, `${width}: guide overflows`);
     await page.screenshot({ path: `${output}/guide-${width}.png` });
@@ -35,7 +36,7 @@ try {
     await page.getByRole('button', { name: '返回正文' }).click();
     assert.equal(await page.locator('#guide-article').isVisible(), true);
     await search.fill('手机 配对');
-    await page.locator('#search-list').getByRole('link', { name: '手机连接与远程会话', exact: true }).waitFor();
+    await page.locator('#search-list').getByRole('link', { name: '手机连接说明', exact: true }).waitFor();
     await search.press('Escape');
     assert.equal(await search.inputValue(), '');
     if (width === 390) {
@@ -51,8 +52,8 @@ try {
       assert.equal(await menu.getAttribute('open'), null);
       assert.ok(Math.abs((await title.boundingBox()).y - before) < 2, 'menu must restore layout');
       await menu.locator('summary').press('Enter');
-      await menu.getByRole('link', { name: '手机连接与远程会话' }).click();
-      await page.getByRole('heading', { level: 1, name: '手机连接与远程会话' }).waitFor();
+      await menu.getByRole('link', { name: '手机连接说明' }).click();
+      await page.getByRole('heading', { level: 1, name: '手机连接说明' }).waitFor();
       assert.equal(await page.locator('body').evaluate(body => body.scrollWidth <= innerWidth + 1), true, 'mobile article overflows');
     } else {
       // At browser zoom 200%, a 1280px window exposes a 640px CSS viewport.
