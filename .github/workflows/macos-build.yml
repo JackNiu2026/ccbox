@@ -134,13 +134,15 @@ jobs:
           uv run --no-project scripts/guest-os/tests/macos-release-downloads.py
       - name: Go tests and vet
         run: |
+          race_timeout=10m
           if [[ "$CCBOX_MACOS_ARCH" == amd64 ]]; then
-            # Limit competing packages on hosted Intel runners. Tests inside
-            # each package retain their normal concurrency and timeouts.
+            # Slow Intel runners may need more than 10m for a whole package
+            # under -race. Keep individual operation deadlines unchanged.
+            race_timeout=30m
             export GOFLAGS="${GOFLAGS:-} -p=2"
           fi
           make test-go
-          go test -race ./internal/cage ./internal/managedproxy ./internal/workbench
+          go test -race -timeout="$race_timeout" ./internal/cage ./internal/managedproxy ./internal/workbench
           go vet ./cmd/cage ./internal/cage ./internal/managedproxy ./internal/workbench
       - name: Native application updater
         run: bash scripts/test-app-updates.sh
