@@ -7,12 +7,11 @@ const { chromium } = require(process.env.CAGE_PLAYWRIGHT_MODULE || 'playwright')
 const origin = process.env.CAGE_SITE_URL || 'http://127.0.0.1:4833/';
 const output = process.env.CAGE_SITE_REPORT || '_output/platform-publication/site';
 const release = await readSiteRelease();
+const editions = release.hosted && require('../src/data/editions.json');
 const expected = {
   macOS: release.downloadURL || release.macosPreview?.downloadURL || '/docs/installation/',
   Windows: release.windowsDownloadURL || release.windowsPreview?.downloadURL || '/docs/installation/',
   Linux: release.linuxDownloadURL || release.linuxPreview?.downloadURL || '/docs/installation/',
-  Android: release.androidDownloadURL || release.androidPreview?.downloadURL || '/docs/mobile/',
-  iOS: '/docs/mobile/',
 };
 if (release.macosIntelDownloadURL || release.macosIntelPreview) {
   expected['macOS Intel'] = release.macosIntelDownloadURL || release.macosIntelPreview.downloadURL;
@@ -23,86 +22,153 @@ for (const [platform, filename] of Object.entries(release.hosted ?? {})) {
 await mkdir(output, { recursive: true });
 const browser = await chromium.launch({ headless: true, executablePath: process.env.CAGE_TEST_BROWSER_PATH });
 try {
+  if (editions) {
+    const archive = await browser.newPage();
+    await archive.goto(new URL('releases/', origin).href);
+    for (const [platform, url] of Object.entries(expected)) {
+      const option = archive.locator('[data-platform="' + platform + '"]');
+      assert.equal(await option.locator('a.button').getAttribute('href'), url);
+      const asset = release.updateAssets.find(item => item.browser_download_url === url);
+      assert.ok((await option.innerText()).includes((asset.size / 1048576).toFixed(1) + ' MiB'));
+      if (!process.env.CCBOX_OFFLINE_PREVIEW) {
+        const response = await archive.request.head(url);
+        assert.equal(response.status(), 200);
+        assert.equal(Number(response.headers()['content-length']), asset.size);
+      }
+    }
+    assert.match(await archive.locator('[data-platform="Windows"]').innerText(), /预览版 · 手动安装/);
+    await archive.close();
+  }
   for (const { route, width, height } of [{ route: '', width: 1280, height: 900 }, { route: '', width: 390, height: 844 }, { route: 'en/', width: 1280, height: 900 }, { route: 'zh-TW/', width: 390, height: 844 }]) {
     const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(7500);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    await page.goto(new URL(route, origin).href);
+    await page.evaluate(() => document.fonts.ready);
+    const menu = page.locator('#menu');
+    if (await menu.isVisible()) {
+      await menu.press('Enter');
+      assert.equal(await page.locator('.primary-links a:focus').count(), 1);
+      await page.keyboard.press('Escape');
+      assert.equal(await menu.getAttribute('aria-expanded'), 'false');
+      await menu.click();
+    }
+    assert.equal(await page.locator('.primary-links a:visible').count(), 6);
+    await page.locator('.primary-links [href="#how"]').click();
+    await page.locator('.primary-links [href="#how"][aria-current="location"]').waitFor({ state: 'attached' });
+    assert.equal(await menu.getAttribute('aria-expanded'), 'false');
     await page.goto(new URL(route, origin).href);
     await page.evaluate(() => document.fonts.ready);
     assert.equal(await page.locator('.actions [data-tour]').count(), 0);
     assert.equal(await page.locator('.float[href="#preview"]').count(), 0);
     assert.equal(await page.locator('.points li').count(), 4);
-    assert.match(await page.locator('.hero .lead').innerText(), /^CCBox /);
+    assert.match(await page.locator('.hero h1').innerText(), /Claude.*CCBox/);
+    assert.doesNotMatch(await page.locator('.hero').innerText(), /[，,]|环境就绪后|環境就緒後/);
+    assert.equal(await page.locator('#feedback .byline img').count(), 3);
+    assert.equal(await page.locator('#isolation article').count(), 3);
+    assert.equal(await page.locator('#preview img').count(), 1);
+    assert.equal(await page.locator('[data-tour], [data-frame], .gallery-buttons, .tour').count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.screenshot({ path: `${output}/hero-${route.replaceAll('/', '') || 'zh'}-${width}.png`, animations: 'disabled' });
-    await page.locator('.actions [data-download-open="Linux"]').click();
-    const dialog = page.getByRole('dialog');
-    await dialog.waitFor({ state: 'visible' });
-    const visiblePlatforms = () => dialog.locator('[data-platform]:visible').evaluateAll(cards => cards.map(card => card.dataset.platform));
-    assert.deepEqual(await visiblePlatforms(), ['Linux']);
-    await dialog.locator('[data-all-platforms]').click();
-    assert.equal(await dialog.locator('[data-all-platforms]').isVisible(), false);
-    assert.deepEqual(await visiblePlatforms(), ['macOS', ...('macOS Intel' in expected ? ['macOS Intel'] : []), 'Windows', 'Linux', 'Android', 'iOS']);
-    assert.equal(await dialog.locator('#platform-title').evaluate(el => el === document.activeElement), true);
-    for (const [platform, target] of Object.entries(expected)) {
-      const option = dialog.locator(`[data-platform="${platform}"]`);
-      const heading = platform === 'macOS' ? 'macOS Apple Silicon' : platform;
-      await option.getByRole('heading', { name: heading, exact: true }).waitFor();
-      assert.equal(await option.locator('a.button').getAttribute('href'), target);
-      assert.doesNotMatch(target, /github\.com|github\.io/i);
-      const response = await page.request.head(new URL(target, origin).href);
-      assert.equal(response.status(), 200, `${platform} destination is unavailable`);
+    const dialog = page.locator('dialog.download-dialog');
+    for (const system of ['Linux', 'macOS', 'Windows']) {
+      const opener = page.locator('.actions [data-download-open="' + system + '"]');
+      await opener.click();
+      await dialog.waitFor({ state:'visible' });
+      const machines = Object.keys(expected).filter(platform => platform.startsWith(system));
+      const cards = dialog.locator('.package-card:visible');
+      assert.equal(await cards.count(), machines.length * 2);
+      assert.equal(await dialog.locator('nav,select,details,[data-os],[data-chip],.released').count(), 0);
+      assert.equal(await dialog.locator('#platform-title').evaluate(el => el === document.activeElement), true);
+      if (system === 'macOS') assert.equal(await dialog.locator('.selected').count(), 0);
+      for (const card of await cards.all()) {
+        await card.locator('.pick-package').click();
+        assert.equal(await dialog.locator('.selected').count(), 1);
+        assert.equal(await card.locator('.pick-package').getAttribute('aria-pressed'), 'true');
+        await dialog.evaluate(d => Promise.all(d.getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))));
+        assert.notEqual(await card.evaluate(el => getComputedStyle(el).backgroundColor),
+          await dialog.locator('.package-card:not(.selected):visible').first().evaluate(el => getComputedStyle(el).backgroundColor));
+        const edition = await card.getAttribute('data-edition');
+        const machine = await card.getAttribute('data-machine');
+        const media = editions && editions.packages[machine][edition];
+        if (editions) assert.ok((await card.innerText()).includes('v' + editions.version));
+        if (media) {
+          assert.equal(await card.locator('a.button').getAttribute('href'), 'https://ccbox.org/downloads/' + editions.version + '/' + media.path);
+          assert.equal(await card.locator('[data-copy-hash]').getAttribute('data-copy-hash'), media.sha256);
+        } else if (editions || edition === 'full') {
+          if (editions) assert.equal(await card.locator('a[href="/releases/"]').count(), 1);
+          assert.equal(await card.locator('a.button').count(), 0);
+          assert.equal(await card.locator('button.button:disabled').count(), 1);
+        }
+      }
+      if (!editions) for (const machine of machines) {
+        const card = dialog.locator('[data-platform="' + machine + '"]:visible');
+        const url = expected[machine];
+        assert.doesNotMatch(url, /github\.com|github\.io/i);
+        if (!url.includes('/docs/')) {
+          assert.equal(await card.locator('a.button').getAttribute('href'), url);
+          assert.equal(await card.locator('a[href$="/SHA256SUMS"]').count(), 1);
+          const asset = release.updateAssets?.find(a => a.name === url.split('/').pop());
+          if (asset?.size) assert.ok((await card.innerText()).includes((asset.size / 1048576).toFixed(1) + ' MiB'));
+          if (asset?.digest) assert.equal(await card.locator('[data-copy-hash]').getAttribute('data-copy-hash'), asset.digest.slice(7));
+        }
+        if (!process.env.CCBOX_OFFLINE_PREVIEW && !route && width > 1000) {
+          const response = await page.request.head(new URL(url, origin).href);
+          assert.equal(response.status(), 200, machine + ' destination is unavailable');
+        }
+      }
+      const bounds = await dialog.boundingBox();
+      assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1);
+      assert.ok(await dialog.evaluate(d => d.scrollWidth <= d.clientWidth + 1));
+      await page.screenshot({ path: `${output}/${route.replaceAll('/', '') || 'zh'}-${width}-${system}.png` });
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({ state:'hidden' });
+      assert.equal(await opener.evaluate(el => el === document.activeElement), true);
     }
-    if (release.hostedStatus?.Windows === 'previewManual') {
+    if (!editions && release.hostedStatus?.Windows === 'previewManual') {
       const status = await dialog.locator('[data-platform="Windows"] .platform-status').textContent();
       const label = { '': '预览版 · 手动安装', 'zh-TW/': '預覽版 · 手動安裝', 'en/': 'Preview · manual install' }[route];
-      assert.equal(status.trim(), label + ' · v' + release.version);
+      assert.equal(status.trim(), label);
     } else if (!release.windowsDownloadURL && release.windowsPreview?.downloadURL) {
       const status = await dialog.locator('[data-platform="Windows"] .platform-status').textContent();
       assert.ok(status.trim() && !status.trim().startsWith('.exe'), 'unsigned Windows requires an explicit label');
       if (!route) assert.match(status, /未签名/);
     }
-    const bounds = await dialog.boundingBox();
-    assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= width + 1, 'download chooser overflows viewport');
-    await page.screenshot({ path: `${output}/${route.replaceAll('/', '') || 'zh'}-${width}.png` });
-    await page.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'hidden' });
-    for (const platform of ['macOS', 'Windows']) {
-      await page.locator(`.actions [data-download-open="${platform}"]`).click();
-      await dialog.waitFor({ state: 'visible' });
-      const selected = platform === 'macOS' && 'macOS Intel' in expected ? ['macOS', 'macOS Intel'] : [platform];
-      assert.deepEqual(await visiblePlatforms(), selected);
-      await page.keyboard.press('Escape');
-      await dialog.waitFor({ state: 'hidden' });
-      assert.equal(await page.locator(`.actions [data-download-open="${platform}"]`).evaluate(el => el === document.activeElement), true);
-    }
     await page.goto(new URL(`${route}#download`, origin).href);
     await dialog.waitFor({ state: 'visible' });
-    assert.equal((await visiblePlatforms()).length, Object.keys(expected).length);
+    assert.ok([2, 4].includes(await dialog.locator('.package-card:visible').count()));
     await dialog.locator('.dialog-close').click();
     await dialog.waitFor({ state: 'hidden' });
     await page.waitForURL(new URL(route, origin).href);
-    await page.locator('#preview [data-tour]').click();
-    const gallery = page.locator('dialog.tour');
-    await gallery.waitFor({ state: 'visible' });
-    for (const name of ['workbench', 'first-launch', 'lines', 'checks']) {
-      const photo = gallery.locator('figure:not([hidden]) img');
-      assert.equal(await photo.getAttribute('src'), `/${name}-preview.jpg`);
-      await photo.evaluate(img => img.decode());
-      await page.keyboard.press('ArrowRight');
-    }
-    await page.keyboard.press('Escape');
-    await gallery.waitFor({ state: 'hidden' });
+    await page.locator('#preview img').evaluate(img => img.decode());
     await page.locator('.badge').click();
-    const days = page.locator('#days-used');
-    for (const [key, amount] of [['Home', '150'], ['End', '0'], ['ArrowLeft', '5']]) {
-      await days.press(key);
-      assert.equal(await page.locator('[data-amount]').innerText(), amount);
+    await page.waitForURL(new URL(route + '#trial', origin).href);
+    await page.locator('dialog#trial').waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    await page.locator('dialog#trial').waitFor({ state: 'hidden' });
+    assert.equal(await page.locator('#how li').count(), 11);
+    if (!route && width > 1000) {
+      await page.locator('.replay').click();
+      await page.locator('[data-scan]:not(.ready)').waitFor();
+      await page.locator('[data-scan].ready').waitFor();
+      assert.equal(await page.locator('[data-total]').innerText(), '11');
     }
+    for (const i of [0, 1, 2, 3]) {
+      await page.locator('[data-topic="' + i + '"]').click();
+      assert.ok(await page.locator('[data-example="' + i + '"]').isVisible());
+      assert.equal(await page.locator('[data-example]:visible').count(), 1);
+    }
+    assert.equal(await page.locator('main > section').last().getAttribute('id'), 'projects');
+    assert.equal(await page.locator('section#download').count(), 0);
+    await page.locator('#feedback').scrollIntoViewIfNeeded();
+    await page.locator('#feedback img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
     assert.deepEqual(errors, []);
     await page.close();
   }
   const context = await browser.newContext({ javaScriptEnabled: false });
   const page = await context.newPage(); await page.goto(origin);
+  assert.equal(await page.locator('noscript a').count(), Object.keys(expected).length);
   for (const url of new Set(Object.values(expected))) await page.locator(`noscript a[href="${url}"]`).first().waitFor({ state: 'visible' });
   await context.close();
   console.log('PASS: configured packages or local installation guides, desktop/mobile/localized layout, modal open/close, deep link and no-JavaScript downloads');

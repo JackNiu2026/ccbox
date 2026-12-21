@@ -1,0 +1,21 @@
+{
+  "version": "1.3.0",
+  "packages": {
+    "Windows": {
+      "lite": null,
+      "full": null
+    },
+    "macOS": {
+      "lite": null,
+      "full": null
+    },
+    "macOS Intel": {
+      "lite": null,
+      "full": null
+    },
+    "Linux": {
+      "lite": null,
+      "full": null
+    }
+  }
+}

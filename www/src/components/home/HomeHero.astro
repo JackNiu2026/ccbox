@@ -1,43 +1,44 @@
 ---
 import Icon from '../Icon.astro';
-import { docHref, type HomeContext } from '../../lib/home';
+import { type HomeContext } from '../../lib/home';
 import claude from '../../../../ui/src/claude-logo.svg?url&no-inline';
 interface Props { ctx: HomeContext }
-const { base, copy: c, hero, ui, published, locale } = Astro.props.ctx;
-const [brand, ...headline] = hero.lead.split(' ');
-const slides = [
-  [base + 'workbench-preview.jpg', c.uiPreviewLabel],
-  [base + 'first-launch-preview.jpg', c.firstLookLabel],
-  [base + 'lines-preview.jpg', c.linesLabel],
-  [base + 'checks-preview.jpg', c.checksLabel],
-];
+const { base, copy: c, hero, ui, platforms, story } = Astro.props.ctx;
 ---
+<div class="opening">
 <section class="hero wrap" aria-labelledby="hero-title">
-  <a class="badge" href="#insurance"><b><Icon name="shield" />{ui.badge}</b><span>{ui.coverage}</span><Icon name="arrow" /></a>
-  <h1 id="hero-title"><img src={claude} alt="" />{brand} <span>{headline.join(' ')}</span><br />{hero.emphasis}</h1>
-  <p class="lead">{hero.lines.map(line => <span>{locale === 'en' ? line : line.split(/(?<=，)/).map(part => <span>{part}</span>)}</span>)}</p>
+  <a class="badge" href="#trial"><Icon name="clock" />{ui.badge}<Icon name="arrow" /></a>
+  <h1 id="hero-title"><img src={claude} alt="" />{hero.lead}<span>{hero.emphasis}</span></h1>
+  <p class="lead">{hero.lines.map(line => <span>{line}</span>)}</p>
   <ul class="points">{hero.checks.map(check => <li><Icon name="check" />{check}</li>)}</ul>
   <div class="actions">
-    <a class="button large" href="#download" data-download-open="macOS" aria-haspopup="dialog">
-      <img src={base + 'platforms/apple.svg'} width="18" height="18" alt="" />{ui.mac}
+    <a class="button large" href="#download" aria-label={ui.mac} data-download-open="macOS" aria-haspopup="dialog">
+      <img src={base + 'platforms/apple.svg'} width="18" height="18" alt="" /><span class="long-name">{ui.mac}</span><span class="short-name" aria-hidden="true">Mac</span>
     </a>
-    <a class="button large" href="#download" data-download-open="Windows" aria-haspopup="dialog">
-      <img src={base + 'platforms/windows.svg'} width="16" height="16" alt="" />{ui.windows}
+    <a class="button large" href="#download" aria-label={ui.windows} data-download-open="Windows" aria-haspopup="dialog">
+      <img src={base + 'platforms/windows.svg'} width="16" height="16" alt="" /><span class="long-name">{ui.windows}</span><span class="short-name" aria-hidden="true">Windows</span>
     </a>
-    <a class="button large" href="#download" data-download-open="Linux" aria-haspopup="dialog">
-      <img src={base + 'platforms/linux.svg'} width="18" height="18" alt="" />{ui.linux}
+    <a class="button large" href="#download" aria-label={ui.linux} data-download-open="Linux" aria-haspopup="dialog">
+      <img src={base + 'platforms/linux.svg'} width="18" height="18" alt="" /><span class="long-name">{ui.linux}</span><span class="short-name" aria-hidden="true">Linux</span>
     </a>
   </div>
-  <p class="note">{ui.note} <a class="link" href="#features">{ui.accountLink} <Icon name="arrow" /></a></p>
+  <p class="note">{ui.note} <a class="link" href="#isolation">{ui.isolationLink} <Icon name="arrow" /></a></p>
+</section>
+<noscript>
+  <div id="download" class="wrap center">
+    {platforms.map(platform => <p><a class="link" href={platform.url || platform.guideURL} download={platform.downloadName}>{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name} · {platform.preview || (platform.url ? platform.format : c.installGuideLabel)}</a></p>)}
+    <p class="context-note"><strong>{ui.badge}</strong><br />{story.upcoming} {story.terms}</p>
+  </div>
+</noscript>
+<section class="wrap workbench" aria-label={c.uiPreviewLabel}>
+  <div class="stream" aria-hidden="true">
+    <svg viewBox="0 0 1600 760" preserveAspectRatio="none">
+      {Array.from({ length: 44 }, (_,i) =>
+        <path d={`M-10 ${56 + i*10} C270 ${450-i*5} 475 ${142+i*13} 810 ${350+i*7} S1280 ${540-i*9} 1610 ${100+i*8}`}/>)}
+    </svg>
+  </div>
   <figure id="preview">
-    <a href={slides[0][0]} data-tour aria-haspopup="dialog"><img src={slides[0][0]} width="1440" height="900" alt={c.uiPreviewLabel} /></a>
-    <figcaption>CCBox v{published.version} · {ui.dashboard}</figcaption>
+    <img src={base + 'workbench-preview.jpg'} width="1440" height="900" alt={c.uiPreviewLabel} />
   </figure>
 </section>
-<a class="float help" href={docHref('troubleshooting')} aria-label={ui.help}><Icon name="book" /><span>{ui.help}</span></a>
-<dialog class="tour" aria-label={c.uiPreviewLabel}>
-  <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}>×</button></form>
-  {slides.map(([src,label],i) => <figure hidden={i !== 0}><img src={src} alt={label} loading="lazy" /><figcaption>{i+1} / {slides.length} · {label}</figcaption></figure>)}
-  <button data-slide="-1" aria-label={ui.prev}><Icon name="arrow" /></button>
-  <button data-slide="1" aria-label={ui.next}><Icon name="arrow" /></button>
-</dialog>
+</div>

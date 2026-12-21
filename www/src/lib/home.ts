@@ -1,6 +1,10 @@
+import { show } from '../i18n/showcase';
+import { homeFocus } from '../i18n/home-focus';
 import { ccboxCopy, type CCBoxLocale } from '../i18n/ccbox';
 import { homeHero, homeUi } from '../i18n/home-hero';
+import { homeStory } from '../i18n/home-story';
 import { platformsFor, published } from './release';
+import { editionCatalog } from './edition-catalog';
 
 // The user guide is written in Chinese; other languages say so in the label.
 const guideLabels: Record<CCBoxLocale, string> = {
@@ -15,9 +19,11 @@ export function homeContext(locale: CCBoxLocale) {
   const base = import.meta.env.BASE_URL;
   const copy = ccboxCopy[locale];
   return {
-    locale, base, copy, published,
+    locale, base, copy, published, editions: 'hosted' in published ? editionCatalog() : undefined, show: show[locale],
     hero: homeHero[locale],
     ui: homeUi[locale],
+    story: homeStory[locale],
+    focus: homeFocus[locale],
     guideLabel: guideLabels[locale],
     platforms: platformsFor(locale, copy.unsignedLabel, base),
   };

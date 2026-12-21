@@ -1,23 +1,48 @@
 ---
 import Icon from '../Icon.astro';
-import { featureIcons } from '../../lib/icons';
 import { docHref, type HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { ui, copy: c } = Astro.props.ctx;
+const { base, ui, show, focus } = Astro.props.ctx;
+const accounts = [show.plan,show.spare];
 ---
-{[[1,2,3],[4,5,6,7]].map((items,group) =>
-  <section class="wrap section">
-    <h2 data-reveal>{ui.group[group]}</h2>
-    <p class="lead">{ui.groupText[group]}</p>
-    <div class="grid">
-      {items.map(i => {
-        const { text, guide } = c.features[i];
-        return <article data-reveal>
-          <h3><Icon name={featureIcons[i]} />{ui.feature[i]}</h3>
-          <p>{text}</p>
-          {guide && <a class="link" href={docHref(guide.slug)}>{guide.label} <Icon name="arrow" /></a>}
-        </article>;
-      })}
+<section id="features">
+  <div class="wrap block split">
+    <div class="account-intro">
+      <h2>{focus.heading}<br/><em>{focus.highlight}</em></h2>
+      <p class="lead">{focus.lead}</p>
+      <div class="topics">
+        {focus.features.slice(0,4).map(([title, body],i) => <article>
+          <button type="button" data-topic={i} aria-controls={'account-view-' + i} aria-expanded={i===1?'true':'false'}>
+            {title}<Icon name="arrow"/>
+          </button>
+          <p>{body}</p>
+        </article>)}
+      </div>
+      <a href={docHref('accounts')} class="link">{focus.accountGuide}<Icon name="arrow"/></a>
     </div>
-  </section>
-)}
+    <div>
+      <div class="account-stage">
+        <div data-example="0" id="account-view-0" hidden>
+          <a href={base+'accounts-preview.jpg'} target="_blank" rel="noopener">
+            <img src={base+'accounts-preview.jpg'} width="1280" height="720" loading="lazy" alt={ui.feature[5]}/>
+          </a>
+        </div>
+        {[1,2,3].map(i => <div class="account-window" data-example={i} id={'account-view-'+i} hidden={i!==1}>
+          <div class="example-head"><img src={base+'ccbox-icon.svg'} width="26" height="26" alt=""/><strong>{ui.feature[5]}</strong><span>{show.sample}</span></div>
+          <div class="account-tool">{i===1 ? show.users : i===2 ? show.mode : show.history}<b>{i===1?'2':i===2?show.assigned+' · B':show.same}</b></div>
+          {accounts.map((name,n) => <div class="account-item">
+            <div class="account-name"><i>{n?'B':'A'}</i><div><strong>{name}</strong><small>{n?'studio':'work'}@example.com</small></div>
+            <span>{i===3?show.same:n?'Claude Pro':'Claude Max'}</span></div>
+            {i!==3 && <div class="usage">{show.quota.map((title,k) => {
+              const percent = [[68,47],[24,32]][n][k];
+              return <div><span>{title}<b>{percent}%</b></span><div><i style={'width:'+percent+'%'}></i></div></div>;
+            })}</div>}
+          </div>)}
+          {i===3 && <div class="transfer"><strong>A → B · {show.switch}</strong><p>{show.switchNote}</p></div>}
+          {i===2 && <div class="transfer"><strong>{show.order} · A → B</strong></div>}
+        </div>)}
+      </div>
+      <p class="context-note">{focus.note}</p>
+    </div>
+  </div>
+</section>

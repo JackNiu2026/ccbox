@@ -27,11 +27,12 @@ theme.addEventListener('click', () => {
   try { localStorage.setItem('ccbox-theme', root.dataset.theme); } catch {}
 });
 
-function setMenu(open: boolean) {
+function setMenu(open: boolean, keyboard = false) {
   menu.setAttribute('aria-expanded', String(open));
   navPanel.classList.toggle('open', open);
+  if (open && keyboard) navPanel.querySelector<HTMLAnchorElement>('.primary-links a')?.focus({ preventScroll: true });
 }
-menu.addEventListener('click', () => setMenu(!navPanel.classList.contains('open')));
+menu.addEventListener('click', event => setMenu(!navPanel.classList.contains('open'), event.detail === 0));
 document.addEventListener('click', event => {
   const target = event.target;
   if (target instanceof Element && !menu.contains(target) && (!navPanel.contains(target) || target.closest('a'))) setMenu(false);
@@ -61,13 +62,6 @@ if (preferred) {
 }
 
 const downloads = document.querySelector<HTMLDialogElement>('.download-dialog')!;
-const ua = navigator.userAgent;
-const system = /Android|iPhone|iPad/.test(ua) ? '' : /Windows/.test(ua) ? 'Windows' : /Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
-for (const tag of downloads.querySelectorAll<HTMLElement>('.platform-recommend')) {
-  const platform = tag.closest<HTMLElement>('[data-platform]')?.dataset.platform;
-  // A Mac UA cannot reliably distinguish the two chip families.
-  tag.hidden = !system || !(platform === system || (system === 'macOS' && platform === 'macOS Intel'));
-}
 for (const button of downloads.querySelectorAll<HTMLButtonElement>('[data-copy-hash]')) {
   const original = button.textContent;
   button.addEventListener('click', async () => {
@@ -78,117 +72,110 @@ for (const button of downloads.querySelectorAll<HTMLButtonElement>('[data-copy-h
     } catch { window.prompt('SHA-256', button.dataset.copyHash); }
   });
 }
-const otherPlatforms = downloads.querySelector<HTMLButtonElement>('[data-all-platforms]')!;
-const cards = [...downloads.querySelectorAll<HTMLElement>('[data-platform]')];
-function showPlatforms(platform = '') {
-  // Both Mac architectures stay visible until the user chooses the installer.
-  for (const card of cards) card.hidden = !card.dataset.platform!.startsWith(platform);
-  downloads.classList.toggle('single-platform', cards.filter(card => !card.hidden).length === 1);
-  downloads.querySelector<HTMLElement>('.mobile-platforms')!.hidden = !!platform;
-  downloads.querySelector<HTMLElement>('[data-chooser-title]')!.hidden = !!platform;
-  downloads.querySelector<HTMLElement>('[data-download-title]')!.hidden = !platform;
-  otherPlatforms.hidden = !platform;
-  downloads.scrollTop = 0;
+const trial = document.querySelector<HTMLDialogElement>('#trial')!;
+const pairs = [...downloads.querySelectorAll<HTMLElement>('[data-group]')];
+const cards = [...downloads.querySelectorAll<HTMLElement>('.package-card')];
+
+function selectCard(selected?: HTMLElement) {
+  for (const card of cards) {
+    card.classList.toggle('selected', card === selected);
+    card.querySelector('.pick-package')!.setAttribute('aria-pressed', String(card === selected));
+  }
 }
-otherPlatforms.addEventListener('click', () => {
-  showPlatforms();
-  downloads.querySelector<HTMLElement>('#platform-title')!.focus();
-});
-function choosePlatform(platform = '') {
-  showPlatforms(platform);
+for (const card of cards) {
+  card.addEventListener('click', () => selectCard(card));
+  card.addEventListener('focusin', () => selectCard(card));
+}
+function choosePlatform(system = preferred || 'Windows') {
+  downloads.querySelector<HTMLElement>('[data-system]')!.textContent = '· ' + system;
+  for (const pair of pairs) pair.hidden = pair.dataset.group !== system;
+  // A Mac browser may report an Intel CPU even on Apple Silicon.
+  selectCard(system === 'macOS' ? undefined : cards.find(card => !card.closest('[hidden]')));
   downloads.showModal();
+  downloads.scrollTop = 0;
+  downloads.querySelector<HTMLElement>('#platform-title')!.focus({preventScroll:true});
 }
 document.querySelectorAll<HTMLAnchorElement>('[data-download-open]').forEach(link => {
   link.addEventListener('click', event => {
     event.preventDefault();
-    choosePlatform(link.dataset.downloadOpen);
+    choosePlatform(link.dataset.downloadOpen || preferred);
   });
 });
-let openedFromHash = false;
-const openDownloadHash = () => {
-  if (location.hash !== '#download' || downloads.open) return;
-  openedFromHash = true;
-  choosePlatform();
-};
-window.addEventListener('hashchange', openDownloadHash);
-openDownloadHash();
-downloads.addEventListener('close', () => {
-  // A delayed close from a platform button must not clear a new deep link.
-  if (downloads.open || !openedFromHash) return;
-  openedFromHash = false;
-  if (location.hash === '#download') history.replaceState(null, '', location.pathname + location.search);
-});
-
-const tour = document.querySelector<HTMLDialogElement>('.tour')!;
-const slides = [...tour.querySelectorAll('figure')];
-let current = 0;
-function showSlide(index: number) {
-  current = (index + slides.length) % slides.length;
-  slides.forEach((slide, i) => { slide.hidden = i !== current; });
+function openFromHash() {
+  if (location.hash !== '#download' && downloads.open) downloads.close();
+  if (location.hash !== '#trial' && trial.open) trial.close();
+  if (location.hash === '#trial' && !trial.open) trial.showModal();
+  if (location.hash === '#download' && !downloads.open) choosePlatform();
 }
-document.querySelectorAll('[data-tour]').forEach(link => link.addEventListener('click', event => {
-  event.preventDefault();
-  showSlide(0);
-  tour.showModal();
-}));
-tour.querySelectorAll<HTMLButtonElement>('[data-slide]').forEach(button => {
-  button.addEventListener('click', () => showSlide(current + Number(button.dataset.slide)));
-});
-tour.addEventListener('keydown', event => {
-  if (event.key === 'ArrowLeft') showSlide(current - 1);
-  if (event.key === 'ArrowRight') showSlide(current + 1);
-});
-for (const dialog of [tour, downloads]) {
+for (const dialog of [trial, downloads]) {
+  dialog.addEventListener('close', () => {
+    if (!dialog.open && location.hash === (dialog === trial ? '#trial' : '#download')) {
+      history.replaceState(null, '', location.pathname + location.search);
+    }
+  });
   dialog.addEventListener('click', event => {
     if (event.target !== dialog) return;
     const bounds = dialog.getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) dialog.close();
   });
 }
-document.querySelectorAll<HTMLButtonElement>('[data-copy-target]').forEach(button => {
-  const source = document.getElementById(button.dataset.copyTarget!);
-  const label = button.querySelector('span')!;
-  const original = label.textContent;
-  if (!source || !navigator.clipboard) return;
-  button.hidden = false;
-  button.addEventListener('click', async () => {
-    try {
-      await navigator.clipboard.writeText(source.textContent!.trim());
-      label.textContent = button.dataset.copied!;
-      button.classList.add('is-copied');
-      setTimeout(() => { label.textContent = original; button.classList.remove('is-copied'); }, 1800);
-    } catch {
-      const range = document.createRange();
-      range.selectNodeContents(source);
-      const selection = window.getSelection();
-      selection?.removeAllRanges();
-      selection?.addRange(range);
-    }
-  });
-});
-
+window.addEventListener('hashchange', openFromHash);
+openFromHash();
 const header = document.querySelector<HTMLElement>('.site-header');
-const onScroll = () => header?.classList.toggle('is-scrolled', window.scrollY > 8);
+const shortcuts = [...navPanel.querySelectorAll<HTMLAnchorElement>('.primary-links a[href^="#"]')]
+  .map(link => ({ link, section: document.getElementById(link.hash.slice(1))! }));
+function onScroll() {
+  const marker = Math.max(90, innerHeight * .25);
+  const active = shortcuts.find(({ section }) => {
+    const { top, bottom } = section.getBoundingClientRect();
+    return top <= marker && bottom > marker;
+  });
+  header?.classList.toggle('is-scrolled', window.scrollY > 8);
+  for (const item of shortcuts) {
+    if (item === active) {
+      if (!item.link.hasAttribute('aria-current')) item.link.setAttribute('aria-current', 'location');
+    }
+    else item.link.removeAttribute('aria-current');
+  }
+}
+window.addEventListener('resize', onScroll);
 window.addEventListener('scroll', onScroll, { passive: true });
 onScroll();
 
-// Keep floating links away from the mobile download buttons and refund slider.
-if ('IntersectionObserver' in window) {
-  const visibility = new IntersectionObserver(entries => {
-    for (const entry of entries) entry.target.classList.toggle('in-view', entry.isIntersecting);
-  });
-  document.querySelectorAll('.actions, #insurance').forEach(section => visibility.observe(section));
+// The animation illustrates the client sequence. No host information is read.
+const scan = document.querySelector<HTMLElement>('[data-scan]')!;
+const rows = [...scan.querySelectorAll<HTMLElement>('.scan-row')];
+const track = scan.querySelector<HTMLElement>('.roll-inner')!;
+const replay = scan.querySelector<HTMLButtonElement>('.replay')!;
+const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+let timer: number|undefined;
+function step(n:number) {
+  const complete=n===rows.length;
+  scan.classList.toggle('ready',complete);
+  scan.querySelector<HTMLElement>('[data-phase]')!.textContent = complete?scan.dataset.done!:scan.dataset.busy!;
+  scan.querySelector<HTMLElement>('[data-total]')!.textContent=String(n);
+  scan.style.setProperty('--progress',100*n/rows.length+'%');
+  track.style.transform='translateY(-'+Math.max(0,Math.min(n-3,rows.length-4))*100/rows.length+'%)';
+  rows.forEach((row,i)=>{row.classList.toggle('pending',i>=n);row.classList.toggle('active',i===n)});
 }
-const reveals = document.querySelectorAll<HTMLElement>('[data-reveal]');
-if ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
-  const observer = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting) continue;
-      entry.target.classList.add('is-visible');
-      observer.unobserve(entry.target);
-    }
-  }, { rootMargin: '0px 0px -8% 0px' });
-  reveals.forEach(element => observer.observe(element));
-} else {
-  reveals.forEach(element => element.classList.add('is-visible'));
+function play() {
+  clearInterval(timer);
+  if(reduce.matches) {step(rows.length);return;}
+  let n=0;
+  step(n);
+  timer=window.setInterval(()=>{step(++n);if(n===rows.length) clearInterval(timer)},380);
 }
+step(rows.length);
+replay.onclick=play;
+if('IntersectionObserver' in window && !reduce.matches) {
+  const observer=new IntersectionObserver(entries=>{
+    if(entries.some(entry=>entry.isIntersecting)){observer.disconnect();play()}
+  },{threshold:.3});
+  observer.observe(scan);
+}
+reduce.addEventListener('change',()=>{clearInterval(timer);step(rows.length)});
+const topics=[...document.querySelectorAll<HTMLButtonElement>('[data-topic]')];
+const examples=[...document.querySelectorAll<HTMLElement>('[data-example]')];
+topics.forEach((topic,i)=>topic.onclick=()=>{
+  topics.forEach((t,j)=>{t.setAttribute('aria-expanded',String(j===i));examples[j].hidden=j!==i});
+});
