@@ -56,8 +56,11 @@ with zipfile.ZipFile(path) as z:
     if any(part.lower().endswith('.kext') for name in z.namelist() for part in name.split('/')):
         raise SystemExit('Unexpected loose kernel extension in the host signing bundle')
     if sys.argv[2] == 'amd64':
+        from scripts.intel_sources import verify_sources
         prefix = 'ccBox.app/Contents/Resources/intel-macos/'
-        digest = json.loads(z.read(prefix + 'provenance.json'))['guest_efi_sha256']
+        provenance = json.loads(z.read(prefix + 'provenance.json'))
+        verify_sources(z, prefix, provenance['sources'])
+        digest = provenance['guest_efi_sha256']
         if hashlib.sha256(z.read(prefix + 'guest-efi.img.gz')).hexdigest() != digest:
             raise SystemExit('Intel guest boot template checksum mismatch')
     mode = os.getenv("CCBOX_PACKAGE_MODE")

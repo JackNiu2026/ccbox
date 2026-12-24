@@ -176,8 +176,18 @@ def source_archive(name, url, digest=None):
         actual = hashlib.file_digest(stream, "sha256").hexdigest()
     if digest and actual != digest:
         raise RuntimeError("Corresponding source checksum mismatch: " + name)
-    shutil.copy2(cached, target)
-    provenance["sources"].append(dict(name=name, url=verified_url, sha256=actual))
+    record = dict(name=name, url=verified_url, sha256=actual)
+    if name.startswith(("OpenCorePkg-", "VirtualSMC-")):
+        from intel_sources import copy_sources
+        if not digest:
+            raise RuntimeError("Source snapshot must be pinned: " + name)
+        record["excluded_prebuilt"] = copy_sources(cached, target)
+        record["upstream_sha256"] = actual
+        with target.open("rb") as stream:
+            record["sha256"] = hashlib.file_digest(stream, "sha256").hexdigest()
+    else:
+        shutil.copy2(cached, target)
+    provenance["sources"].append(record)
 
 
 source_archive("qemu-11.1.3.tar.xz", "https://download.qemu.org/qemu-11.1.3.tar.xz", "5a8289c7940dc77d3873c81a6c29ba3afe1446fc9d36e77fa1658cdbecb84b22")
@@ -199,10 +209,12 @@ for keg, formula in formulae.items():
     shutil.copy2(formula, licenses / "sources" / formula.name)
     provenance["dependencies"].append(dict(name=keg.parent.name, version=keg.name))
 shutil.copy2(Path(__file__), licenses / "sources/package-intel-macos-runtime.py")
+shutil.copy2(Path(__file__).with_name("intel_sources.py"), licenses / "sources/intel_sources.py")
 shutil.copy2(Path(__file__).with_name("build-intel-macos-runtime.sh"), licenses / "sources/build-intel-macos-runtime.sh")
 shutil.copy2(Path(__file__).with_name("build-intel-efi.go"), licenses / "sources/build-intel-efi.go")
 shutil.copytree("internal/intelefi", licenses / "sources/internal/intelefi", ignore=shutil.ignore_patterns("*_test.go"))
-(licenses / "NOTICE").write_text("QEMU is distributed under GPL-2.0; OpenCorePkg, Lilu and VirtualSMC retain their upstream licenses. Corresponding source archives and build scripts are included in sources/. Firmware notices are supplied with QEMU's source archive. This runtime contains no Apple operating system image or preinstalled guest.\n")
+(licenses / "NOTICE").write_text("QEMU is distributed under GPL-2.0; OpenCorePkg, Lilu and VirtualSMC retain their upstream licenses. Corresponding source archives and build scripts are included in sources/. Firmware notices are supplied with QEMU's source archive. This runtime contains no Apple operating system image or preinstalled guest.\n"
+    "OpenCorePkg and VirtualSMC source snapshots omit prebuilt tools, debug and test binaries. See ../provenance.json for excluded paths, original URLs and SHA-256 digests.\n")
 (dest / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
 for executable in (runtime / "bin").iterdir():
     run("codesign", "--verify", "--strict", executable)
