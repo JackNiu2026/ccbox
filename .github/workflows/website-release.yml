@@ -16,15 +16,15 @@ on:
         required: true
         type: string
       linux_full_signature:
-        description: Optional signature for the manual Full Linux package
+        description: Legacy full Linux package only, Base64 offline signature
         required: false
         type: string
       linux_lite_signature:
-        description: Base64 offline signature for the lite Linux package
+        description: Legacy lite Linux package only, Base64 offline signature
         required: false
         type: string
       linux_signature:
-        description: Base64 of the offline .deb.sig for the Linux update or legacy installer
+        description: Legacy Linux update only, Base64 offline signature
         required: false
         type: string
 permissions:
@@ -102,10 +102,14 @@ jobs:
                 update) signature="$LINUX_SIGNATURE" ;;
                 *) exit 1 ;;
               esac
-              if [[ "$mode" != full || -n "$signature" ]]; then
-                [[ "$signature" =~ ^[A-Za-z0-9+/]{86}==$ ]] || { echo "Missing offline Linux signature"; exit 1; }
-                printf '%s' "$signature" | base64 --decode > "$(dirname "${metadata[0]}")/CCBox-$version-linux-amd64.deb.sig"
+              deb="$(dirname "${metadata[0]}")/CCBox-$version-linux-amd64.deb"
+              if [[ -f "$deb.sig" ]]; then
+                [[ -z "$signature" || "$signature" == "$(base64 -w0 "$deb.sig")" ]] || { echo "Conflicting Linux signatures"; exit 1; }
+              else
+                [[ "$signature" =~ ^[A-Za-z0-9+/]{86}==$ ]] || { echo "Missing Linux signature"; exit 1; }
+                printf '%s' "$signature" | base64 --decode > "$deb.sig"
               fi
+              node scripts/linux-signature.mjs verify "$deb"
             fi
             metadata_files+=("${metadata[0]}")
             packages+=("$(dirname "${metadata[0]}")")

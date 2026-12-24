@@ -1,4 +1,4 @@
-// Release signing is deliberately offline. No runner receives the signing key.
+// Offline signing and shared verification. The isolated Actions job uses ci-sign-linux.mjs.
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';

@@ -51,7 +51,7 @@ async function regularFile(path) {
   return info;
 }
 
-async function readManifest(directory) {
+export async function readManifest(directory) {
   const path = join(directory, 'SHA256SUMS');
   const info = await regularFile(path);
   if (!info.size || info.size > maxChecksums) throw new Error(`Invalid SHA256SUMS size: ${directory}`);

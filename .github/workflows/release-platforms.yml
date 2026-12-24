@@ -118,7 +118,57 @@ jobs:
       ref: ${{ inputs.ref }}
       release: true
       offline_media: ${{ inputs.offline_media }}
-      artifact_name: release-linux
+      artifact_name: candidate-linux
+  sign-linux:
+    needs: linux
+    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.linux.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    environment: linux-signing
+    permissions:
+      actions: read
+      contents: read
+    env:
+      BUILD_REF: ${{ inputs.ref }}
+      PACKAGE_MODE: ${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media != '' && 'full' || 'update' }}
+    steps:
+      # Run only the trusted main revision. Never execute anything from the candidate.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: candidate-linux
+          path: ${{ runner.temp }}/candidate
+      - name: Confirm the tagged source and candidate directory
+        run: |
+          set -euo pipefail
+          [[ "$BUILD_REF" =~ ^[a-f0-9]{40}$ ]]
+          git merge-base --is-ancestor "$BUILD_REF" HEAD
+          version=$(git show "$BUILD_REF:VERSION" | tr -d '\r\n')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          git tag --points-at "$BUILD_REF" | grep -Ex "ccbox-v${version//./\\.}(-build\\.[1-9][0-9]*)?"
+          mapfile -d '' -t files < <(find "$RUNNER_TEMP/candidate" -type f -name build-metadata.json -print0)
+          [[ ${#files[@]} == 1 ]]
+          mv -- "$(dirname "${files[0]}")" "$RUNNER_TEMP/linux"
+          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Sign the verified Linux package
+        env:
+          CCBOX_LINUX_ED25519_PKCS8: ${{ secrets.CCBOX_LINUX_ED25519_PKCS8 }}
+        run: node scripts/ci-sign-linux.mjs "$RUNNER_TEMP/linux"
+      - name: Verify with the public key shipped in CCBox
+        run: |
+          node scripts/linux-signature.mjs verify "$RUNNER_TEMP/linux/CCBox-$PACKAGE_VERSION-linux-amd64.deb"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-linux
+          path: ${{ runner.temp }}/linux/*
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 14
+          compression-level: 0
   macos:
     needs: validate
     if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos'
