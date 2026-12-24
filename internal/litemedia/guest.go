@@ -29,7 +29,7 @@ cage_seed_lite_mise() (
     arm64) pin="$CAGE_MISE_NPM_ARM64_SHA256" ;;
     *) return 1 ;;
   esac
-  printf '%s  %s\n' "$pin" "$archive" | sha256sum --check --status || return 1
+  printf '%s  %s\n' "$pin" "$archive" | sha256sum -c >/dev/null || return 1
   mkdir -p "$HOME/.local/bin" || return 1
   stage="$(mktemp "$HOME/.local/bin/.mise-new-XXXXXX")" || return 1
   trap 'rm -f -- "$stage"' EXIT

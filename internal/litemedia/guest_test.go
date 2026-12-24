@@ -74,7 +74,9 @@ func TestLiteMiseSeed(t *testing.T) {
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader("set -euo pipefail\nHOME=$PWD\n" + strings.ReplaceAll(GuestHook(), "/var/cache/ccbox-lite", ".") + `
 dpkg(){ echo amd64; }
-CAGE_MISE_NPM_AMD64_SHA256=bad
+# macOS sha256sum supports -c but not GNU long options.
+sha256sum(){ [[ "$1" == -c ]] && command sha256sum "$@"; }
+CAGE_MISE_NPM_AMD64_SHA256=` + hash("different archive") + `
 if cage_seed_lite_mise; then exit 1; fi
 [[ ! -e .local/bin/mise ]]
 CAGE_MISE_NPM_AMD64_SHA256=` + hash(buf.String()) + `

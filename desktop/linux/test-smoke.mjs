@@ -153,11 +153,21 @@ try {
   }
   console.log(`PASS: isolated first-run activation state ${expectedActivation}, no grant.`);
 
-  // The rest of the package smoke tests use a returning user's profile.
-  // Guest installation and license redemption require separate acceptance.
+  // A Lite reinstall can keep the profile after losing the old disk.
   await writeFile(join(profile, 'initialization.json'), JSON.stringify({ version: 1, completed: true }), { mode: 0o600, flag: 'wx' });
+  if (firstRun.lite) {
+    const empty = await api('environment/initialization', undefined, generation);
+    if (!empty.required || !empty.lite || !empty.tracked || empty.prepared || empty.started) {
+      throw new Error('A stale completion record hid Lite setup on empty storage.');
+    }
+    console.log('PASS: Lite setup stays available on empty storage after reinstall.');
+  }
+  // Model retained media in this isolated fixture, as in TestLiteReinstalledEmptyStorage.
+  // Guest installation and license redemption require separate acceptance.
+  await mkdir(join(profile, 'state'), { recursive: true, mode: 0o700 });
+  await writeFile(join(profile, 'state', '.agent-vm-base-version'), 'retained', { mode: 0o600, flag: 'wx' });
   const returning = await api('environment/initialization', undefined, generation);
-  if (returning.required || !returning.tracked) throw new Error('Returning-user setup state was not recognized.');
+  if (returning.required || !returning.tracked || !returning.prepared) throw new Error('Returning-user setup state was not recognized.');
   env.CAGE_SMOKE_STORAGE_MARKER = randomBytes(24).toString('hex');
   for (const phase of ['seed', 'verify']) {
     env.CAGE_SMOKE_STORAGE_PHASE = phase;
