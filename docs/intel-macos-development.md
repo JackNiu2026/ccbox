@@ -22,6 +22,8 @@ Intel 首次设置的文件系统步骤会先打开已校验的官方 macFUSE �
 
 ## 构建独立测试包
 
+Intel 构建先用 ocvalidate 校验 OpenCore 配置，再生成压缩的 GPT/FAT32 客机启动盘模板 `intel-macos/guest-efi.img.gz`。构建会读回每个文件并记录模板 SHA-256。Lilu 和 VirtualSMC 只供客机使用，宿主应用不安装这些内核扩展。首次创建时仅在新磁盘中写入机器身份，升级时沿用原磁盘。MacSign 输入检查拒绝散放的内核扩展，并核对模板摘要。外部签名返回后仍需验证 Developer ID、签名团队、公证和资源完整性。
+
 需要 Xcode、Go（根模块要求 1.26.10，`tools/tailnet` 要求 1.27.3，均为最低版本）、Node.js、Python 3.11+、Meson、Ninja、pkg-config，以及源码构建所需的 gettext、pixman、libffi。GLib 和 PCRE2 由构建脚本从固定版本源码构建。依赖工具需在 `PATH` 中；Go 工具链的联网下载、离线准备与构建前检查见[macOS 源码构建说明](../.github/CONTRIBUTING.md#macos-源码构建)。
 
 ```sh

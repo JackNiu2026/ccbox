@@ -78,7 +78,7 @@ func createMacOSGuest(ctx context.Context, profile, state string, l *vm.Lima, na
 		return err
 	}
 	machineID := uuid.NewString()
-	media := vm.IntelMacOSMedia{Installation: install.ID, UUID: machineID, EFI: filepath.Join(assets, "EFI"), Firmware: filepath.Join(assets, "runtime", "share", "qemu", "edk2-x86_64-code.fd"), Variables: filepath.Join(assets, "runtime", "share", "qemu", "edk2-i386-vars.fd"), Installer: recovery}
+	media := vm.IntelMacOSMedia{Installation: install.ID, UUID: machineID, EFI: filepath.Join(assets, "guest-efi.img.gz"), Firmware: filepath.Join(assets, "runtime", "share", "qemu", "edk2-x86_64-code.fd"), Variables: filepath.Join(assets, "runtime", "share", "qemu", "edk2-i386-vars.fd"), Installer: recovery}
 	if err := l.CreateIntelMacOS(ctx, name, media, vm.Settings{DiskGiB: 64}, os.Stderr); err != nil {
 		return err
 	}

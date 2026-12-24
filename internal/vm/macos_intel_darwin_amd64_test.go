@@ -1,6 +1,21 @@
 package vm
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestIntelMacOSPackagedBootDisk(t *testing.T) {
+	source := os.Getenv("CCBOX_TEST_INTEL_EFI")
+	if source == "" {
+		t.Skip("requires the packaged Intel guest boot template")
+	}
+	target := filepath.Join(t.TempDir(), "boot.img")
+	if err := makeIntelMacOSBootDisk(t.Context(), source, target, "5a29feb5-a322-43f1-bdeb-f855aae25913", "02:00:00:00:00:01"); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func TestIntelMacOSInstallStageIgnoresErrorsBeforeTheCurrentBoot(t *testing.T) {
 	const boot = "======== End of efiboot serial output. ========"

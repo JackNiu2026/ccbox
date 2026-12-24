@@ -8,6 +8,7 @@ import shutil
 import ssl
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 
@@ -84,7 +85,9 @@ for name in ("edk2-x86_64-code.fd", "edk2-i386-vars.fd", "bios-256k.bin", "kvmva
 # Start from OpenCore's documented sample and set only the virtual hardware
 # options. Per-machine UUID, MAC, serial and MLB are generated during creation.
 oc = cache / "source/OpenCore-1.0.8"
-efi = dest / "EFI"
+# Keep guest-only bundles outside the host application throughout packaging.
+stage = tempfile.TemporaryDirectory(prefix="ccbox-guest-efi-", dir=cache)
+efi = Path(stage.name) / "EFI"
 shutil.copytree(oc / "X64/EFI", efi)
 config = plistlib.loads((oc / "Docs/Sample.plist").read_bytes())
 config["ACPI"]["Add"] = []
@@ -111,8 +114,12 @@ config["NVRAM"]["Add"]["7C436110-AB2A-4BBB-A880-FE41995C9F82"].update({"boot-arg
 config["PlatformInfo"]["Generic"].update(SystemProductName="iMac20,1", SystemUUID="00000000-0000-0000-0000-000000000000", ROM=bytes(6), SystemSerialNumber="GENERATED", MLB="GENERATED")
 (efi / "OC/config.plist").write_bytes(plistlib.dumps(config))
 run(oc / "Utilities/ocvalidate/ocvalidate", efi / "OC/config.plist")
+template = dest / "guest-efi.img.gz"
+run("go", "run", "scripts/build-intel-efi.go", efi, template)
+stage.cleanup()
 
 provenance = {"qemu": "11.1.3", "opencore": "1.0.8", "lilu": "1.7.2", "virtual_smc": "1.3.8", "dependencies": [], "sources": []}
+provenance["guest_efi_sha256"] = hashlib.sha256(template.read_bytes()).hexdigest()
 
 
 def https_context():
@@ -193,6 +200,8 @@ for keg, formula in formulae.items():
     provenance["dependencies"].append(dict(name=keg.parent.name, version=keg.name))
 shutil.copy2(Path(__file__), licenses / "sources/package-intel-macos-runtime.py")
 shutil.copy2(Path(__file__).with_name("build-intel-macos-runtime.sh"), licenses / "sources/build-intel-macos-runtime.sh")
+shutil.copy2(Path(__file__).with_name("build-intel-efi.go"), licenses / "sources/build-intel-efi.go")
+shutil.copytree("internal/intelefi", licenses / "sources/internal/intelefi", ignore=shutil.ignore_patterns("*_test.go"))
 (licenses / "NOTICE").write_text("QEMU is distributed under GPL-2.0; OpenCorePkg, Lilu and VirtualSMC retain their upstream licenses. Corresponding source archives and build scripts are included in sources/. Firmware notices are supplied with QEMU's source archive. This runtime contains no Apple operating system image or preinstalled guest.\n")
 (dest / "provenance.json").write_text(json.dumps(provenance, indent=2) + "\n")
 for executable in (runtime / "bin").iterdir():

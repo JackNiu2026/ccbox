@@ -121,6 +121,9 @@ jobs:
           done
           "$bin/qemu-system-x86_64" -accel help | grep -Fx hvf
           echo "$bin" >> "$GITHUB_PATH"
+          export CCBOX_TEST_INTEL_EFI="$PWD/_output/ccBox.app/Contents/Resources/intel-macos/guest-efi.img.gz"
+          go test -count=1 ./internal/intelefi
+          go test -count=1 ./internal/vm -run '^TestIntelMacOSPackagedBootDisk$'
       - name: Workbench checks
         run: |
           npm run --prefix ui lint

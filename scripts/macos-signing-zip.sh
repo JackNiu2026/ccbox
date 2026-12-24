@@ -47,12 +47,19 @@ fi
 [[ $(lipo -archs "$app/Contents/MacOS/Cage") == "$machine" ]]
 codesign --verify --deep --strict "$app"
 ditto -c -k --keepParent "$app" "$work/input.zip"
-python3 - "$work/input.zip" <<'PY'
-import os, sys, zipfile
+python3 - "$work/input.zip" "$arch" <<'PY'
+import hashlib, json, os, sys, zipfile
 path = sys.argv[1]
 with zipfile.ZipFile(path) as z:
     roots = {p.split('/')[0] for p in z.namelist()}
     print(path, len(z.infolist()), 'entries,', os.path.getsize(path), 'bytes', roots)
+    if any(part.lower().endswith('.kext') for name in z.namelist() for part in name.split('/')):
+        raise SystemExit('Unexpected loose kernel extension in the host signing bundle')
+    if sys.argv[2] == 'amd64':
+        prefix = 'ccBox.app/Contents/Resources/intel-macos/'
+        digest = json.loads(z.read(prefix + 'provenance.json'))['guest_efi_sha256']
+        if hashlib.sha256(z.read(prefix + 'guest-efi.img.gz')).hexdigest() != digest:
+            raise SystemExit('Intel guest boot template checksum mismatch')
     mode = os.getenv("CCBOX_PACKAGE_MODE")
     limit = 2_147_483_647 if mode == "full" else 1_000_000_000
     media = [p for p in z.namelist() if p.startswith("ccBox.app/Contents/Resources/base-images/") and not p.endswith("/")]

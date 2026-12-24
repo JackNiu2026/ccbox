@@ -10,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -19,10 +18,6 @@ import (
 	"strings"
 	"time"
 
-	diskfs "github.com/diskfs/go-diskfs"
-	diskpkg "github.com/diskfs/go-diskfs/disk"
-	"github.com/diskfs/go-diskfs/filesystem"
-	"github.com/diskfs/go-diskfs/partition/gpt"
 	"github.com/google/uuid"
 	"github.com/lima-vm/lima/v2/pkg/instance"
 	"github.com/lima-vm/lima/v2/pkg/limatype"
@@ -30,6 +25,7 @@ import (
 	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 	"github.com/lima-vm/lima/v2/pkg/limayaml"
 	"github.com/sylvinus/agent-vm/internal/guestos"
+	"github.com/sylvinus/agent-vm/internal/intelefi"
 )
 
 type IntelMacOSMedia struct {
@@ -310,7 +306,7 @@ func (l *Lima) CreateIntelMacOS(ctx context.Context, name string, media IntelMac
 	if settings.CPUs < 2 || settings.MemoryGiB < 4 || settings.DiskGiB != 64 {
 		return errors.New("Intel macOS requires 2 CPUs, 4 GiB RAM and a 64 GiB system disk")
 	}
-	inputs := []string{media.Firmware, media.Variables}
+	inputs := []string{media.Firmware, media.Variables, media.EFI}
 	imageSource := media.Installer
 	inputs = append(inputs, imageSource)
 	for _, p := range inputs {
@@ -414,78 +410,26 @@ func cloneIntelResource(ctx context.Context, source, dest string) error {
 }
 
 func makeIntelMacOSBootDisk(ctx context.Context, source, target, machineID, mac string) error {
-	work, err := os.MkdirTemp("", "cage-intel-efi-")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(work)
-	config := filepath.Join(work, "config.plist")
-	if err := cloneIntelResource(ctx, filepath.Join(source, "OC", "config.plist"), config); err != nil {
-		return err
-	}
-	address, err := net.ParseMAC(mac)
-	if err != nil {
-		return err
-	}
-	for _, edit := range []struct{ key, kind, value string }{{"PlatformInfo.Generic.SystemUUID", "-string", strings.ToUpper(machineID)}, {"PlatformInfo.Generic.ROM", "-data", base64.StdEncoding.EncodeToString(address)}, {"PlatformInfo.Generic.SystemSerialNumber", "-string", "CG" + strings.ToUpper(strings.ReplaceAll(machineID, "-", "")[:10])}, {"PlatformInfo.Generic.MLB", "-string", "CAGE" + strings.ToUpper(strings.ReplaceAll(machineID, "-", "")[:13])}} {
-		if err := exec.CommandContext(ctx, "/usr/bin/plutil", "-replace", edit.key, edit.kind, edit.value, config).Run(); err != nil {
-			return err
-		}
-	}
-	disk, err := diskfs.Create(target, 128<<20, diskfs.SectorSize512)
-	if err != nil {
-		return err
-	}
-	defer disk.Close()
-	table := &gpt.Table{LogicalSectorSize: 512, PhysicalSectorSize: 512, ProtectiveMBR: true, Partitions: []*gpt.Partition{{Index: 1, Start: 2048, End: (128<<20)/512 - 34, Type: gpt.EFISystemPartition, Name: "Cage EFI"}}}
-	if err := disk.Partition(table); err != nil {
-		return err
-	}
-	fat, err := disk.CreateFilesystem(diskpkg.FilesystemSpec{Partition: 1, FSType: filesystem.TypeFat32, VolumeLabel: "CAGEBOOT"})
-	if err != nil {
-		return err
-	}
-	defer fat.Close()
-	var total int64
-	return filepath.WalkDir(source, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(source, path)
+	return intelefi.Create(ctx, source, target, func(raw []byte) ([]byte, error) {
+		work, err := os.MkdirTemp("", "cage-intel-efi-")
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if rel == "." {
-			return fat.Mkdir("/EFI")
+		defer os.RemoveAll(work)
+		config := filepath.Join(work, "config.plist")
+		if err := os.WriteFile(config, raw, 0600); err != nil {
+			return nil, err
 		}
-		name := "/EFI/" + filepath.ToSlash(rel)
-		if entry.IsDir() {
-			return fat.Mkdir(name)
-		}
-		info, err := entry.Info()
-		if err != nil || !info.Mode().IsRegular() || info.Size() > 32<<20 {
-			return errors.New("invalid Intel EFI resource")
-		}
-		total += info.Size()
-		if total > 96<<20 {
-			return errors.New("Intel EFI resources exceed the boot disk")
-		}
-		if filepath.ToSlash(rel) == "OC/config.plist" {
-			path = config
-		}
-		data, err := os.ReadFile(path)
+		address, err := net.ParseMAC(mac)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		file, err := fat.OpenFile(name, os.O_CREATE|os.O_RDWR)
-		if err != nil {
-			return err
+		for _, edit := range []struct{ key, kind, value string }{{"PlatformInfo.Generic.SystemUUID", "-string", strings.ToUpper(machineID)}, {"PlatformInfo.Generic.ROM", "-data", base64.StdEncoding.EncodeToString(address)}, {"PlatformInfo.Generic.SystemSerialNumber", "-string", "CG" + strings.ToUpper(strings.ReplaceAll(machineID, "-", "")[:10])}, {"PlatformInfo.Generic.MLB", "-string", "CAGE" + strings.ToUpper(strings.ReplaceAll(machineID, "-", "")[:13])}} {
+			if err := exec.CommandContext(ctx, "/usr/bin/plutil", "-replace", edit.key, edit.kind, edit.value, config).Run(); err != nil {
+				return nil, err
+			}
 		}
-		_, writeErr := file.Write(data)
-		return errors.Join(writeErr, file.Close())
+		return os.ReadFile(config)
 	})
 }
 
