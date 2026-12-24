@@ -74,8 +74,11 @@ func TestLiteMiseSeed(t *testing.T) {
 	cmd.Dir = dir
 	cmd.Stdin = strings.NewReader("set -euo pipefail\nHOME=$PWD\n" + strings.ReplaceAll(GuestHook(), "/var/cache/ccbox-lite", ".") + `
 dpkg(){ echo amd64; }
-# macOS sha256sum supports -c but not GNU long options.
-sha256sum(){ [[ "$1" == -c ]] && command sha256sum "$@"; }
+# The Debian guest reads checksums from stdin. macOS sha256sum requires
+# a manifest path, so use the same shasum adapter as guest_mise_test.go.
+if [[ "$(uname -s)" == Darwin ]]; then
+  sha256sum(){ shasum -a 256 "$@"; }
+fi
 CAGE_MISE_NPM_AMD64_SHA256=` + hash("different archive") + `
 if cage_seed_lite_mise; then exit 1; fi
 [[ ! -e .local/bin/mise ]]
