@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { trayStatus, startObservation, powerAction, safeRoute, connectionView, assessment, maskedExit, selectedRoute, storageDefault, suggestRoute } from "./control-center.mjs";
+import { trayStatus, startObservation, powerAction, safeRoute, connectionView, assessment, exitAddress, selectedRoute, storageDefault, suggestRoute } from "./control-center.mjs";
 
 const now = Date.parse("2026-12-18T10:00:00Z");
 const status = { vm_running: true, ready: true, safety: {
@@ -59,10 +59,12 @@ test("stale control data is never shown as online and jobs do not trigger a seco
   assert.equal(view({safety:{gate:{mode:"checking",until:status.safety.gate.until}}}).action,null);
   assert.equal(view({job:{running:true,kind:"project"}}).action,"pause");
 });
-test("display only the applied node, mask private addresses and omit stale identity", () => {
-  assert.equal(maskedExit("192.0.2.3"),"192.0.*.*");
-  assert.equal(maskedExit("2001:db8::2"),"2001:db8:…");
-  assert.equal(maskedExit("untrusted.host"),"");
+test("display only the applied node, show full IP addresses and omit stale identity", () => {
+  assert.equal(exitAddress("192.0.2.3"),"192.0.2.3");
+  assert.equal(exitAddress("2001:db8::2"),"2001:db8::2");
+  assert.equal(exitAddress("untrusted.host"),"");
+  assert.equal(exitAddress("203.0.113.256"),"");
+  assert.equal(exitAddress(":::"),"");
   const proxy = {active:true, selected:"b", sources:[{nodes:[{id:"a",name:"other"},{id:"b",name:"selected"}]}]};
   assert.equal(selectedRoute(proxy),"selected");
   assert.equal(selectedRoute({...proxy,active:false}),"");
@@ -124,6 +126,8 @@ test("the green shield requires a complete report and an open live gate", () => 
 test("setup retains an existing disk and only suggests an unambiguous new route", () => {
   assert.equal(storageDefault({directory:"saved",suggested_directory:"new",has_environment:true}), "saved");
   assert.equal(storageDefault({directory:"old",suggested_directory:"new"}), "new");
+  assert.equal(storageDefault({directory:"old",missing:true}), "");
+  assert.equal(storageDefault({directory:"old",missing:true,suggested_directory:"new"}), "new");
   const single = {sources:[{nodes:[{id:"one"}]}]};
   assert.deepEqual(suggestRoute(single, null), ["one"]);
   assert.equal(suggestRoute(single, ["draft"]), null);

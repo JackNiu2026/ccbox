@@ -17,6 +17,7 @@ import (
 	"github.com/sylvinus/agent-vm/internal/env"
 	"github.com/sylvinus/agent-vm/internal/host"
 	"github.com/sylvinus/agent-vm/internal/hostimage"
+	"github.com/sylvinus/agent-vm/internal/litemedia"
 	"github.com/sylvinus/agent-vm/internal/state"
 	"github.com/sylvinus/agent-vm/internal/ui"
 	"github.com/sylvinus/agent-vm/internal/version"
@@ -508,8 +509,15 @@ func (e *app) buildBase(ctx context.Context, in install, disk, memory, cpus int)
 	// installs the default set.
 	fmt.Fprintln(e.io.Stdout, "Installing packages inside VM...")
 	if !windowed(func(w io.Writer) error {
+		prelude := cageInstallEnv()
+		if vm.LiteInstaller() && os.Getenv(cage.ConfigEnv) != "" {
+			prelude += e.seedLiteGuest(ctx, b, w)
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+		}
 		code, err := b.Shell(ctx, building, vm.ShellOpts{Args: []string{"bash", "-l"},
-			Stdin: strings.NewReader(cageInstallEnv() + in.exports() + agentvm.SetupScript), Stdout: w, Stderr: w})
+			Stdin: strings.NewReader(prelude + in.exports() + agentvm.SetupScript), Stdout: w, Stderr: w})
 		if err == nil && code != 0 {
 			err = fmt.Errorf("exit status %d", code)
 		}
@@ -560,6 +568,31 @@ func (e *app) buildBase(ctx context.Context, in install, disk, memory, cpus int)
 		fmt.Fprint(e.io.Stdout, "\nNote: Existing VMs were not updated. Use --reset to re-clone them from the new base.\n")
 	}
 	return 0
+}
+
+// Only the new Debian base receives a cache. A host upgrade, a different
+// guest system or a failed transfer must never change installed components.
+func (e *app) seedLiteGuest(ctx context.Context, b vm.Backend, w io.Writer) string {
+	if _, err := os.Lstat(e.state.Path(state.BaseVersion)); !os.IsNotExist(err) {
+		return ""
+	}
+	template, err := hostimage.LinuxTemplate(string(e.state))
+	if err != nil || template != "template:debian-13" {
+		return ""
+	}
+	dir := e.state.Path(filepath.Join("guest-media", "debian-13", litemedia.Directory))
+	stream := litemedia.Stream(dir)
+	if stream == nil {
+		return ""
+	}
+	defer stream.Close()
+	fmt.Fprintln(w, "正在向客机传送预下载的软件包…")
+	code, err := b.Shell(ctx, building, vm.ShellOpts{Args: []string{"bash", "-c", litemedia.Receive}, Stdin: stream, Stdout: w, Stderr: w})
+	if err != nil || code != 0 {
+		fmt.Fprintln(w, "软件缓存传送未完成，将通过已配置的线路下载。")
+		return ""
+	}
+	return litemedia.GuestHook()
 }
 
 func cageInstallEnv() string {

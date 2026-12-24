@@ -293,3 +293,30 @@ func TestControllerStartIgnoresStaleRecordOnFreedPort(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 }
+
+func TestControllerRecordChangesDuringLaunch(t *testing.T) {
+	profile := t.TempDir()
+	lock, err := openControllerLock(profile, os.O_CREATE|os.O_RDWR)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if err := lockController(lock); err != nil {
+		t.Fatal(err)
+	}
+	defer unlockController(lock)
+	path := filepath.Join(profile, "control.json")
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := writePrivate(path, controlFile{Port: 12345, PID: os.Getpid(), Token: strings.Repeat("b", 64)}); err != nil {
+			t.Error(err)
+		}
+		http.Error(w, "old token", http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	if err := writePrivate(path, controlFile{Port: server.Listener.Addr().(*net.TCPAddr).Port, PID: os.Getpid(), Token: strings.Repeat("a", 64)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := connectController(profile); !errors.Is(err, errControllerUnavailable) {
+		t.Fatalf("expected retry after record replacement, got %v", err)
+	}
+}

@@ -41,7 +41,7 @@ async function matched(zoom = 1, density = runningDensity ?? 2) {
 try {
   state.status.vm_running = state.status.ready = true;
   await page.reload();
-  await page.getByRole("button", { name: "Claude Desktop", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await matched();
   await page.setViewportSize({ width: 1000, height: 740 });
   await matched();
@@ -83,7 +83,7 @@ try {
   await page.getByRole("button", { name: "展开侧栏", exact: true }).click();
   await matched(1.1);
   await page.reload();
-  await page.getByRole("button", { name: "Claude Desktop", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await matched(1.1);
   assert.equal(await selector.getAttribute("value"), "1.1", "zoom preference must survive reload");
   await chooseInline(selector, "1");
@@ -91,14 +91,14 @@ try {
   await page.setViewportSize({ width: 820, height: 558 });
   await matched();
   await page.getByRole("button", { name: "设置", exact: true }).click();
-  await page.getByRole("switch", { name: /流畅画质/ }).check();
+  await page.getByRole("switch", { name: /优先流畅/ }).check();
   await page.getByRole("button", { name: "保存设置", exact: true }).click();
   await page.getByRole("region", { name: "设置", exact: true }).waitFor({ state: "hidden" });
   assert.equal(state.settings.balanced_display, true);
   await matched(1, 2); // Reconnect to the application that was already running.
   runningDensity = 1.5;
   await page.reload();
-  await page.getByRole("button", { name: "Claude Desktop", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await matched();
   await chooseInline(selector, "1.25");
   await matched(1.25);

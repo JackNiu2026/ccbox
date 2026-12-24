@@ -198,7 +198,7 @@ func probeExitIPServices(ctx context.Context, client *http.Client, services []ex
 		return "", usererror.Wrap("通过所选代理查询出口 IP", ctx.Err(), "外网保持关闭。")
 	}
 	if allTLSHandshakeFailed && !allTimedOut {
-		return "", usererror.New("TLS 握手失败", strings.Join(reported, "；"), "所选代理链路在 TLS 握手阶段中断（如返回 EOF），可尝试在“设置 → 网络与代理”开启“TLS ClientHello 分段传输兼容模式”或切换代理节点；外网保持关闭。", ErrTLSHandshakeFailed)
+		return "", usererror.New("TLS 握手", strings.Join(reported, "；"), "所选代理链路在 TLS 握手阶段中断（如返回 EOF），可尝试在“设置 → 网络与代理”开启“TLS ClientHello 分段传输兼容模式”或切换代理节点；外网保持关闭。", ErrTLSHandshakeFailed)
 	}
 	if allTimedOut {
 		title := "实时出口采样超时"

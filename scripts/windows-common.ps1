@@ -3,6 +3,13 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
+function Assert-CCBoxReleaseLicense {
+    if ($env:CCBOX_LICENSE_PUBLIC_KEY -cnotmatch '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$') {
+        throw 'CCBox packaging requires a valid CCBOX_LICENSE_PUBLIC_KEY.'
+    }
+    if ($env:CCBOX_LICENSE_LOCAL_TEST -eq '1') { throw 'Local test licensing is forbidden in release packages.' }
+}
+
 function Invoke-BuildTool {
     param([string]$Tool, [string[]]$Arguments)
     & $Tool @Arguments
@@ -11,7 +18,14 @@ function Invoke-BuildTool {
 
 function Get-WindowsWorkbenchTestBase {
     if ($env:RUNNER_TEMP) { return [IO.Path]::GetFullPath($env:RUNNER_TEMP) }
-    return [IO.Path]::GetTempPath()
+    $temp = [IO.Path]::GetTempPath()
+    # A smoke profile is also a test workspace. The controller correctly
+    # refuses shares below AppData. Keep the per-run random directory under
+    # the current user's home when the OS temp falls inside that boundary.
+    if ($IsWindows -and $env:USERPROFILE -and ($temp.Split([IO.Path]::DirectorySeparatorChar) -contains 'AppData')) {
+        return [IO.Path]::GetFullPath($env:USERPROFILE)
+    }
+    return $temp
 }
 
 function Invoke-InIsolatedTestTemp {

@@ -1,11 +1,16 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUpRight, CheckCircle2, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
-  FolderLock, Globe2, LoaderCircle, Monitor, Power, Shield, ShieldAlert, ShieldCheck, SquareTerminal } from "lucide-react";
+import { CheckCircle2, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
+  ArrowUpRight, Globe2, LoaderCircle, Power, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import { translate as tr } from "./message-catalog.mjs";
-import { assessment, connectionView, maskedExit, powerAction, selectedRoute } from "./control-center.mjs";
+import { assessment, connectionView, exitAddress, powerAction, selectedRoute } from "./control-center.mjs";
 import { api } from "./api";
 import { NetworkLatency } from "./network-latency";
+import { LauncherArt } from "./launcher-art";
+import { HomeExit } from "./exit-info.jsx";
+import { useDesktopUpdate } from "./desktop-update";
+import { useWindowVisibility } from "./window-visibility";
 import { SafetyMessage } from "./safety-message";
+import { FirstInstallCard } from "./first-install-card";
 
 const actions = {
   first: "首次启动 CCBox 环境", start: "启动 CCBox 环境", activate: "打开工作台", lines: "配置网络与代理",
@@ -15,7 +20,7 @@ const actions = {
 const serviceNames = {
   start: {
     prepare: "准备环境", proxy: "启动代理", inspect: "检查环境状态", exit: "验证代理出口",
-    setup: "准备系统镜像", services: "启动浏览器、编辑器与文件共享",
+    setup: "安装环境组件", services: "启动浏览器、编辑器与文件共享",
     environment: "启动环境", attach: "连接客机服务", network: "检查联网条件",
   },
   stop: {
@@ -107,12 +112,12 @@ function PowerProgress({ job, disconnected }) {
   </section>;
 }
 
-function AppLink({ icon: Icon, title, subtitle, onClick, disabled, ...props }) {
+function AppLink({ kind, title, subtitle, onClick, disabled, disabledReason }) {
   return <button type="button" className="cc-app-link" onClick={onClick}
-    disabled={disabled} aria-label={tr("打开") + " " + tr(title)} {...props}>
-    <span className="cc-app-icon"><Icon size={22} /></span>
+    disabled={disabled} aria-label={tr("打开") + " " + tr(title)} aria-description={tr(disabled && disabledReason ? disabledReason : subtitle)}>
+    <LauncherArt kind={kind} />
     <span><strong>{tr(title)}</strong><small>{tr(subtitle)}</small></span>
-    <ArrowUpRight size={16} />
+    <ArrowUpRight className="cc-launch-arrow" size={17} aria-hidden="true" />
   </button>;
 }
 
@@ -131,9 +136,6 @@ const descriptions = {
 
 function Assessment({ status, options, timezone, onDetails, onLines, onRetry, recovery }) {
   const { rows, checking, healthy, run, duration } = assessment(status, options);
-  const list = useRef(null);
-  const follow = useRef(true);
-  const stopFollowing = () => { follow.current = false; };
   // A poll may deliver several results together. Reveal only confirmed passes,
   // one at a time. Failures are always shown immediately.
   const passed = rows.filter(row => row.state === "passed").map(row => row.id);
@@ -153,24 +155,8 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, re
   const problem = rows.find(row => row.state === "failed");
   const blocked = status.vm_running && (problem || (!checking && (status.safety?.error || status.network_error)));
   const count = checking ? passed.filter(id => shownIds.includes(id)).length : passed.length;
-  const focus = problem?.id || current;
   const checked = Math.max(...rows.map(row => Date.parse(row.checkedAt)));
   const checkedTime = finished && Number.isFinite(checked) ? new Date(checked).toLocaleTimeString() : "";
-
-  useEffect(() => {
-    follow.current = true;
-    list.current.scrollTop = 0;
-  }, [run]);
-  useEffect(() => {
-    if (!focus || !follow.current) return;
-    const box = list.current;
-    const item = box.children[rows.findIndex(row => row.id === focus)];
-    if (!item) return;
-    const { top, bottom } = item.getBoundingClientRect();
-    const bounds = box.getBoundingClientRect();
-    if (bottom > bounds.bottom) box.scrollTop += bottom - bounds.bottom;
-    else if (top < bounds.top) box.scrollTop += top - bounds.top;
-  }, [focus, run]);
 
   const Badge = finished ? ShieldCheck : failed ? ShieldAlert : checking || next ? LoaderCircle : Shield;
   const summary = options.disconnected ? tr("等待重新连接") :
@@ -201,8 +187,7 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, re
       {(!problem || ["proxy_transport", "dns_transport", "exit_consistency", "fail_closed"].includes(problem.id)) &&
         <button type="button" onClick={onLines}>{tr("更换线路")}</button>}
     </div>}
-    <ol ref={list} className="cc-check-list" tabIndex={0} aria-label={tr("环境检测清单")}
-      onWheel={stopFollowing} onTouchStart={stopFollowing} onPointerDown={stopFollowing} onKeyDown={stopFollowing}>
+    <ol className="cc-check-list" aria-label={tr("环境检测清单")}>
       {rows.map(({ id, title, state, remedy, checkedAt }) => {
         const result = id === current ? "active" :
           checking && state === "passed" && !shownIds.includes(id) ? "waiting" : state;
@@ -220,40 +205,57 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, re
   </section>;
 }
 
-export function ControlCenter({ status, proxy, settings, view, options, guest,
-  startDisabled, installing, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode, onShares,
-  browserAvailable, resumeWeb, codeAvailable, desktopAvailable,
-  expandSidebar, children }) {
+export function ControlCenter({ status, proxy, settings, view, options, guest, exitInfo,
+  startDisabled, installing, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode,
+  browserAvailable, codeAvailable, desktopAvailable, linuxDesktop,
+  homeInstall, installJob, onInstallDetails, expandSidebar, children }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
   const { disconnected } = options;
-  const [desktop, setDesktop] = useState(null);
-  const inspectDesktop = status.ready && !disconnected && desktopAvailable && !status.job?.running;
+  const [desktopVersion, setDesktopVersion] = useState(null);
+  const inspectDesktop = linuxDesktop && desktopAvailable && status.ready && status.vm_running && !disconnected && !status.job?.running;
   useEffect(() => {
     let live = true;
-    setDesktop(null);
+    setDesktopVersion(null);
     if (inspectDesktop) api("/claude-desktop").then(info => {
-      if (live && typeof info?.installed === "boolean") setDesktop(info);
-    }).catch(() => {}); // Optional label only. Opening Desktop performs the authoritative check.
+      if (live && info?.installed) setDesktopVersion(info.version);
+    }).catch(() => {}); // Desktop can still check when opened.
     return () => { live = false; };
   }, [inspectDesktop, status.guest_system]);
   const { connected, ready } = view;
+  // Warm the version cache silently. Only the Desktop toolbar presents updates.
+  const windowVisible = useWindowVisibility();
+  useDesktopUpdate(desktopVersion, inspectDesktop && windowVisible);
   // The initialization gate owns its job, including the interval before
   // the workbench receives its first status poll. Never submit a second start.
   const action = installing ? (onStop && !disconnected ? "stop" : null) : powerAction(status, view, disconnected);
   const recovery = !installing && !pending && status.vm_running && !status.job?.running &&
     ["check", "restart", "lines"].includes(view.action) ? view.action : null;
   const canWork = status.ready && !status.job?.running && !disconnected;
+  // Opening the desktop also provides offline access and installation recovery.
+  const canOpenDesktop = status.vm_running && !status.job?.running && !disconnected && desktopAvailable;
   const line = selectedRoute(proxy);
-  const exit = connected && !status.network_error ? maskedExit(status.safety?.exit_ip || status.location?.ip) : "";
-  const location = exit && (!status.safety?.exit_ip || status.safety.exit_ip === status.location?.ip)
-    ? [status.location?.country, status.location?.city].filter(Boolean).join(" · ") : "";
+  // The address, location and score must describe the same verified exit.
+  const showExit = status.exit_management && exitInfo && (exitInfo.live || ready);
+  const startSteps = installJob?.kind === "start" ? installJob.power?.steps || [] : [];
+  const checkingInstall = startSteps.some(step => step.id === "network" && step.state !== "skipped");
+  const routeVerified = homeInstall && !disconnected && status.exit_management && installJob?.running &&
+    startSteps.some(step => step.id === "exit" && step.state === "done") &&
+    status.location?.ip && status.location.ip === status.safety?.exit_ip && !status.safety?.error;
+  const preview = routeVerified ? exitAddress(status.location.ip) : "";
+  const address = status.exit_management ? exitInfo?.live?.ip : status.safety?.exit_ip || status.location?.ip;
+  const exit = connected && !status.network_error ? exitAddress(address) : "";
+  const loc = preview || status.location?.ip === address ? status.location : exitInfo?.quality;
+  const location = (exit || preview) && [...new Set([loc?.country, loc?.city || loc?.region].filter(Boolean))].join(" · ");
   const waiting = disconnected ? "等待重新连接" : !canWork ? "等待环境就绪" : "";
   const working = pending || status.job?.running || (!action && !disconnected);
   const cancelStart = action === "stop" && status.job?.running && status.job.kind === "start";
   const stopping = status.job?.running && status.job.kind === "stop";
-  const switchLabel = pending ? "正在处理…" : installing && action === "stop" ? "停止安装" : cancelStart ? "取消启动" : actions[action] || view.label;
+  const installActive = installing || (homeInstall && installJob?.kind === "start" && installJob.running);
+  const switchLabel = pending ? "正在处理…" : installActive && action === "stop" ? "停止安装" : cancelStart ? "取消启动" : actions[action] || view.label;
+  const resume = status.home_installation === "resume";
+  const installAction = options.firstLaunch ? "first" : options.setupProxy ? "lines" : "start";
   const progress = status.job?.running && serviceNames[status.job.kind];
   const warning = !disconnected && powerWarning(status.job);
   const hint = disconnected ? "请重新连接工作台，确认外网状态"
@@ -266,7 +268,8 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
   async function toggle(target) {
     if (lock.current || !target) return;
     const current = connectionView(status, options);
-    if (!installing && (target === action ? powerAction(status, current, disconnected) : current.action) !== target) {
+    const resumeGuest = resume && target === "start" && !options.setupProxy && !status.job?.running && !disconnected;
+    if (!installing && !resumeGuest && (target === action ? powerAction(status, current, disconnected) : current.action) !== target) {
       setError("网络状态已变化，请确认后重试");
       return;
     }
@@ -296,11 +299,15 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
                 <Globe2 size={15} /><b>{location || line || tr(proxy?.active ? "自备线路" : "选择线路")}</b>
                 {location && line && <span>{line}</span>}<ChevronRight size={13} />
               </button>}
-              {exit && <span>{tr("出口")} <b dir="ltr">{exit}</b></span>}
+              {exit && <button type="button" onClick={onLines}>{tr("出口 IP")} <b dir="ltr">{exit}</b></button>}
+              {homeInstall && !exit && <button type="button" className="cc-install-exit" onClick={onLines}>
+                <span>{tr("出口 IP")}</span><b dir="auto">{preview || tr(options.setupProxy ? "待配置" : "等待出口验证")}</b>
+              </button>}
               {connected && <NetworkLatency key={proxy?.selected + ":" + proxy?.revision}
                 selected={proxy?.selected} revision={proxy?.revision} enabled={ready && !status.job?.running} />}
             </div>
           </div>
+          {showExit && <HomeExit info={exitInfo} onOpen={onLines} />}
           <button type="button" className="cc-power" onClick={() => toggle(action)}
             aria-pressed={Boolean(status.vm_running)} aria-label={tr(switchLabel)} title={tr(switchLabel)}
             disabled={!action || pending || (action === "start" && startDisabled)}>
@@ -314,19 +321,23 @@ export function ControlCenter({ status, proxy, settings, view, options, guest,
         {progress ? <PowerProgress job={status.job} disconnected={disconnected} /> :
           <ServiceStatus status={status} disconnected={disconnected} installing={installing} />}
       </div>
+      {homeInstall ? <FirstInstallCard job={installJob} installing={installing} resume={resume}
+        proxy={proxy} onLines={onLines} checking={checkingInstall}
+        needsRoute={options.setupProxy} onDetails={onInstallDetails} onAction={() => toggle(installAction)}
+        disabled={pending || disconnected || Boolean(status.job?.running) ||
+          (installAction === "start" && startDisabled && !(resume && status.vm_running))} />
+      : <div className="cc-apps" role="group" aria-label={tr("快捷启动")}>
+        <AppLink kind="web" title="Claude 网页版" subtitle="在浏览器中对话" onClick={onBrowser}
+          disabled={!ready || !canWork || !browserAvailable}
+          disabledReason={waiting || (!browserAvailable ? "当前系统不支持" : "等待网络检测通过")} />
+        <AppLink kind="desktop" title="Claude 桌面版" subtitle="打开桌面应用" onClick={onDesktop}
+          disabled={!canOpenDesktop} disabledReason={!desktopAvailable ? "当前系统不支持" : waiting} />
+        <AppLink kind="code" title="Claude Code" subtitle="在终端中编程" onClick={onCode}
+          disabled={!canWork || !codeAvailable} disabledReason={waiting || "暂不可用"} />
+      </div>}
       {children}
-      <div className="cc-apps" role="group" aria-label={tr("快捷启动")}>
-        <AppLink icon={Globe2} title="Claude 网页版" subtitle={waiting || (!ready ? "等待网络检测通过" : !browserAvailable ? "当前系统不支持" : resumeWeb ? "继续浏览" : "在内置浏览器打开")}
-          disabled={!ready || !canWork || !browserAvailable} onClick={onBrowser}/>
-        <AppLink icon={Monitor} title="Claude Desktop" subtitle={waiting || (!desktopAvailable ? "当前系统不支持" : !desktop ? "安装或打开桌面应用" : desktop.running ? "返回桌面应用" : desktop.installed ? "打开桌面应用" : "安装桌面应用")}
-          disabled={!canWork || !desktopAvailable} onClick={onDesktop}/>
-        {onShares ? <AppLink icon={FolderLock} title="共享文件管理" subtitle="管理项目与本机文件夹权限"
-          disabled={disconnected || status.job?.running} onClick={onShares}/> :
-        <AppLink icon={SquareTerminal} title="Claude Code" subtitle={waiting || (!codeAvailable ? "暂不可用" : "在项目中开始编程")}
-          disabled={!canWork || !codeAvailable} onClick={onCode}/>}
-      </div>
-      <Assessment onLines={onLines} onRetry={() => toggle(recovery)} recovery={recovery} status={status} timezone={settings.timezone} onDetails={onSafety}
-        options={{ disconnected, starting: pending && action === "start" }} />
+      {(!homeInstall || checkingInstall) && <Assessment onLines={onLines} onRetry={() => toggle(recovery)} recovery={recovery} status={status} timezone={settings.timezone} onDetails={onSafety}
+        options={{ disconnected, starting: pending && action === "start" }} />}
     </div>
   </section>;
 }

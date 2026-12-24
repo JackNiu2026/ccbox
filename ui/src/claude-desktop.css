@@ -29,6 +29,18 @@
   min-height: 22px;
   padding: 3px 6px;
 }
+.desktop-toolbar-reveal:has(.desktop-update-button) {
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  opacity: 1;
+}
+.desktop-toolbar-reveal .desktop-update-button {
+  min-height: 26px;
+  padding: 3px 8px;
+  border-radius: 6px;
+  font-size: 12px;
+}
 .claude-desktop-toolbar {
   display: flex;
   align-items: center;
@@ -43,6 +55,18 @@
 .claude-desktop-toolbar > strong {
   font-size: 0.9286rem;
   font-weight: 500;
+}
+.desktop-version-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+.desktop-update-button {
+  min-height: 32px;
+  padding: 5px 11px;
+  gap: 6px;
+  font-size: 0.9286rem;
 }
 .desktop-version,
 .desktop-note {

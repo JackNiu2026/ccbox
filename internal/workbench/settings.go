@@ -36,7 +36,7 @@ type Preferences struct {
 	TLSClientHelloSplit   bool   `json:"tls_client_hello_split,omitempty"`
 }
 
-const defaultBrowserHomeURL = "https://www.ippure.com/"
+const defaultBrowserHomeURL = "https://www.google.com/"
 
 func defaultPreferences() Preferences {
 	return Preferences{Keyboard: defaultKeyboard(), AutoTimezone: true, AutoLanguage: true, BalancedDisplay: true, ProjectFileCache: true}
@@ -353,12 +353,19 @@ func probeLocationForIP(ctx context.Context, c cage.Config, ip string) (Location
 	if address == nil {
 		return Location{}, errors.New("出口地址无效")
 	}
-	e, err := cage.NewEgress(c)
+	client, err := exitProbeClient(c)
 	if err != nil {
 		return Location{}, err
 	}
-	transport := &http.Transport{Proxy: nil, DialContext: e.DialContext, ForceAttemptHTTP2: true}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}
+	defer client.CloseIdleConnections()
 	return lookupLocation(ctx, client, address)
+}
+
+func exitProbeClient(c cage.Config) (*http.Client, error) {
+	e, err := cage.NewEgress(c)
+	if err != nil {
+		return nil, err
+	}
+	transport := &http.Transport{Proxy: nil, DialContext: e.DialContext, ForceAttemptHTTP2: true}
+	return &http.Client{Transport: transport, Timeout: 8 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }}, nil
 }

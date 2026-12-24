@@ -24,6 +24,7 @@ import { SafetyMessage } from "./safety-message";
 import { ProxyYAMLInput } from "./proxy-yaml-input";
 import { useWindowVisibility } from "./window-visibility";
 import { groupNodesByRegion } from "./proxy-region.mjs";
+import { ExitWorkspace } from "./exit-info.jsx";
 import "./proxy.css";
 
 const bytes = (v) => {
@@ -108,7 +109,9 @@ function useSourceForm() {
   return { formDraft, setForm, mode, setMode, manual, setManual, readingFile, setReadingFile, formError, setFormError, resetForm };
 }
 
-export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializing = false, standalone = false }) {
+export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty, initializing = false, standalone = false }) {
+  const [linePanel, setLinePanel] = useState("");
+  const [exitDirty, setExitDirty] = useState(false);
   const windowVisible = useWindowVisibility();
   const [proxy, setProxy] = useState(null),
     [tab, setTab] = useState(standalone ? "sources" : "nodes"),
@@ -128,11 +131,13 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
   const { formDraft, setForm, mode, setMode, manual, setManual, readingFile, setReadingFile, formError, setFormError, resetForm } =
     tab === "sources" ? sourceEditor : nodeImport;
   const [routeDraft, setRouteDraft] = useState(null);
+  const selecting = useRef(false);
   const [hostRefresh, setHostRefresh] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [localSources, setLocalSources] = useState(null);
   const hasNodes = Boolean(proxy?.sources.some((item) => item.nodes.length));
-  const showNodes = standalone || tab === "nodes";
+  const panel = linePanel || "sources";
+  const showNodes = standalone ? panel === "nodes" : tab === "nodes";
   const emptySources = standalone && proxy?.sources.length === 0;
   const showInlineImport = emptySources || tab === "nodes" && (!hasNodes || Boolean(formDraft));
   const form = showInlineImport ? formDraft ?? emptyForm : tab === "sources" ? formDraft : null;
@@ -141,7 +146,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
   const pendingFocus = useRef("");
   const showImport = Boolean(form);
   useEffect(() => {
-    if (!showNodes || pendingFocus.current !== (showImport ? "import" : "nodes")) return;
+    if ((!showNodes && !standalone) || pendingFocus.current !== (showImport ? "import" : "nodes")) return;
     const heading = showImport ? importHeading.current : nodeHeading.current;
     if (heading) {
       heading.focus();
@@ -166,6 +171,8 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
     const value = await api("/proxy");
     if (alive.current) {
       setProxy(value);
+      if (standalone) setLinePanel(current => current || (!value.sources.some(s => s.nodes.length)
+        ? "sources" : status.exit_management && exitInfo?.live ? "ips" : "nodes"));
       setSource(previous => value.sources.some(item => item.id === previous) ? previous : "");
       if (!portDirty.current) setPort(String(value.port));
     }
@@ -254,11 +261,15 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
       const updated = await reload();
       await onApplied();
       if (current.error) {
-        if (alive.current && action === "route") setRouteDraft(null);
+        // If the core rejected a change, preserve the editable chain. A later
+        // check may also fail after the new route was already committed.
+        if (alive.current && action === "route" && JSON.stringify(updated.route) === JSON.stringify(input.node_ids))
+          setRouteDraft(null);
         throw new Error(current.error);
       }
       if (alive.current) {
         if (sourceFormAction) closeImport();
+        if (standalone && action === "delete" && !updated.sources.length) setLinePanel("sources");
         if (action === "route" || action === "select") setRouteDraft(null);
         const importedSource =
           action === "import"
@@ -267,8 +278,9 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
               ? updated.sources.find((source) => source.id === input.id)
               : null;
         if ((initializing || standalone) && action === "import") {
-          const suggested = suggestRoute(updated, routeDraft);
+          const suggested = !standalone && suggestRoute(updated, routeDraft);
           if (suggested) setRouteDraft(suggested);
+          if (standalone) setLinePanel("nodes");
         }
         setNotice(
           importedSource
@@ -312,7 +324,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
       }))
     )
       return;
-    if (proxy.active && proxy.network_open && routeChanged && safeRoute(savedRoute, proxy)) {
+    if (proxy.active && proxy.network_open && JSON.stringify(nodeIDs) !== JSON.stringify(savedRoute) && safeRoute(savedRoute, proxy)) {
       setFallback([...savedRoute]);
       try { sessionStorage.setItem(fallbackKey, JSON.stringify(savedRoute)); }
       catch { /* Storage disabled. The current view still retains the draft. */ }
@@ -408,17 +420,32 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
   const previous = proxy?.selected ? savedRoute.map(routeName).join(" → ") : "";
   const draftMessage = routeChanged ? `「${target}」尚未应用。${previous ? `离开后仍保留「${previous}」。` : "离开将放弃本次选择。"}` : "";
   useEffect(() => {
-    onDirty?.(draftMessage || (initializing || standalone) && hasFormDraft);
+    onDirty?.(draftMessage || exitDirty || (initializing || standalone) && hasFormDraft);
     return () => onDirty?.(false);
-  }, [onDirty, draftMessage, initializing, standalone, hasFormDraft]);
+  }, [onDirty, draftMessage, exitDirty, initializing, standalone, hasFormDraft]);
   if (!proxy)
     return <div className="proxy-loading" role={error ? "alert" : "status"}>{error || "正在读取代理配置…"}</div>;
   const selected = allNodes.find((n) => n.id === proxy.selected);
   const routeValid =
     route.every((id) => allNodes.some((n) => n.id === id)) &&
     new Set(route).size === route.length;
-  const updateHop = (index, id) =>
-    setRouteDraft(route.map((current, i) => (i === index ? id : current)));
+  const updateHop = async (index, id) => {
+    const next = route.map((current, i) => i === index ? id : current);
+    // Keep incomplete chains editable. Only an explicit choice on the Lines
+    // page commits a complete route, never an import, refresh or preview.
+    if (!standalone || !safeRoute(next, proxy)) {
+      setRouteDraft(next);
+      return;
+    }
+    if (busy || selecting.current || !proxy.core_available) return;
+    if (proxy.active && JSON.stringify(next) === JSON.stringify(savedRoute)) {
+      setRouteDraft(null);
+      return;
+    }
+    selecting.current = true;
+    try { await applyRoute(next); }
+    finally { selecting.current = false; }
+  };
   const routePreview = (
     <div className="proxy-route-preview" aria-label={tr("待应用链路")}>
       <Route size={16} aria-hidden="true" />
@@ -500,7 +527,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
             <li>
               <strong>{tr("选择节点并启用")}</strong>
               <p>
-                导入后选择最终出口，直接点击「应用代理」。住宅代理无法从国内连接时，{standalone ? "点击「添加中转」" : "选择「链式代理」"}，在它前面添加可连接的中转节点；节点可以来自不同订阅。首次启用时若环境正在运行，需要重启；后续切换只重建网络连接。
+                {standalone ? tr("选择节点后自动应用。") : "导入后选择最终出口，直接点击「应用代理」。"}住宅代理无法从国内连接时，{standalone ? "点击「添加中转」" : "选择「链式代理」"}，在它前面添加可连接的中转节点；节点可以来自不同订阅。首次启用时若环境正在运行，需要重启；后续切换只重建网络连接。
               </p>
             </li>
             <li>
@@ -698,7 +725,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
               <Plus size={14} />{tr("继续导入")}
             </button>}
           </div> :
-          <h4 id="proxy-import-title" ref={showNodes ? importHeading : undefined} tabIndex={-1}>
+          <h4 id="proxy-import-title" ref={showNodes || standalone ? importHeading : undefined} tabIndex={-1}>
             {tr(tab === "nodes" ? "导入来源" : form.id ? "编辑来源" : "添加节点来源")}
           </h4>}
           {form && <>
@@ -962,11 +989,18 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
   );
   return (
     <div className={initializing ? "proxy-manager proxy-initializing" : "proxy-manager"}>
-      {standalone ? (
-        <section className="cc-subscriptions" aria-labelledby="proxy-source-title">
+      {standalone ? <>
+        <ExitWorkspace info={exitInfo} proxy={proxy} status={status} onConfirm={onConfirm}
+          nodes={allNodes} busy={busy} panel={panel} choose={setLinePanel} routeChanged={routeChanged}
+          editing={hasFormDraft} onDirty={setExitDirty} restore={record => {
+            setRouteDraft([...record.route]);
+            setLinePanel("nodes");
+            pendingFocus.current = "nodes";
+          }} />
+        {panel === "sources" && <section className="cc-subscriptions" aria-labelledby="proxy-source-title">
           {sourcesPanel}
-        </section>
-      ) : sourcesPanel}
+        </section>}
+      </> : sourcesPanel}
       {showNodes && (hasNodes || initializing || standalone) && (
         <section className="proxy-node-section" aria-labelledby="proxy-node-select-title">
           <div className="proxy-node-heading">
@@ -1102,14 +1136,14 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
                   : proxy.active ? standalone && previous
                     ? tr("已保存 {0}", previous) + " · " + tr(proxy.network_open ? "已联网" : status.vm_running ? "外网已关闭" : "环境未启动")
                     : tr(proxy.network_open ? "当前配置已应用" : "线路已保存，外网未开启")
-                  : tr("选择完成后应用代理")}
+                  : tr(standalone ? "选择节点后自动应用。" : "选择完成后应用代理")}
               </span>
               <div>
                 {undoRoute}
                 {standalone && safeRoute(fallback, proxy) && !routeChanged && !proxy.network_open &&
                   JSON.stringify(fallback) !== JSON.stringify(savedRoute) &&
                   <button type="button" disabled={busy} onClick={() => setRouteDraft([...fallback])}>{tr("恢复上次线路")} · {fallback.map(routeName).join(" → ")}</button>}
-                <button
+                {(!standalone || routeChanged && routeValid || Number(port) !== proxy.port) && <button
                   type="button"
                   className={routeChanged || !proxy.active ? "primary" : ""}
                   disabled={busy || !proxy.core_available || !routeValid}
@@ -1123,7 +1157,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
                     <Check size={14} />
                   )}
                   {tr(standalone && routeChanged && proxy.active ? "确认切换线路" : routeChanged || !proxy.active ? "应用代理" : "重新应用")}
-                </button>
+                </button>}
               </div>
             </div>
             {routeError}
@@ -1165,11 +1199,12 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
                 <option key={code} value={code}>{label} ({nodes.length})</option>)}
             </InlineSelect>}
             <button
+              className="proxy-test-all"
               disabled={busy || !proxy.running || !nodes.length}
               title={tr("检测 HTTP 往返延迟，通常不含建连开销，不代表网页首开耗时")}
               onClick={() => measure(nodes.map((n) => n.id))}
             >
-              <Activity size={14} />{tr("测速")}</button>
+              <Activity size={16} />{tr(pending === "delay" ? "测速中…" : "全部测速")}</button>
           </div>
           <div className="proxy-node-list proxy-node-results">
             {nodes.map((n) => (
@@ -1187,7 +1222,7 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
                   title={
                     route.slice(0, -1).includes(n.id)
                       ? "此节点已用作中转"
-                      : "选为最终出口，点击应用代理后生效"
+                      : standalone ? tr("选择节点后自动应用。") : "选为最终出口，点击应用代理后生效"
                   }
                   onClick={() => updateHop(route.length - 1, n.id)}
                   aria-pressed={n.id === route.at(-1)}
@@ -1214,12 +1249,13 @@ export function ProxySettings({ status, onApplied, onConfirm, onDirty, initializ
                   </span>
                 </div>
                 <button
+                  className="proxy-test-node"
                   aria-label={`测速 ${n.name}`}
                   title={tr("检测此节点到 www.gstatic.com 的 HTTP 往返延迟，通常不含建连开销，不代表网页首开耗时")}
                   disabled={busy || !proxy.running}
                   onClick={() => measure([n.id])}
                 >
-                  <Activity size={14} />
+                  <Activity size={15} />{tr("测速")}
                 </button>
               </div>
             ))}

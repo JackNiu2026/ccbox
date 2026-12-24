@@ -117,37 +117,15 @@ textarea:focus-visible {
   gap: 2px;
   padding-bottom: 10px;
 }
-.sidebar-group-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 12px 10px 4px;
-  font-size: 0.8571rem;
-  font-weight: 600;
-  color: var(--muted);
-}
-.sidebar-group-heading small {
-  font-size: 0.7857rem;
-  font-weight: 400;
-}
 .sidebar-link {
   border-radius: 8px;
   color: inherit;
 }
-.sidebar-link.selected,
-.sidebar-browser-row.selected {
+.sidebar-link.selected {
   background: var(--card);
   color: var(--strong);
   font-weight: 600;
   box-shadow: 0 1px 2px color-mix(in srgb, var(--ink) 7%, transparent);
-}
-.sidebar-browser-row {
-  border-radius: 8px;
-}
-.sidebar-browser-row.selected > .sidebar-link {
-  background: transparent;
-  box-shadow: none;
 }
 .sidebar-section-heading {
   font-weight: 600;
@@ -533,6 +511,21 @@ textarea:focus-visible {
     box-sizing: border-box;
     padding: 32px;
     color: #eceae6;
+  }
+  .initialization-wizard .initialization-brand > label {
+    position: fixed;
+    bottom: 32px;
+    left: 32px;
+    max-width: 256px;
+    color: #c9ccce;
+  }
+  .initialization-wizard .initialization-brand select {
+    color-scheme: dark;
+    background: #1d2328;
+    color: #eceae6;
+    border: 1px solid #3a4248;
+    border-radius: 7px;
+    padding: 5px 8px;
   }
   .initialization-brand strong {
     color: #ffffff;

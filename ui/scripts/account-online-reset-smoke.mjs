@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createWorkbench } from "./workbench-fixture.mjs";
+import { createWorkbench, openAccountSettings } from "./workbench-fixture.mjs";
 
 for (const existing of [false, true]) {
   let resets = 0;
@@ -49,8 +49,7 @@ for (const existing of [false, true]) {
 
 const { browser, page, errors } = await createWorkbench();
 try {
-  await page.getByRole("button", { name: /^账户菜单，/ }).click();
-  await page.getByRole("menuitem", { name: "设置", exact: true }).click();
+  await openAccountSettings(page);
   await page.getByRole("heading", { name: "账户密码", exact: true }).waitFor();
   assert.equal(await page.getByText(/恢复密钥/).count(), 0);
   assert.deepEqual(errors, []);

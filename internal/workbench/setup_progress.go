@@ -13,6 +13,8 @@ type SetupProgress struct {
 	Total          int64   `json:"total,omitempty"`
 	System         string  `json:"system,omitempty"`
 	Operation      string  `json:"operation,omitempty"`
+	PackageIndex   int     `json:"package_index,omitempty"`
+	PackageCount   int     `json:"package_count,omitempty"`
 	BytesPerSecond float64 `json:"bytes_per_second,omitempty"`
 }
 

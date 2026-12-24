@@ -19,7 +19,7 @@ function bytes(value) {
   return `${Number(value.toFixed(unit && value < 100 ? 1 : 0))} ${units[unit]}`;
 }
 
-export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected }) {
+export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected, embedded = false }) {
   const { phase, label, received, total, bytes_per_second, operation } = job.setup_progress;
   const native = job.kind === "guest-install";
   const windows = native && job.setup_progress.system === "windows-11";
@@ -42,21 +42,21 @@ export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected })
   const errorText = booting && localizedError === job.error && localizedBootHelp !== bootHelp
     ? localizedBootHelp : localizedError;
   return <section className={`setup-progress${failed ? " setup-progress-failed" : ""}`} aria-label={tr("环境安装进度")}>
-    <ol className="setup-stages" aria-label={tr("安装阶段")}>
+    {!embedded && job.kind !== "setup" && <ol className="setup-stages" aria-label={tr("安装阶段")}>
       {stages.map(([key, name]) => <li key={key} aria-current={key === phase ? "step" : undefined}>{tr(key === "image" && booting ? "系统启动" : native && key === "image" ? "安装材料" : native && key === "packages" ? "系统安装" : name)}</li>)}
-    </ol>
+    </ol>}
     <div className="setup-transfer">
       <div className="setup-transfer-heading">
         <span className="setup-transfer-icon"><Icon size={19} aria-hidden="true" /></span>
         <div className="setup-transfer-description">
-          <h2>{heading}</h2>
+          <h2>{heading}{operation === "prefetch" && job.setup_progress.package_count > 0 && ` (${job.setup_progress.package_index}/${job.setup_progress.package_count})`}</h2>
           {minutes > 0 && !failed && <span className="setup-transfer-bytes">{tr("预计还需 {0} 分钟", minutes)} · </span>}
           {meter && <span className="setup-transfer-bytes">{meter}</span>}
           {hasBytes && operation !== "verify" && Number.isFinite(bytes_per_second) && bytes_per_second > 0 && <span className="setup-transfer-bytes"> · {bytes(bytes_per_second)}/s</span>}
         </div>
         {knownSize && <strong className="setup-transfer-number">{percent}<small>%</small></strong>}
       </div>
-      {!failed && !waitingForWindows && <div role="progressbar" aria-label={heading}
+      {!failed && !waitingForWindows && (!embedded || knownSize) && <div role="progressbar" aria-label={heading}
         aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}
         aria-valuetext={knownSize ? `${percent}%，${meter}` : meter || undefined}
         className={knownSize ? "setup-meter" : "setup-meter setup-meter-active"}>

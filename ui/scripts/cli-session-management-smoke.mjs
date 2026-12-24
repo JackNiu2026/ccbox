@@ -51,7 +51,7 @@ try {
   const history = page.getByRole("button",{name:"电脑保留的历史",exact:true});
   await history.waitFor();
   await history.click();
-  await page.getByRole("status").filter({hasText:"测试：原终端仍在运行"}).waitFor();
+  await page.getByRole("alert").filter({hasText:"测试：原终端仍在运行"}).waitFor();
   assert.equal(await page.getByRole("dialog",{name:"电脑保留的历史"}).count(),0,"session click opened an intermediate preview");
   assert.equal(await history.isEnabled(),true,"failed session open could not be retried");
   failOpen = false;

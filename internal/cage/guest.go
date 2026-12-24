@@ -266,6 +266,21 @@ var guestEnv string
 //go:embed tool-versions.env
 var toolVersions string
 
+// LiteMisePin shares the exact npm release and per-architecture digest
+// checked again by cage_seed_lite_mise inside a new Debian guest.
+func LiteMisePin(arch string) (version, checksum string) {
+	for _, line := range strings.Split(toolVersions, "\n") {
+		key, value, _ := strings.Cut(strings.TrimSpace(line), "=")
+		switch key {
+		case "CAGE_MISE_VERSION":
+			version = value
+		case "CAGE_MISE_NPM_" + strings.ToUpper(arch) + "_SHA256":
+			checksum = value
+		}
+	}
+	return
+}
+
 //go:embed tool-download.py
 var toolDownload string
 

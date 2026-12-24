@@ -31,6 +31,10 @@ func (c *desktopStatusCache) invalidate() {
 }
 
 func (c *desktopStatusCache) read(ctx, lifetime context.Context, load func(context.Context) ([]byte, error)) ([]byte, error) {
+	return c.readFor(ctx, lifetime, 2*time.Second, load)
+}
+
+func (c *desktopStatusCache) readFor(ctx, lifetime context.Context, ttl time.Duration, load func(context.Context) ([]byte, error)) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -61,7 +65,7 @@ func (c *desktopStatusCache) read(ctx, lifetime context.Context, load func(conte
 			pending.data, pending.err = data, err
 			if generation == c.generation {
 				if cacheable {
-					c.data, c.expires = data, time.Now().Add(2*time.Second)
+					c.data, c.expires = data, time.Now().Add(ttl)
 				}
 				if c.pending == pending {
 					c.pending = nil

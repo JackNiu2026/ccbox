@@ -304,6 +304,15 @@ func selectWindowsMedia(catalog windowsMediaCatalog, host Identity) (Plan, bool)
 	return Plan{}, false
 }
 
+// PinnedLinux resolves only the bundled template, never a stale cache record.
+func PinnedLinux(host Identity, template []byte) (Plan, error) {
+	plan, err := linuxCatalog(host, template)
+	if err != nil {
+		return Plan{}, err
+	}
+	return plan, plan.Validate()
+}
+
 func linuxCatalog(host Identity, template []byte) (Plan, error) {
 	var config struct {
 		Images []struct {

@@ -73,11 +73,7 @@ for (const [platform, system, version, edition] of [
       (request) =>
         request.url().endsWith("/api/start") && request.method() === "POST",
     );
-    await page
-      .getByRole("button", {
-        name: "安装客户机",
-        exact: true,
-      })
+    await page.locator(".cc-power")
       .click();
     const body = (await submit).postDataJSON();
     assert.equal(body.clone_key, "source-key");

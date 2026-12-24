@@ -95,9 +95,9 @@ LangString CageInstallBusy ${LANG_ENGLISH} "Another CCBox installation or uninst
 LangString CageInstallBusy ${LANG_SIMPCHINESE} "另一个 CCBox 安装或卸载仍在进行，请等待完成后重试。"
 LangString CageInstallBusy ${LANG_TRADCHINESE} "另一項 CCBox 安裝或解除安裝仍在進行，請等候完成後再試。"
 
-LangString CageQuitBeforeInstall ${LANG_ENGLISH} "Quit CCBox and stop its environment before installing or uninstalling."
-LangString CageQuitBeforeInstall ${LANG_SIMPCHINESE} "请先停止环境并退出 CCBox，再安装或卸载。"
-LangString CageQuitBeforeInstall ${LANG_TRADCHINESE} "請先停止環境並結束 CCBox，再安裝或解除安裝。"
+LangString CageQuitBeforeInstall ${LANG_ENGLISH} "CCBox is still in use. Wait for setup tasks to finish, stop any running environment and quit CCBox from the system tray, then retry."
+LangString CageQuitBeforeInstall ${LANG_SIMPCHINESE} "CCBox 仍在使用中。请等待安装任务结束，停止运行中的环境，再从系统托盘退出 CCBox 后重试。"
+LangString CageQuitBeforeInstall ${LANG_TRADCHINESE} "CCBox 仍在使用中。請等待安裝工作結束，停止執行中的環境，再從系統匣結束 CCBox 後重試。"
 
 LangString CagePlatformRequired ${LANG_ENGLISH} "This CCBox package requires an Intel/AMD 64-bit version of Windows. Windows on ARM and 32-bit Windows are not supported."
 LangString CagePlatformRequired ${LANG_SIMPCHINESE} "此 CCBox 安装包需要 Intel 或 AMD 64 位 Windows，不支持 Windows on ARM 或 32 位 Windows。"
@@ -443,6 +443,10 @@ FunctionEnd
     ${If} $0 == -1
       StrCpy $HelperExit "application_file_in_use"
       SetErrorLevel 2
+      !ifdef __UNINSTALL__
+        Call un.WriteInstallDiagnostic
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(CageQuitBeforeInstall)" /SD IDOK
+      !endif
       Abort "$(CageQuitBeforeInstall)"
     ${EndIf}
     System::Call 'kernel32::CloseHandle(p r0)'
@@ -856,13 +860,6 @@ Function un.onInit
     SetErrorLevel 2
     Abort "$(CageInvalidInstallFolder)"
   ${EndIf}
-  !insertmacro UninstallPhase "checking_stopped_processes"
-  !insertmacro CheckStopped "CCBox.exe"
-  !insertmacro CheckStopped "Cage.exe"
-  !insertmacro CheckStopped "resources\ccbox-core.exe"
-  !insertmacro CheckStopped "resources\cage.exe"
-  !insertmacro CheckStopped "resources\mihomo.exe"
-  !insertmacro CheckStopped "resources\runtime\qemu\qemu-system-x86_64.exe"
 FunctionEnd
 
 Section "Uninstall"
@@ -883,6 +880,27 @@ Section "Uninstall"
   ; PowerShell 5.1 Add-Type must not resolve NSIS's native System.dll as a
   ; managed compiler reference from the plugin working directory.
   SetOutPath "$TEMP"
+  !insertmacro UninstallPhase "checking_stopped_processes"
+  !insertmacro CheckStopped "CCBox.exe"
+  !insertmacro CheckStopped "Cage.exe"
+  !insertmacro CheckStopped "resources\runtime\qemu\qemu-system-x86_64.exe"
+  !insertmacro UninstallPhase "releasing_idle_controller"
+  nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\installation-files.ps1" -Operation retire -Target "$INSTDIR" -Manifest "$PLUGINSDIR\install-files.json" $DiagnosticArguments'
+  Pop $0
+  Pop $1
+  ${If} $0 != 0
+    StrCpy $HelperExit $0
+    Call un.WriteInstallDiagnostic
+    SetErrorLevel 2
+    MessageBox MB_OK|MB_ICONEXCLAMATION "$(CageQuitBeforeInstall)" /SD IDOK
+    Abort "$(CageQuitBeforeInstall)"
+  ${EndIf}
+  !insertmacro CheckStopped "CCBox.exe"
+  !insertmacro CheckStopped "Cage.exe"
+  !insertmacro CheckStopped "resources\ccbox-core.exe"
+  !insertmacro CheckStopped "resources\cage.exe"
+  !insertmacro CheckStopped "resources\mihomo.exe"
+  !insertmacro CheckStopped "resources\runtime\qemu\qemu-system-x86_64.exe"
   !insertmacro UninstallPhase "removing_owned_files"
   nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\installation-files.ps1" -Operation uninstall -Target "$INSTDIR" -Manifest "$PLUGINSDIR\install-files.json" $DiagnosticArguments'
   Pop $0

@@ -5,10 +5,10 @@ import {
   CircleAlert,
   ExternalLink,
   Folder,
+  FolderLock,
   FolderOpen,
   Globe2,
   Home,
-  Monitor,
   MoreHorizontal,
   Route,
   Network,
@@ -17,12 +17,10 @@ import {
   Plus,
   RefreshCw,
   Settings,
-  Server,
   SquareTerminal,
   UsersRound,
 } from "lucide-react";
 import logo from "./logo.svg";
-import claudeLogo from "./claude-logo.svg";
 import { isClientProject, projectName } from "./workspace-state.mjs";
 import { WorkspaceTabs } from "./workspace-tabs";
 import { projectSessionRows, sessionKey } from "./session-order.mjs";
@@ -76,9 +74,7 @@ export function WorkspaceSidebar({
   onBrowser,
   page,
   onPage,
-  hasSSH,
-  onClaudeWeb,
-  onClaudeDesktop,
+  fileSharesAvailable,
   desktopOpen,
   onEditor,
   onSettings,
@@ -125,34 +121,16 @@ export function WorkspaceSidebar({
         <button {...nav("lines")}>
           <Route size={17} />{tr("线路")}</button>
         <button {...nav("claude-accounts")}>
-          <UsersRound size={17} />{tr("Claude 账号管理")}</button>
-        <div className="sidebar-group-heading">
-          <span>应用</span>
-          {!running && <small>启动环境后可用</small>}
-        </div>
-        <div className={`sidebar-browser-row ${browserActive ? "selected" : ""}`}>
-          <button
-            className="sidebar-link" aria-current={browserActive ? "page" : undefined}
-            onClick={onBrowser}
-            disabled={!ready || busy || !browserAvailable}
-            aria-label={tr("打开浏览器")}
-            title={tr("打开浏览器")}
-          >
-            <Globe2 size={17} />{tr("浏览器")}</button>
-          <button
-            className="icon-button sidebar-claude-shortcut"
-            onClick={onClaudeWeb}
-            disabled={!ready || busy || !browserAvailable}
-            aria-label="claude.ai"
-            title={tr("打开 claude.ai")}
-          >
-            <img src={claudeLogo} width="18" height="18" alt="" />
-          </button>
-        </div>
-        <button className={`sidebar-link ${desktopOpen ? "selected" : ""}`} aria-current={desktopOpen ? "page" : undefined} onClick={onClaudeDesktop} disabled={!running || busy} title="安装或打开 Claude Desktop"><Monitor size={17} />Claude Desktop</button>
-        <div className="sidebar-group-heading"><span>{tr("连接")}</span></div>
-        <button {...nav("tailscale")} aria-label={tr("打开 Tailscale")}><Network size={17} />Tailscale</button>
-        {hasSSH && <button {...nav("ssh", " ssh-navigation")} aria-label={tr("SSH 主机")}><Server size={17} />SSH</button>}
+          <UsersRound size={17} />{tr("账号管理")}</button>
+        {fileSharesAvailable && <button {...nav("shares")} disabled={!canManageProjects}>
+          <FolderLock size={17} />{tr("共享文件")}</button>}
+        <button {...nav("connections", " connection-tools-link")}><Network size={17} />{tr("连接工具")}</button>
+        <button className={`sidebar-link ${browserActive ? "selected" : ""}`}
+          aria-current={browserActive ? "page" : undefined}
+          onClick={onBrowser} disabled={!ready || busy || !browserAvailable}
+          aria-label={tr("打开浏览器")} title={tr("打开浏览器")}>
+          <Globe2 size={17} />{tr("浏览器")}
+        </button>
       </nav>
       <div className="sidebar-scroll">
         <div className="sidebar-section-heading">

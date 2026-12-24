@@ -42,7 +42,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 1920, height: 108
   }
   try {
     if (viewport.width < 600) await page.getByRole("button",{name:"收起侧栏",exact:true}).click();
-    const trigger=page.getByRole("button",{name:"登录客机账户"});
+    const trigger=page.getByRole("button",{name:"查看客机登录界面"});
     await trigger.click({timeout:7000});
     const screen=page.getByRole("dialog",{name:"登录虚拟 Mac"});
     const img=screen.getByRole("img");
@@ -107,7 +107,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 1920, height: 108
     assert.deepEqual(await img.boundingBox(),fit);
     await page.evaluate(() => window.cageNativeAction("closeTab"));
     await screen.waitFor({state:"detached"});
-    await page.waitForFunction(() => document.activeElement?.textContent === "登录客机账户");
+    await page.waitForFunction(() => document.activeElement?.textContent === "查看客机登录界面");
     assert.ok(!await page.locator("#root").evaluate((el)=>el.inert));
     frameMime="image/png";
     await trigger.click();
@@ -188,7 +188,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 1920, height: 108
     await screen.getByRole("alert").filter({hasText:operationError}).waitFor();
     await screen.getByRole("button", {name:"返回设置指引"}).click();
     await screen.waitFor({state:"detached"});
-    await page.getByRole("button", {name:"打开客机系统设置", exact:true}).click();
+    await page.getByRole("button", {name:"打开客机画面", exact:true}).click();
     await screen.getByRole("img").waitFor();
     assert.equal(await screen.getByRole("alert").count(), 0, "reopening retained an old operation error");
     assert.deepEqual(errors, []);

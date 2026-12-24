@@ -56,7 +56,7 @@ try {
   };
   await single();
   await serviceStatus("待启动");
-  await page.getByRole("button", {name:"打开 共享文件管理"}).waitFor();
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "共享文件" }).waitFor();
   if (process.env.CAGE_IDLE_SCREENSHOT) await page.screenshot({path:process.env.CAGE_IDLE_SCREENSHOT});
   const idleHeight = (await row.boundingBox()).height;
   await power.click();

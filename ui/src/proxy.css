@@ -179,6 +179,25 @@
 .proxy-node.selected {
   background: color-mix(in srgb, currentColor 5%, transparent);
 }
+.proxy-manager button:is(.proxy-test-node,.proxy-test-all) {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 11px;
+  min-height: 32px;
+  border: 1px solid color-mix(in srgb, var(--strong) 20%, transparent);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--strong);
+  font-weight: 600;
+  white-space: nowrap;
+}
+.proxy-manager button.proxy-test-all {
+  background: var(--strong);
+  color: var(--paper);
+  min-height: 36px;
+}
 .proxy-node-choice {
   display: flex;
   justify-content: flex-start;

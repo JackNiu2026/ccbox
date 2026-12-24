@@ -20,7 +20,7 @@ let lastLoginNotice = "";
 const joins = [];
 const now = Math.floor(Date.now() / 1000);
 const openAccounts = async () => {
-  await page.getByRole("button", { name: "Claude 账号管理", exact: true }).click();
+  await page.getByRole("button", { name: "账号管理", exact: true }).click();
   await page.getByRole("main", { name: "Claude 账号管理", exact: true }).waitFor();
   assert.ok(await page.getByRole("navigation", { name: "主导航" }).isVisible());
   assert.equal(await page.getByRole("dialog", { name: "Claude 账号管理", exact: true }).count(), 0);

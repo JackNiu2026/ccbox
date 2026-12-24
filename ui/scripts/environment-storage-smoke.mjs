@@ -82,3 +82,61 @@ try {
   assert.deepEqual(errors, []);
   console.log(`Storage selection, picker cancellation, migration confirmation, running layout, failure and backup location passed (${platform}, ${process.env.CAGE_TEST_BROWSER || "chromium"}, ${page.viewportSize().width}px; status gap ${geometry.statusTop - geometry.buttonsBottom}px)`);
 } finally { await browser.close(); }
+
+if (platform === "windows") {
+  const old = "E:\\ccBox\\CageData";
+  const suggested = "D:\\CCBox\\BoxData";
+  const selected = "D:\\自选位置\\新环境";
+  const saves = [];
+  let storage = { directory: old, suggested_directory: suggested, missing: true };
+  const f = await createWorkbench({
+    waitForReady: false,
+    initialization: { required: false, tracked: true, storage_missing: true },
+    clientContext: { mode: "local", connection_id: "local", client_platform: platform, server_platform: platform, connection: { state: "disconnected" } },
+    beforeNavigate: async (page, state) => {
+      state.status.local_vm_storage = true;
+      await page.route("**/api/environment/storage", route => {
+        if (route.request().method() === "GET") return route.fulfill({ json: storage });
+        const input = route.request().postDataJSON();
+        saves.push(input);
+        const job = { kind: "storage", id: "storage-" + saves.length, running: false };
+        if (saves.length === 1) job.error = "请选择空目录";
+        else {
+          storage = { directory: input.directory, backup: old };
+          state.initialization = { required: true, tracked: true, lite: true };
+        }
+        state.status.job = job;
+        return route.fulfill({ json: job });
+      });
+    },
+  });
+  try {
+    const { page, state } = f;
+    const button = name => page.getByRole("button", { name, exact: true });
+    const input = page.locator("#initialization-directory");
+    await page.waitForFunction(path => document.querySelector("#initialization-directory")?.value === path, suggested);
+    await page.getByText(old, { exact: true }).waitFor();
+    if (process.env.CCBOX_STORAGE_REINSTALL_SCREENSHOT) await page.screenshot({path: process.env.CCBOX_STORAGE_REINSTALL_SCREENSHOT});
+    await button("重新检查原目录").click();
+    await page.getByText(/仍未找到原目录/).waitFor();
+    await input.fill("D:\\occupied");
+    await button("使用新目录").click();
+    await button("取消").click();
+    assert.equal(saves.length, 0);
+    await button("使用新目录").click();
+    await button("确认使用").click();
+    await page.getByText("请选择空目录").waitFor();
+    state.chosenFolder = selected;
+    await button("选择文件夹").click();
+    await page.waitForFunction(path => document.querySelector("#initialization-directory")?.value === path, selected);
+    await button("使用新目录").click();
+    await button("确认使用").click();
+    await page.getByRole("heading", {name:"为 CCBox 准备独立环境"}).waitFor();
+    await page.waitForFunction(path=>document.querySelector("#initialization-directory")?.value===path,selected);
+    assert.equal(await page.getByRole("region",{name:"工作台首页"}).count(),0);
+    assert.deepEqual(saves[1], {directory:selected, previous:old, missing:true, migrate:false});
+    assert.equal(saves.length, 2);
+    assert.deepEqual(f.errors, []);
+    console.log("Reinstall storage selection, retry, cancellation, occupied folder and confirmed replacement passed");
+  } finally { await f.browser.close(); }
+}

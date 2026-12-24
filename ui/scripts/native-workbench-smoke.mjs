@@ -20,12 +20,13 @@ for (const system of ["debian-13", "windows-11", "macos"]) {
   try {
     const nav = page.getByRole("navigation", { name: "主导航" });
     await nav.getByRole("button", { name: "工作台", exact: true }).waitFor();
-    await page.getByRole("button", { name: "打开 共享文件管理", exact: true }).waitFor();
+    await nav.getByRole("button", { name: "共享文件", exact: true }).waitFor();
+    await page.getByRole("button", { name: "打开 Claude Code", exact: true }).waitFor();
     const labels = await nav.getByRole("button").allTextContents();
     if (system === "debian-13") baseline = labels;
     else assert.deepEqual(labels, baseline, system);
 
-    await nav.getByRole("button", { name: "Claude Desktop", exact: true }).click();
+    await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
     await page.locator(".claude-desktop-toolbar").getByText("Claude Desktop", { exact:true }).waitFor();
     const zoom = page.getByRole("combobox", {name:"Desktop 显示大小"});
     await zoom.click();

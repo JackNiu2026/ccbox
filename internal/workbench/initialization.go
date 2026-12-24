@@ -7,30 +7,37 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"time"
 
 	"github.com/sylvinus/agent-vm/internal/cage"
 	"github.com/sylvinus/agent-vm/internal/guestos"
+	"github.com/sylvinus/agent-vm/internal/host"
+	"github.com/sylvinus/agent-vm/internal/hostimage"
+	"github.com/sylvinus/agent-vm/internal/hostproxy"
+	"github.com/sylvinus/agent-vm/internal/limaembed"
 	"github.com/sylvinus/agent-vm/internal/vm"
 )
 
 type initializationRecord struct {
-	CLIChosen bool `json:"cli_chosen,omitempty"`
-	DeferCLI  bool `json:"defer_cli,omitempty"`
-	Version   int  `json:"version"`
-	Completed bool `json:"completed"`
-	Started   bool `json:"started,omitempty"`
+	MediaReady bool `json:"media_ready,omitempty"`
+	CLIChosen  bool `json:"cli_chosen,omitempty"`
+	DeferCLI   bool `json:"defer_cli,omitempty"`
+	Version    int  `json:"version"`
+	Completed  bool `json:"completed"`
+	Started    bool `json:"started,omitempty"`
 }
 
 type initializationView struct {
-	CLIChosen bool `json:"cli_chosen,omitempty"`
-	DeferCLI  bool `json:"defer_cli,omitempty"`
-	Lite      bool `json:"lite,omitempty"`
-	Full      bool `json:"full,omitempty"`
-	Required  bool `json:"required"`
-	Started   bool `json:"started"`
-	Tracked   bool `json:"tracked"`
-	Prepared  bool `json:"prepared"`
+	StorageMissing bool `json:"storage_missing,omitempty"`
+	CLIChosen      bool `json:"cli_chosen,omitempty"`
+	DeferCLI       bool `json:"defer_cli,omitempty"`
+	Lite           bool `json:"lite,omitempty"`
+	Full           bool `json:"full,omitempty"`
+	Required       bool `json:"required"`
+	Started        bool `json:"started"`
+	Tracked        bool `json:"tracked"`
+	Prepared       bool `json:"prepared"`
 }
 
 func (s *Server) initializationState() (initializationView, error) {
@@ -47,8 +54,16 @@ func (s *Server) initializationState() (initializationView, error) {
 		if err != nil {
 			return initializationView{}, err
 		}
+		prepared := s.environmentPrepared()
+		// An old "completed" belongs to the previous disk. A fresh Lite
+		// storage choice must go through setup even if the profile survived.
+		if vm.LiteInstaller() && (!record.Started || record.Completed) && pending == nil && !prepared && s.macosGuest == nil && s.windowsGuest == nil {
+			if loc, e := cage.GetStorageLocation(s.profile); e == nil && !loc.HasEnvironment {
+				return initializationView{Required: !record.MediaReady || !s.liteMediaPresent(), Tracked: true, CLIChosen: record.CLIChosen, DeferCLI: record.DeferCLI}, nil
+			}
+		}
 		unboundMac := pending != nil && pending.System == guestos.MacOS && s.macosGuest == nil
-		return initializationView{CLIChosen: record.CLIChosen, DeferCLI: record.DeferCLI, Required: !record.Completed || s.macSetupPending() || unboundMac, Started: record.Started || unboundMac, Tracked: true, Prepared: s.environmentPrepared()}, nil
+		return initializationView{CLIChosen: record.CLIChosen, DeferCLI: record.DeferCLI, Required: (!record.Completed && !record.MediaReady) || s.macSetupPending() || unboundMac, Started: record.Started || unboundMac, Tracked: true, Prepared: prepared}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return initializationView{}, err
@@ -74,6 +89,31 @@ func (s *Server) cliDeferred() bool {
 	}
 	var record initializationRecord
 	return err != nil || json.Unmarshal(data, &record) != nil || record.Version != 1 || record.DeferCLI
+}
+
+// MediaReady is the hand-off from the Lite wizard, not a provisioning
+// receipt. A base may already exist while its first clone is still pending.
+// Missing metadata on an older installation must not trigger onboarding.
+func (s *Server) homeInstallation() string {
+	var record initializationRecord
+	data, err := os.ReadFile(filepath.Join(s.profile, "initialization.json"))
+	if err != nil || json.Unmarshal(data, &record) != nil || record.Version != 1 || !record.MediaReady || record.Completed {
+		return ""
+	}
+	if info, err := os.Lstat(filepath.Join(s.instanceDir(), cage.LimaInitialProvision)); err == nil && info.Mode().IsRegular() {
+		return "resume"
+	}
+	state := filepath.Join(s.profile, "state")
+	home := filepath.Join(state, "lima")
+	if retained, err := cage.HasRetainedLimaEnvironment(home); err != nil || retained {
+		return ""
+	}
+	for _, path := range []string{filepath.Join(home, "base-building"), filepath.Join(state, ".agent-vm-base-version")} {
+		if _, err := os.Lstat(path); err == nil {
+			return "resume"
+		}
+	}
+	return "pending"
 }
 
 func (s *Server) finishInitialization() error {
@@ -118,6 +158,21 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 			requestError(w, err)
 			return
 		}
+		// Uninstall keeps the user profile. A completed setup record must
+		// not hide a missing disk when the app is reinstalled elsewhere.
+		if s.localVMStorage() && s.windowsGuest == nil && s.macosGuest == nil && !s.storageRecoveryStatus().Required {
+			_, storageErr := cage.GetStorageLocation(s.profile)
+			state.StorageMissing = errors.Is(storageErr, cage.ErrStorageMissing)
+		}
+		// A reload during provisioning must rejoin the running workbench.
+		// Only override the GET view for a verified Lite hand-off. A missing
+		// disk, a stale completion or an idle reinstall still needs setup.
+		if state.Required && state.Tracked && !state.Started && !state.StorageMissing && vm.LiteInstaller() &&
+			s.windowsGuest == nil && s.macosGuest == nil {
+			if job := s.jobs.snapshot(); job.Running && job.Kind == "start" && s.homeInstallation() != "" {
+				state.Required = false
+			}
+		}
 		state.Lite = state.Required && vm.LiteInstaller()
 		state.Full = state.Required && vm.FullInstaller()
 		jsonReply(w, state)
@@ -128,10 +183,31 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
+		guestInstallRequest
 		Action   string `json:"action"`
 		DeferCLI *bool  `json:"defer_cli"`
 	}
 	if !readJSON(w, r, &input) {
+		return
+	}
+	if input.Action == "prepare-media" {
+		if !vm.LiteInstaller() || input.System != "debian-13" || input.CloneKey != "" || input.Media != "" || input.SHA256 != "" {
+			http.Error(w, "此安装方式不支持当前系统", http.StatusConflict)
+			return
+		}
+		if report, blocked := virtualizationBlocked(r.Context()); blocked {
+			writeVirtualizationBlocked(w, report)
+			return
+		}
+		s.launch(w, "setup", func() error {
+			plan, err := liteImagePlan()
+			if err != nil {
+				return err
+			}
+			transport := hostproxy.NewTransport()
+			defer transport.CloseIdleConnections()
+			return s.prepareLiteMedia(input.guestInstallRequest, plan, transport)
+		})
 		return
 	}
 	if !s.lockForInitialization(w, r) {
@@ -217,4 +293,67 @@ func (s *Server) lockForInitialization(w http.ResponseWriter, r *http.Request) b
 		}
 	}
 	return false
+}
+
+func liteImagePlan() (hostimage.Plan, error) {
+	template, err := limaembed.ReadImageTemplate("debian-13")
+	if err != nil {
+		return hostimage.Plan{}, err
+	}
+	return hostimage.PinnedLinux(hostimage.Identity{System: "debian-13", Version: "13", Arch: runtime.GOARCH}, template)
+}
+
+func (s *Server) liteMediaPresent() bool {
+	plan, err := liteImagePlan()
+	if err != nil {
+		return false
+	}
+	cache := filepath.Join(s.profile, "state", "guest-media", "debian-13")
+	saved, err := hostimage.Load(cache)
+	if err != nil || saved.Digest != plan.Digest || saved.Host != plan.Host {
+		return false
+	}
+	info, err := os.Lstat(plan.CachedPath(cache))
+	return err == nil && info.Mode().IsRegular() && info.Size() > 0 && info.Size() == saved.Bytes && info.ModTime().UnixNano() == saved.Modified
+}
+
+// Only host-owned installation media may be prepared before the user picks
+// a route. Starting a guest still goes through the normal admission checks.
+func (s *Server) prepareLiteMedia(input guestInstallRequest, plan hostimage.Plan, transport http.RoundTripper) error {
+	lease, loc, err := cage.AcquireStorageUse(s.profile)
+	if err != nil {
+		return err
+	}
+	defer lease.Close()
+	pending, err := guestos.LoadInstallation(s.profile)
+	if err != nil {
+		return err
+	}
+	if !s.localVMStorage() || s.macosGuest != nil || s.windowsGuest != nil || loc.HasEnvironment || s.environmentPrepared() || pending != nil || s.vmRunning() {
+		return errors.New("检测到已有环境或安装任务，请继续原安装")
+	}
+	state, err := s.initializationState()
+	if err != nil {
+		return err
+	}
+	if !state.Required || state.Started {
+		return errors.New("环境状态已变化，请重新打开工作台")
+	}
+	cache := filepath.Join(s.profile, "state", "guest-media", "debian-13")
+	if free, ok := host.FreeGiB(cache); ok && free < hostCloneSystemReserve(plan) {
+		return fmt.Errorf("存储空间不足，至少需要 %d GiB 可用空间，当前有 %d GiB", hostCloneSystemReserve(plan), free)
+	}
+	job := s.jobs.execution()
+	job.setSetupProgress(&SetupProgress{Phase: "image", System: "debian-13", Label: "正在准备 Debian 13 系统镜像"})
+	if err := downloadLiteImage(s.operationContext(), cache, plan, job, transport); err != nil {
+		return err
+	}
+	prepareLitePackages(s.operationContext(), cache, plan.Host.Arch, job, transport)
+	if err := s.operationContext().Err(); err != nil {
+		return err
+	}
+	if err := s.prepareGuestProfile(input.GuestProfile, "debian-13"); err != nil {
+		return err
+	}
+	return writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, MediaReady: true, CLIChosen: state.CLIChosen, DeferCLI: state.DeferCLI})
 }

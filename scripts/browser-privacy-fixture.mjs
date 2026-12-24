@@ -67,7 +67,7 @@ export async function createPrivacyController({ preferences, headless = true } =
     await stop();
     site.closeAllConnections();
     await new Promise(resolve => site.close(resolve));
-    await rm(directory, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 150 });
   };
   try {
     const sourceDirectory = new URL('../internal/cage/', import.meta.url);
@@ -79,9 +79,10 @@ export async function createPrivacyController({ preferences, headless = true } =
     const marker = 'const input = JSON.parse(text || "{}");';
     assert.ok(source.includes(marker));
     assert.ok(source.includes('spawn(browserBinary, flags'), 'Update the isolated browser launch adapter');
-    const adapted = source.replaceAll('/home/cage-browser', directory)
-      .replace('/etc/claude-cage/browser-control.json', join(directory, 'control.json'))
-      .replace('/usr/local/lib/cage-split', join(directory, 'extension'))
+    const portable = directory.replaceAll("\\", "/");
+    const adapted = source.replaceAll('/home/cage-browser', portable)
+      .replace('/etc/claude-cage/browser-control.json', portable + '/control.json')
+      .replace('/usr/local/lib/cage-split', portable + '/extension')
       .replace('spawn(browserBinary, flags', `spawn(${JSON.stringify(browserPath)}, [...flags, "--use-mock-keychain", "--password-store=basic"]`)
       .replace('"--start-fullscreen",', headless ? '"--headless=new", "--disable-background-networking",' : '"--start-fullscreen", "--disable-background-networking",')
       .replace('server.listen(18500, "127.0.0.1");', 'server.listen(0,"127.0.0.1",()=>console.log("PORT="+server.address().port));')

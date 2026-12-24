@@ -16,6 +16,7 @@ import { SafetyMessage } from "./safety-message";
 import { DeviceCheckButton } from "./device-checks";
 import { RemoteView } from "./views";
 import { useWindowVisibility } from "./window-visibility";
+import { useDesktopUpdate } from "./desktop-update";
 import { guestCapability } from "./guest-capabilities.mjs";
 import { translate as tr } from "./message-catalog.mjs";
 import "./claude-desktop.css";
@@ -34,7 +35,7 @@ export function useDesktopZoom(automatic = false) {
   return [zoom, setZoom];
 }
 
-export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zoom, setZoom, onConfirm, onStop, busy, refresh, sidebarCollapsed, onExpand, children, automatic = false, deviceCheck = true }) {
+export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zoom, setZoom, onConfirm, onStop, onUpdate, updateVersion, busy, refresh, sidebarCollapsed, onExpand, children, automatic = false, deviceCheck = true }) {
   const [hidden, setHidden] = useState(() => {
     try { return localStorage.getItem("cage-desktop-toolbar-hidden") === "true"; }
     catch { return false; }
@@ -44,10 +45,18 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
     try { localStorage.setItem("cage-desktop-toolbar-hidden", String(value)); }
     catch { /* Keep the preference for this session. */ }
   };
+  const updateButton = onUpdate && (
+    <button type="button" className={`desktop-update-button${updateVersion ? " primary" : ""}`} disabled={busy}
+      title={tr("通过 CCBox 更新 Linux 版 Claude Desktop")} onClick={onUpdate}>
+      <Download size={15} aria-hidden="true" />
+      {updateVersion ? tr("更新至 v{0}", updateVersion) : tr("更新应用")}
+    </button>
+  );
   if (hidden && desktop?.running) {
     return (
       <div className="desktop-toolbar-reveal">
         {sidebarCollapsed && <button className="icon-button" aria-label="展开侧栏" title="展开侧栏" onClick={onExpand}><PanelLeftOpen size={15} /></button>}
+        {updateVersion && updateButton}
         <button className="icon-button" aria-label="显示 Desktop 工具栏" title="显示 Desktop 工具栏" onClick={() => toggleToolbar(false)}><ChevronDown size={15} /></button>
       </div>
     );
@@ -65,8 +74,11 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
         )}
         <Monitor size={18} />
         <strong>{title}</strong>
-        <span className="desktop-version">
-          {desktop?.version ? `v${desktop.version}` : platform}
+        <span className="desktop-version-actions">
+          <span className="desktop-version">
+            {desktop?.version ? `v${desktop.version}` : platform}
+          </span>
+          {updateButton}
         </span>
         <span className="desktop-toolbar-spacer" />
         {children}
@@ -156,6 +168,9 @@ function ClaudeDesktopSession({
   const statusRevision = useRef(0);
   const ownJob = status.job?.kind?.startsWith("claude-desktop-");
   const busy = submitting || Boolean(status.job?.running) || Boolean(jobID);
+  const canUpdate = !slot && desktop?.installed && !automatic;
+  const updateVersion = useDesktopUpdate(desktop?.version,
+    Boolean(canUpdate && available && screenVisible && status.ready && status.vm_running && !busy));
   const refresh = async (valid = () => true) => {
     if (!available) return null;
     const revision = statusRevision.current;
@@ -218,6 +233,14 @@ function ClaudeDesktopSession({
     if (["claude-desktop-install", "claude-desktop-update"].includes(status.job.kind)) run("start");
     else refresh();
   }, [status.job]);
+  const updateDesktop = async () => {
+    if (desktop.running && !await onConfirm({
+      title: updateVersion ? tr("将 Claude Desktop 更新至 v{0}？", updateVersion) : tr("更新 Claude Desktop？"),
+      body: tr("请先保存工作。CCBox 将关闭 Claude Desktop，从官方软件源更新后重新打开。登录资料会保留。"),
+      confirm: tr("更新应用"),
+    })) return;
+    run("update");
+  };
   return (
     <section className="claude-desktop-view" aria-label="Claude Desktop">
       {!slot && !nativeAvailable() && <BrowserUploads requests={uploads} onStatus={onStatus} />}
@@ -236,6 +259,7 @@ function ClaudeDesktopSession({
         }}
       />}
       <DesktopToolbar desktop={desktop} platform={automatic ? "Windows" : "Linux"} zoom={zoom} setZoom={setZoom} automatic={automatic}
+        onUpdate={canUpdate ? updateDesktop : undefined} updateVersion={updateVersion}
         deviceCheck={!slot}
         onConfirm={onConfirm} onStop={() => run("stop")} busy={busy || !available} refresh={() => refresh()} sidebarCollapsed={sidebarCollapsed} onExpand={onExpand}>
         {localInstances && <InlineSelect aria-label={tr("Claude Desktop 实例")} value={slot} disabled={busy}
@@ -243,9 +267,6 @@ function ClaudeDesktopSession({
           <option value="">{tr("默认实例")}</option>
           {["2", "3", "4"].map(number => <option key={number} value={number}>{tr("独立实例 {0}", number)}</option>)}
         </InlineSelect>}
-        {!slot && desktop?.installed && !status.guest_system?.startsWith("windows") && <button className="quiet-button" disabled={busy} onClick={async () => {
-          if (!desktop.running || await onConfirm({ title: "更新 Claude Desktop？", body: "请先保存应用内的工作。更新会关闭 Claude Desktop，从官方软件源安装可用版本，再重新打开；登录资料继续保留。", confirm: "更新应用" })) run("update");
-        }}>更新应用</button>}
       </DesktopToolbar>
       {(error || statusError || desktop?.failed) && (
         <div className="connection-banner" role="alert">

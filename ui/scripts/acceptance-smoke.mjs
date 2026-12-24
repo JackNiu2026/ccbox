@@ -66,7 +66,7 @@ const {page,browser,errors}=await createWorkbench({
 });
 try {
   await page.getByRole("button",{name:"明天提醒"}).click();
-  await page.getByRole("button",{name:"Claude 账号管理",exact:true}).click();
+  await page.getByRole("button", { name: "账号管理",exact:true}).click();
   const section=page.locator(".claude-profiles");
   await section.locator(".claude-detected").waitFor();
   const privacy=section.getByRole("checkbox",{name:"隐藏邮箱"});

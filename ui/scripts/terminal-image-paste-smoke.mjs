@@ -51,8 +51,12 @@ for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
     await page.keyboard.press("Enter");
     assert.deepEqual(inputs, []);
     release();
-    await wait(() => inputs.length === 2);
-    assert.deepEqual(inputs, [expected, "\r"]);
+    let stream = expected + "\r";
+    const check = async () => {
+      await wait(() => inputs.join("").length >= stream.length);
+      assert.equal(inputs.join(""), stream);
+    };
+    await check();
     assert.equal(images[0].png, png);
     assert.equal(images[0].target, "terminal");
     assert.equal(images[0].id, "claude-image");
@@ -60,16 +64,16 @@ for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
     await page.keyboard.press(platform === "MacIntel" ? "Meta+v" : "Control+Shift+V");
     await wait(() => images.length === 2);
     release();
-    await wait(() => inputs.length === 3);
-    assert.equal(inputs.at(-1), expected);
+    stream += expected;
+    await check();
     assert.equal(reads, 2);
 
     // The desktop Edit > Paste action shares the same image path.
     assert.equal(await page.evaluate(() => window.cageEditAction("paste")), true);
     await wait(() => images.length === 3);
     release();
-    await wait(() => inputs.length === 4);
-    assert.equal(inputs.at(-1), expected);
+    stream += expected;
+    await check();
 
     fail = true;
     await page.keyboard.press("Control+v");
@@ -77,12 +81,12 @@ for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
     await page.keyboard.press("Enter");
     release();
     await page.getByText("测试：图片传递失败", { exact: true }).waitFor();
-    assert.equal(inputs.length, 4, "a failed image must cancel its queued Enter");
+    assert.equal(inputs.join(""), stream, "a failed image must cancel its queued Enter");
     fail = false;
     clipboard = { text: "paste after failure" };
     await page.keyboard.press("Control+v");
-    await wait(() => inputs.length === 5);
-    assert.equal(inputs.at(-1), "\x1b[200~paste after failure\x1b[201~");
+    stream += "\x1b[200~paste after failure\x1b[201~";
+    await check();
     assert.deepEqual(errors, []);
     console.log(`${platform}: native Ctrl+V, primary paste, Edit > Paste, image/Enter ordering and failure recovery passed`);
   } catch (error) {

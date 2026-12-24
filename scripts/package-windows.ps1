@@ -16,6 +16,8 @@ $repository = Split-Path $PSScriptRoot -Parent
 Invoke-BuildTool (Get-BuildCommand @('node')) @((Join-Path $PSScriptRoot 'check-ccbox-brand.mjs'))
 $version = Get-CageVersion $repository
 $signed = $Release -or $Sign
+$verifyRelease = $signed -or $UnsignedPreview -or $env:CCBOX_PACKAGE_MODE -in @('lite', 'full', 'update')
+if ($verifyRelease) { Assert-CCBoxReleaseLicense }
 if ($UnsignedPreview -and $signed) { throw 'An unsigned preview cannot also be signed.' }
 if (-not $AppDirectory) { $AppDirectory = Join-Path $repository '_output/windows-amd64/app' }
 if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repository "_output/releases/$version/windows" }
@@ -34,6 +36,7 @@ $sevenZip = Get-BuildCommand @('7z.exe', '7zz', '7z')
 if ($IsWindows) {
     $metadata = [Diagnostics.FileVersionInfo]::GetVersionInfo((Join-Path $AppDirectory 'CCBox.exe'))
     if ($metadata.ProductName -cne 'CCBox' -or $metadata.ProductVersion -ne $version) { throw 'The launcher identity or version differs from this CCBox release. Rebuild before packaging.' }
+    if ($verifyRelease) { Invoke-BuildTool (Join-Path $AppDirectory 'resources/ccbox-core.exe') @('verify-release-config') }
     Invoke-BuildTool (Join-Path $AppDirectory 'resources/ccbox-core.exe') @('verify-vm-assets')
     Invoke-BuildTool (Join-Path $AppDirectory 'resources/ccbox-core.exe') @('verify-web-assets')
     if ($SkipBuild) { Assert-WindowsWorkbench $AppDirectory }

@@ -85,8 +85,8 @@ export function GuestSystemPicker({ system, onChange, preserveOnUnmount = false,
   }, [onChange, attempt, preserveOnUnmount, initializing]);
   const reportHostReady = useCallback((ready) => onChange((current) =>
     current && isLinuxGuest(current.guest_system) ? { ...current, host_ready: ready } : current), [onChange]);
-  if (!view || !system) return error ? <div className="guest-system-picker"><span role="alert">{error}</span>
-    <button type="button" onClick={() => retry((n) => n + 1)}>重新检查安装选项</button></div> : null;
+  if (!view || !system) return error ? <div className="guest-system-picker guest-system-retry"><span role="alert">{attempt > 0 && tr("重新检查后仍不可用。")}{error}</span>
+    <button type="button" onClick={() => { setError(""); retry((n) => n + 1); }}>重新检查安装选项</button></div> : null;
   const os = system.guest_system;
   const change = (changes) => onChange((current) => current?.guest_system === os ? { ...current, ...changes } : current);
   async function choose() {

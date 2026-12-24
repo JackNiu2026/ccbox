@@ -19,6 +19,19 @@ func TestLocalPreload(t *testing.T) {
 	if len(find("")) != 0 {
 		t.Fatal("unexpected local image")
 	}
+	cached := filepath.Join(dir, "sha512-"+img.Digest.Encoded()+".qcow2")
+	if err := os.WriteFile(cached, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if images := find(""); len(images) != 1 || images[0].Location != cached {
+		t.Fatal("verified Lite cache not reused", images)
+	}
+	if err := os.WriteFile(cached, []byte("tampered"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if len(find("")) != 0 {
+		t.Fatal("modified Lite image accepted")
+	}
 	path := filepath.Join(dir, "ccbox-base-debian13-amd64.qcow2")
 	if err := os.WriteFile(path, []byte("prebuilt"), 0600); err != nil {
 		t.Fatal(err)

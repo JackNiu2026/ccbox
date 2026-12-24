@@ -105,6 +105,8 @@ func (s *Server) claudeDesktopAction(w http.ResponseWriter, r *http.Request) {
 		}
 		switch action {
 		case "install", "update":
+			s.desktopUpdates.invalidate()
+			defer s.desktopUpdates.invalidate()
 			s.mu.Lock()
 			allowed := s.toolsNetworkAllowedLocked()
 			s.mu.Unlock()

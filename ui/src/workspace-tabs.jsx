@@ -96,7 +96,7 @@ export function WorkspaceTabs({
       .includes(query.toLowerCase()),
   );
   const firstFocusable = tabs.findIndex(tab => tab.historySession
-    ? !busy && openingSession !== tab.cli_session_id && !tab.sessionRunningElsewhere
+    ? !busy && !openingSession && !tab.sessionRunningElsewhere
     : ready || tab.kind === "terminal");
   const finishDrag = (commit, event) => {
     const current = pointer.current;
@@ -348,7 +348,7 @@ export function WorkspaceTabs({
                     ? 0
                     : -1
                 }
-                disabled={tab.historySession ? busy || opening || runningElsewhere : !ready && tab.kind !== "terminal"}
+                disabled={tab.historySession ? busy || Boolean(openingSession) || runningElsewhere : !ready && tab.kind !== "terminal"}
                 title={runningElsewhere ? `${title}\n${runningNotice}` : tab.url ? `${title}\n${tab.url}` : [title, tab.claudeAccountNumber && `账号 ${tab.claudeAccountNumber}`, tab.claudeLabel].filter(Boolean).join(" · ")}
                 onClick={() => onSelect(tab.id)}
                 onContextMenu={(event) => showMenu(tab, event)}

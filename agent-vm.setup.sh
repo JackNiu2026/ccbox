@@ -204,6 +204,9 @@ elif [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
   fi
 fi
 apt_get update
+if [[ "${CLAUDE_CAGE:-}" == 1 && "$ccbox_offline" == 0 ]] && declare -F cage_seed_lite_packages >/dev/null; then
+  cage_seed_lite_packages
+fi
 apt_get install -y --no-install-recommends \
   git curl jq zsh \
   wget build-essential pkgconf patch \

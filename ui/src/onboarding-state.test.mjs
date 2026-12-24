@@ -1,7 +1,22 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { isHostNetworkDetectionFailure, needsProxySetup, setupFailureMessage } from "./onboarding-state.mjs";
+import { isHostNetworkDetectionFailure, needsProxySetup, routeSubscriptionExpired, setupFailureMessage } from "./onboarding-state.mjs";
+
+test("first install checks expiry only for subscriptions in the applied route", () => {
+  const proxy = { active: true, selected: "exit", route: ["relay","exit"], sources: [
+    { remote:true, nodes:[{id:"relay"}], usage:"upload=3; expire=100; total=10" },
+    { remote:true, nodes:[{id:"exit"}], usage:"expire=200" },
+  ] };
+  assert.equal(routeSubscriptionExpired(proxy, 100000), true);
+  assert.equal(routeSubscriptionExpired({...proxy,route:["exit"]}, 100000), false);
+  assert.equal(routeSubscriptionExpired({...proxy,route:undefined}, 200000), true);
+  assert.equal(routeSubscriptionExpired({...proxy,active:false}, 200000), false);
+  for (const usage of ["expire=0","expire=unknown","unused_expire=90",undefined]) {
+    proxy.sources[0].usage = usage;
+    assert.equal(routeSubscriptionExpired(proxy, 100000), false);
+  }
+});
 
 test("only an applied CCBox node completes setup", () => {
   assert.equal(needsProxySetup({}, {}, {}), true);

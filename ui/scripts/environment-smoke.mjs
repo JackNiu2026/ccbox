@@ -30,17 +30,20 @@ try {
   await page
     .getByRole("button", { name: "启动 CCBox 环境", exact: true })
     .click();
+  // The shared fixture now supplies a complete report on start. Exercise the gap explicitly.
+  await page.waitForResponse(response => new URL(response.url()).pathname === "/api/status" && state.status.vm_running);
+  delete state.status.safety.report;
   await page.getByRole("heading", { name: "等待检测确认" }).waitFor();
   const checks = page.getByRole("region", { name: "环境检测", exact: true });
   const list = checks.getByRole("list", { name: "环境检测清单" });
   assert.equal(await list.getByRole("listitem").count(), 11);
   assert.equal(await checks.getByRole("button").count(), 1);
   assert.equal(await checks.getByRole("link").count(), 0);
-  assert.ok(await list.evaluate(node => node.scrollHeight > node.clientHeight));
+  assert.ok(await list.evaluate(node => node.scrollHeight <= node.clientHeight + 1));
   assert.equal(await checks.locator(".cc-shield").count(), 0, "no report yet");
   const source = await fs.readFile(new URL("../../internal/cage/safety.go", import.meta.url), "utf8");
   const ids = source.match(/var requiredSafetyChecks = [^{]+\{([^}]+)\}/)[1].match(/[a-z0-9_]+/g);
-  state.status.safety.report = { id: "fixture", created_at: new Date().toISOString(),
+  state.status.safety.report = { id: "fixture", run_id: state.status.safety.gate.run_id, created_at: new Date().toISOString(),
     checks: ids.map(id => ({ id, title: id, critical: true, state: "passed" })) };
   await checks.locator(".cc-shield").waitFor();
   await page.getByRole("heading", { name: "CCBox 环境已就绪" }).waitFor();
@@ -72,8 +75,8 @@ try {
   const baseline = await layout();
   const original = await sidebar.elementHandle();
   for (const [name, title] of [
-    ["线路", "线路管理"], ["Claude 账号管理", "Claude 账号管理"],
-    ["打开 Tailscale", "Tailscale"], ["SSH 主机", "SSH 主机"],
+    ["线路", "线路管理"], ["账号管理", "Claude 账号管理"],
+    ["连接工具", "连接工具"],
     ["设置", "设置"], ["线路", "线路管理"], ["工作台", "CCBox 环境已就绪"],
   ]) {
     await sidebar.getByRole("button", { name, exact: typeof name === "string" }).click();
@@ -91,12 +94,12 @@ try {
       const lines = page.getByRole("region", { name: "线路管理", exact: true });
       const subscriptions = lines.getByRole("region", { name: "订阅", exact: true });
       const nodes = lines.getByRole("region", { name: "节点", exact: true });
-      await subscriptions.getByRole("button", { name: "添加来源" }).waitFor();
       await nodes.getByRole("heading", { name: "节点", exact: true }).waitFor();
+      await lines.getByRole("button", { name: /订阅来源/ }).click();
+      await subscriptions.getByRole("button", { name: "添加来源" }).waitFor();
       assert.equal(await lines.getByRole("tablist").count(), 0);
       assert.equal(await lines.getByText(/^(连接|诊断)$/).count(), 0);
-      const top = await subscriptions.boundingBox(), bottom = await nodes.boundingBox();
-      assert.ok(top.y + top.height < bottom.y, "Subscriptions above nodes");
+      assert.equal(await nodes.count(), 0, "Only the chosen management view should be visible");
       await subscriptions.getByRole("button", { name: "添加来源" }).click();
       await subscriptions.getByLabel("订阅链接", { exact: true }).waitFor();
       await subscriptions.getByRole("button", { name: "取消", exact: true }).click();
@@ -109,9 +112,9 @@ try {
   await page.waitForFunction(
     () =>
       document.querySelector('[aria-label="网页地址或搜索"]')?.value ===
-      "https://www.ippure.com/",
+      "https://www.google.com/",
   );
-  assert.equal(state.tabs[0].url, "https://www.ippure.com/");
+  assert.equal(state.tabs[0].url, "https://www.google.com/");
   await page.getByRole("button", { name: "浏览器菜单", exact: true }).click();
   await page.getByRole("menuitem", { name: "设置", exact: true }).click();
   await page.getByLabel("新标签页地址", { exact: true }).fill("https://example.com/start");
@@ -181,9 +184,9 @@ try {
     passed: true,
     checks: [
       "先启动环境，无需选择项目",
-      "侧栏保持固定，线路页分为订阅和节点两个模块",
+      "侧栏保持固定，线路页可切换节点和订阅视图",
       "有效放行时显示绿色带对钩盾牌，过期及停止时撤销",
-      "默认 IPPure、自定义网站保存并刷新读回、下次打开生效",
+      "默认 Google、自定义网站保存并刷新读回、下次打开生效",
       "默认网站保存无需重启",
       "820×558 和 375px 布局",
     ],

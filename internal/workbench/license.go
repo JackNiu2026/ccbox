@@ -23,7 +23,18 @@ import (
 // A build without a key retains the existing preview behavior.
 var licensePublicKey string
 
-var licenseEndpoint = "https://ccbox.org/v1/redeem"
+const productionLicenseEndpoint = "https://ccbox.org/v1/redeem"
+
+var licenseEndpoint = productionLicenseEndpoint
+
+// VerifyReleaseLicense checks linker settings without opening a profile or contacting the service.
+func VerifyReleaseLicense(expected string) error {
+	key, err := base64.RawURLEncoding.Strict().DecodeString(licensePublicKey)
+	if err != nil || len(key) != ed25519.PublicKeySize || expected != licensePublicKey || licenseEndpoint != productionLicenseEndpoint {
+		return errors.New("missing or mismatched production license configuration")
+	}
+	return nil
+}
 
 var (
 	errLicenseRequired = errors.New("请在设置 → 授权中激活或续期后再启动环境")

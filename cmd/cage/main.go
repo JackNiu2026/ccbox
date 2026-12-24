@@ -133,6 +133,19 @@ func run() int {
 	if args[0] == "agent" {
 		return runAgent(args[1:], os.Stdin, os.Stdout)
 	}
+	if args[0] == "verify-release-config" {
+		if len(args) != 1 {
+			return 2
+		}
+		if err := workbench.VerifyReleaseLicense(os.Getenv("CCBOX_LICENSE_PUBLIC_KEY")); err != nil {
+			return fail(err)
+		}
+		mode := os.Getenv("CCBOX_PACKAGE_MODE")
+		if vm.LiteInstaller() != (mode == "lite") || vm.FullInstaller() != (mode == "full") {
+			return fail(errors.New("unexpected CCBox installer mode"))
+		}
+		return 0
+	}
 	if args[0] == "verify-web-assets" {
 		if len(args) != 1 {
 			return 2

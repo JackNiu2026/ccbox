@@ -13,15 +13,13 @@ internal static class WindowLayout
     public static Rectangle Bounds(Rectangle work, int dpi, WindowPlacement? saved)
     {
         var minimum = Minimum(work, dpi);
-        // Older releases persisted their automatic 85% rectangle on close.
-        // Migrate only that centered default, leaving manual sizing alone.
+        // The old 85% window was also saved after a move, or re-saved
+        // by a v1 build. The dimensions identify it even off center.
         var oldScale = Math.Min(work.Width * .85 / 1280, work.Height * .85 / 850);
-        var oldWidth = (int)Math.Round(1280 * oldScale);
-        var oldHeight = (int)Math.Round(850 * oldScale);
-        var automatic = saved is { LayoutVersion: 0 } && saved.Dpi == dpi &&
-            saved.Width == oldWidth && saved.Height == oldHeight &&
-            saved.X == work.Left + (work.Width - oldWidth) / 2 &&
-            saved.Y == work.Top + (work.Height - oldHeight) / 2;
+        var automatic = saved is { LayoutVersion: < 2 } && saved.Dpi == dpi &&
+            oldScale > dpi / 96.0 &&
+            saved.Width == (int)Math.Round(1280 * oldScale) &&
+            saved.Height == (int)Math.Round(850 * oldScale);
         int width, height, x, y;
         if (!automatic && saved is { Width: > 0, Height: > 0, Dpi: > 0 })
         {

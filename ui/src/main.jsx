@@ -25,7 +25,7 @@ import { SetupProgress } from "./setup-progress";
 import { GuestSystemPicker, validGuestChoice } from "./guest-system-picker";
 import { AppearanceProvider } from "./appearance";
 import { EnvironmentShield } from "./environment-shield";
-import { TailscalePanel } from "./tailscale";
+import { ConnectionTools } from "./connection-tools";
 import { restoreInterfaceLanguage, useInterfaceLanguage } from "./interface-language.mjs";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { useCLISessions, sessionsChanged } from "./cli-sessions";
@@ -73,6 +73,7 @@ import "./refresh.css";
 import { TrialIndicator, LicenseReminder } from "./desktop-license";
 import { connectionView, startObservation, trayStatus } from "./control-center.mjs";
 import { ControlCenter } from "./control-center.jsx";
+import { useExitInfo } from "./exit-info.jsx";
 import { useSSHNavigation } from "./remote-hosts";
 import { DiagnosticSettings } from "./diagnostics.jsx";
 import "./control-center.css";
@@ -123,12 +124,11 @@ function App({ firstLaunch }) {
   }, []);
   const claudeProfiles = useClaudeAccounts();
   const ssh = useSSHNavigation();
-  const [panel, setPanel] = useState("");
-  const managementPage = ssh?.page ? "ssh" : panel;
+  const [managementPage, setPanel] = useState("");
+  const sshActive = Boolean(ssh?.page);
   const setManagementPage = page => {
-    if (ssh?.page && page !== "ssh") ssh.close();
-    if (page === "ssh") ssh.openPage();
-    setPanel(page === "ssh" ? "" : page);
+    if (sshActive) ssh.close();
+    setPanel(page);
   };
   const beforeLeaveSettings = useRef(null);
   const settingsReturn = useRef("");
@@ -194,6 +194,7 @@ function App({ firstLaunch }) {
     ? { ...clientStatus, job: { running: true, kind: powerRequest.kind,
         message: powerRequest.kind === "stop" ? "正在请求停止环境…" : "正在启动 CCBox 环境…" } }
     : clientStatus;
+  const exitInfo = useExitInfo(status, Boolean(connectionError));
   const system = status?.guest_system || account?.guest_system;
   const canFlushMemory = memoryAvailable(status, isRemoteClient()) && status?.ready;
   const flushMemory = async () => {
@@ -250,6 +251,12 @@ function App({ firstLaunch }) {
     busy = Boolean(status?.job?.running),
     showHome = storageRecovery || !desktopOpen && (home || !status?.vm_running || !current);
   const setupProgress = status?.job?.setup_progress && (busy || status.job.error);
+  // A Lite client enters the regular workbench after verifying the image.
+  // Keep the card in place through the final service and network checks.
+  const homeInstall = Boolean(firstLaunch?.fresh || firstLaunch?.installing ||
+    (!isRemoteClient() && (status?.home_installation || (setupProgress && status.job.kind === "start"))));
+  const installJob = homeInstall && status?.job?.kind === "start";
+  const standaloneSetup = setupProgress && (!homeInstall || status.job.kind === "guest-install");
   const cliSessions = useCLISessions(Boolean(status && !busy && !storageRecovery && guestCapability(status, "claude-cli")), windowVisible);
   useEffect(() => {
     if (storageRecovery) {
@@ -414,7 +421,7 @@ function App({ firstLaunch }) {
   const openSettings = async (section = "keyboard") => {
     if (ssh?.page && ssh.busy) return;
     if (settingsOpen && (section === settingsSection || !await beforeLeaveSettings.current?.())) return;
-    if (!settingsOpen) settingsReturn.current = panel;
+    if (!settingsOpen) settingsReturn.current = managementPage;
     setManagementPage("");
     setSafetyOpen(false);
     setSettingsSection(section);
@@ -521,7 +528,7 @@ function App({ firstLaunch }) {
   };
   const openBrowserPage = async (
     url = status?.guest_system === "windows-remote" && !guestCapability(status, "network")
-      ? "about:blank" : settings?.browser_home_url || "https://www.ippure.com/",
+      ? "about:blank" : settings?.browser_home_url || "https://www.google.com/",
     incognito = Boolean(current?.incognito),
   ) => {
     if (!browserAvailable) {
@@ -622,8 +629,8 @@ function App({ firstLaunch }) {
   };
   const openSessionTerminal = async session => {
     if (session.running) return;
-    if (sessionOpenRequest.current?.id === session.id) return;
-    sessionOpenRequest.current?.controller.abort();
+    // Aborting the request cannot undo a terminal already started by the controller.
+    if (sessionOpenRequest.current) return;
     const controller = new AbortController();
     const request = { id: session.id, controller };
     sessionOpenRequest.current = request;
@@ -824,7 +831,7 @@ function App({ firstLaunch }) {
     finally { setOpeningCode(false); }
   };
   const openClaudeDesktop = () => { setManagementPage(""); setHome(false); setDesktopOpen(true); };
-  const dashboard = showHome && !managementPage && !storageRecovery && (!setupProgress || firstLaunch?.installing);
+  const dashboard = showHome && !managementPage && !storageRecovery && !standaloneSetup;
   const stop = async () => {
     const cancelStart = busy && status.job.kind === "start" && !setupProgress;
     if (
@@ -1178,7 +1185,7 @@ function App({ firstLaunch }) {
         if (!state.enabled) { setTailnetLogin(null); return; }
         if (["Running", "NeedsMachineAuth"].includes(state.backend) || state.return_id && state.return_id !== tailnetLogin.returnID) {
           setTailnetLogin(null);
-          setManagementPage("tailscale");
+          setManagementPage("connections");
           return;
         }
       } catch { /* A temporary connection failure can recover during authorization. */ }
@@ -1198,7 +1205,7 @@ function App({ firstLaunch }) {
     };
     document.addEventListener("cage-close-modal", close);
     return () => document.removeEventListener("cage-close-modal", close);
-  }, [managementPage, ssh?.busy]);
+  }, [managementPage, sshActive, ssh?.busy]);
   useEffect(() => {
     const key = (event) => {
       // Workbench shortcuts can stop the event before remote input sees it.
@@ -1418,6 +1425,8 @@ function App({ firstLaunch }) {
     settingsOpen,
     settingsSection,
     managementPage,
+    sshActive,
+    ssh?.busy,
     safetyOpen,
     details,
     transfer,
@@ -1666,7 +1675,7 @@ function App({ firstLaunch }) {
   const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
-  const titles = { shares: "共享文件管理", tailscale: "Tailscale", "claude-accounts": "Claude 账号管理", ssh: "SSH 主机" };
+  const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": "Claude 账号管理" };
   const safetyProps = {
     status: connectionError ? {
       ...status, safety: { ...status.safety, gate: null, error: "控制服务连接中断，无法确认当前外网状态" },
@@ -1682,7 +1691,7 @@ function App({ firstLaunch }) {
         {!sidebarCollapsed && (
           <WorkspaceSidebar
             page={page}
-            hasSSH={Boolean(ssh)}
+            fileSharesAvailable={Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote")}
             onPage={id => {
               if (id === page) return;
               if (id === "lines") return openSettings("lines");
@@ -1735,8 +1744,6 @@ function App({ firstLaunch }) {
             terminalMenuAt={terminalMenuAt}
             onBrowser={fromSidebar(openBrowser)}
             desktopOpen={!page && desktopOpen}
-            onClaudeWeb={fromSidebar(() => openBrowserPage("https://claude.ai/"))}
-            onClaudeDesktop={fromSidebar(openClaudeDesktop)}
             onEditor={fromSidebar(openEditor)}
             onSettings={openSettings}
             onAccountStatus={notify}
@@ -1767,7 +1774,7 @@ function App({ firstLaunch }) {
             </div>
           )}
           {settingsOpen && (
-            <SettingsPanel updates={appUpdates} key={settingsSection} current={settings} status={status}
+            <SettingsPanel exitInfo={exitInfo} updates={appUpdates} key={settingsSection} current={settings} status={status}
               migrationJob={migrationJob} onMigrationJob={setMigrationJob}
               assistEnabled={browserAssist}
               onAssistChange={assistSupported ? value => persist("ccbox-browser-assist", value, setBrowserAssist) : undefined}
@@ -1784,15 +1791,14 @@ function App({ firstLaunch }) {
             <main className="management-page" aria-labelledby={managementPage + "-title"}>
               <PanelHeader title={titles[managementPage]} headingId={managementPage + "-title"}
                 expandSidebar={sidebarButton()} onBack={() => setManagementPage("")}
-                disabled={managementPage === "ssh" && ssh.busy} />
+                disabled={sshActive && ssh.busy} />
               <div className="management-content">
-                {managementPage === "ssh" && ssh.page}
                 {managementPage === "shares" && <FileShares status={status} groups={groups}
                   disabled={busy || Boolean(connectionError)} dialogOpen={Boolean(projectDialog)}
                   onProject={setProjectDialog} canManage={canManageProjects}
                   onCode={!openingCode && guestCapability(status, "claude-cli") ? openClaudeCode : null}
                   onConfirm={confirm} onSettings={() => openSettings("project")} />}
-                {managementPage === "tailscale" && <TailscalePanel status={status}
+                {managementPage === "connections" && <ConnectionTools ssh={ssh} status={status}
                   onOpenBrowser={async url => Boolean(await openBrowserPage(url, false))}
                   onOpenLogin={async (value) => {
                     const tab = await openBrowserPage(value.auth_url, false);
@@ -1921,26 +1927,26 @@ function App({ firstLaunch }) {
                     <p className="welcome-subtitle"><SafetyMessage message={status.storage_recovery.error} /></p>
                     <p className="field-help">{tr("在设置中恢复环境存储后，再启动浏览器和终端。诊断包可以从同一页面导出。")}</p>
                     <button className="primary" onClick={() => openSettings("project")}>{tr("恢复环境存储")}</button>
-                  </> : setupProgress && !firstLaunch?.installing ? <>
+                  </> : standaloneSetup ? <>
                     <h1>{status.job.error ? "环境安装未完成" : "正在安装 CCBox 环境"}</h1>
                     <SetupProgress job={status.job} onDetails={() => setDetails(true)}
                       onStop={stop} onRetry={() => startEnvironment(status.job.kind === "guest-install" ? { guest_system: status.job.setup_progress.system } : {})} disconnected={Boolean(connectionError)} />
-                  </> : <ControlCenter status={status} proxy={proxy} settings={settings}
+                  </> : <ControlCenter exitInfo={exitInfo} status={status} proxy={proxy} settings={settings}
                     guest={guestSystem} view={connection} options={connectionOptions}
+                    homeInstall={homeInstall} installJob={firstLaunch?.job || status.job}
+                    onInstallDetails={firstLaunch?.details || (() => setDetails(true))}
                     startDisabled={firstLaunch ? Boolean(firstLaunch.installing) : (!account?.guest_system && status.local_vm_storage && !isRemoteClient() && guestSystem === undefined) || !validGuestChoice(guestSystem)}
                     installing={firstLaunch?.installing} onStop={firstLaunch?.installing ? firstLaunch.stop : stop} onEditSetup={firstLaunch?.edit} onSwitch={switchNetwork} onSafety={() => setSafetyOpen(true)}
                     onLines={() => openSettings("lines")}
                     browserAvailable={browserAvailable} codeAvailable={!openingCode && guestCapability(status, "claude-cli")}
-                    desktopAvailable={system !== "windows-remote"}
-                    resumeWeb={Boolean(claudePage)}
+                    desktopAvailable={system !== "windows-remote"} linuxDesktop={!macGuest && !system?.startsWith("windows")}
                     onBrowser={() => claudePage ? select(claudePage.id) : openBrowserPage("https://claude.ai/", false)}
                     onDesktop={openClaudeDesktop} onCode={() => openClaudeCode()}
-                    onShares={status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" ? () => setManagementPage("shares") : null}
                     expandSidebar={sidebarButton()}>
                     {firstLaunch?.content}
                     {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={()=>openSettings("license")} />}
                     {!firstLaunch && !busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
-                      <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} />}
+                      <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} initializing={homeInstall} />}
                     {running && <div className="cc-tools">
                       {macGuest && <MacOSLogin disabled={!status.ready || busy} />}
                       <button onClick={newTerminalHere} ref={terminalTrigger} data-terminal-location="shortcuts" aria-haspopup="menu" disabled={busy}>
@@ -1951,7 +1957,7 @@ function App({ firstLaunch }) {
                         <FolderOpen size={15}/>{tr("打开项目")}</button>}
                       {terminalMenuAt("shortcuts")}
                     </div>}
-                    {!firstLaunch && !running && !nativeGuestLabel && status.local_vm_storage && !isRemoteClient() &&
+                    {!firstLaunch && !homeInstall && !running && !nativeGuestLabel && status.local_vm_storage && !isRemoteClient() &&
                       <button disabled={busy} className="cc-storage" onClick={() => openSettings("project")}>{tr("选择环境存储位置")}</button>}
                   </ControlCenter>}
                   {status.project_error && (
@@ -1974,7 +1980,7 @@ function App({ firstLaunch }) {
                       ) : <p>{status.project_error}</p>}
                     </div>
                   )}
-                  {!storageRecovery && !setupProgress && status.job?.error && (
+                  {!storageRecovery && !setupProgress && !installJob && status.job?.error && (
                     <div className="start-error" role="alert">
                       <strong>{status.job.message || "本次操作未完成"}</strong>
                       <p><SafetyMessage message={status.job.error} /></p>
@@ -1986,7 +1992,7 @@ function App({ firstLaunch }) {
                       )}
                     </div>
                   )}
-                  {!setupProgress && status.job?.log && (
+                  {!setupProgress && !installJob && status.job?.log && (
                     <button
                       className="text-button details-link"
                       onClick={() => setDetails(true)}

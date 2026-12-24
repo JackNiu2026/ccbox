@@ -116,6 +116,15 @@ func connectController(profile string) (*controllerClient, error) {
 		if controllerLockFree(profile) {
 			return nil, errControllerUnavailable
 		}
+		// The new owner may have published its record between our read and
+		// /api/launch. Retry that race through the existing lock-aware wait.
+		// A rejection against an unchanged record is still a hard failure.
+		if current, readErr := openController(profile); readErr == nil {
+			current.close()
+			if current.record.Token != record.Token || current.record.PID != record.PID || current.record.Port != record.Port {
+				return nil, errControllerUnavailable
+			}
+		}
 		return nil, errors.New("无法认证已有后台，未尝试终止或替换它。")
 	}
 	u, err := url.Parse(c.launch.URL)

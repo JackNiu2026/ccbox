@@ -328,6 +328,27 @@ try {
     $embedded = Join-Path $root 'fresh-embedded.json'; Copy-Item (Join-Path $fresh 'Cage.install-files.json') $embedded
     Invoke-Helper @('-Operation','uninstall','-Target',$fresh,'-Manifest',$embedded)
     Check (!(Test-Path $fresh)) 'An unmodified installation was not fully removed.'
+    $interrupted = Join-Path $root 'interrupted'
+    App $interrupted 'partial'
+    $embedded = Join-Path $root 'partial-embedded.json'
+    Copy-Item (Join-Path $interrupted 'Cage.install-files.json') $embedded
+    Write-File (Join-Path $interrupted 'BoxData/base-building') 'incomplete'
+    Write-File (Join-Path $interrupted 'CageData/guest.qcow2') 'preserve'
+    [IO.File]::Delete((Join-Path $interrupted 'program.txt'))
+    Invoke-Helper @('-Operation','retire','-Target',$interrupted,'-Manifest',$embedded)
+    $retry = @('-Operation','uninstall','-Target',$interrupted,'-Manifest',$embedded)
+    if ($windows) {
+        $busy = [IO.File]::Open((Join-Path $interrupted 'resources/customizable.txt'), 'Open', 'Read', 'None')
+        try { Invoke-Helper $retry 1 } finally { $busy.Dispose() }
+        foreach ($needed in @('Uninstall.exe','Cage.install-files.json','ccBox.install-id')) {
+            Check (Test-Path -LiteralPath (Join-Path $interrupted $needed)) "Cannot retry after locked payload: $needed"
+        }
+    }
+    Invoke-Helper $retry
+    Check (!(Test-Path (Join-Path $interrupted 'Uninstall.exe'))) 'Retry left the uninstaller behind.'
+    Check (!(Test-Path (Join-Path $interrupted 'resources/customizable.txt'))) 'Retry left the payload behind.'
+    Check ((Get-Content (Join-Path $interrupted 'BoxData/base-building') -Raw) -eq 'incomplete') 'Lost partial setup data.'
+    Check ((Get-Content (Join-Path $interrupted 'CageData/guest.qcow2') -Raw) -eq 'preserve') 'Lost legacy guest data.'
     $scenario = Join-Path $root 'links'
     $old = Join-Path $scenario 'installed'; $stage = Join-Path $scenario 'staged'; $receipt = Join-Path $scenario 'receipt.json'
     App $old 'old'; App $stage 'new'

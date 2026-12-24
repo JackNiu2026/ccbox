@@ -21,7 +21,7 @@ const dialog = page.getByRole("dialog", { name: "归档这段会话？", exact: 
 const actions = title => page.getByRole("group", { name: `${title} 的操作`, exact: true, includeHidden: true });
 const open = async title => {
   const row = page.locator(".sidebar-tab").filter({ has: actions(title) });
-  await row.hover();
+  await row.hover({ position: { x: 8, y: 12 } });
   const trigger = actions(title).getByRole("button", { name: "归档", exact: true });
   await trigger.click();
   await dialog.waitFor();
@@ -43,12 +43,15 @@ try {
   state.terminals = [{ id: "archive-live", kind: "claude", workspace,
     title: sessions[0].title, cli_session_id: sessions[0].id }];
   await page.getByRole("tab", { name: sessions[0].title, exact: true }).waitFor();
+  await page.getByRole("button", { name: "展开显示", exact: true }).click();
   await page.getByRole("button", { name: sessions.at(-1).title, exact: true }).waitFor();
   await mkdir(output, { recursive: true });
   // A user can click the visible action text as well as its icon. Locator
   // clicks on the icon alone hid the inert text beside the old buttons.
   const firstActions = actions(sessions[0].title);
-  await page.locator(".sidebar-tab").filter({ has: firstActions }).hover();
+  const firstRow = page.locator(".sidebar-tab").filter({ has: firstActions });
+  // Enter from the title side so the hover label cannot move the next pointer target.
+  await firstRow.hover({ position: { x: 8, y: 12 } });
   await firstActions.getByRole("button", { name: "归档", exact: true }).hover();
   await page.screenshot({ path: `${output}/${engine}-archive-label.png` });
   await firstActions.locator(".terminal-action-label").filter({ hasText: /^归档$/ }).click();

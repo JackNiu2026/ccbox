@@ -1,7 +1,7 @@
 // Isolated UI test: notifications use the production SSE consumer, without
 // accessing the user's browser, login URL, or running desktop application.
 import assert from "node:assert/strict";
-import { createWorkbench } from "./workbench-fixture.mjs";
+import { createWorkbench, readySafety } from "./workbench-fixture.mjs";
 
 const { browser, page, state, errors } = await createWorkbench();
 try {
@@ -15,17 +15,21 @@ try {
       close() { if (window.testBrowserEvents === this) window.testBrowserEvents = null; }
     };
   });
-  await page.route("**/api/claude-desktop", (route) => route.fulfill({ json: {
+  await page.route("**/api/claude-desktop**", (route) => route.fulfill({ json: {
     installed: true, running: true, failed: false, managed: true, version: "fixture",
   } }));
   state.status.vm_running = true;
   state.status.ready = true;
+  state.status.safety = readySafety();
+  state.tabs = [{id:"callback", kind:"web", title:"Callback", url:"https://example.test/"}];
+  state.active = "callback";
   await page.reload();
   await page.getByRole("button", { name: "打开浏览器", exact: true }).click();
+  await page.getByRole("button", { name: "浏览器菜单", exact: true }).waitFor();
   await page.waitForFunction(() => Boolean(window.testBrowserEvents?.onmessage));
   const notify = (desktopFocus) => page.evaluate((desktopFocus) => {
     window.testBrowserEvents.onmessage({ data: JSON.stringify({
-      tabs: [], active: "", downloads: [], uploads: [], desktopFocus,
+      tabs: [{id:"callback", kind:"web", title:"Callback", url:"https://example.test/"}], active: "callback", downloads: [], uploads: [], desktopFocus,
     }) });
   }, desktopFocus);
   await notify(true);

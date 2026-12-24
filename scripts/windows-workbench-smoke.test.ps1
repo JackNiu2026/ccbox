@@ -5,6 +5,26 @@ New-Item -ItemType Directory -Path $directory | Out-Null
 $savedRunnerTemp = $env:RUNNER_TEMP
 function Assert-SmokeContract([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
 try {
+    $savedKey = $env:CCBOX_LICENSE_PUBLIC_KEY
+    $savedLocal = $env:CCBOX_LICENSE_LOCAL_TEST
+    try {
+        $env:CCBOX_LICENSE_LOCAL_TEST = '0'
+        foreach ($invalid in @('', 'malformed', (('A' * 42) + 'B'))) {
+            $env:CCBOX_LICENSE_PUBLIC_KEY = $invalid
+            $denied = $false
+            try { Assert-CCBoxReleaseLicense } catch { $denied = $true }
+            Assert-SmokeContract $denied 'Release accepted a missing or malformed public key.'
+        }
+        $env:CCBOX_LICENSE_PUBLIC_KEY = 'K' * 42 + 'A'
+        Assert-CCBoxReleaseLicense
+        $env:CCBOX_LICENSE_LOCAL_TEST = '1'
+        $denied = $false
+        try { Assert-CCBoxReleaseLicense } catch { $denied = $true }
+        Assert-SmokeContract $denied 'Release accepted the local redemption endpoint.'
+    } finally {
+        $env:CCBOX_LICENSE_PUBLIC_KEY = $savedKey
+        $env:CCBOX_LICENSE_LOCAL_TEST = $savedLocal
+    }
     $env:RUNNER_TEMP = Join-Path $directory 'runner-temp'
     Assert-SmokeContract ((Get-WindowsWorkbenchTestBase) -eq [IO.Path]::GetFullPath($env:RUNNER_TEMP)) 'CI report directory ignores RUNNER_TEMP.'
     $savedTemp = $env:TEMP; $savedTmp = $env:TMP
@@ -27,7 +47,15 @@ try {
     Assert-SmokeContract ($env:TEMP -eq $savedTemp -and $env:TMP -eq $savedTmp) 'Failed tests changed the caller temp environment.'
     Assert-SmokeContract (-not (Test-Path -LiteralPath $childEnv.temp)) 'Owned test temp was not cleaned.'
     Remove-Item Env:RUNNER_TEMP -ErrorAction SilentlyContinue
-    Assert-SmokeContract ((Get-WindowsWorkbenchTestBase) -eq [IO.Path]::GetTempPath()) 'Local report directory lost its OS temp fallback.'
+    if ($IsWindows) {
+        $savedTemp = $env:TEMP; $savedTmp = $env:TMP
+        try {
+            $env:TEMP = $env:TMP = Join-Path $env:USERPROFILE 'AppData\Local\Temp'
+            Assert-SmokeContract ((Get-WindowsWorkbenchTestBase) -eq [IO.Path]::GetFullPath($env:USERPROFILE)) 'Smoke profile must not be shared from AppData.'
+            $env:TEMP = $env:TMP = Join-Path $env:USERPROFILE 'ccbox-temporary-fixture'
+            Assert-SmokeContract ((Get-WindowsWorkbenchTestBase) -eq [IO.Path]::GetTempPath()) 'A custom local temp must be preserved.'
+        } finally { $env:TEMP = $savedTemp; $env:TMP = $savedTmp }
+    }
     $report = Join-Path $directory 'smoke.json'
     $fixture = Join-Path $directory 'fixture.json'
     $childScript = Join-Path $directory 'child.ps1'

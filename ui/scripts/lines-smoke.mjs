@@ -5,11 +5,14 @@ const proxy = { sources: [], selected: "", route: [], active: false, core_availa
 const saved = [];
 const { browser, page, errors } = await createWorkbench({
   waitForReady: false,
-  async beforeNavigate(page) {
+  async beforeNavigate(page,state) {
     await page.route("**/api/proxy", r => r.fulfill({ json: proxy }));
     await page.route("**/api/proxy/route", r => {
-      saved.push(r.request().postDataJSON());
-      return r.fulfill({ status: 400, body: "Unexpected route change" });
+      const input=r.request().postDataJSON();
+      saved.push(input);
+      Object.assign(proxy,{selected:input.node_ids.at(-1),route:input.node_ids,active:true,running:true});
+      state.status.job={id:"route-"+saved.length,kind:"proxy",running:false};
+      return r.fulfill({json:state.status.job});
     });
   },
 });
@@ -34,18 +37,12 @@ try {
   });
   await navigation.getByRole("button", { name: "线路", exact: true }).click();
   await lines.getByRole("button", { name: "选择节点 东京 02" }).click();
-  await lines.getByText("洛杉矶 01 → 东京 02").waitFor();
-  await lines.getByRole("button", { name: "确认切换线路" }).waitFor();
+  await lines.getByText("已保存 东京 02",{exact:false}).waitFor({timeout:5000});
+  assert.equal(await lines.getByRole("button",{name:"确认切换线路"}).count(),0);
+  await lines.locator(".proxy-node").first().getByRole("button",{name:/^测速/}).getByText("测速").waitFor({timeout:5000});
   await home.click();
-  await dialog.getByText(/东京 02.*尚未应用.*洛杉矶 01/).waitFor();
-  await page.waitForFunction(() => document.activeElement?.textContent === "返回继续编辑");
-  await page.keyboard.press("Enter");
-  await dialog.waitFor({ state: "hidden" });
-  await lines.getByText("洛杉矶 01 → 东京 02").waitFor();
-  await home.click();
-  await dialog.getByRole("button", { name: "放弃并离开" }).click();
   await lines.waitFor({ state: "hidden" });
-  assert.deepEqual(saved, []);
+  assert.deepEqual(saved, [{node_ids:["b"],port:17896}]);
   assert.deepEqual(errors, []);
-  console.log("PASS: inline import, draft retention, preview, safe keyboard default and no automatic route change");
+  console.log("PASS inline import, draft retention, explicit node selection applies once and exits cleanly");
 } finally { await browser.close(); }

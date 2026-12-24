@@ -255,8 +255,25 @@ func storageDirectoryMissing(anchor, directory string) bool {
 	if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
 		return false
 	}
-	if parent, err := os.Stat(filepath.Dir(directory)); err != nil || !parent.IsDir() {
-		return false
+	parent := filepath.Dir(directory)
+	if info, err := os.Stat(parent); err != nil || !info.IsDir() {
+		// A Windows uninstall may remove the app folder as well. Only offer
+		// an explicit new location for a matching legacy or current junction
+		// on an accessible local volume. Never follow a broken parent link.
+		name := filepath.Base(directory)
+		if runtime.GOOS != "windows" || !errors.Is(err, os.ErrNotExist) ||
+			(!strings.EqualFold(name, "CageData") && !strings.EqualFold(name, "BoxData")) {
+			return false
+		}
+		if _, err := os.Lstat(parent); !errors.Is(err, os.ErrNotExist) {
+			return false
+		}
+		base := filepath.Dir(parent)
+		if info, err := os.Stat(base); err != nil || !info.IsDir() || localStorageVolume(base) != nil {
+			return false
+		}
+		target, err := os.Readlink(anchor)
+		return err == nil && sameStoragePath(target, filepath.Join(directory, "state"))
 	}
 	if target, err := os.Readlink(anchor); err == nil {
 		return sameStoragePath(target, filepath.Join(directory, "state"))

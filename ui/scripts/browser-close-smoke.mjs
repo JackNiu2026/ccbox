@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { createWorkbench, chooseInline } from './workbench-fixture.mjs';
+import { readySafety, createWorkbench, chooseInline } from './workbench-fixture.mjs';
 
 const engine = process.env.CAGE_TEST_BROWSER || 'chromium';
 const output = new URL(`../../docs/test-reports/2026-11-07-browser-close/${engine}/`, import.meta.url);
@@ -33,6 +33,7 @@ try {
     { id: 'terminal-one', title: '工作终端一', workspace: state.settings.workspace },
     { id: 'terminal-two', title: '工作终端二', workspace: state.settings.workspace },
   ];
+  state.status.safety = readySafety();
   await page.reload();
   await home.waitFor();
   const send = async extra => page.evaluate(snapshot => {
@@ -79,7 +80,8 @@ try {
   await page.locator('.terminal-lane:not([hidden])').waitFor();
   checks.push('returns to the original terminal after switching browser tabs or closing both browser panes; reopening resumes the selected browser tab');
 
-  await page.getByRole('button', { name: 'Claude Desktop', exact: true }).click();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   const desktop = page.getByRole('region', { name: 'Claude Desktop', exact: true });
   await desktop.waitFor();
   await open.click();
@@ -89,15 +91,18 @@ try {
   const pendingNewPage = new Promise(resolve => { releaseNewPage = resolve; });
   await page.route('**/api/browser/new', async route => { await pendingNewPage; await route.fallback(); });
   const newRequest = page.waitForRequest('**/api/browser/new');
-  await page.getByRole('button', { name: 'claude.ai', exact: true }).click();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 网页版", exact: true }).click();
   await newRequest;
-  await desktop.waitFor();
+  await home.waitFor();
   assert.equal(await close.count(), 0, 'pending creation preserves the previous view');
   releaseNewPage();
   await close.waitFor();
   await close.click();
+  await home.waitFor();
+  checks.push('browser returns to Desktop from the sidebar and to the workbench from its Claude web card');
+  await page.getByRole('button', { name: '打开 Claude 桌面版', exact: true }).click();
   await desktop.waitFor();
-  checks.push('returns to Claude Desktop after opening existing tabs or asynchronously creating a new page; pending creation preserves the previous view');
 
   await open.click();
   await page.getByRole('button', { name: '浏览器菜单', exact: true }).click();
@@ -150,12 +155,13 @@ try {
 
   await page.getByRole('tab', { name: '工作终端一', exact: true }).click();
   await singlePage();
-  await page.keyboard.press('Meta+w');
+  await page.keyboard.press(await page.evaluate(() => /Mac/i.test(navigator.platform)) ? 'Meta+w' : 'Control+w');
   await page.locator('.terminal-lane:not([hidden])').waitFor();
   assert.equal(await page.getByRole('tab', { name: '工作终端一', exact: true }).getAttribute('aria-selected'), 'true');
   assert.equal(state.tabs.length, 0);
   await send();
-  await page.getByRole('button', { name: 'Claude Desktop', exact: true }).click();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await singlePage();
   // Destruction can arrive before the close request completes.
   let releaseClose;
@@ -176,7 +182,7 @@ try {
   checks.push('last-tab keyboard close restores the terminal; a destruction event before the close response restores Claude Desktop');
 
   await singlePage();
-  await page.route('**/api/browser/close', route => route.fulfill({ status: 400, body: '标签尚未关闭，请重试' }));
+  await page.route('**/api/browser/close', route => route.fulfill({ status: 400, contentType: 'text/plain', body: '标签尚未关闭，请重试' }));
   await page.getByRole('button', { name: '关闭 最后一页', exact: true }).click();
   await page.getByText('标签尚未关闭，请重试', { exact: true }).waitFor();
   assert.equal(await close.count(), 1, 'failed close preserves the browser');

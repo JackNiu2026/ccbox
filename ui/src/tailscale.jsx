@@ -13,7 +13,7 @@ const descriptions = {
 const deviceName = peer => peer.hostname || peer.name?.split(".")[0] || peer.ip;
 function DeviceIcon({ os }) { return ["android", "iOS"].includes(os) ? <Smartphone size={20} /> : <Monitor size={20} />; }
 
-export function TailscalePanel({ status, onOpenLogin, onOpenBrowser, onInstall, onConfirm }) {
+export function TailscalePanel({ status, active = true, onOpenLogin, onOpenBrowser, onInstall, onConfirm }) {
   const [state, setState] = useState(null), [error, setError] = useState(""), [busy, setBusy] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [key, setKey] = useState(""), [notice, setNotice] = useState(""), [query, setQuery] = useState("");
@@ -49,10 +49,10 @@ export function TailscalePanel({ status, onOpenLogin, onOpenBrowser, onInstall, 
   };
   useEffect(() => {
     mounted.current = true;
-    void refresh();
-    const timer = setInterval(() => void refresh(), 3000);
+    if (active) void refresh();
+    const timer = active && ready ? setInterval(() => void refresh(), 3000) : null;
     return () => { mounted.current = false; revision.current++; inflight.current = false; loginRequested.current = false; clearInterval(timer); };
-  }, [ready]);
+  }, [active, ready]);
   const act = async (action, body = {}) => {
     if (busy) return;
     setBusy(true); setError(""); setLoginError(""); setNotice(""); revision.current++;
@@ -67,7 +67,7 @@ export function TailscalePanel({ status, onOpenLogin, onOpenBrowser, onInstall, 
   const login = async () => {
     loginRequested.current = true;
     const result = await act(state?.enabled ? "login" : "connect");
-    if (mounted.current && result?.auth_url) await openLogin(result);
+    if (mounted.current && loginRequested.current && result?.auth_url) await openLogin(result);
     else if (!result || result.backend === "Running") loginRequested.current = false;
   };
   const copy = async (text, message = "已复制") => {

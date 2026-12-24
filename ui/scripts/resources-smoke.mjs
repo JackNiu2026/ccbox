@@ -39,7 +39,7 @@ try {
   await page.getByRole("button", { name: "返回工作台", exact: true }).click();
   const discard = page.getByRole("dialog", { name: "放弃尚未保存的修改？", exact: true });
   await discard.waitFor();
-  await discard.getByRole("button", { name: "取消", exact: true }).click();
+  await discard.getByRole("button", { name: "返回继续编辑", exact: true }).click();
   assert.equal(await page.getByLabel("内存上限（GiB）", { exact: true }).inputValue(), "4");
   await page.screenshot({ path: "/tmp/cage-resource-settings.png", fullPage: true });
   await page.getByRole("button", { name: "保存资源配置", exact: true }).click();

@@ -31,7 +31,7 @@ try {
   page.on("pageerror", (error) => errors.push(error.message));
   await page.goto(entry.url);
   const lite = process.env.CCBOX_PACKAGE_MODE === "lite";
-  await page.getByRole("heading",{name:lite ? "快速设置 CCBox" : "准备启动 CCBox"}).waitFor();
+  await page.getByRole("heading",{name:lite ? "为 CCBox 准备独立环境" : "准备启动 CCBox"}).waitFor();
   if (process.env.CCBOX_PACKAGE_MODE === "full") await page.getByRole("checkbox",{name:/Claude Code/}).waitFor();
   assert.equal(await page.getByRole("heading",{name:"注册 CCBox 账户"}).count(),0);
   const initial = await page.evaluate(async () => (await fetch("/api/client/local-status")).json());
@@ -40,21 +40,26 @@ try {
   if (evidence) await page.screenshot({ path:path.join(evidence,"desktop-first-open.png") });
   assert.equal(new URL(page.url()).hash, "", "launch ticket was not removed");
   if (!lite) await page.getByRole("button",{name:"更改环境设置",exact:true}).click();
-  await page.getByRole("heading", { name: "快速设置 CCBox", exact: true }).waitFor();
+  await page.getByRole("heading", { name: lite ? "为 CCBox 准备独立环境" : "快速设置 CCBox", exact: true }).waitFor();
   const nav = page.getByRole("navigation", {name:"主导航"});
   assert.equal(await nav.count(), 0, "fresh profile must not mount workbench navigation");
   await page.getByRole("button",{name:"只连接 SSH 主机",exact:true}).click();
   await page.getByRole("complementary",{name:"SSH 主机"}).waitFor();
   if (evidence) await page.screenshot({ path:path.join(evidence,"local-ssh-sidebar.png") });
   await page.getByRole("button",{name:"返回工作台侧栏"}).click();
-  await page.getByRole("button", { name: lite ? "下一步，选择线路" : "保存并进入工作台", exact: true }).click();
-  if (!lite) await page.getByRole("button", { name: "首次启动 CCBox 环境", exact: true }).click();
-  await page.getByRole("heading",{name:"选择你的线路",exact:true}).waitFor();
-  assert.equal(await page.getByRole("button",{name:"创建并启动环境",exact:true}).count(), 0, "proxy must be applied before installation");
-  await page.getByRole("region", { name: "导入节点", exact: true }).getByLabel("订阅链接", { exact: true }).waitFor();
-  if(evidence) await page.screenshot({ path:path.join(evidence,"initialization-proxy.png") });
+  if (lite) {
+    await page.getByRole("button",{name:"开始安装",exact:true}).waitFor();
+    assert.equal(await page.getByLabel("订阅链接").count(),0);
+  } else {
+    await page.getByRole("button", { name: "保存并进入工作台", exact: true }).click();
+    await page.getByRole("button", { name: "首次启动 CCBox 环境", exact: true }).click();
+    await page.getByRole("heading",{name:"选择你的线路",exact:true}).waitFor();
+    assert.equal(await page.getByRole("button",{name:"创建并启动环境",exact:true}).count(), 0, "proxy must be applied before installation");
+    await page.getByRole("region", { name: "导入节点", exact: true }).getByLabel("订阅链接", { exact: true }).waitFor();
+    if(evidence) await page.screenshot({ path:path.join(evidence,"initialization-proxy.png") });
+  }
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ checks: ["registration-free desktop initialization", "VM stopped throughout", lite ? "lite setup before workbench" : "workbench first and setup on demand", "SSH-only alternative", "proxy required before installation", packaged ? "packaged helper bootstrap" : "development helper bootstrap", "real session and APIs", "embedded production UI loaded", "private profile onboarding", "launch ticket removed"], version: entry.controller.version }));
+  console.log(JSON.stringify({ checks: ["registration-free desktop initialization", "VM stopped throughout", lite ? "lite setup before workbench" : "workbench first and setup on demand", "SSH-only alternative", lite ? "route deferred until home" : "proxy required before guest startup", packaged ? "packaged helper bootstrap" : "development helper bootstrap", "real session and APIs", "embedded production UI loaded", "private profile onboarding", "launch ticket removed"], version: entry.controller.version }));
 } finally {
   await browser?.close();
   await run(cage, ["prepare-update", "--json"], { env });

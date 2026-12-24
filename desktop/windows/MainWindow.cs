@@ -28,8 +28,17 @@ internal sealed class MainWindow : Form
     // Once two targets are outstanding, a click only brings CCBox forward.
     private bool pendingNotificationAmbiguous;
 
+    protected override bool ShowWithoutActivation => Program.SmokeOutput != null || base.ShowWithoutActivation;
+
     public MainWindow()
     {
+        // The isolated smoke profile loads a fresh setup page. Keep WebView2
+        // fully initialized for the bridge test without showing a second wizard.
+        if (Program.SmokeOutput != null)
+        {
+            ShowInTaskbar = false;
+            Opacity = 0;
+        }
         nativeInput = new NativeInput(value => Script("window.dispatchEvent(new CustomEvent('cage-native-input',{detail:" + JsonSerializer.Serialize(value) + "}));"));
         Deactivate += (_, _) => Script("window.dispatchEvent(new Event('cage-window-deactivated'));");
         AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96, 96);
@@ -58,7 +67,7 @@ internal sealed class MainWindow : Form
         trayMenu.Items.Add("检查更新", null, (_, _) => TrayAction("update"));
         trayMenu.Items.Add("退出", null, (_, _) => RequestQuit());
         trayMenu.Opening += (_, _) => (chrome ?? new WindowChrome(BackColor, ForeColor, false)).ApplyMenu(trayMenu);
-        tray = new NotifyIcon { Icon = Icon, Text = "CCBox", Visible = true, ContextMenuStrip = trayMenu };
+        tray = new NotifyIcon { Icon = Icon, Text = "CCBox", Visible = Program.SmokeOutput == null, ContextMenuStrip = trayMenu };
         tray.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) RestoreWindow(); };
         tray.BalloonTipClicked += (_, _) => {
             RestoreWindow();
@@ -117,7 +126,7 @@ internal sealed class MainWindow : Form
             Directory.CreateDirectory(Backend.Root);
             File.WriteAllText(Path.Combine(Backend.Root, "window-placement.json"),
                 JsonSerializer.Serialize(new WindowPlacement(bounds.X, bounds.Y, bounds.Width, bounds.Height, DeviceDpi,
-                    restoreState == FormWindowState.Maximized, LayoutVersion: 1)));
+                    restoreState == FormWindowState.Maximized, LayoutVersion: 2)));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
@@ -241,7 +250,9 @@ internal sealed class MainWindow : Form
                     };
                     Error("打开工作台失败：" + reason + "。请点击“重试连接”；仍失败时请保留此错误提示并反馈给维护者。后台任务不会因此自动结束。"); return;
                 }
-                status.Hide(); web.Show(); web.Focus(); PublishVisibility();
+                status.Hide(); web.Show();
+                if (Program.SmokeOutput == null) web.Focus();
+                PublishVisibility();
             };
             await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript);
             if (Program.SmokeOutput != null) await core.AddScriptToExecuteOnDocumentCreatedAsync(SmokeDiagnosticsScript);
@@ -274,6 +285,8 @@ internal sealed class MainWindow : Form
         using var shutdown = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         shutdown.CancelAfter(TimeSpan.FromSeconds(20));
         var errors = new List<string>();
+        if (ShowInTaskbar || tray.Visible || !ShowWithoutActivation || Opacity != 0)
+            errors.Add("打包自检窗口未处于后台模式");
         int? prepareExit = null;
         string? prepareStatus = null;
         string? prepareMessage = null;

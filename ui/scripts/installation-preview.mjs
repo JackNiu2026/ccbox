@@ -48,7 +48,7 @@ http.createServer(async (req, res) => {
       value=session;
     }
     else if (url.pathname === "/api/environment/storage") value={directory: host.platform === "windows" ? "D:\\CCBox\\BoxData" : "/preview/cage-state",has_environment:false};
-    else if (url.pathname === "/api/settings") value = { workspace: "/preview/workspace", browser_home_url: "https://www.ippure.com/", timezone: "Asia/Shanghai", locale: "zh_CN.UTF-8", keyboard: status.keyboard };
+    else if (url.pathname === "/api/settings") value = { workspace: "/preview/workspace", browser_home_url: "https://www.google.com/", timezone: "Asia/Shanghai", locale: "zh_CN.UTF-8", keyboard: status.keyboard };
     else if (url.pathname === "/api/appearance") value = { ...defaultAppearance, mode: "light" };
     else if (url.pathname === "/api/proxy") value = { active: true, selected: "preview-node", port: 17896, core_available: true, state: "prepared", sources: [{ id: "preview", name: "预览代理", nodes: [{ id: "preview-node", name: "预览节点", type: "http" }] }] };
     else if (url.pathname === "/api/environment/guest-systems") value = { fresh: !pending, available: true, system, pending, linux_systems: ["ubuntu-22.04"] };

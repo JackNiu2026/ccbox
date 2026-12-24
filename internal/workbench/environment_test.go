@@ -195,8 +195,8 @@ func TestBrowserHomeValidationAndDefault(t *testing.T) {
 	s := testServer(t)
 	cfg, _ := loadConfig(s.configPath)
 	input := settingsView(cfg, s.preferences)
-	if input.BrowserHomeURL != "https://www.ippure.com/" {
-		t.Fatal("legacy preferences did not default to IPPure")
+	if input.BrowserHomeURL != "https://www.google.com/" {
+		t.Fatal("legacy preferences did not default to Google")
 	}
 	for _, value := range []string{"chrome://new-tab-page-third-party/", "javascript:alert(1)", "file:///private", "https://user:secret@example.com/", "https://", "bing.com"} {
 		input.BrowserHomeURL = value

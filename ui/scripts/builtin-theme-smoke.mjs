@@ -74,14 +74,16 @@ try {
   }
   await select("light", "vscode-modern");
   await select("dark", "vscode-modern");
-  assert.equal(
-    await page.evaluate(
-      () =>
-        getComputedStyle(document.querySelector(".settings-sidebar"))
-          .backgroundColor,
-    ),
-    "rgb(248, 248, 248)",
-  );
+  const sidebar = await page.locator(".settings-sidebar").evaluate(el => {
+    const sample = document.createElement("span");
+    sample.style.backgroundColor = "var(--sidebar, var(--chrome))";
+    el.append(sample);
+    const expected = getComputedStyle(sample).backgroundColor;
+    sample.remove();
+    return { expected, actual: getComputedStyle(el).backgroundColor };
+  });
+  assert.notEqual(sidebar.expected, "rgba(0, 0, 0, 0)");
+  assert.equal(sidebar.actual, sidebar.expected);
   await shot("vscode-modern-light");
   await page.getByRole("button", { name: "深色", exact: true }).click();
   await saved();

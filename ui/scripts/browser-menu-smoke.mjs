@@ -7,9 +7,7 @@ const { browser, page, state, errors } = await createWorkbench();
 page.setDefaultTimeout(10000);
 const output = process.env.CAGE_MENU_CAPTURE || `/tmp/cage-browser-menu-${browser.browserType().name()}`;
 await fs.mkdir(output, { recursive: true });
-await page.route("**/api/vault/browser", route => route.fulfill({ json: {
-  available: true, entries: [], candidates: [], origin: "https://example.test",
-} }));
+
 try {
   state.status.ready = state.status.vm_running = true;
   state.tabs = [{ id: "menu-web", kind: "web", title: "测试网页", url: "https://example.test" }];
@@ -39,7 +37,7 @@ try {
     assert.ok(box.y >= body.y - 1 && box.y < body.y + 10, "menu overlays the browser content below the toolbar");
     assert.ok(box.width <= 240 && box.x >= 0 && box.x + box.width <= width, "menu stays compact and within the viewport");
     const items = menu.getByRole("menuitem");
-    const required = ["下载", "密码"];
+    const required = ["下载"];
     assert.deepEqual((await items.allTextContents()).filter(text => required.includes(text)), required);
     assert.equal(await menu.getByRole("menuitem", { name: /收藏/ }).count(), 0);
     for (let i = 1; i < await items.count(); i++) assert.ok((await items.nth(i).boundingBox()).y > (await items.nth(i - 1).boundingBox()).y);
@@ -48,13 +46,8 @@ try {
     assert.equal(await items.nth(1).evaluate(el => el === document.activeElement), true);
     await page.keyboard.press("End");
     assert.equal(await menu.getByRole("menuitem", { name: "设置", exact: true }).evaluate(el => el === document.activeElement), true);
-    await menu.getByRole("menuitem", { name: "密码", exact: true }).focus();
-    await page.keyboard.press("Enter");
-    const picker = page.getByRole("region", { name: "当前网站的密码" });
-    await picker.waitFor();
-    await picker.getByText("此网站尚未保存账号密码。", { exact: true }).waitFor();
-    await page.keyboard.press("Escape");
-    await picker.waitFor({ state: "hidden" });
+    assert.equal(await menu.getByRole("menuitem", { name: "密码", exact: true }).count(), 0);
+    assert.equal(state.requests.some(r => r.path.startsWith("/vault")), false);
     await page.screenshot({ path: `${output}/menu-${width}.png` });
     await page.keyboard.press("Escape");
     await menu.waitFor({ state: "hidden" });
@@ -86,14 +79,14 @@ try {
   await downloads.getByRole("button", { name: "关闭面板", exact: true }).click();
   await downloads.waitFor({ state: "hidden" });
   assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
-  await page.keyboard.press("Meta+d");
+  await page.keyboard.press("ControlOrMeta+d");
   await editor.waitFor();
   await editor.getByRole("button", { name: "取消", exact: true }).click();
-  await page.keyboard.press("Meta+Shift+o");
+  await page.keyboard.press("ControlOrMeta+Shift+o");
   await favorites.waitFor();
   await page.keyboard.press("Escape");
   await favorites.waitFor({ state: "hidden" });
   assert.equal(await folder.evaluate(el => el === document.activeElement), true);
   assert.deepEqual(errors, []);
-  console.log(`PASS: favorites toolbar at 1280/375, direct and keyboard access, focus restoration, browser menu, downloads, passwords and favorites shortcuts. Screenshots: ${output}`);
+  console.log(`PASS: favorites toolbar at 1280/375, direct and keyboard access, focus restoration, browser menu, downloads, retired password controls and favorites shortcuts. Screenshots: ${output}`);
 } finally { await browser.close(); }

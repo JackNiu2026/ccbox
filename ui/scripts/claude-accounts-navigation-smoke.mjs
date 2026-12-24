@@ -28,7 +28,7 @@ for (const [platform, system] of [["darwin", "macos"], ["win32", "windows-11"], 
   });
   try {
     const nav = page.getByRole("navigation", { name: "主导航" });
-    const entry = nav.getByRole("button", { name: "Claude 账号管理", exact: true });
+    const entry = nav.getByRole("button", { name: "账号管理", exact: true });
     const accountPage = page.getByRole("main", { name: "Claude 账号管理", exact: true });
     const sidebar = page.getByRole("complementary", { name: "项目与终端" });
     const openAccounts = async () => {
@@ -62,7 +62,8 @@ for (const [platform, system] of [["darwin", "macos"], ["win32", "windows-11"], 
     await page.locator(platform === "darwin" ? '.mac-claude[aria-label="虚拟 Mac 中的 Google Chrome"] .claude-desktop-toolbar' : ".address-bar input").first().waitFor();
     assert.equal(state.requests.filter(request => request.path === "/browser/new").length, 0);
     await openAccounts();
-    await nav.getByRole("button", { name: "Claude Desktop", exact: true }).click();
+    await page.getByRole("button", { name: "工作台", exact: true }).click();
+    await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
     await page.locator(".claude-desktop-toolbar:visible").filter({hasText:"Claude Desktop"}).waitFor();
     await openAccounts();
     await page.getByRole("button", { name: "设置", exact: true }).click();

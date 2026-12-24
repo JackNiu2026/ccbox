@@ -53,6 +53,7 @@ type Server struct {
 	desktopDisplayUpdate                             func(bool) error
 	browserViews                                     displayViewDemand
 	desktopStatus                                    desktopStatusCache
+	desktopUpdates                                   desktopStatusCache
 	deviceReset                                      deviceResetHooks
 	agentNativeQueue                                 agentNativeQueue
 	macSetupProjectsChecked                          time.Time
@@ -132,6 +133,7 @@ type Server struct {
 	clientMounts                                     map[string]*guestClientMount
 	clientWorkspace                                  string
 	safety                                           safetyState
+	exits                                            exitManager
 	recovery                                         networkRecovery
 	locations                                        map[string]Location
 	monitorCancel                                    context.CancelFunc
@@ -453,6 +455,9 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/settings/probe", s.probe)
 	mux.HandleFunc("POST /api/settings/dns-check", s.checkDNS)
 	mux.HandleFunc("GET /api/proxy", s.proxyStatus)
+	mux.HandleFunc("GET /api/proxy/exits", s.exitRecords)
+	mux.HandleFunc("POST /api/proxy/exits", s.exitRecords)
+	mux.HandleFunc("POST /api/proxy/quality", s.exitQuality)
 	mux.HandleFunc("GET /api/proxy/local-sources", s.proxyLocalSources)
 	mux.HandleFunc("POST /api/proxy/delay", s.proxyDelay)
 	mux.HandleFunc("GET /api/proxy/connections", s.proxyConnections)
@@ -506,6 +511,7 @@ func (s *Server) handler() http.Handler {
 	})
 	mux.HandleFunc("GET /api/vnc", s.vnc)
 	mux.HandleFunc("GET /api/claude-desktop", s.claudeDesktopStatus)
+	mux.HandleFunc("GET /api/claude-desktop/update-check", s.claudeDesktopUpdateCheck)
 	mux.HandleFunc("GET /api/claude-desktop/vnc-credentials", s.claudeDesktopCredentials)
 	mux.HandleFunc("GET /api/claude-desktop/vnc", s.claudeDesktopVNC)
 	mux.HandleFunc("POST /api/claude-desktop/resize", s.claudeDesktopResize)
@@ -750,7 +756,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		"storage_recovery": s.storageRecoveryStatusLocked(),
 		"keyboard":         s.preferences.Keyboard, "auto_timezone": s.preferences.AutoTimezone, "job": s.jobs.snapshot(),
 		"location": s.location, "network_error": s.currentNetworkErrorLocked(), "can_restore": e == nil,
-		"safety": s.safety, "environment_update_required": s.guestUpdateRequired, "environment_update_error": s.guestUpdateError,
+		"exit_management": s.hasTrustedView(r),
+		"safety":          s.safety, "environment_update_required": s.guestUpdateRequired, "environment_update_error": s.guestUpdateError,
 	}
 	if s.windowsGuest != nil {
 		view["guest_system"] = guestos.Windows11
@@ -771,6 +778,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	s.mu.Unlock()
 	if s.windowsGuest == nil && s.macosGuest == nil {
+		if local && view["ready"] == false {
+			if installation := s.homeInstallation(); installation != "" {
+				view["home_installation"] = installation
+			}
+		}
 		if system, err := s.installedLinuxSystem(); err != nil {
 			view["guest_system_error"] = err.Error()
 		} else if system != guestos.Debian13 {

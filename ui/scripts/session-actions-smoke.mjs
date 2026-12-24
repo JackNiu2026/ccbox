@@ -127,7 +127,7 @@ try {
   await drawer.getByRole("button",{name:"另一段会话",exact:true}).waitFor();
   assert.equal(await drawer.getByRole("button",{name:"电脑改名同步手机",exact:true}).count(),0);
   // Archiving the selected conversation on the desktop exits the phone chat.
-  state.terminals = [{id:"fixture-second",kind:"claude",workspace,title:sessions[0].title,cli_session_id:sessions[0].id,closed:true}];
+  state.terminals = [{id:"fixture-second",kind:"claude",workspace,title:sessions[0].title,cli_session_id:sessions[0].id,closed:false}];
   await drawer.getByRole("button",{name:"另一段会话",exact:true}).click();
   await phone.getByRole("textbox",{name:"消息"}).waitFor();
   await page.getByRole("tab",{name:"另一段会话",exact:true}).hover();

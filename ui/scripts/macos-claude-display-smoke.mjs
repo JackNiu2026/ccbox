@@ -28,7 +28,7 @@ const { page, browser, errors } = await createWorkbench({
   },
 });
 try {
-  await page.getByRole("button",{name:"Claude Desktop",exact:true}).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   const pane = page.locator(".mac-claude-frame");
   const img = pane.getByRole("img");
   async function fillsPane() {

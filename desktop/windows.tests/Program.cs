@@ -75,7 +75,9 @@ Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, new(358, 108, 1843, 1224, 9
     "old automatic 85% layout followed the user across upgrades");
 Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, new(20, 10, 1700, 1100, 96, false)) == new System.Drawing.Rectangle(20, 10, 1700, 1100),
     "a custom window placement was reset");
-var manuallySized = new WindowPlacement(358, 108, 1843, 1224, 96, false, LayoutVersion: 1);
+Check(WindowLayout.Bounds(new(0, 0, 2560, 1392), 96, new(498, 153, 1782, 1183, 96, false, LayoutVersion: 1))
+    == new System.Drawing.Rectangle(640, 271, 1280, 850), "moved automatic window remained oversized after reinstall");
+var manuallySized = new WindowPlacement(358, 108, 1843, 1224, 96, false, LayoutVersion: 2);
 Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, manuallySized).Width == 1843,
     "the legacy size correction was applied again to a new user preference");
 var legacy = System.Text.Json.JsonSerializer.Deserialize<WindowPlacement>(

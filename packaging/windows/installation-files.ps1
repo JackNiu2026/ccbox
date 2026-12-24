@@ -1,7 +1,7 @@
 ﻿#requires -Version 5.1
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('prepare', 'move', 'restore', 'cleanup', 'complete', 'abandon', 'uninstall', 'detach', 'attach')][string]$Operation,
+    [Parameter(Mandatory)][ValidateSet('prepare', 'move', 'restore', 'cleanup', 'complete', 'abandon', 'retire', 'uninstall', 'detach', 'attach')][string]$Operation,
     [Parameter(Mandatory)][string]$Target,
     [string]$Source,
     [string]$Receipt,
@@ -296,7 +296,49 @@ foreach ($rootPath in @($Target, $Source)) {
         throw ('安装目录本身是文件系统链接，原文件已保留。请选择实际程序目录：' + $rootPath)
     }
 }
-if ($Operation -eq 'prepare') {
+if ($Operation -eq 'retire') {
+    # A closed launcher can leave its idle controller running during first setup.
+    # Never run an arbitrary executable from the installation directory.
+    $diagnosticStep = 'checking_idle_controller'
+    $relative = 'resources/ccbox-core.exe'
+    $core = Join-Path $Target $relative
+    if (!(Test-Path -LiteralPath $core -PathType Leaf)) { return }
+    foreach ($path in @((Join-Path $Target 'resources'), $core)) {
+        if ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw 'Cannot verify a linked backend.'
+        }
+    }
+    try {
+        $probe = [IO.File]::Open($core, 'Open', 'Write', 'None')
+        $probe.Dispose()
+        return
+    } catch [IO.IOException] {
+        if (($_.Exception.GetBaseException().HResult -band 65535) -notin @(32,33)) { throw }
+    } catch [UnauthorizedAccessException] {
+        # A mapped executable can also deny write access.
+    }
+    # 32-bit Windows PowerShell cannot read Process.Path for a 64-bit backend.
+    $running = Get-CimInstance -ClassName Win32_Process -Filter "Name='ccbox-core.exe'" |
+        Where-Object { $_.ExecutablePath -eq $core }
+    if (!$running) { return }
+    $owned = Read-FileManifest $Manifest
+    $stream = [IO.File]::Open($core, 'Open', 'Read', 'Read')
+    try {
+        if (!$owned.ContainsKey($relative) -or (Stream-Hash $stream) -ne $owned[$relative]) {
+            throw 'Cannot verify the running backend.'
+        }
+        $diagnosticStep = 'releasing_idle_controller'
+        # Without --stop the controller refuses active guests and unfinished jobs.
+        $start = [Diagnostics.ProcessStartInfo]::new($core, 'prepare-update')
+        $start.WorkingDirectory = Split-Path $core -Parent
+        $start.UseShellExecute = $false
+        $start.CreateNoWindow = $true
+        $process = [Diagnostics.Process]::Start($start)
+        try {
+            if (!$process.WaitForExit(45000) -or $process.ExitCode -ne 0) { throw 'CCBox is still busy.' }
+        } finally { $process.Dispose() }
+    } finally { $stream.Dispose() }
+} elseif ($Operation -eq 'prepare') {
     $diagnosticStep = 'reading_new_manifest'
     if (Test-Path -LiteralPath $Receipt) { throw ('仍有未完成的安装事务，请保留并检查回执：' + $Receipt) }
     if ($env:OS -eq 'Windows_NT') {
@@ -525,12 +567,7 @@ if ($Operation -eq 'prepare') {
     $actual = @(Read-Tree $Target @($owned.Keys) | Where-Object { !($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object { Relative-Path $Target $_.FullName })
     $diagnosticStep = 'deleting_verified_program_files'
     foreach ($relative in $owned.Keys) {
-        if ($relative -ne $identityName -and $relative -in $actual) { Remove-MatchingFile $Target $relative $owned[$relative] }
-    }
-    if ($installed.Count) {
-        $manifestStream = Open-ReadLocked (Join-Path $Target $manifestName)
-        try { $manifestHash = Stream-Hash $manifestStream } finally { $manifestStream.Dispose() }
-        Remove-MatchingFile $Target $manifestName $manifestHash
+        if ($relative -notin @($identityName,'Uninstall.exe') -and $relative -in $actual) { Remove-MatchingFile $Target $relative $owned[$relative] }
     }
     $directories = @()
     foreach ($relative in $owned.Keys) {
@@ -539,6 +576,15 @@ if ($Operation -eq 'prepare') {
     }
     $diagnosticStep = 'removing_program_directories'
     Remove-EmptyDirectories $Target $directories
+    # Keep the retry entry point until payload cleanup succeeds.
+    if ('Uninstall.exe' -in $actual -and $owned.ContainsKey('Uninstall.exe')) {
+        Remove-MatchingFile $Target 'Uninstall.exe' $owned['Uninstall.exe']
+    }
+    if ($installed.Count) {
+        $manifestStream = Open-ReadLocked (Join-Path $Target $manifestName)
+        try { $manifestHash = Stream-Hash $manifestStream } finally { $manifestStream.Dispose() }
+        Remove-MatchingFile $Target $manifestName $manifestHash
+    }
     # A retained identity lets a later installation reuse this data-bearing folder.
     $remaining = @(Get-ChildItem -LiteralPath $Target -Force | Where-Object Name -ne $identityName)
     if (!$remaining.Count) {

@@ -35,6 +35,7 @@ try {
   const { page, state } = fixture;
   let broken = true;
   let polls = 0;
+  await page.addInitScript(() => localStorage.setItem("cage.audio", JSON.stringify({muted:true})));
   await page.exposeFunction("filePollCountForTest", () => polls);
   const failure = "Claude Desktop 的文件服务已经退出，请重新打开应用";
   await page.route("**/api/input/files/desktop/requests", route => {

@@ -53,11 +53,14 @@ export function selectedRoute(proxy) {
   return "";
 }
 
-export function maskedExit(value = "") {
+export function exitAddress(value = "") {
   if (typeof value !== "string") return "";
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(value)) return value.split(".").slice(0, 2).join(".") + ".*.*";
-  if (/^[a-f\d:]+$/i.test(value) && value.includes(":")) return value.split(":").slice(0, 2).join(":") + ":…";
-  return "";
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(value)) return value.split(".").every(part => Number(part) <= 255) ? value : "";
+  if (!value.includes(":") || !/^[a-f\d:.]+$/i.test(value)) return "";
+  try {
+    new URL("http://[" + value + "]/");
+    return value;
+  } catch { return ""; }
 }
 
 // Default order follows the local probes. The report can add checks, but
@@ -119,6 +122,7 @@ export function assessment(status, { disconnected, starting } = {}, now = Date.n
 }
 
 export function storageDefault(location) {
+  if (location.missing) return location.suggested_directory || "";
   return location.has_environment ? location.directory : location.suggested_directory || location.directory;
 }
 
@@ -135,8 +139,8 @@ export function startObservation(pending, job, now = Date.now()) {
   return now - pending.accepted >= 15000 ? null : pending;
 }
 
-export function safeRoute(route, proxy) {
-  const available = new Set((proxy?.sources || []).flatMap(source => (source.nodes || []).map(n => n.id)));
+export function safeRoute(route, proxy, index) {
+  const available = index ?? new Set((proxy?.sources || []).flatMap(source => (source.nodes || []).map(n => n.id)));
   return Boolean(Array.isArray(route) && route.length && new Set(route).size === route.length &&
     route.every(id => typeof id === "string" && id && available.has(id)));
 }

@@ -15,6 +15,8 @@ $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath (Join-Path $OutputDirectory 'Uninstall.exe')) { throw 'Do not build over an installed application. Choose a separate output directory and use the installer to upgrade.' }
 $version = Get-CageVersion $repository
 $signed = $Release -or $Sign
+$verifyRelease = $signed -or $env:CCBOX_PACKAGE_MODE -in @('lite', 'full', 'update')
+if ($verifyRelease) { Assert-CCBoxReleaseLicense }
 if ($signed) { Assert-WindowsSigningConfiguration }
 $go = Get-BuildCommand @('go')
 $dotnet = Get-BuildCommand @('dotnet')
@@ -96,6 +98,7 @@ try {
     }
     Invoke-BuildTool $go @('build', '-trimpath', '-tags', $tags, '-ldflags', $ldflags, '-o', (Join-Path $resources 'ccbox-core.exe'), './cmd/cage')
     Set-CCBoxBackendVersion $resources $version
+    if ($verifyRelease) { Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-release-config') }
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-vm-assets')
     Invoke-BuildTool (Join-Path $resources 'ccbox-core.exe') @('verify-web-assets')
     Invoke-BuildTool $dotnet @('publish', 'desktop/windows/CCBox.Windows.csproj', '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
@@ -118,9 +121,15 @@ try {
     foreach ($serverFile in @('sshd.exe', 'sshd-session.exe', 'sshd-auth.exe', 'install-sshd.ps1', 'uninstall-sshd.ps1')) {
         Remove-Item -LiteralPath (Join-Path $sshTarget $serverFile) -Force -ErrorAction SilentlyContinue
     }
-    $qemuArchive = Get-VerifiedDependency $dependencies.qemu $DependencyCache
     $qemuTarget = Join-Path $resources 'runtime/qemu'
-    Expand-BuildArchive $qemuArchive $qemuTarget $sevenZip
+    if ($env:CCBOX_QEMU_RUNTIME_CACHE) {
+        # Only reuse the exact trimmed CCBox runtime. The source/patch build
+        # fingerprint and owned binaries are checked below on both paths.
+        Invoke-BuildTool $node @('scripts/copy-windows-qemu.mjs', $env:CCBOX_QEMU_RUNTIME_CACHE, $qemuTarget)
+    } else {
+        $qemuArchive = Get-VerifiedDependency $dependencies.qemu $DependencyCache
+        Expand-BuildArchive $qemuArchive $qemuTarget $sevenZip
+    }
     $qemuBuilt = Join-Path $DependencyCache 'qemu-cage'
     & (Join-Path $PSScriptRoot 'build-qemu-windows.ps1') -DependencyCache $DependencyCache -OutputDirectory $qemuBuilt
     $runtimeManifest = Get-Content (Join-Path $qemuBuilt 'cage-build.json') -Raw | ConvertFrom-Json

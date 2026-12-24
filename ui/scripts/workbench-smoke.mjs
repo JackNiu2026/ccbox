@@ -96,7 +96,7 @@ try {
   assert.equal(await terminalHeader.getByRole("button", { name: "design-lab", exact: true }).getAttribute("title"), state.chosenFolder);
   const terminalTab = page.getByRole("tab", { name: "终端 1", exact: true });
   const actions = page.getByRole("group", { name: "终端 1 的操作", exact: true });
-  await terminalTab.hover();
+  await terminalTab.hover({ position: { x: 8, y: 12 } });
   await actions.waitFor();
   await page.getByRole("button", { name: "工作台", exact: true }).hover();
   await actions.waitFor({ state: "hidden" });
@@ -332,7 +332,7 @@ try {
   );
   const deleteTab = page.getByRole("tab", { name: "终端 3", exact: true });
   const remove = page.getByRole("group", { name: "终端 3 的操作" }).getByRole("button", { name: "关闭终端", exact: true });
-  await deleteTab.hover();
+  await deleteTab.hover({ position: { x: 8, y: 12 } });
   await remove.click();
   const confirmClose = page.getByRole("dialog", { name: "关闭这个终端会话？" });
   await confirmClose.getByRole("button", { name: "取消" }).click();

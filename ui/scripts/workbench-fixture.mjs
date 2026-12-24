@@ -2,6 +2,14 @@
 import { createRequire } from "node:module";
 import { defaultAppearance, presets } from "../src/appearance-state.mjs";
 const require = createRequire(import.meta.url);
+export function readySafety() {
+  const checks = "guest_settings filesystem_boundary egress_policy management_boundary ipv6_policy udp_policy proxy_transport dns_transport browser_settings fail_closed exit_consistency"
+    .split(" ").map(id => ({ id, critical: true, state: "passed" }));
+  return {
+    report: { id: "ok", run_id: "test", created_at: new Date().toISOString(), checks },
+    gate: { mode: "open", run_id: "test", policy_verified: true, until: new Date(Date.now() + 360000).toISOString() },
+  };
+}
 export async function createWorkbench({
   viewport = { width: 1280, height: 850 },
   recordVideo,
@@ -58,7 +66,7 @@ export async function createWorkbench({
     failAccountSave: false,
     settings: {
       workspace: "/Users/shihao/.ccbox-workspace",
-      browser_home_url: "https://www.ippure.com/",
+      browser_home_url: "https://www.google.com/",
       dns_url: "https://cloudflare-dns.com/dns-query",
       timezone: "Asia/Shanghai",
       locale: "zh_CN.UTF-8",
@@ -116,6 +124,7 @@ export async function createWorkbench({
     state.requests.push({ path, method: request.method(), body: path.startsWith("/account") ? undefined : body });
     if (clientRequest && path.startsWith("/client/")) return clientRequest(route, path, body);
     if (path === "/client/context") return route.fulfill({ json: clientContext });
+    if (path === "/environment/virtualization" && !body) return route.fulfill({ json: { ready: true } });
     if (path === "/environment/initialization") {
       if (body?.action === "install") state.initialization.started = true;
       if (body?.action === "complete") state.initialization.required = false;
@@ -174,7 +183,7 @@ export async function createWorkbench({
       if (request.method() === "POST") {
         if (state.failAppearance)
           return route.fulfill({
-            status: 500,
+            status: 500, contentType: "text/plain; charset=utf-8",
             body: "外观设置未能保存，请重试",
           });
         state.appearance = structuredClone(body);
@@ -288,12 +297,7 @@ export async function createWorkbench({
       state.status.environment_workspace = true;
       state.status.ready = true;
       state.status.vm_running = true;
-      state.status.safety = {
-        gate: {
-          mode: "open",
-          until: new Date(Date.now() + 3600000).toISOString(),
-        },
-      };
+      state.status.safety = readySafety();
       result = { id: "start" };
     } else if (path === "/stop") {
       state.status.ready = false;

@@ -232,6 +232,12 @@ func download(ctx context.Context, plan Plan, file *os.File, offset int64, outpu
 		if len(previous) >= 5 {
 			return errors.New("系统下载重定向次数过多")
 		}
+		// Debian's cloud origin redirects pinned trixie images to its
+		// Swedish mirror. Permit only the identical object over HTTPS.
+		if plan.Host.System == "debian-13" && strings.HasPrefix(plan.URL, "https://cloud.debian.org/images/cloud/trixie/") &&
+			strings.HasPrefix(plan.Digest, "sha512:") && request.URL.String() == strings.Replace(plan.URL, "https://cloud.debian.org/", "https://gemmei.ftp.acc.umu.se/", 1) {
+			return nil
+		}
 		return trustedURL(request.URL.String(), plan.Host.System)
 	}}
 	defer client.CloseIdleConnections()
@@ -271,7 +277,11 @@ func download(ctx context.Context, plan Plan, file *os.File, offset int64, outpu
 	if plan.Bytes > 0 {
 		limit = plan.Bytes
 	}
-	count, err := io.Copy(file, &progressReader{ctx: ctx, reader: io.LimitReader(response.Body, limit-offset+1), out: output, received: offset, total: plan.Bytes, activity: "下载系统材料", system: plan.Host.System})
+	total := plan.Bytes
+	if total == 0 && response.ContentLength > 0 && response.ContentLength <= limit-offset {
+		total = offset + response.ContentLength
+	}
+	count, err := io.Copy(file, &progressReader{ctx: ctx, reader: io.LimitReader(response.Body, limit-offset+1), out: output, received: offset, total: total, activity: "下载系统材料", system: plan.Host.System})
 	if err != nil {
 		return err
 	}

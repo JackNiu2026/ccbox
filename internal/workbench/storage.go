@@ -137,10 +137,15 @@ func (s *Server) environmentStorage(w http.ResponseWriter, r *http.Request) {
 		}
 		location, err := cage.GetStorageLocation(s.profile)
 		if errors.Is(err, cage.ErrStorageMissing) && s.macosGuest == nil && s.windowsGuest == nil {
+			suggested := cage.InitialStorageDirectory(s.exe)
+			if suggested != "" && cage.ValidateStorageTarget(s.profile, suggested) != nil {
+				suggested = ""
+			}
 			jsonReply(w, struct {
 				cage.StorageLocation
-				Error string `json:"error"`
-			}{location, err.Error()})
+				Error              string `json:"error"`
+				SuggestedDirectory string `json:"suggested_directory,omitempty"`
+			}{location, err.Error(), suggested})
 			return
 		}
 		if err != nil {

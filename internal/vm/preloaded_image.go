@@ -114,6 +114,11 @@ func preloadImages(img limatype.Image, arch, pin string, dirs []string) []limaty
 		candidate.Location = "https://ccbox.org/downloads/images/" + pin + "/" + name
 		result = append(result, candidate)
 	}
+	// The Lite wizard stores the verified official image under its digest.
+	// Re-check it before passing a local file to Lima on the first start.
+	if img.Digest.Validate() == nil && img.Digest.Algorithm() == digest.SHA512 {
+		addLocal("sha512-"+img.Digest.Encoded()+".qcow2", img.Digest)
+	}
 	addLocal(path.Base(img.Location), img.Digest)
 	return result
 }

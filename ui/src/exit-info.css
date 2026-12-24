@@ -1,0 +1,167 @@
+/* The overview and the route editor share the same compact risk indicator. */
+.ip-ring {
+  --size: 82px;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: conic-gradient(hsl(var(--hue) 75% 37%) var(--score), var(--cc-soft) 0);
+  font-variant-numeric: tabular-nums;
+}
+.ip-ring[data-known="false"] { background: var(--cc-ground); }
+.ip-ring[data-known="false"] b { color: var(--muted); }
+.ip-ring > span {
+  display: grid;
+  place-content: center;
+  text-align: center;
+  width: calc(100% - 11px);
+  height: calc(100% - 11px);
+  background: var(--paper);
+  border-radius: 50%;
+}
+.ip-ring b { font-size: 1.8rem; line-height: 1.15; color: var(--strong); }
+.ip-ring small { font-size: .76rem; color: var(--muted); }
+.cc-home .ip-home {
+  padding: 8px 16px;
+  gap: 14px;
+  border-radius: 14px;
+  position: relative;
+  text-align: start;
+  flex: none;
+  white-space: nowrap;
+}
+.ip-home::before {
+  content: "";
+  position: absolute;
+  inset: 8px auto 8px -10px;
+  border-left: 1px solid var(--line);
+}
+.ip-home > span:last-child, .ip-quality > div, .ip-entry, .ip-primary { display: grid; min-width: 0; gap: 6px; }
+.ip-home strong, .ip-heading, .ip-lead, .ip-quality, .ip-actions, .ip-editor, .ip-address, .ip-caption, .ip-nav, .ip-find {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ip-home strong { color: var(--strong); font-size: 1.06rem; gap: 4px; }
+.ip-home small, .ip-quality small, .ip-entry small, .ip-primary > span:last-child, .ip-records p, .ip-grid dt {
+  color: var(--muted);
+}
+.ip-home > span:last-child > span { font-size: .94rem; }
+.ip-traits { display: flex; gap: 5px; flex-wrap: wrap; }
+.ip-traits > span {
+  padding: 3px 7px;
+  border-radius: 6px;
+  font-size: .9rem;
+  font-weight: 550;
+  background: var(--cc-ground);
+  color: var(--ink);
+}
+.ip-traits > span:first-child { background: var(--cc-soft); color: var(--cc-green); }
+@container (max-width: 875px) {
+  .cc-hero:has(.ip-home) .cc-chips { gap: 5px; }
+  .cc-hero:has(.ip-home) .cc-chips > :is(span, button) { padding-inline: 5px; gap: 4px; }
+  .cc-home .ip-home { padding-inline: 4px; gap: 8px; }
+  .ip-home .ip-ring { --size: 60px; }
+  .ip-home .ip-ring small, .ip-home > span:last-child > small { display: none; }
+}
+@container (max-width: 735px) {
+  .cc-home .cc-hero:has(.ip-home) { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 12px; }
+  .cc-home .ip-home { grid-row: 2; grid-column: 1/-1; justify-content: start; padding: 0; }
+  .cc-home .ip-home::before { display: none; }
+  .ip-home > span:last-child { display: flex; align-items: center; flex-wrap: wrap; }
+  .ip-home .ip-ring { --size: 42px; }
+  .ip-home .ip-ring b { font-size: .96rem; }
+}
+
+.cc-lines .proxy-manager { container: exits / inline-size; }
+.ip-summary, .ip-records {
+  background: var(--paper);
+  border-radius: 20px;
+  padding: var(--cc-card-pad);
+  overflow-wrap: anywhere;
+}
+.ip-lead { gap: 20px; justify-content: space-between; }
+.ip-primary { flex: 1; gap: 10px; }
+.ip-caption { font-size: .95rem; color: var(--muted); }
+.ip-primary > strong, .ip-primary .ip-address b {
+  color: var(--strong);
+  font-size: clamp(1.3rem, 3.5cqi, 2rem);
+  letter-spacing: -.02em;
+}
+.ip-address { flex-wrap: wrap; gap: 4px; font-variant-numeric: tabular-nums; }
+.ip-address b { margin-right: 4px; overflow-wrap: anywhere; }
+.cc-chips b[dir="ltr"] { overflow-wrap: anywhere; white-space: normal; font-variant-numeric: tabular-nums; }
+.ip-address button.icon-button, .ip-actions button.icon-button { width: 28px; height: 28px; color: var(--muted); }
+.ip-row em, .ip-caption em {
+  font-style: normal;
+  font-weight: 550;
+  font-size: .86rem;
+  padding: 4px 9px;
+  border-radius: 8px;
+  color: var(--muted);
+  background: var(--cc-ground);
+  width: fit-content;
+}
+.ip-row em[data-current="true"], .ip-caption em { background: var(--cc-soft); color: var(--cc-green); }
+.ip-quality { gap: 16px; border-inline-start: 1px solid var(--line); padding-inline: 24px 8px; }
+.ip-quality .text-button { justify-self: start; color: var(--cc-green); padding: 0; }
+.ip-save { flex: none; }
+.ip-grid {
+  margin: 20px 0 0;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0,1fr));
+  gap: 16px;
+}
+.ip-grid dd { margin: 5px 0 0; font-weight: 550; }
+.ip-grid dt, .ip-records p, .ip-primary > span:last-child { font-size: .95rem; }
+.ip-nav { gap: 20px; margin: 16px 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.cc-lines .ip-nav button.text-button {
+  position: relative;
+  color: var(--muted);
+  border-radius: 0;
+  padding: 10px 2px;
+  font-size: 1rem;
+  background: transparent;
+}
+.cc-lines .ip-nav button[aria-pressed="true"] { color: var(--strong); font-weight: 650; }
+.ip-nav button[aria-pressed="true"]::after { content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--cc-green); }
+.ip-nav span { font-size: .88rem; font-variant-numeric: tabular-nums; }
+.ip-nav i { width: 6px; height: 6px; background: #d67b58; border-radius: 50%; }
+.ip-heading { justify-content: space-between; flex-wrap: wrap; }
+.ip-heading strong { font-size: 1.14rem; }
+.ip-find { position: relative; max-width: 100%; }
+.ip-find svg { position: absolute; left: 10px; color: var(--muted); }
+.cc-shell .settings-page.cc-lines .settings-content .proxy-manager .ip-find input[type="search"] { padding-left: 32px; width: 260px; max-width: 100%; }
+.ip-editor { margin: 12px 0; flex-wrap: wrap; }
+.ip-editor input { flex: 1 1 150px; min-width: 0; }
+.ip-records p { margin: 16px 0 0; line-height: 1.6; }
+.ip-records p.ip-empty { background: var(--cc-ground); padding: 24px; border-radius: 12px; text-align: center; }
+.ip-row {
+  display: grid;
+  grid-template-columns: minmax(0,1fr) minmax(0,1.28fr) auto auto;
+  align-items: center;
+  gap: 14px;
+  border-bottom: 1px solid var(--line);
+  padding: 18px 0;
+}
+.ip-entry small { font-size: .9rem; }
+.ip-entry b { font-weight: 500; }
+.ip-actions { gap: 4px; }
+@container exits (max-width: 780px) {
+  .ip-grid, .ip-row { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .ip-lead { flex-wrap: wrap; gap: 14px; }
+  .ip-primary { flex-basis: 240px; }
+  .ip-quality { padding: 0; border: 0; }
+  .ip-actions { flex-wrap: wrap; }
+  .ip-nav { gap: 10px; }
+}
+@container exits (max-width: 480px) {
+  .ip-row, .ip-grid { grid-template-columns: minmax(0,1fr); }
+  .ip-primary { flex-basis: 100%; }
+  .ip-nav button span { display: none; }
+  .cc-lines .ip-nav button.text-button { font-size: .9rem; }
+}

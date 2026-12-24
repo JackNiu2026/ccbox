@@ -183,12 +183,18 @@ integration("removed browser frames release clipboard and controller sessions", 
       document.body.append(frame);
       await loaded;
     }, f.url.replace("127.0.0.1", "localhost") + "/child-" + index);
-    await page.waitForTimeout(100);
-    const attached = (await f.call("health", {}, "GET")).resources;
-    assert.ok(attached.sessions > original.sessions);
+    // Playwright delivers attachment and detachment asynchronously. Observe
+    // both transitions instead of assuming each completes within 100 ms.
+    await t.waitFor(async () => {
+      const current = (await f.call("health", {}, "GET")).resources;
+      assert.ok(current.sessions > original.sessions);
+      assert.ok(current.clipboard_sessions > original.clipboard_sessions);
+    }, { timeout: 2000 });
     await page.evaluate(() => document.querySelector("iframe").remove());
-    await page.waitForTimeout(100);
-    assert.deepEqual((await f.call("health", {}, "GET")).resources, original, "detached frames must release clipboard state");
+    await t.waitFor(async () => {
+      const current = (await f.call("health", {}, "GET")).resources;
+      assert.deepEqual(current, original, "detached frames must release clipboard state");
+    }, { timeout: 2000 });
     await f.call("copy-context", { id, context: "a".repeat(32) });
   }
 });
@@ -316,7 +322,10 @@ integration("a login popup receives clicks from its own frame and closes with it
   const popup = await popupEvent;
   const verify = popup.frameLocator("iframe").getByRole("button");
   await verify.waitFor();
-  await t.waitFor(async () => (await f.call("tabs", {}, "GET")).active !== id);
+  await t.waitFor(async () => {
+    const { active } = await f.call("tabs", {}, "GET");
+    assert.ok(active && active !== id);
+  });
   // A frame already in flight when the popup opens can be rejected once.
   // Use the same bounded read retries as the display transport.
   let frame;

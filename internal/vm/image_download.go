@@ -20,6 +20,20 @@ var debianImageMirrors = []struct{ base, code string }{
 	{"https://mirrors.ustc.edu.cn/debian-cdimage/cloud/", "ustc"},
 }
 
+// LiteDebianSources uses the same immutable object on each server. The
+// wizard always verifies the digest from the embedded Debian template.
+func LiteDebianSources(official string) []string {
+	suffix, ok := strings.CutPrefix(official, debianImageMirrors[0].base)
+	if !ok || !strings.HasPrefix(suffix, "trixie/") || strings.Contains(suffix, "..") {
+		return []string{official}
+	}
+	var sources []string
+	for _, mirror := range debianImageMirrors[1:] {
+		sources = append(sources, mirror.base+suffix)
+	}
+	return append(sources, official)
+}
+
 // fileutils.DownloadFile reports each candidate as "failed to download
 // `URL`: cause"; the candidates of one image are joined line by line.
 var imageDownloadFailure = regexp.MustCompile("failed to download `(https?://[^`]+)`: ([^\n]*)")

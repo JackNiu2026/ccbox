@@ -22,7 +22,7 @@ keywords: Chromium 浏览器 设置 无痕 Cookie 扩展 插件 ZIP 收藏 新�
 
 ## 打开网页与浏览器设置
 
-点击侧栏“浏览器”，用地址栏访问网站，顶部加号新建页面。`claude.ai` 入口直接打开 Claude 官网。`localhost` 属于当前 CCBox 客机，预览服务需从 CCBox 终端启动。
+点击侧栏“浏览器”，用地址栏访问网站，顶部加号新建页面。工作台首页的“Claude 网页版”可直接打开 Claude 官网或返回已打开的 Claude 页面。`localhost` 属于当前 CCBox 客机，预览服务需从 CCBox 终端启动。
 
 **macOS 客机**会在工作台内显示 Google Chrome 的完整窗口。用 Chrome 自带的地址栏、标签页和菜单浏览、收藏或登录网站。更新环境组件后，Chrome 继续使用客机内原有的浏览器资料。以前保存在 CCBox 的网页可从窗口上方的“收藏夹”打开。通过 Claude Code 发起账号授权时，会另外打开临时窗口，授权完成或取消后关闭。Claude Desktop 如果调用系统打开外部登录链接，使用的是虚拟 Mac 设置的默认浏览器。
 

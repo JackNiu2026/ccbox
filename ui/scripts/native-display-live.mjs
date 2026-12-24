@@ -140,7 +140,8 @@ try {
   const resumed = await measure("resume", 2000);
   assert(resumed.bytes > 0, "restoring the workbench did not deliver pixels");
   if (process.env.CAGE_NATIVE_DISPLAY_DESKTOP === "1") {
-    await page.getByRole("navigation", { name: "主导航" }).getByRole("button", { name: "Claude Desktop", exact: true }).click();
+    await page.getByRole("button", { name: "工作台", exact: true }).click();
+    await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('section[aria-label="Claude Desktop"] canvas')].some(element => {
       if (element.getBoundingClientRect().width < 100 || element.width < 320 || element.height < 240) return false;
       const pixels = element.getContext("2d").getImageData(0, 0, element.width, element.height).data;

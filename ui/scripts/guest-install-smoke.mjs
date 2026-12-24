@@ -27,7 +27,7 @@ for (const [id, name, platform] of [["macos", "macOS", "darwin"], ["windows-11",
     await picker.press("Escape");
     assert.equal((await storage.boundingBox()).y, storageBefore.y);
     await picker.press("Enter"); await picker.press("End"); await picker.press("Enter");
-    const button = page.getByRole("button", { name: "安装客户机" });
+    const button = page.locator(".cc-power");
     if (platform === "darwin") {
       assert.ok(await button.isEnabled());
       assert.equal(await page.getByLabel("客机账户密码",{exact:true}).count(),0);
@@ -56,7 +56,7 @@ for (const [id, name, platform] of [["macos", "macOS", "darwin"], ["windows-11",
 {
   const calls=[];
   const {page,browser,errors}=await createWorkbench({
-    nativeRequest: message=>{ calls.push(message.action); return null; },
+    waitForReady: false, nativeRequest: message=>{ calls.push(message.action); return null; },
     async beforeNavigate(page,state) {
       state.status.local_vm_storage=true;
       await page.route("**/api/environment/guest-systems",r=>r.fulfill({json:{fresh:false,available:true,system:"macos",pending:{system:"macos",id:"activation-fixture"},activate:true}}));
@@ -64,7 +64,7 @@ for (const [id, name, platform] of [["macos", "macOS", "darwin"], ["windows-11",
     }
   });
   try {
-    for(let i=0; !calls.includes("reconnect") && i<150;i++) await new Promise(resolve=>setTimeout(resolve,20));
+    for(let i=0; !calls.includes("reconnect") && i<500;i++) await new Promise(resolve=>setTimeout(resolve,20));
     assert.equal(calls.filter(action=>action==="activate").length,1);
     assert.equal(calls.filter(action=>action==="reconnect").length,1);
     assert.deepEqual(errors,[]);

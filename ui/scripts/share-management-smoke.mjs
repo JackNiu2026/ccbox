@@ -40,11 +40,16 @@ const dialog = page.getByRole("dialog");
 const panel = page.locator(".file-shares");
 try {
   page.setDefaultTimeout(6000);
-  const card = button("打开 共享文件管理");
-  await card.waitFor();
-  assert.equal(await page.locator(".cc-app-link").count(), 3);
-  assert.equal(await button("打开 Claude Code").count(), 0);
-  await card.click();
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const shares = button("共享文件", nav);
+  const code = button("打开 Claude Code");
+  await shares.waitFor();
+  assert.deepEqual(await page.locator(".cc-app-link strong").allTextContents(),
+    ["Claude 网页版", "Claude 桌面版", "Claude Code"]);
+  assert.ok(await code.isDisabled());
+  await shares.click();
+  await page.getByRole("heading", { name: "共享文件", exact: true, level: 1 }).waitFor();
+  assert.equal(await shares.getAttribute("aria-current"), "page");
   await panel.getByText(root, { exact: true }).waitFor();
   assert.equal(await panel.locator(".share-row").count(), 4);
   assert.ok(await button("创建项目", panel).isDisabled());
@@ -71,9 +76,14 @@ try {
   assert.equal(files.length, 4);
   state.status.ready = state.status.vm_running = true;
   await page.reload();
-  await card.waitFor();
+  await shares.waitFor();
   if (process.env.CAGE_SHARES_SCREENSHOT) await page.screenshot({ path: process.env.CAGE_SHARES_SCREENSHOT.replace(/\.png$/, "-home.png") });
-  await card.click();
+  await code.click();
+  await page.locator(".terminal-lane:not([hidden])").waitFor();
+  const launch = state.requests.find(r => r.path === "/terminals" && r.method === "POST");
+  assert.equal(launch.body.kind, "claude");
+  assert.equal(launch.body.workspace, root);
+  await shares.click();
   await panel.getByText("已连接 3 / 4 个文件夹").waitFor();
   if (process.env.CAGE_SHARES_SCREENSHOT) await page.screenshot({ path: process.env.CAGE_SHARES_SCREENSHOT });
   await button("创建项目", panel).click();
@@ -108,7 +118,7 @@ try {
   state.status.local_vm_storage = false;
   await page.reload();
   await button("打开 Claude Code").waitFor();
-  assert.equal(await card.count(), 0);
+  assert.equal(await shares.count(), 0);
   assert.deepEqual(errors, []);
   console.log("Shared file management smoke passed");
 } finally {

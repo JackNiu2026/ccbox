@@ -13,7 +13,7 @@ test("installer copies only a build-pinned local image", t=>{
   writeFileSync(file,"sample");
   const pin=createHash("sha512").update("sample").digest("hex");
   const stage=sha=>spawnSync(process.execPath,["scripts/stage-base-image.mjs",dir,"amd64"],{
-    env:{...process.env,CCBOX_BASE_IMAGE_FILE:file,CCBOX_BASE_IMAGE_SHA512:sha}
+    env:{...process.env,CCBOX_PACKAGE_MODE:'legacy',CCBOX_BASE_IMAGE_FILE:file,CCBOX_BASE_IMAGE_SHA512:sha}
   }).status;
   assert.notEqual(stage(""),0);
   assert.notEqual(stage("0".repeat(128)),0);

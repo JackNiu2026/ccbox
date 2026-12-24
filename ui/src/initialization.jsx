@@ -27,11 +27,27 @@ import "./initialization.css";
 
 import { InterfaceLanguageControl } from "./interface-language-control";
 
+const liteSteps = [["system", "系统与存储"], ["media", "安装与检查"], ["ready", "进入工作台"]];
 const setupSteps = [["system", "确认环境"], ["home", "进入工作台"]];
 const launchSteps = [["proxy", "选择线路"], ["install", "启动与检查"]];
 
 function InitializationFrame({ children }) {
-  return <main className="initialization"><header className="initialization-brand"><img src={logo} alt="" /><strong>CCBox</strong><span>{tr("首次设置")}</span><InterfaceLanguageControl /></header>{children}</main>;
+  return <main className="initialization initialization-wizard">
+    <header className="initialization-brand">
+      <img src={logo} alt="" /><strong>CCBox</strong><span>{tr("首次设置")}</span>
+      <InterfaceLanguageControl />
+    </header>
+    {children}
+  </main>;
+}
+
+function InstallationSteps({ steps, current }) {
+  const index = steps.findIndex(([key]) => key === current);
+  return <ol className="initialization-steps" aria-label={tr("初始化步骤")}>
+    {steps.map(([key, label], position) => <li key={key} aria-current={position === index ? "step" : undefined}>
+      <span>{position < index ? <Check size={14} /> : position + 1}</span>{tr(label)}
+    </li>)}
+  </ol>;
 }
 
 export function InitializationGate({ children, renderFirstHome }) {
@@ -49,7 +65,7 @@ export function InitializationGate({ children, renderFirstHome }) {
     setError("");
     (async () => {
       const next = await api("/environment/initialization");
-      if (next.required && !next.tracked && !next.started && !account?.initial_mac_setup) await api("/environment/initialization", { action: "begin" });
+      if (!next.storage_missing && next.required && !next.tracked && !next.started && !account?.initial_mac_setup) await api("/environment/initialization", { action: "begin" });
       if (live) setState(next);
     })().catch(error => { if (live) setError(error.message); });
     return () => { live = false; };
@@ -66,7 +82,10 @@ export function InitializationGate({ children, renderFirstHome }) {
   }
   if (account?.initial_mac_setup) return <MacOSAccountGate><MacOSFirstSetup /></MacOSAccountGate>;
   if (error) return <InitializationFrame><section className="initialization-content"><h1>{tr("继续准备 CCBox")}</h1><p role="alert"><SafetyMessage message={error} /></p><button className="primary" onClick={() => retry(value => value + 1)}>{tr("重新连接")}</button><DiagnosticSettings /></section></InitializationFrame>;
-  if (!state) return <InitializationFrame><section className="initialization-content"><h1>{tr("正在读取环境状态")}</h1><p role="status"><LoaderCircle size={18} className="spin" />{tr("正在检查已有配置和安装进度…")}</p></section></InitializationFrame>;
+  if (!state) return <main className="environment-loading" role="status">
+    <LoaderCircle size={18} className="spin" />{tr("正在读取环境状态")}
+  </main>;
+  if (state.storage_missing) return <MissingStorageSetup onReady={() => { setState(null); retry(value => value + 1); }} />;
   function requireLicense(selected) {
     if (selected !== undefined) setState(previous => ({ ...previous, cli_chosen: true, defer_cli: !selected }));
     setPaymentRequired(true);
@@ -74,6 +93,65 @@ export function InitializationGate({ children, renderFirstHome }) {
   }
   return state.required ? <Initialization initial={state} renderFirstHome={renderFirstHome} onLicenseRequired={requireLicense}
     onComplete={() => setState({ required: false })} /> : children;
+}
+
+function MissingStorageSetup({ onReady }) {
+  const [storage, setStorage] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [message, setMessage] = useState("");
+  const [confirming, setConfirming] = useState(false);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  const original = storage?.location.directory;
+  const destination = storage?.directory.trim();
+  async function check(change) {
+    if (busy) return;
+    setConfirming(false);
+    setMessage("");
+    setBusy(change ? "正在保存存储位置…" : "正在检查原目录…");
+    try {
+      if (change) {
+        const job = await api("/environment/storage", { directory: destination, previous: original, missing: true, migrate: false });
+        if (!job.id) throw new Error("未能确认存储任务，请重新检查。");
+        while (alive.current) {
+          const { job: current } = await api("/status");
+          if (current?.id !== job.id || current.kind !== "storage") throw new Error("任务状态已变化，请重新检查。");
+          if (current.error || current.canceled) throw new Error(current.error || "操作已取消。");
+          if (!current.running) break;
+          await new Promise(resolve => setTimeout(resolve, 300));
+        }
+      }
+      if (!alive.current) return;
+      const location = await api("/environment/storage");
+      if (!alive.current) return;
+      if (location.missing) setMessage("仍未找到原目录。请恢复原路径后重试，或选择新的空文件夹。");
+      else if (!location.directory) setMessage(location.recovery?.error || "暂时无法确认存储位置，请稍后重试。");
+      else onReady();
+    } catch (error) { setMessage(error.message); }
+    finally { setBusy(""); }
+  }
+  return <InitializationFrame><section className="initialization-content">
+    <InstallationSteps steps={liteSteps} current="system" />
+    <div className="initialization-title"><h1>{tr("选择环境存储位置")}</h1>
+      <p>{tr("未找到上次使用的环境。如果需要保留原客机，请恢复原目录后重新检查。")}</p></div>
+    {original && <p className="initialization-notice">{tr("原存储位置")} <code>{original}</code></p>}
+    <InitializationStorage value={storage} onChange={setStorage} disabled={Boolean(busy) || confirming} />
+    <p>{tr("选择新目录后将重新安装客机。原路径记录会保留，旧客机内的文件和登录状态不会自动迁移。")}</p>
+    {busy && <p role="status">{tr(busy)}</p>}
+    {message && <p role="alert"><SafetyMessage message={tr(message)} /></p>}
+    <footer className="initialization-actions">
+      <button type="button" disabled={Boolean(busy)} onClick={() => check(false)}>{tr("重新检查原目录")}</button>
+      <button type="button" className="primary" disabled={Boolean(busy) || !storage?.location.missing || !destination || destination === original} onClick={() => setConfirming(true)}>{tr("使用新目录")}</button>
+    </footer>
+    {confirming && <Modal title={tr("确认使用新的空目录？")} onClose={() => setConfirming(false)} footer={<>
+      <button data-safe-action onClick={() => setConfirming(false)}>{tr("取消")}</button>
+      <button className="primary" onClick={() => check(true)}>{tr("确认使用")}</button></>}>
+      <div className="modal-body"><p>{tr("新环境将保存在这里，原客机数据不会迁移。")}</p><code>{destination}</code></div>
+    </Modal>}
+  </section></InitializationFrame>;
 }
 
 function isRejectedProxyExit(message) {
@@ -111,6 +189,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   const actionPending = useRef(false);
   const restored = useRef(false);
   const firstHome = step === "home";
+  const liteSetup = lite && !initial.prepared && !initial.started && !account?.guest_system && !pending;
   const needsRoute = step === "proxy" || step === "install";
   const job = status?.job || {};
   const busy = Boolean(submitting || job.running);
@@ -170,6 +249,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
             }
           }
         } else setConnectionError(results[1].reason.message);
+        if (next.job?.running && next.job.kind === "setup") setStep("media");
         if (next.job?.running && ["start", "guest-install", "safety"].includes(next.job.kind)) setStep("install");
       } catch (error) { if (!cancelled) setConnectionError(error.message); }
       finally {
@@ -280,6 +360,11 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
     setProxyDirty(false);
     setStep(step === "install" ? "proxy" : pending || account?.guest_system ? "install" : lite ? "system" : "home");
   }
+  async function prepareMedia() {
+    const accepted = await api("/environment/initialization", { action: "prepare-media", ...startOptions() });
+    setStatus(current => ({ ...current, job: accepted }));
+    setStep("media");
+  }
   async function nextFromSystem() {
     await run(async () => {
       const directory = storage.directory.trim();
@@ -290,7 +375,8 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
         if (!alive.current) return;
         setStorage({ location, directory: location.directory });
       }
-      setStep(lite ? "proxy" : "home");
+      if (liteSetup) await prepareMedia();
+      else setStep(lite ? "proxy" : "home");
     }, "正在保存存储目录…");
   }
   const failed = Boolean(job.error || error);
@@ -299,7 +385,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
     [job.error, error, status?.safety?.error, status?.network_error].some(isRejectedProxyExit);
   const networkPending = Boolean(status?.ready && status.vm_running && network.mode !== "open");
   const progress = !rejectedExit && !status?.ready && job.setup_progress ? { ...job, setup_progress: job.setup_progress } : null;
-  const title = step === "system" ? "快速设置 CCBox" : step === "proxy" ? "选择你的线路" : ready ? "CCBox 已准备就绪" : !busy && networkPending ? "环境已启动，等待联网检查" : failed || rejectedExit ? "继续完成环境安装" : busy ? "正在准备你的环境" : "安装并检查客机环境";
+  const title = step === "system" ? liteSetup ? "为 CCBox 准备独立环境" : "快速设置 CCBox" : step === "proxy" ? "选择你的线路" : ready ? "CCBox 已准备就绪" : !busy && networkPending ? "环境已启动，等待联网检查" : failed || rejectedExit ? "继续完成环境安装" : busy ? "正在准备你的环境" : "安装并检查客机环境";
   useEffect(() => {
     if (step !== "install" || !automatic.current || completed.current || !ready || connectionError || error) return;
     completed.current = true;
@@ -308,11 +394,8 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
 
   if (step === "install" && automatic.current && busy && !failed && !pending && !account?.guest_system) {
     return <>
-      {renderFirstHome({ installing:true, stop: !submitting && job.running && job.kind !== "stop" && !connectionError ? stop : null, content:<section className="cc-first-install" aria-live="polite">
-        {progress ? <SetupProgress job={progress} onDetails={() => setDetails(true)}
-          onRetry={install} disconnected={Boolean(connectionError) || Boolean(submitting)} /> :
-          <span>{job.message || tr("正在准备独立环境")}</span>}
-      </section> })}
+      {renderFirstHome({ installing:true, job, details: () => setDetails(true),
+        stop: !submitting && job.running && job.kind !== "stop" && !connectionError ? stop : null })}
       {details && <Modal title={tr("初始化操作详情")} onClose={() => setDetails(false)}><InitializationDetails status={status} /></Modal>}
       {dialog && <Modal title={tr(dialog.title)} onClose={() => settleDialog(false)} footer={<>
         <button onClick={() => settleDialog(false)}>{tr("返回继续编辑")}</button>
@@ -324,6 +407,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   // requiring a first-time user to walk through them.
 
   if (firstHome) return renderFirstHome({
+    fresh: !initial.prepared,
     content: optionalCLI && <label className="cc-first-tools">
       <input type="checkbox" checked={installCLI} onChange={event => setInstallCLI(event.target.checked)} />
       {tr("联网检查通过后安装 Claude Code（可选）")}
@@ -344,12 +428,32 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
         (step === "proxy" && choice?.guest_system === "macos"))) {
     return <MacOSAccountGate onBack={pending || account.guest_system ? undefined : back} />;
   }
-  const steps = lite ? [["system", "确认环境"], ["proxy", "选择线路"], ["install", "安装与检查"]] : step === "system" ? setupSteps : launchSteps;
-  const index = steps.findIndex(([key]) => key === step);
+  const media = step === "media";
+  const mediaJob = media && job.kind === "setup";
+  const mediaReady = mediaJob && !job.running && !job.error && !job.canceled;
+  const retryMedia = () => run(prepareMedia, "正在继续安装…");
+  const steps = liteSetup ? liteSteps : lite ? [["system", "确认环境"], ["proxy", "选择线路"], ["install", "安装与检查"]] : step === "system" ? setupSteps : launchSteps;
+  let heading = title;
+  let description;
+  if (media) {
+    heading = mediaReady ? "安装准备完成" : busy ? "正在准备你的环境" : "继续完成环境安装";
+    description = mediaReady ? "进入工作台后再配置线路。首次启动时将安装客机组件并检查网络。"
+      : "正在下载并校验 Debian 13 镜像，预下载可用的基础软件。其余组件将在配置线路后安装。";
+  } else if (liteSetup) {
+    description = "确认客机系统和存储位置。安装期间无需验证码或导入订阅。";
+  } else if (step === "system") {
+    description = lite ? "选择系统和存储位置，配置线路后将下载并安装所需组件。安装和检查完成后进入工作台。"
+      : "确认存储位置后即可进入工作台。首次点击启动开关时，再选择线路并创建独立环境。";
+  } else if (step === "proxy") {
+    description = "首次启动需要一条线路。导入自己的订阅或节点，选好并应用后再启动环境。";
+  } else {
+    description = ready ? "系统、开发组件和网络检查均已完成，可以进入工作台开始使用。"
+      : "下载、安装、必要授权和检查都在这里完成。中断后可以继续原任务。";
+  }
   return <InitializationFrame>
     <section className="initialization-content">
-      <ol className="initialization-steps" aria-label={tr("初始化步骤")}>{steps.map(([key, label], position) => <li key={key} aria-current={step === key ? "step" : undefined}><span>{position < index ? <Check size={14} /> : position + 1}</span>{tr(label)}</li>)}</ol>
-      <div className="initialization-title"><h1>{tr(title)}</h1><p>{tr(step === "system" ? lite ? "选择系统和存储位置，配置线路后将下载并安装所需组件。安装和检查完成后进入工作台。" : "确认存储位置后即可进入工作台。首次点击启动开关时，再选择线路并创建独立环境。" : step === "proxy" ? "首次启动需要一条线路。导入自己的订阅或节点，选好并应用后再启动环境。" : ready ? "系统、开发组件和网络检查均已完成，可以进入工作台开始使用。" : "下载、安装、必要授权和检查都在这里完成。中断后可以继续原任务。")}</p></div>
+      <InstallationSteps steps={steps} current={mediaReady ? "ready" : step} />
+      <div className="initialization-title"><h1>{tr(heading)}</h1><p>{tr(description)}</p></div>
       {connectionError && <div className="initialization-notice" role="alert"><SafetyMessage message={connectionError} /><button onClick={() => pollNow.current?.()}>{tr("重新连接")}</button></div>}
       {!status ? <p role="status"><LoaderCircle size={18} className="spin" />{tr("正在读取安装状态…")}</p> : <>
         <div className="initialization-stage" key={step}>
@@ -358,6 +462,13 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
             <InitializationStorage value={storage} onChange={setStorage} disabled={busy} debian={choice?.guest_system === "debian-13" && !choice.clone} />
             <GuestProfileOptions value={guestProfile} onChange={setGuestProfile} disabled={busy} system={choice?.guest_system} />
           </>}
+          {media && (mediaReady ? <div className="initialization-ready"><ShieldCheck size={36} /><h2>{tr("系统镜像已校验")}</h2><p>{tr("存储目录和客机配置已保存。")}</p></div> :
+            mediaJob && job.setup_progress && !job.canceled ? <SetupProgress job={job} onDetails={() => setDetails(true)} onStop={job.running ? stop : undefined} onRetry={retryMedia} disconnected={Boolean(connectionError || submitting)} /> :
+            <div className="initialization-operation" role="status">
+              {busy && <LoaderCircle className="spin" size={20} />}
+              <p>{job.error || (busy ? job.message : tr("安装已停止，已下载的文件会保留。"))}</p>
+              {!busy && <button className="primary" disabled={Boolean(connectionError)} onClick={retryMedia}>{tr("继续安装")}</button>}
+            </div>)}
           {step === "proxy" && <>
             <ProxySettings initializing status={status} onConfirm={confirm} onDirty={setProxyDirty} onApplied={async () => { setProxy(await api("/proxy")); pollNow.current?.(); }} />
             {proxy?.active && <InitializationDNS applied={Boolean(proxy?.active && proxy?.running && !proxy?.route_error)} busy={busy} onSave={saveInitializationDNS} />}
@@ -413,8 +524,9 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
         {error && !(step === "install" && rejectedExit && isRejectedProxyExit(error)) && <p className="initialization-notice" role="alert"><SafetyMessage message={error} /></p>}
         {submitting && <p role="status" className="initialization-action-status"><LoaderCircle size={16} className="spin" />{tr(submitting)}</p>}
         <footer className="initialization-actions">
-          {step === "system" ? <span /> : <button className="text-button" disabled={busy} onClick={back}><ChevronLeft size={16} />{tr("上一步")}</button>}
-          {step === "system" && <button className="primary" disabled={busy || !storage?.directory.trim() || choice === undefined || (!choice?.clone && !validGuestChoice(choice)) || choice?.clone && choice.guest_system === "windows-11" && !choice.editor_terms || Boolean(connectionError)} onClick={nextFromSystem}>{tr(lite ? "下一步，选择线路" : "保存并进入工作台")}</button>}
+          {mediaReady || step === "system" ? <span /> : <button className="text-button" disabled={busy} onClick={media ? () => { setError(""); setStep("system"); } : back}><ChevronLeft size={16} />{tr("上一步")}</button>}
+          {step === "system" && <button className="primary" disabled={busy || !storage?.directory.trim() || choice === undefined || (!choice?.clone && !validGuestChoice(choice)) || choice?.clone && choice.guest_system === "windows-11" && !choice.editor_terms || Boolean(connectionError)} onClick={nextFromSystem}>{tr(liteSetup ? "开始安装" : lite ? "下一步，选择线路" : "保存并进入工作台")}</button>}
+          {mediaReady && <button className="primary" disabled={Boolean(connectionError || busy)} onClick={onComplete}>{tr("进入工作台")}</button>}
           {step === "proxy" && (proxy?.sources?.some(source => source.nodes?.length) || proxy?.active) && <button className="primary" disabled={busy || proxyDirty || !account?.guest_system && !pending && !validGuestChoice(choice) || needsProxySetup(null, status, proxy) || Boolean(connectionError)} onClick={install}>{tr(pending || account?.guest_system ? "继续启动" : "创建并启动环境")}</button>}
           {step === "install" && ready && <button className="primary" disabled={Boolean(connectionError)} onClick={enter}>{tr("进入工作台")}</button>}
         </footer>

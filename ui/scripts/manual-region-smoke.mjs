@@ -11,7 +11,7 @@ try {
   await page.reload();
   await page.route("**/api/settings/probe", (route) => route.fulfill({
     status: 400,
-    json: { error: "已测得出口 IP，但位置查询均失败；未使用直连回退" },
+    contentType: "text/plain; charset=utf-8", body: "已测得出口 IP，但位置查询均失败；未使用直连回退",
   }));
   const policy = structuredClone(state.settings.exit_policy);
   await page.getByRole("button", { name: /^设置/ }).click();
@@ -22,9 +22,10 @@ try {
   assert.equal(await page.getByRole("switch").nth(0).isChecked(), false);
   assert.equal(await page.getByRole("switch").nth(1).isChecked(), false);
   await page.getByLabel("系统时区", { exact: true }).fill("Asia/Tokyo");
+  await page.getByLabel("系统时区", {exact: true}).press("Escape");
   await chooseInline(page.getByRole("combobox", { name: "系统语言", exact: true }), "ja_JP.UTF-8");
   await chooseInline(page.getByRole("combobox", { name: "网页首选语言", exact: true }), "ja-JP");
-  await page.getByText("国家、城市限制仍须检测出口所在地。", { exact: false }).waitFor();
+  await page.getByText("所有出口仍须查询国家或地区", { exact: false }).waitFor();
   await page.screenshot({ path: fileURLToPath(new URL("manual-settings.png", output)) });
   await page.getByRole("button", { name: "保存设置", exact: true }).click();
   await page.getByRole("heading", { name: "时区与语言", exact: true }).waitFor({ state: "hidden" });

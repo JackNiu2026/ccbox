@@ -1,7 +1,10 @@
 package workbench
 
 import (
+	"crypto/sha512"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,6 +15,8 @@ import (
 
 	"github.com/sylvinus/agent-vm/internal/cage"
 	"github.com/sylvinus/agent-vm/internal/guestos"
+	"github.com/sylvinus/agent-vm/internal/host"
+	"github.com/sylvinus/agent-vm/internal/vm"
 )
 
 func initializationRequest(s *Server, action string, trusted bool, deferCLI ...bool) *httptest.ResponseRecorder {
@@ -253,4 +258,169 @@ func TestChangeCLIChoiceBeforeProvisioning(t *testing.T) {
 			}
 		}
 	}
+}
+
+func TestLiteMediaBeforeGuestNetwork(t *testing.T) {
+	s := testServer(t)
+	plan, err := liteImagePlan()
+	if err != nil || !strings.HasPrefix(plan.Digest, "sha512:") || !strings.HasPrefix(plan.URL, "https://cloud.debian.org/") {
+		t.Fatal(plan, err)
+	}
+	if free, ok := host.FreeGiB(s.profile); ok && free < hostCloneSystemReserve(plan) {
+		t.Skip("test storage below guest disk minimum")
+	}
+	const image = "isolated test image"
+	plan.Digest = fmt.Sprintf("sha512:%x", sha512.Sum512([]byte(image)))
+	attempts := 0
+	sources := vm.LiteDebianSources(plan.URL)
+	if len(sources) != 3 || sources[2] != plan.URL {
+		t.Fatal(sources)
+	}
+	optional := 0
+	run := func() Job {
+		_, err := s.submitJob("setup", func() error {
+			return s.prepareLiteMedia(guestInstallRequest{System: "debian-13"}, plan, browserTransport(func(r *http.Request) (*http.Response, error) {
+				if !strings.HasSuffix(r.URL.Path, ".qcow2") {
+					optional++
+					if !strings.HasSuffix(r.URL.Path, "/Packages.xz") && r.URL.Host != "cdn.npmmirror.com" {
+						t.Errorf("unexpected host request %s", r.URL)
+					}
+					return nil, fmt.Errorf("offline optional source")
+				}
+				if r.URL.String() != sources[attempts%3] {
+					t.Errorf("unexpected mirror %s", r.URL)
+				}
+				attempts++
+				body := image
+				if attempts <= 4 {
+					body = "corrupt"
+				}
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
+			}))
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return awaitJobIdle(t, &s.jobs)
+	}
+	if job := run(); job.Error == "" || attempts != 3 || optional != 0 {
+		t.Fatal(job, attempts)
+	}
+	if state, err := s.initializationState(); err != nil || !state.Required {
+		t.Fatal(state, err)
+	}
+	if job := run(); job.Error != "" || attempts != 5 || optional == 0 || job.SetupProgress == nil || job.SetupProgress.Operation != "prefetch" {
+		t.Fatal(job, attempts)
+	}
+	var record initializationRecord
+	data, err := os.ReadFile(filepath.Join(s.profile, "initialization.json"))
+	if err != nil || json.Unmarshal(data, &record) != nil || !record.MediaReady || record.Completed || record.Started || s.vmRunning() || s.environmentPrepared() {
+		t.Fatal("host download must not complete guest setup", record, err)
+	}
+	if _, err := os.Stat(s.trialPath()); !os.IsNotExist(err) {
+		t.Fatal("trial changed during media download", err)
+	}
+	if r := initializationRequest(s, "complete", true); r.Code == 200 {
+		t.Fatal("host download bypassed guest checks")
+	}
+	if err := os.MkdirAll(filepath.Join(s.profile, "state", "lima", "existing"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if job := run(); job.Error == "" || attempts != 5 {
+		t.Fatal("existing environment accepted media installation", job)
+	}
+}
+
+func TestLiteReinstalledEmptyStorage(t *testing.T) {
+	if !vm.LiteInstaller() {
+		t.Skip("requires lite installer flags")
+	}
+	s := testServer(t)
+	if err := writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Completed: true}); err != nil {
+		t.Fatal(err)
+	}
+	view, err := s.initializationState()
+	if err != nil || !view.Required || view.Prepared || view.Started {
+		t.Fatal("stale completion hid setup", view, err)
+	}
+	if r := initializationRequest(s, "prepare-media", false); r.Code != http.StatusForbidden {
+		t.Fatal(r.Code)
+	}
+	if err := os.MkdirAll(filepath.Join(s.profile, "state"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(s.profile, "state", ".agent-vm-base-version"), []byte("retained"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	view, err = s.initializationState()
+	if err != nil || view.Required || !view.Prepared {
+		t.Fatal("retained environment reset", view, err)
+	}
+}
+
+func TestLiteReloadDuringHomeInstallation(t *testing.T) {
+	if !vm.LiteInstaller() {
+		t.Skip("requires lite installer flags")
+	}
+	s := testServer(t)
+	if err := writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, MediaReady: true}); err != nil {
+		t.Fatal(err)
+	}
+	// The cache may no longer contain the media while the guest takes over.
+	for _, running := range []bool{false, true, false} {
+		s.jobs.mu.Lock()
+		s.jobs.state = Job{Kind: "start", Running: running}
+		s.jobs.mu.Unlock()
+		r := initializationRequest(s, "", true)
+		var view initializationView
+		if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &view) != nil || view.Required == running {
+			t.Fatalf("running=%v: %s", running, r.Body)
+		}
+	}
+}
+
+func TestHomeInstallationFollowsGuestProvisioning(t *testing.T) {
+	s := testServer(t)
+	check := func(want string) {
+		t.Helper()
+		res := httptest.NewRecorder()
+		s.status(res, httptest.NewRequest("GET", "/api/status", nil))
+		var view struct {
+			Installation string `json:"home_installation"`
+		}
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &view) != nil || view.Installation != want {
+			t.Fatalf("want %q: %s", want, res.Body)
+		}
+	}
+	check("")
+	path := filepath.Join(s.profile, "initialization.json")
+	if err := writePrivate(path, initializationRecord{Version: 1, MediaReady: true}); err != nil {
+		t.Fatal(err)
+	}
+	check("pending")
+	state := filepath.Join(s.profile, "state")
+	if err := os.MkdirAll(filepath.Join(state, "lima", "base-building"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	check("resume")
+	if err := os.WriteFile(filepath.Join(state, ".agent-vm-base-version"), []byte("ready"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("resume")
+	if err := os.MkdirAll(s.instanceDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	marker := filepath.Join(s.instanceDir(), cage.LimaInitialProvision)
+	if err := os.WriteFile(marker, []byte("pending"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	check("resume")
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	check("")
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	check("")
 }

@@ -3,14 +3,15 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createWorkbench } from "./workbench-fixture.mjs";
 const engine = process.env.CAGE_TEST_BROWSER || "chromium";
-const output = new URL(`../../docs/test-reports/2026-11-09-tailscale-redesign/${engine}/`, import.meta.url);
+const output = process.env.CAGE_TAILSCALE_REPORT ? new URL(process.env.CAGE_TAILSCALE_REPORT) : new URL(`../../docs/test-reports/2026-11-09-tailscale-redesign/${engine}/`, import.meta.url);
 await mkdir(output, { recursive: true });
 let copied = "", fail = false, delayed = false, failKey = false, failService = false, failBrowser = true;
 let tail = { installed: true, version: "1.104.5", enabled: false, backend: "Stopped", ips: [], peers: [], keys: [], forwards: [], user: "cage", ssh_port: 22 };
 const { browser, page, state, errors } = await createWorkbench({ beforeNavigate: (_page, fixture) => { fixture.status.ready = fixture.status.vm_running = true; }, nativeRequest: body => { if (body.action === "clipboardWrite") { copied = body.text; return true; } } });
+page.setDefaultTimeout(10000);
 const checks = [];
-const open = page.getByRole("button", { name: "打开 Tailscale", exact: true });
-const panel = page.getByRole("main", { name: "Tailscale", exact: true });
+const open = page.getByRole("button", { name: "连接工具", exact: true });
+const panel = page.getByRole("main", { name: "连接工具", exact: true });
 const refresh = () => panel.getByRole("button", { name: "刷新 Tailscale 状态" }).click();
 try {
   await page.route("**/api/browser/new", route => failBrowser ? route.fulfill({ status: 502, body: "浏览器暂未响应" }) : route.fallback());
@@ -33,7 +34,7 @@ try {
   });
   await open.waitFor();
   const position = await open.boundingBox(), browserPosition = await page.getByRole("button", { name: "打开浏览器", exact: true }).boundingBox();
-  assert.ok(position.y > browserPosition.y && position.y < browserPosition.y + browserPosition.height * 2 + 8);
+  assert.ok(browserPosition.y >= position.y + position.height && browserPosition.y < position.y + position.height * 2);
   await open.focus(); await page.keyboard.press("Enter"); await panel.getByText("已断开", { exact: true }).waitFor();
   assert.equal(await open.getAttribute("aria-current"), "page");
   assert.equal(await page.getByRole("dialog").count(), 0);
@@ -54,6 +55,10 @@ try {
   await panel.getByText("登录账号 · owner@example.invalid", { exact: true }).waitFor();
   assert.equal(await panel.locator(".tailscale-peer").first().getByText("my-computer", { exact: true }).count(), 1);
   await panel.getByLabel("搜索设备").fill("100.88.2.5"); assert.equal(await panel.locator(".tailscale-peer").count(), 1);
+  await panel.getByRole("tab", { name: "SSH 主机" }).click();
+  await panel.getByRole("tabpanel", { name: "SSH 主机" }).waitFor();
+  await panel.getByRole("tab", { name: "Tailscale 私网" }).click();
+  assert.equal(await panel.getByLabel("搜索设备").inputValue(), "100.88.2.5");
   await panel.getByLabel("搜索设备").fill("missing"); await panel.getByText("没有匹配的设备，请尝试其他名称或地址。", { exact: true }).waitFor();
   await panel.getByLabel("搜索设备").fill("");
   await page.screenshot({ animations: "disabled", path: fileURLToPath(new URL("connected.png", output)) });
@@ -112,7 +117,7 @@ try {
   await page.screenshot({ animations: "disabled", path: fileURLToPath(new URL("compact.png", output)) });
   assert.ok(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1));
   await page.setViewportSize({ width: 520, height: 700 });
-  await open.click();
+  await page.getByRole("button", { name: "收起侧栏", exact: true }).click();
   await panel.getByRole("button", { name: "展开侧栏" }).waitFor();
   await panel.locator(".tailscale-peer").first().getByRole("button", { name: "使用设备", exact: true }).click();
   await page.screenshot({ animations: "disabled", path: fileURLToPath(new URL("narrow.png", output)) });

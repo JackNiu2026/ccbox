@@ -131,22 +131,38 @@ const { browser, page, state, errors } = await createWorkbench({
 });
 page.setDefaultTimeout(7000);
 const click = (name) => page.getByRole("button", { name, exact: true }).click();
+const privateTab = page.getByRole("tab", { name: "Tailscale 私网", exact: true });
+const hostsTab = page.getByRole("tab", { name: "SSH 主机", exact: true });
+const openSSH = async () => {
+  await click("连接工具");
+  assert.equal(await privateTab.getAttribute("aria-selected"), "true");
+  await hostsTab.click();
+};
 const visible = (name) =>
   page.getByText(name, { exact: true }).first().waitFor();
 try {
   await page.getByRole("heading", { name: "先启动 CCBox 环境" }).waitFor();
   assert.equal(view.mode, "local");
   assert.equal(state.requests.some(r => r.path === "/start"), false);
-  await click("SSH 主机");
+  await openSSH();
   // The main navigation remains available while SSH occupies the work pane.
-  await page.getByRole("heading", { name: "SSH 主机", exact: true }).waitFor();
+  await page.getByRole("heading", { name: "连接工具", exact: true }).waitFor();
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  assert.equal(await nav.getByRole("button", { name: /Tailscale|SSH/ }).count(), 0);
+  assert.equal(await nav.getByRole("button", { name: "连接工具" }).getAttribute("aria-current"), "page");
+  await page.screenshot({ path: join(reports, "ssh.png") });
+  await hostsTab.press("ArrowLeft");
+  await page.getByRole("tabpanel", { name: "Tailscale 私网" }).waitFor();
+  await privateTab.press("ArrowRight");
+  await page.getByRole("tabpanel", { name: "SSH 主机" }).waitFor();
   await page.getByRole("navigation", { name: "主导航" }).waitFor();
   await click("返回工作台");
   await page.getByRole("heading", { name: "先启动 CCBox 环境" }).waitFor();
   await page.getByRole("navigation", { name: "主导航" }).waitFor();
-  await click("SSH 主机");
+  await openSSH();
   await click("连接此主机");
   await page.getByText("正在验证…", { exact: true }).waitFor();
+  assert.ok(await privateTab.isDisabled());
   assert.equal(await page.getByRole("dialog").count(), 0);
   holdSSH = false;
   await visible("无法连接云端服务");
@@ -184,12 +200,12 @@ try {
   await page.getByRole("navigation", {name: "主导航"}).waitFor();
   assert.equal(view.mode, "local");
   staleStop = false;
-  await click("SSH 主机");
+  await openSSH();
   await click("连接此主机");
   await decision.waitFor();
   await click("保留本机运行");
   await visible("SSH · 云端运行");
-  await click("SSH 主机");
+  await openSSH();
   await page.screenshot({ path: join(reports, "ssh-sidebar-background.png") });
   await page.getByRole("button", { name: /第二台开发机/ }).click();
   await click("连接此主机");
@@ -210,12 +226,12 @@ try {
     ),
   );
   staleStop = false;
-  await click("SSH 主机");
+  await openSSH();
   await click("连接此主机");
   await decision.waitFor();
   await click("保留本机运行");
   await visible("SSH · 云端运行");
-  await click("SSH 主机");
+  await openSSH();
   await page.getByRole("button", { name: /第二台开发机/ }).click();
   await click("连接此主机");
   await decision.waitFor();
@@ -233,7 +249,7 @@ try {
   await visible("SSH · 云端运行");
   assert.equal(view.mode, "remote");
   assert.equal(local.running, false);
-  await click("SSH 主机");
+  await openSSH();
   await click("断开连接");
   await page.getByRole("complementary", { name: "SSH 主机" }).waitFor();
   assert.equal(view.mode, "none");

@@ -3,6 +3,17 @@ export function needsProxySetup(_settings, _status, proxy) {
   return !(proxy?.active && proxy?.selected);
 }
 
+// Usage comes from the last successful refresh. Warn without blocking a retry.
+export function routeSubscriptionExpired(proxy, now = Date.now()) {
+  if (!proxy?.active || !proxy.selected) return false;
+  const route = new Set([proxy.selected, ...(proxy.route || [])]);
+  return Boolean(proxy.sources?.some(source => {
+    if (!source.remote || !source.nodes?.some(node => route.has(node.id))) return false;
+    const seconds = Number(/(?:^|;)\s*expire\s*=\s*(\d+)\s*(?:;|$)/i.exec(source.usage)?.[1]);
+    return seconds > 0 && seconds * 1000 <= now;
+  }));
+}
+
 export function isHostNetworkDetectionFailure(message) {
   return typeof message === "string" &&
     /物理(?: IPv4)?\s*网卡|Windows IPv4 路由/.test(message);

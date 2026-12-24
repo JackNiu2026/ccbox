@@ -21,13 +21,11 @@ for (const platform of ["darwin", "windows", "linux"]) {
     try {
       const { page, state, errors } = f;
       if (install) {
-        await page.getByRole("button", { name: "保存并进入工作台" }).click();
         await page.getByRole("button", { name: "首次启动 CCBox 环境" }).click();
-        await page.getByRole("button", { name: "创建并启动环境", exact: true }).click();
       } else {
         await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).click();
       }
-      await page.getByRole(install ? "button" : "heading", { name: install ? "进入工作台" : "CCBox 环境已就绪", exact: true }).waitFor();
+      await page.getByRole("heading", { name: "CCBox 环境已就绪", exact: true }).waitFor();
       assert.equal(state.requests.filter(request => request.path === "/start").length, 1);
       assert.equal(state.requests.some(request => request.path === "/host/git"), false);
       assert.equal(await page.getByText(/启用.*Git.*保护|保护本机 Git/).count(), 0);

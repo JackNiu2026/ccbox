@@ -5,9 +5,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/sylvinus/agent-vm/internal/cage"
+	"github.com/sylvinus/agent-vm/internal/vm"
 )
 
 func TestStorageFirstSelectionAndMigrationThroughWorkbench(t *testing.T) {
@@ -120,5 +122,96 @@ func TestStorageChangeIsLocalAndRequiresUnlockedSession(t *testing.T) {
 	s.account.lock()
 	if r := request(s, "POST", endpoint, s.origin, "{}", true); r.Code != http.StatusLocked {
 		t.Fatal("locked user could change storage", r.Code)
+	}
+}
+
+func TestStorageReinstallWithMissingAppFolder(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows installation folders")
+	}
+	for _, name := range []string{"CageData", "BoxData", "Custom"} {
+		t.Run(name, func(t *testing.T) {
+			s := testServer(t)
+			root := t.TempDir()
+			app := filepath.Join(root, "ccBox")
+			if err := os.Mkdir(app, 0700); err != nil {
+				t.Fatal(err)
+			}
+			fresh, err := cage.GetStorageLocation(s.profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			original, err := cage.MoveStorage(t.Context(), s.profile, filepath.Join(app, name), fresh, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Completed: true}); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(app, name, "state", ".agent-vm-base-version"), []byte("retained"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			expectSetup := false
+			missing := func() bool {
+				r := request(s, "GET", "/api/environment/initialization", s.origin, "", true)
+				var state initializationView
+				if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &state) != nil || state.Required != expectSetup || !state.Tracked {
+					t.Fatalf("unexpected state %d %s", r.Code, r.Body.String())
+				}
+				return state.StorageMissing
+			}
+			if missing() {
+				t.Fatal("existing environment should not reopen setup")
+			}
+			if err := os.Rename(app, app+"-away"); err != nil {
+				t.Fatal(err)
+			}
+			if name == "Custom" {
+				if missing() {
+					t.Fatal("detached custom parent must not be treated as an uninstall")
+				}
+				return
+			}
+			if !missing() {
+				t.Fatal("reinstall did not request a storage choice")
+			}
+			r := request(s, "GET", "/api/environment/storage", s.origin, "", true)
+			var loc cage.StorageLocation
+			if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &loc) != nil || !loc.Missing || loc.Directory != original.Directory {
+				t.Fatalf("missing storage response %d %s", r.Code, r.Body.String())
+			}
+			dest := filepath.Join(root, "New Location")
+			apply := func(ack bool) Job {
+				body, _ := json.Marshal(map[string]any{"directory": dest, "previous": loc.Directory, "missing": ack})
+				r := request(s, "POST", "/api/environment/storage", s.origin, string(body), true)
+				if r.Code != 200 {
+					t.Fatal(r.Code, r.Body.String())
+				}
+				return awaitJobIdle(t, &s.jobs)
+			}
+			if job := apply(false); job.Error == "" {
+				t.Fatal("missing confirmation")
+			}
+			if err := os.Rename(app+"-away", app); err != nil {
+				t.Fatal(err)
+			}
+			if missing() || apply(true).Error == "" {
+				t.Fatal("reconnected environment must win over a stale choice")
+			}
+			if err := os.Rename(app, app+"-away"); err != nil {
+				t.Fatal(err)
+			}
+			if job := apply(true); job.Error != "" {
+				t.Fatal(job.Error)
+			}
+			expectSetup = vm.LiteInstaller()
+			next, err := cage.GetStorageLocation(s.profile)
+			if err != nil || next.Backup != loc.Directory || next.HasEnvironment || missing() {
+				t.Fatalf("bad replacement %+v, %v", next, err)
+			}
+			if _, err := os.Stat(filepath.Join(app+"-away", name, ".cage-storage-id")); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

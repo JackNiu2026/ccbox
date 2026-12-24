@@ -168,7 +168,7 @@ test('metadata CLI reads the repository root even from a different working direc
   const root = fileURLToPath(new URL('../', import.meta.url));
   const version = readFileSync(join(root, 'VERSION'), 'utf8').trim();
   const output = join(destination, 'artifacts', 'release-build.json');
-  const result = spawnSync(process.execPath, [modulePath, 'metadata', 'linux', output], { cwd: destination, encoding: 'utf8' });
+  const result = spawnSync(process.execPath, [modulePath, 'metadata', 'linux', output], { cwd: destination, encoding: 'utf8', env: { ...process.env, CCBOX_PACKAGE_MODE: '', CCBOX_BASE_IMAGE_SHA512: '' } });
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(JSON.parse(readFileSync(output, 'utf8')), {
     schema: 1, platform: 'linux', version,

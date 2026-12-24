@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { createWorkbench } from "./workbench-fixture.mjs";
+import { readySafety, createWorkbench } from "./workbench-fixture.mjs";
 const output = new URL(
   "../../docs/test-reports/2026-11-02-claude-desktop/",
   import.meta.url,
@@ -49,15 +49,15 @@ await page.route("**/api/claude-desktop**", async (route) => {
 try {
   state.status.vm_running = true;
   state.status.ready = true;
+  state.status.safety = readySafety();
   await page.reload();
-  await page.getByRole("button", { name: "claude.ai", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 网页版", exact: true }).click();
   assert.equal(
     state.requests.find((x) => x.path === "/browser/new").body.url,
     "https://claude.ai/",
   );
-  await page
-    .getByRole("button", { name: "Claude Desktop", exact: true })
-    .click();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await page.getByRole("button", { name: "下载并安装", exact: true }).waitFor();
   assert.deepEqual(
     actions,
@@ -89,7 +89,8 @@ try {
   await sendBrowserState(true);
   await desktopToolbar.waitFor({ state: "hidden" });
   assert.equal(desktop.running, true, "opening an external login page must preserve Desktop");
-  await page.getByRole("button", { name: "Claude Desktop", exact: true }).click();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await sendBrowserState(false);
   await desktopToolbar.waitFor();
   state.tabs.push({ ...loginTab, id: "desktop-login-poll" });
@@ -102,9 +103,8 @@ try {
     true,
     "changing views must not stop the desktop",
   );
-  await page
-    .getByRole("button", { name: "Claude Desktop", exact: true })
-    .click();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await page.getByRole("button", { name: "关闭应用", exact: true }).click();
   await page
     .getByRole("dialog")
@@ -134,16 +134,12 @@ try {
     "claude --continue --model sonnet",
   );
   await page.getByRole("button", { name: /^在 .* 新建终端$/ }).click();
-  await page
-    .getByRole("menu")
-    .getByRole("menuitem", { name: "Claude 终端", exact: true })
-    .waitFor();
+  const claudeTerminal = page.getByRole("menu").getByRole("menuitem", { name: /Claude 终端$/ });
+  await claudeTerminal.waitFor();
   await page.screenshot({
     path: fileURLToPath(new URL("terminal-choice.png", output)),
   });
-  await page
-    .getByRole("menuitem", { name: "Claude 终端", exact: true })
-    .click();
+  await claudeTerminal.click();
   const terminalRequests = () =>
     state.requests.filter(
       (x) => x.path === "/terminals" && x.method === "POST",
@@ -165,9 +161,8 @@ try {
   await page.getByRole("menuitem", { name: "普通终端", exact: true }).click();
   assert.equal(terminalRequests().at(-1).body.kind, "shell");
   await page.setViewportSize({ width: 820, height: 558 });
-  await page
-    .getByRole("button", { name: "Claude Desktop", exact: true })
-    .click();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await page.screenshot({
     path: fileURLToPath(new URL("desktop-small.png", output)),
   });

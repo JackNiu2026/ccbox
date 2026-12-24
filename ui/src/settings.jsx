@@ -79,6 +79,7 @@ export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, d
 }
 
 export function SettingsPanel({
+  exitInfo,
   migrationJob,
   onMigrationJob,
   assistEnabled,
@@ -320,6 +321,7 @@ export function SettingsPanel({
               <>
                 <ProxySettings
                   standalone={lines}
+                  exitInfo={exitInfo}
                   onDirty={setProxyDirty}
                   status={status}
                   onConfirm={onConfirm}

@@ -24,7 +24,7 @@ const { page, browser, errors } = await createWorkbench({
       socket.onMessage(data => {
         requests++;
         const { id, request } = JSON.parse(data);
-        actions.push(request.action);
+        actions.push(request.action === "pointer" ? request.phase : request.action);
         let result = status;
         if (request.action === "frame") {
           if (request.after === "frame-1") result = { unchanged: true, sequence: "frame-1" };
@@ -39,13 +39,13 @@ const { page, browser, errors } = await createWorkbench({
   },
 });
 try {
-  await page.getByRole("button", { name: "Claude Desktop", exact: true }).click();
+  await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await page.locator(".mac-claude-frame img").waitFor();
   await page.waitForFunction(() => document.querySelector(".mac-claude-frame img")?.naturalWidth === 800);
   await page.locator(".mac-claude-frame img").click();
   await page.locator(".mac-claude-typing").press("ArrowRight");
-  assert(actions.includes("click") && actions.includes("key"));
   await new Promise(resolve => setTimeout(resolve, 300));
+  assert(actions.includes("down") && actions.includes("up") && actions.includes("key"), JSON.stringify(actions));
   assert.equal(images, 1, "static frames must keep their existing decoded image");
   await page.evaluate(() => { window.cageWindowVisible = false; window.dispatchEvent(new Event("cage-window-visibility")); });
   await new Promise(resolve => setTimeout(resolve, 150));

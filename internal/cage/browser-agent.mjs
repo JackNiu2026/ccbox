@@ -32,7 +32,7 @@ const selectionFile = "/home/cage-browser/workbench-state.json";
 const history = new BrowserHistory("/home/cage-browser/workbench-history.json");
 let historyContext = null;
 const homepageFile = "/home/cage-browser/homepage.json";
-let homeURL = "https://www.ippure.com/";
+let homeURL = "https://www.google.com/";
 try {
   homeURL = checkedURL(JSON.parse(readFileSync(homepageFile, "utf8")).url);
 } catch {}
