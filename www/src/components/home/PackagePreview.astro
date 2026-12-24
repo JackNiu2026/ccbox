@@ -2,6 +2,7 @@
 import Icon from '../Icon.astro';
 import type { HomeContext } from '../../lib/home';
 import type { Platform } from '../../lib/release';
+import { unsignedLabel } from '../../lib/edition-catalog';
 interface Props { ctx: HomeContext; platform: Platform; edition: 'lite' | 'full' }
 const {ctx, platform, edition} = Astro.props;
 const {story, show, copy:c, base, published} = ctx;
@@ -12,11 +13,6 @@ const version = ctx.editions?.version ?? platform.version ?? published.version;
 const media = ctx.editions?.packages[platform.name]?.[edition];
 const url = media?.url;
 const extension = media ? media.path.slice(media.path.lastIndexOf('.')) : platform.format;
-const unsignedLabel = platform.name.startsWith('macOS')
-  ? ({ zh:'未签名 · 未公证', 'zh-TW':'未簽署 · 未公證', en:'Unsigned · not notarized' })[ctx.locale]
-  : platform.name === 'Linux'
-    ? ({ zh:'未签名', 'zh-TW':'未簽署', en:'Unsigned' })[ctx.locale]
-    : c.unsignedLabel;
 // The published 1.2.7 installers predate the Lite / Full split. Offer the original
 // once per architecture without assigning the same URL to either upcoming edition.
 const original = !ctx.editions && isLite && platform.url;
@@ -39,7 +35,7 @@ const original = !ctx.editions && isLite && platform.url;
           <span>{extension} · {media ? (media.size / 1048576).toFixed(1) + ' MiB' : story.pending}</span>
         </div>
         <div>{platform.requirements}</div>
-        {media?.unsigned && <small class="platform-status" data-preview>{unsignedLabel}</small>}
+        {media?.unsigned && <small class="platform-status" data-preview>{unsignedLabel(platform.name, ctx.locale)}</small>}
         <div class="verify">
           {media && platform.name === 'Linux' && !media.unsigned && <>
             <a href={media.url+'.sig'} download>Ed25519 .sig</a>

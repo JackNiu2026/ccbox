@@ -6,7 +6,7 @@ import SiteHeader from '../components/SiteHeader.astro';
 import SiteIcons from '../components/SiteIcons.astro';
 import release from '../data/release.json';
 import { platformsFor, published } from '../lib/release';
-import { editionCatalog } from '../lib/edition-catalog';
+import { editionCatalog, unsignedLabel } from '../lib/edition-catalog';
 const base = import.meta.env.BASE_URL;
 const platforms = platformsFor('zh', '未签名', base);
 const installers = platformsFor('zh', '未签名', base, release).filter(p => p.version === release.version && p.url);
@@ -35,14 +35,18 @@ const current = platforms.flatMap(platform => (['lite','full'] as const).flatMap
     <p>升级前请保存工作、停止环境并退出 CCBox。保留原安装位置、存储目录和虚拟磁盘。</p>
     {current.length > 0 && <section>
       <h2>{editions?.version} · 桌面版</h2>
+      {current.some(({mode}) => mode === 'full') && <p>轻量版首次安装时联网下载系统镜像。完整版已内置 Debian 13、浏览器和编辑器，账号登录和在线服务仍需联网。两种版本都可沿用已有环境。</p>}
       <div class="installers">
         {current.map(({ platform, mode, media }) => (
           <article data-machine={platform.name} data-edition={mode}>
             <a class="button" href={media.url} download>{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name} · {mode === 'full' ? '完整版' : '轻量版'}</a>
             <div>{platform.requirements} · {(media.size / 1048576).toFixed(1)} MiB</div>
-            {media.unsigned && <small class="platform-status">未签名预览版</small>}
+            {media.unsigned && <small class="platform-status">{unsignedLabel(platform.name, 'zh')}</small>}
             <div><a href={media.url.slice(0,media.url.lastIndexOf('/')+1)+'SHA256SUMS'}>SHA-256</a>
-            {platform.name === 'Linux' && !media.unsigned && <a href={media.url+'.sig'} download>Ed25519 .sig</a>}</div>
+            {platform.name === 'Linux' && !media.unsigned && <>
+              <a href={media.url+'.sig'} download>Ed25519 .sig</a>
+              <a href={media.url.slice(0,media.url.lastIndexOf('/')+1)+'ccbox-linux.pem'} download>ccbox-linux.pem</a>
+            </>}</div>
           </article>
         ))}
       </div>

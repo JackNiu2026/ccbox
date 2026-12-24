@@ -236,6 +236,41 @@ test('manual staging rolls back when another edition fails validation', async (t
   assert.deepEqual(await readSiteRelease(f.site, { version }), { version });
 });
 
+test('hosted Intel preview DMG requires its explicit unsigned label and correct architecture', () => {
+  const lite = { path: 'lite/CCBox-' + version + '-macos-amd64-unsigned.dmg', size: 42, sha256: digest('intel'), unsigned: true };
+  const catalog = { version, packages: { 'macOS Intel': { lite } } };
+  const cards = () => installerCatalog({ hosted: {} }, catalog).packages;
+  assert.equal(cards()['macOS Intel'].lite.url, 'https://ccbox.org/downloads/' + version + '/' + lite.path);
+  assert.equal(cards()['macOS Intel'].lite.unsigned, true);
+  assert.equal(cards().macOS.lite, null);
+  lite.unsigned = false;
+  assert.throws(cards, /Invalid lite installer/);
+  lite.unsigned = true;
+  catalog.packages = { macOS: { lite } };
+  assert.throws(cards, /Invalid lite installer/);
+});
+
+test('manual Full installers require matching architecture, edition and explicit unsigned state', () => {
+  for (const [machine,suffix] of Object.entries({
+    Windows: 'windows-amd64-setup.exe', Linux: 'linux-amd64.deb',
+    macOS: 'macos-arm64.dmg', 'macOS Intel': 'macos-amd64.dmg'
+  })) {
+    const full = {path: 'full/CCBox-' + version + '-full-unsigned-' + suffix, size: 1700000000,
+      sha256: digest(suffix), unsigned: true};
+    const catalog = {version, packages: {[machine]: {full}}};
+    const card = () => installerCatalog({hosted:{}},catalog).packages[machine];
+    assert.equal(card().full.url, 'https://ccbox.org/downloads/' + version + '/' + full.path);
+    assert.equal(card().lite, null);
+    full.unsigned = false;
+    assert.throws(card, /Invalid full installer/);
+    full.unsigned = true;
+    full.path = full.path.replace('full-unsigned-','');
+    assert.throws(card, /Invalid full installer/);
+    full.path = full.path.replace('full/', 'lite/');
+    assert.throws(card, /Invalid full installer/);
+  }
+});
+
 test('download cards enforce the mode, platform, origin and digest of each staged file', () => {
   const url = '/downloads/' + version + '/lite/' + installer;
   const linux = { downloadURL: url, size: 42, sha256: digest('lite') };

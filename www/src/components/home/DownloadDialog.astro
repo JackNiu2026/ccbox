@@ -3,7 +3,7 @@ import Icon from '../Icon.astro';
 import PackagePreview from './PackagePreview.astro';
 import type { HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { copy:c, platforms, story } = Astro.props.ctx;
+const { copy:c, platforms, story, editions, listedOnly } = Astro.props.ctx;
 const order = ['lite', 'full'] as const;
 ---
 <dialog class="download-dialog" aria-labelledby="platform-title">
@@ -14,7 +14,8 @@ const order = ['lite', 'full'] as const;
   <div class="package-grid">
     {platforms.map(platform => (
       <div class="package-pair" data-group={platform.name.startsWith('macOS') ? 'macOS' : platform.name} hidden>
-        {order.map(edition => <PackagePreview ctx={Astro.props.ctx} platform={platform} edition={edition}/>)}
+        {order.filter(mode => !listedOnly || editions?.packages[platform.name]?.[mode])
+          .map(edition => <PackagePreview ctx={Astro.props.ctx} platform={platform} edition={edition}/>)}
       </div>
     ))}
   </div>

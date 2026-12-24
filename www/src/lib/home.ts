@@ -19,8 +19,11 @@ export function homeContext(locale: CCBoxLocale) {
   const base = import.meta.env.BASE_URL;
   const copy = ccboxCopy[locale];
   const editions = editionCatalog(published);
-  // Publishing manual installers alone must not change the trial announcement.
-  const available = editions && editions.version === published.version && Object.values(editions.packages).some(pair => pair.full || pair.lite);
+  // Manual releases may be newer than the desktop notification channel.
+  const available = editions && Object.values(editions.packages).some(pair => pair.full || pair.lite);
+  const listedOnly = Boolean(available && !published.editions);
+  const platforms = platformsFor(locale, copy.unsignedLabel, base).filter(platform =>
+    !listedOnly || editions?.packages[platform.name]?.lite || editions?.packages[platform.name]?.full);
   const story = homeStory[locale];
   return {
     locale, base, copy, published, editions, available, show: show[locale],
@@ -29,7 +32,7 @@ export function homeContext(locale: CCBoxLocale) {
     story,
     focus: homeFocus[locale],
     guideLabel: guideLabels[locale],
-    platforms: platformsFor(locale, copy.unsignedLabel, base),
+    platforms, listedOnly,
   };
 }
 

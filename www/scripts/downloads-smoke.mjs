@@ -9,6 +9,8 @@ const origin = process.env.CAGE_SITE_URL || 'http://127.0.0.1:4833/';
 const output = process.env.CAGE_SITE_REPORT || '_output/platform-publication/site';
 const release = await readSiteRelease();
 const editions = installerCatalog(release, require('../src/data/editions.json'));
+const listed = editions && !release.editions && Object.values(editions.packages).some(p => p.lite || p.full);
+const modesFor = machine => ['lite', 'full'].filter(mode => !listed || editions.packages[machine][mode]);
 const expected = {
   macOS: release.downloadURL || release.macosPreview?.downloadURL || '/docs/installation/',
   Windows: release.windowsDownloadURL || release.windowsPreview?.downloadURL || '/docs/installation/',
@@ -92,14 +94,16 @@ try {
       await dialog.waitFor({ state:'visible' });
       const machines = Object.keys(expected).filter(platform => platform.startsWith(system));
       const cards = dialog.locator('.package-card:visible');
-      assert.equal(await cards.count(), machines.length * 2);
+      assert.deepEqual(await cards.evaluateAll(nodes => nodes.map(n => n.dataset.machine + ':' + n.dataset.edition)),
+        machines.flatMap(machine => modesFor(machine).map(mode => machine + ':' + mode)));
       assert.equal(await dialog.locator('nav,select,details,[data-os],[data-chip],.released').count(), 0);
       assert.equal(await dialog.locator('#platform-title').evaluate(el => el === document.activeElement), true);
       assert.equal(await dialog.locator('.selected').count(), 1);
       assert.equal(await cards.first().getAttribute('data-edition'), 'lite');
       assert.equal(await cards.first().locator('.pick-package').getAttribute('aria-pressed'), 'true');
       for (const pair of await dialog.locator('.package-pair:visible').all()) {
-        assert.deepEqual(await pair.locator('.package-card').evaluateAll(nodes => nodes.map(n => n.dataset.edition)), ['lite', 'full']);
+        const name = await pair.locator('.package-card').first().getAttribute('data-machine');
+        assert.deepEqual(await pair.locator('.package-card').evaluateAll(nodes => nodes.map(n => n.dataset.edition)), modesFor(name));
       }
       assert.ok(await dialog.locator('.dialog-close').evaluate(button => {
         const b = button.getBoundingClientRect(), icon = button.querySelector('svg').getBoundingClientRect();
@@ -111,7 +115,7 @@ try {
         assert.equal(await dialog.locator('.selected').count(), 1);
         assert.equal(await card.locator('.pick-package').getAttribute('aria-pressed'), 'true');
         await dialog.evaluate(d => Promise.all(d.getAnimations({ subtree: true }).map(a => a.finished.catch(() => {}))));
-        assert.notEqual(await card.evaluate(el => getComputedStyle(el).backgroundColor),
+        if (await cards.count() > 1) assert.notEqual(await card.evaluate(el => getComputedStyle(el).backgroundColor),
           await dialog.locator('.package-card:not(.selected):visible').first().evaluate(el => getComputedStyle(el).backgroundColor));
         const edition = await card.getAttribute('data-edition');
         const machine = await card.getAttribute('data-machine');
@@ -168,11 +172,18 @@ try {
     }
     await page.goto(new URL(`${route}#download`, origin).href);
     await dialog.waitFor({ state: 'visible' });
-    assert.ok([2, 4].includes(await dialog.locator('.package-card:visible').count()));
+    assert.equal(await dialog.locator('.selected:visible').count(), 1);
     await dialog.locator('.dialog-close').click();
     await dialog.waitFor({ state: 'hidden' });
     await page.waitForURL(new URL(route, origin).href);
     await page.locator('#preview img').evaluate(img => img.decode());
+    const preview = await page.locator('#preview img').evaluate(img => ({
+      path: new URL(img.currentSrc).pathname, width: img.naturalWidth, height: img.naturalHeight,
+      deviation: Math.abs(img.clientHeight - img.clientWidth * img.naturalHeight / img.naturalWidth),
+    }));
+    assert.equal(preview.path, '/workbench-1.3.1.png');
+    assert.deepEqual([preview.width, preview.height], [1266, 843]);
+    assert.ok(preview.deviation < 2, 'Homepage screenshot is stretched');
     await page.locator('.badge').click();
     assert.equal(page.url(), new URL(route, origin).href);
     assert.equal(await page.locator('dialog[open]').count(), 0);
@@ -203,7 +214,7 @@ try {
   const page = await context.newPage(); await page.goto(origin);
   const fallback = Object.entries(expected).flatMap(([machine, url]) => {
     const links = Object.values(editions?.packages[machine] ?? {}).filter(Boolean).map(item => item.url);
-    return links.length ? links : [url];
+    return listed || links.length ? links : [url];
   });
   assert.equal(await page.locator('noscript a').count(), fallback.length);
   for (const url of new Set(fallback)) await page.locator(`noscript a[href="${url}"]`).first().waitFor({ state: 'visible' });

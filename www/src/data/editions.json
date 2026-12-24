@@ -1,59 +1,59 @@
 {
-  "version": "1.3.0",
+  "version": "1.3.1",
   "packages": {
     "Windows": {
       "lite": {
-        "path": "lite/CCBox-1.3.0-windows-amd64-setup.exe",
-        "size": 278808681,
-        "sha256": "844d47642294aa025e43db1515f881c215e79a242754ec7fcdc14a88141b6163",
-        "unsigned": true
+        "path": "lite/CCBox-1.3.1-windows-amd64-setup.exe",
+        "size": 279145200,
+        "sha256": "64644cd4dfbdb04c837460e37ba7e76a0540261e0b57ff78f64c159bbb5022d3",
+        "unsigned": false
       },
       "full": {
-        "path": "full/CCBox-1.3.0-windows-amd64-setup.exe",
-        "size": 1964058396,
-        "sha256": "f16c3d2b39a8d0d2c96d7ca0b0a45fd85ae667ca6801ac81c47a04b42310350b",
+        "path": "full/CCBox-1.3.1-full-unsigned-windows-amd64-setup.exe",
+        "size": 1964653717,
+        "sha256": "e463c8660700b032d85b7be70f5d6f8507f9dbeeae4e6525443ee4a692e59300",
         "unsigned": true
       }
     },
     "macOS": {
       "lite": {
-        "path": "lite/CCBox-1.3.0-macOS-AppleSilicon-MacSign.zip",
-        "size": 181091573,
-        "sha256": "c3e7f50a88ca4f9544b440f99f510d235895292123e558a506b91ee3316ba372",
-        "unsigned": true
+        "path": "lite/CCBox-1.3.1-macos-arm64.dmg",
+        "size": 190396482,
+        "sha256": "aa4d38255481cbb769f38c5a6dff000c80404b43c20dba1f2d97227e3ed7dd13",
+        "unsigned": false
       },
       "full": {
-        "path": "full/CCBox-1.3.0-macOS-AppleSilicon-MacSign.zip",
-        "size": 1610000621,
-        "sha256": "bdf8bb67ba86f8fba6b44a226ed7feef782cca406789c91889a759140ecf6781",
+        "path": "full/CCBox-1.3.1-full-unsigned-macos-arm64.dmg",
+        "size": 1626275260,
+        "sha256": "1bae862f3b7d21b020288a09cb111af7c7eb15cc14674f9cde667803c8724e81",
         "unsigned": true
       }
     },
     "macOS Intel": {
       "lite": {
-        "path": "lite/CCBox-1.3.0-macOS-Intel-MacSign.zip",
-        "size": 409201822,
-        "sha256": "0501171b2efbb1ea0ce7e42934aa3cd4983058fade18bec8efbb15bd33a44f93",
-        "unsigned": true
+        "path": "lite/CCBox-1.3.1-macos-amd64.dmg",
+        "size": 415308615,
+        "sha256": "942c66fb0d5411f0e5e7667822bd77d5a2432e3b4b80edb4f5c177faf4bce570",
+        "unsigned": false
       },
       "full": {
-        "path": "full/CCBox-1.3.0-macOS-Intel-MacSign.zip",
-        "size": 1863558522,
-        "sha256": "08a18f35ce1e0d8d08e385656723ae96b9460f767ed4ad06de3c521a61667a83",
+        "path": "full/CCBox-1.3.1-full-unsigned-macos-amd64.dmg",
+        "size": 1875585104,
+        "sha256": "5e8778c9f6cb25e63fdffe2ba61c35f262d19fe6ab1707dc03bd5fff42828fc5",
         "unsigned": true
       }
     },
     "Linux": {
       "lite": {
-        "path": "lite/CCBox-1.3.0-linux-amd64.deb",
-        "size": 121058604,
-        "sha256": "8d2fc46effe0c2638bf42a5b248e6a185d5dde7235ef8df42dff0ee5b925c6bf",
+        "path": "lite/CCBox-1.3.1-linux-amd64.deb",
+        "size": 121306252,
+        "sha256": "1823c9e0dc8a831e14a1c9e4169aeb32345c32b741db4ca6a5e6e6de484f9d5b",
         "unsigned": false
       },
       "full": {
-        "path": "full/CCBox-1.3.0-linux-amd64.deb",
-        "size": 1516502242,
-        "sha256": "7f60fa5d3f45e13fb913ca1f54daed5f7d0bcbd01105985ecdcbcf70881cfabf",
+        "path": "full/CCBox-1.3.1-full-unsigned-linux-amd64.deb",
+        "size": 1519664694,
+        "sha256": "879bcb74105e004fe0d133b2d63144a71bae4734e0833b5669f3b98bfc86c890",
         "unsigned": true
       }
     }

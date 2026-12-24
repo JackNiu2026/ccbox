@@ -22,8 +22,12 @@ export function installerCatalog(release, hosted) {
       const prefix = '/downloads/' + version + '/';
       const path = staged ? entry.downloadURL?.slice(prefix.length) : entry.path;
       const expected = mode + '/CCBox-' + version + '-';
+      const intelPreview = !staged && key === 'macos-intel' && mode === 'lite' &&
+        entry.unsigned === true && path === expected + 'macos-amd64-unsigned.dmg';
+      const manualFull = !staged && mode === 'full' && entry.unsigned === true;
+      const installer = expected + (manualFull ? 'full-unsigned-' : '') + suffix;
       if ((staged && entry.downloadURL !== prefix + path) ||
-          (path !== expected + suffix && !(zip && entry.unsigned === true && path === expected + zip)) ||
+          (path !== installer && !intelPreview && !(zip && entry.unsigned === true && path === expected + zip)) ||
           !Number.isSafeInteger(entry.size) || entry.size <= 0 || !/^[a-f0-9]{64}$/.test(entry.sha256)) {
         throw Error('Invalid ' + mode + ' installer for ' + machine);
       }

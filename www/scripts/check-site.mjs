@@ -88,7 +88,7 @@ assert.equal(dated.length, historyIds.length);
 for (const date of dated) assert.equal(new Date(date).toISOString().slice(0,10), date);
 assert.deepEqual(dated, [...dated].sort().reverse());
 for (const v of ['1.2.6', '1.2.7']) assert.equal(dated[historyIds.indexOf(v)], '2026-12-18');
-const liveVersion = JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/release.json'), 'utf8')).version;
+const liveVersion = JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/editions.json'), 'utf8')).version;
 const currentEntry = archive.split('id="v' + liveVersion + '"')[1]?.split('</article>')[0];
 assert.ok(currentEntry?.includes('class="current"'), 'Missing current version marker');
 assert.doesNotMatch(archive, /6\s*小时试用|试用与激活/);
@@ -274,8 +274,13 @@ for (const code of codes) {
   const groups = [...dialog.matchAll(/data-group="([^"]+)"/g)].map(m => m[1]);
   assert.equal(groups.filter(p => p === 'Windows').length, 1);
   assert.equal(groups.filter(p => p === 'Linux').length, 1);
-  assert.equal(groups.filter(p => p === 'macOS').length, editions || published.macosIntelDownloadURL || published.macosIntelPreview ? 2 : 1);
-  for (const edition of ['lite','full']) assert.equal(dialog.split('data-edition="' + edition + '"').length - 1, groups.length);
+  const listed = editions && !published.editions && Object.values(editions.packages).some(p => p.lite || p.full);
+  const expectedCards = editions && Object.entries(editions.packages).flatMap(([machine, pair]) =>
+    ['lite','full'].filter(mode => !listed || pair[mode]).map(mode => machine + ':' + mode));
+  const macs = listed ? Object.entries(editions.packages).filter(([name, p]) => name.startsWith('macOS') && (p.lite || p.full)).length
+    : (editions || published.macosIntelDownloadURL || published.macosIntelPreview ? 2 : 1);
+  assert.equal(groups.filter(p => p === 'macOS').length, macs);
+  if (!listed) for (const edition of ['lite','full']) assert.equal(dialog.split('data-edition="' + edition + '"').length - 1, groups.length);
   assert.equal((html.match(/data-topic="/g) ?? []).length, 4);
   assert.ok(dialog.includes(`CCBox v${editions?.version ?? published.version}`), code + ': wrong version in download dialog');
   assert.doesNotMatch(html, /<section[^>]*id="download"|quick-flow|agent-prompt/);
@@ -297,13 +302,12 @@ for (const code of codes) {
   }
   if (editions) {
     const cards = [...dialog.matchAll(/<article [^>]*data-edition="([^"]+)" data-machine="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)];
-    assert.equal(cards.length, 8);
-    assert.equal(new Set(cards.map(([, edition, machine]) => machine + edition)).size, 8);
+    assert.deepEqual(cards.map(([, edition, machine]) => machine + ':' + edition).sort(), expectedCards.sort());
     for (const [, edition, machine, card] of cards) {
       const media = editions.packages[machine][edition];
       if (media) {
         assert.ok(card.includes('href="' + media.url + '"'));
-        if (media.unsigned) assert.ok(card.includes('data-preview'));
+        assert.equal(card.includes('data-preview'), media.unsigned);
         if (machine === 'Linux' && !media.unsigned) {
           assert.ok(card.includes('href="' + media.url + '.sig"'));
           assert.ok(card.includes('href="' + media.url.slice(0, media.url.lastIndexOf('/')+1) + 'ccbox-linux.pem"'));
@@ -436,7 +440,7 @@ for (const name of ["install.sh", "cage-install.sh", "agent-bootstrap.mjs", "fir
 }
 assert.ok(fs.readFileSync(path.join(dist, "docs/agent/index.html"), "utf8").includes("JSON 结果和异步任务"), "Rendered Agent guide missing");
 const home = fs.readFileSync(path.join(dist, "index.html"), "utf8");
-for (const name of ["workbench-preview.jpg", "accounts-preview.jpg"]) {
+for (const name of ["workbench-1.3.1.png", "accounts-preview.jpg"]) {
   assert.ok(fs.existsSync(path.join(dist, name)), name + ": preview missing");
   assert.ok(home.includes(`src="/${name}"`), name + ": homepage preview missing");
 }
