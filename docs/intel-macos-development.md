@@ -28,6 +28,14 @@ Intel 构建先用 ocvalidate 校验 OpenCore 配置，再生成压缩的 GPT/FA
 
 如果公证失败，向签名服务索取 Apple 公证日志中的 `issues[].path`、`architecture` 和 `message`。若路径指向 `intel-macos/runtime/`，需由签名方逐项签署动态库、QEMU 程序及外层应用，保留虚拟化权限，使用 Developer ID、可信时间戳与强化运行时。
 
+## Intel 发布基准
+
+1.3.1 build.6 是首次通过此次外部签名的参考构建。以后每个版本都从当前标签重新生成，禁止复用旧版的二进制或源码包。GitHub 的原生 Intel 任务先运行源码筛选测试、校验 QEMU 的 x86_64 架构与 HVF、回读 EFI，然后对应用执行 ZIP 往返校验。变更第三方版本时重新审核源码快照，遇到未登记的预编译文件应停止构建并人工核查。
+
+外部签名交付物是单一应用的 MacSign ZIP。用构建编号和 SHA-256 区分同名 ZIP。签名方从内向外逐个处理 Mach-O，保留原有权限，特别是 QEMU 的 hypervisor 和后端的 virtualization。正式回包在 Mac 上将 `CCBOX_SIGNING_INPUTS` 指向原 ZIP 和可信 SHA256SUMS 所在目录，设置预期的 `CCBOX_EXPECTED_TEAM`，执行 `bash scripts/verify-macos-release.sh <回包目录>`。核对 Developer ID、团队、时间戳、强化运行时、签名去除后的程序、权限、资源、Gatekeeper 和公证票据。失败时保留原包与日志，禁止切换官网签名版。
+
+手动分发的未签名完整版沿用相同的 Intel 构建与 ZIP 检查，另行制作 DMG，流程见 [四平台完整安装包](desktop-full-release.md)。
+
 需要 Xcode、Go（根模块要求 1.26.10，`tools/tailnet` 要求 1.27.3，均为最低版本）、Node.js、Python 3.11+、Meson、Ninja、pkg-config，以及源码构建所需的 gettext、pixman、libffi。GLib 和 PCRE2 由构建脚本从固定版本源码构建。依赖工具需在 `PATH` 中；Go 工具链的联网下载、离线准备与构建前检查见[macOS 源码构建说明](../.github/CONTRIBUTING.md#macos-源码构建)。
 
 ```sh

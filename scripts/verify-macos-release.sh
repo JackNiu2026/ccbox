@@ -81,6 +81,11 @@ verify_archive() {
     spctl --assess --type execute --verbose=2 "$bundle"
   else
     codesign --verify --deep --strict --verbose=2 "$bundle"
+    if [[ "${CCBOX_PACKAGE_MODE:-}" == full ]]; then
+      [[ -L "$mount/Applications" && "$(readlink "$mount/Applications")" == /Applications ]]
+      cmp "$CCBOX_BASE_IMAGE_FILE" "$bundle/Contents/Resources/base-images/ccbox-base-debian13-$arch.qcow2"
+      "$bundle/Contents/Resources/cage" verify-vm-assets
+    fi
   fi
   for executable in Contents/MacOS/Cage Contents/Resources/cage Contents/Resources/mihomo Contents/Resources/CageUpdateInstaller; do
     [[ "$(lipo -archs "$bundle/$executable")" == "$machine" ]] || { echo "Architecture mismatch in $executable" >&2; return 1; }

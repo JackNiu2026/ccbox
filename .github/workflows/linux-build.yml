@@ -2,6 +2,10 @@ name: Reusable Linux desktop and Debian package
 on:
   workflow_call:
     inputs:
+      unsigned_full:
+        description: Mark the manual Full package as unsigned
+        type: boolean
+        default: false
       offline_media:
         description: Optional offline image run and pins for desktop packages
         type: string
@@ -136,6 +140,7 @@ jobs:
           persist-credentials: false
       - name: Install, render native workbench, reinstall and remove
         env:
+          CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
           CAGE_RELEASE: ${{ inputs.release }}
         run: |
           if [[ "$CAGE_RELEASE" == true ]]; then
@@ -147,6 +152,7 @@ jobs:
       - name: Record release candidate identity
         env:
           CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
+          CCBOX_UNSIGNED_FULL: ${{ inputs.unsigned_full && '1' || '' }}
         if: ${{ inputs.release }}
         run: |
           version=$(cat VERSION)
@@ -155,6 +161,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact_name }}
+          compression-level: 0
           path: |
             _output/releases/*/linux/CCBox-*-linux-amd64.deb
             _output/releases/*/linux/SHA256SUMS

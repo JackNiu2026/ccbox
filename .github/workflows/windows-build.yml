@@ -227,13 +227,13 @@ jobs:
           CAGE_BUILD_REF: ${{ inputs.ref }}
           CAGE_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
           CAGE_WINDOWS_SIGNING_PROVIDER: ${{ vars.CAGE_WINDOWS_SIGNING_PROVIDER }}
-          CAGE_ESIGNER_USERNAME: ${{ secrets.CAGE_ESIGNER_USERNAME }}
-          CAGE_ESIGNER_PASSWORD: ${{ secrets.CAGE_ESIGNER_PASSWORD }}
-          CAGE_ESIGNER_CREDENTIAL_ID: ${{ secrets.CAGE_ESIGNER_CREDENTIAL_ID }}
+          CAGE_ESIGNER_USERNAME: ${{ !inputs.unsigned_preview && secrets.CAGE_ESIGNER_USERNAME || '' }}
+          CAGE_ESIGNER_PASSWORD: ${{ !inputs.unsigned_preview && secrets.CAGE_ESIGNER_PASSWORD || '' }}
+          CAGE_ESIGNER_CREDENTIAL_ID: ${{ !inputs.unsigned_preview && secrets.CAGE_ESIGNER_CREDENTIAL_ID || '' }}
           CAGE_ESIGNER_CERTIFICATE_SERIAL: ${{ vars.CAGE_ESIGNER_CERTIFICATE_SERIAL }}
-          CAGE_ESIGNER_TOTP_SECRET: ${{ secrets.CAGE_ESIGNER_TOTP_SECRET }}
-          CAGE_WINDOWS_PFX_BASE64: ${{ secrets.CAGE_WINDOWS_PFX_BASE64 }}
-          CAGE_WINDOWS_PFX_PASSWORD: ${{ secrets.CAGE_WINDOWS_PFX_PASSWORD }}
+          CAGE_ESIGNER_TOTP_SECRET: ${{ !inputs.unsigned_preview && secrets.CAGE_ESIGNER_TOTP_SECRET || '' }}
+          CAGE_WINDOWS_PFX_BASE64: ${{ !inputs.unsigned_preview && secrets.CAGE_WINDOWS_PFX_BASE64 || '' }}
+          CAGE_WINDOWS_PFX_PASSWORD: ${{ !inputs.unsigned_preview && secrets.CAGE_WINDOWS_PFX_PASSWORD || '' }}
           # Release builds require activation and online accounts.
           CCBOX_LICENSE_PUBLIC_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
         run: ./scripts/ci-windows-build.ps1 ${{ inputs.unsigned_preview && '-UnsignedPreview' || '-Release' }}

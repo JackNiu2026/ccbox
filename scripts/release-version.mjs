@@ -209,6 +209,10 @@ function main([command, ...args]) {
   mkdirSync(dirname(destination), { recursive: true });
   const record = { schema: 1, platform, version, commitSha };
   const mode = process.env.CCBOX_PACKAGE_MODE;
+  if (process.env.CCBOX_UNSIGNED_FULL === '1') {
+    if (platform !== 'linux' || mode !== 'full') throw new Error('Expected a manual Linux Full installer');
+    record.unsigned = true;
+  }
   if (mode && platform !== 'android') {
     if (!['full', 'lite', 'update'].includes(mode)) throw new Error('Invalid package mode');
     record.mode = mode;

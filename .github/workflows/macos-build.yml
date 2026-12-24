@@ -2,6 +2,10 @@ name: Build CCBox for macOS
 on:
   workflow_call:
     inputs:
+      full_dmg:
+        description: Verify and deliver a manual unsigned Full DMG
+        type: boolean
+        default: false
       website_preview:
         description: Also assemble a clearly labelled manual ZIP preview
         type: boolean
@@ -76,6 +80,9 @@ jobs:
         run: |
           node scripts/check-version.mjs
           node --test scripts/macos-sshfs-sources.test.mjs
+          if [[ "$CCBOX_MACOS_ARCH" == amd64 ]]; then
+            python3 -B scripts/test_intel_sources.py
+          fi
       - name: Verify cleanup safeguards with native signed fixtures
         timeout-minutes: 5
         run: node --test --test-timeout=90000 scripts/cleanup-apps.test.mjs
@@ -241,9 +248,15 @@ jobs:
           CCBOX_BASE_IMAGE_SHA512: ${{ steps.media.outputs.pin }}
           CCBOX_LICENSE_PUBLIC_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
           CCBOX_UNSIGNED_PREVIEW: '1'
+          FULL_DMG: ${{ inputs.full_dmg }}
         run: |
           set -euo pipefail
-          bash scripts/package-macos.sh --signing-zip
+          if [[ "$FULL_DMG" == true ]]; then
+            [[ "$CCBOX_PACKAGE_MODE" == full ]]
+            bash scripts/package-macos.sh --unsigned-full-dmg
+          else
+            bash scripts/package-macos.sh --signing-zip
+          fi
           version=$(tr -d '\r\n' < VERSION)
           release="$PWD/_output/releases/$version"
           platform=macos
@@ -255,22 +268,29 @@ jobs:
           zip="CCBox-$version-macOS-$label-MacSign.zip"
           test -s "_output/macos-signing/$zip"
           node scripts/release-version.mjs metadata "$platform" "$release/build-metadata.json"
+          if [[ "$FULL_DMG" == true ]]; then
+            bash scripts/verify-macos-release.sh "$release" --unsigned-preview
+            test -s "$release/CCBox-$version-macos-$CCBOX_MACOS_ARCH.dmg"
+            exit 0
+          fi
           (cd "$release" && ln "../../macos-signing/$zip" "$zip" && shasum -a 256 --check SHA256SUMS)
           echo "CCBOX_SIGNING_ZIP=_output/macos-signing/$zip" >> "$GITHUB_ENV"
-      - name: Collect optional website preview with its exact source and checksums
-        if: inputs.website_preview && inputs.offline_media != ''
+      - name: Collect manual download with its exact source and checksums
+        if: inputs.full_dmg || (inputs.website_preview && inputs.offline_media != '')
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact_name }}
           path: |
             _output/releases/*/*.tar.gz
             _output/releases/*/*-MacSign.zip
+            _output/releases/*/*.dmg
             _output/releases/*/SHA256SUMS
             _output/releases/*/build-metadata.json
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
       - name: Upload corresponding sources and provenance separately
+        if: ${{ !inputs.full_dmg }}
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact_name }}-sources
@@ -281,6 +301,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload the exact ZIP without an outer archive
+        if: ${{ !inputs.full_dmg }}
         uses: actions/upload-artifact@v7
         with:
           path: ${{ env.CCBOX_SIGNING_ZIP }}

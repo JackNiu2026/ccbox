@@ -33,6 +33,9 @@ wait_for_package_exit() {
 export DEBIAN_FRONTEND=noninteractive
 apt-get install --reinstall -y "$package"
 verify_personal_data
+if [[ -n "${CCBOX_PACKAGE_MODE:-}" ]]; then
+  runuser -u "$test_user" -- env CCBOX_PACKAGE_MODE="$CCBOX_PACKAGE_MODE" /usr/lib/ccbox/cage verify-vm-assets
+fi
 runuser -u "$test_user" -- /usr/lib/ccbox/cage-desktop --self-test
 runuser -u "$test_user" -- xvfb-run -a dbus-run-session -- node "$PWD/desktop/linux/test-smoke.mjs" /usr/lib/ccbox/cage-desktop "$report_dir/first-install.json"
 wait_for_package_exit

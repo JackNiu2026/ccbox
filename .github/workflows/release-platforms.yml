@@ -21,7 +21,11 @@ on:
         type: boolean
         default: false
       unsigned_preview:
-        description: Build Windows without signing. Mac builds always produce external-signing ZIPs.
+        description: Build Windows without signing. Mac builds normally produce external-signing ZIPs.
+        type: boolean
+        default: false
+      unsigned_full:
+        description: Manual Full installers only (unsigned EXE, DEB and DMGs). Requires both image pins.
         type: boolean
         default: false
 permissions:
@@ -53,8 +57,15 @@ jobs:
           MAINTAINER: ${{ vars.CCBOX_DEB_MAINTAINER || 'CCBox <niuchen160@gmail.com>' }}
           LICENSE_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
           PLATFORM: ${{ inputs.platform }}
+          MANUAL_FULL: ${{ inputs.unsigned_full }}
+          MEDIA: ${{ inputs.offline_media }}
+          ZIP_PREVIEW: ${{ inputs.macos_website_preview }}
         run: |
           set -euo pipefail
+          if [[ "$MANUAL_FULL" == true ]]; then
+            [[ "$MEDIA" =~ ^[1-9][0-9]{0,19}:[a-f0-9]{128}:[a-f0-9]{128}$ ]]
+            [[ "$PLATFORM" != all && "$PLATFORM" != android && "$ZIP_PREVIEW" != true ]]
+          fi
           node scripts/release-version.mjs source "$BUILD_REF"
           git merge-base --is-ancestor "$BUILD_REF" origin/main
           if [[ ! "$LICENSE_KEY" =~ ^[A-Za-z0-9_-]{43}$ ]]; then
@@ -107,7 +118,7 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       release: true
-      unsigned_preview: ${{ inputs.unsigned_preview }}
+      unsigned_preview: ${{ inputs.unsigned_preview || inputs.unsigned_full }}
       offline_media: ${{ inputs.offline_media }}
       artifact_name: release-windows
   linux:
@@ -118,10 +129,11 @@ jobs:
       ref: ${{ inputs.ref }}
       release: true
       offline_media: ${{ inputs.offline_media }}
-      artifact_name: candidate-linux
+      artifact_name: ${{ inputs.unsigned_full && 'release-linux-full' || 'candidate-linux' }}
+      unsigned_full: ${{ inputs.unsigned_full }}
   sign-linux:
     needs: linux
-    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.linux.result == 'success'
+    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.unsigned_full && needs.linux.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: linux-signing
@@ -179,6 +191,7 @@ jobs:
       offline_media: ${{ inputs.offline_media }}
       website_preview: ${{ inputs.macos_website_preview }}
       artifact_name: release-macos
+      full_dmg: ${{ inputs.unsigned_full }}
   macos-intel:
     needs: validate
     if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos-intel'
@@ -189,6 +202,7 @@ jobs:
       offline_media: ${{ inputs.offline_media }}
       website_preview: ${{ inputs.macos_website_preview }}
       artifact_name: release-macos-intel
+      full_dmg: ${{ inputs.unsigned_full }}
       architecture: amd64
   android:
     needs: validate

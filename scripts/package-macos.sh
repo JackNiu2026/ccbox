@@ -13,8 +13,11 @@ case "$(uname -s)-$machine" in
 esac
 case "${1:-}" in
   ''|--signing-zip|--unsigned-preview) preview=1 ;;
+  --unsigned-full-dmg)
+    [[ "${CCBOX_PACKAGE_MODE:-}" == full ]] || { echo 'Manual DMGs require verified Full media.' >&2; exit 2; }
+    preview=1 ;;
   --developer-id|--from-notarized-app) preview=0 ;;
-  *) echo 'Usage: scripts/package-macos.sh [--signing-zip | --developer-id | --from-notarized-app]' >&2; exit 2 ;;
+  *) echo 'Usage: scripts/package-macos.sh [--signing-zip | --unsigned-full-dmg | --developer-id | --from-notarized-app]' >&2; exit 2 ;;
 esac
 if [[ $preview == 1 ]]; then
   export CAGE_SIGNING_IDENTITY=-
@@ -81,6 +84,8 @@ tar -tzf "$release/$core_source" > /dev/null
 
 if [[ $preview == 1 ]]; then
   bash scripts/macos-signing-zip.sh --app "$arch"
+fi
+if [[ $preview == 1 && "${1:-}" != --unsigned-full-dmg ]]; then
   case "$arch" in arm64) label=AppleSilicon ;; amd64) label=Intel ;; esac
   zip="CCBox-$version-macOS-$label-MacSign.zip"
   (cd _output/macos-signing && shasum -a 256 "$zip") > "$release/SHA256SUMS"
@@ -89,11 +94,24 @@ if [[ $preview == 1 ]]; then
   exit 0
 fi
 
-# Only explicit Developer ID packaging uses the local notarization and DMG path.
+# Full manual downloads reuse the exact app validated by the ZIP round trip.
 stage="$(mktemp -d "$PWD/_output/dmg-stage.XXXXXX")"
 trap 'rm -rf "$stage"' EXIT
 ditto "$bundle" "$stage/ccBox.app"
 ln -s /Applications "$stage/Applications"
+if [[ "${1:-}" == --unsigned-full-dmg ]]; then
+  cat > "$stage/安装说明 - Read Me.txt" <<EOF
+CCBox $version · 完整版 · $chip_zh · macOS 14+
+此版本没有 Developer ID 签名和 Apple 公证，macOS 可能阻止打开。官网另提供已签名轻量版。
+将 ccBox.app 拖到“应用程序”。内含 Debian 13 基础镜像和预装工具。账号、线路和在线服务仍需联网。
+升级前请先停止环境、退出应用并保留原有数据目录。不要覆盖已有虚拟磁盘。
+
+CCBox $version · Full · $chip · macOS 14+
+No Developer ID signature or notarization. macOS may block this app. Signed Lite installers are available at https://ccbox.org/.
+Drag ccBox.app to Applications. The Debian 13 base image and tools are bundled. Accounts and online services still need a connection.
+Before upgrading, stop the environment and quit the app. Keep your existing data folder and virtual disk.
+EOF
+else
 cat > "$stage/安装说明 - Read Me.txt" <<EOF
 CCBox — 本机隔离编码工作区
 
@@ -118,6 +136,7 @@ in its original location and reopen it with the same macOS account.
 
 安装及故障排查见 CCBox 源码中的 docs/getting-started.md。
 EOF
+fi
 artifact="CCBox-$version-macos-$arch.dmg"
 hdiutil create -volname CCBox -srcfolder "$stage" -ov -format UDZO "$release/$artifact"
 if [[ $preview == 0 ]]; then
@@ -131,6 +150,11 @@ if [[ $preview == 0 ]]; then
 fi
 
 (cd "$release" && shasum -a 256 "$artifact" "$core_source" "$guest_source" > SHA256SUMS)
+if [[ $preview == 1 ]]; then
+  hdiutil verify "$release/$artifact"
+  echo "Manual unsigned Full DMG: $release/$artifact"
+  exit 0
+fi
 # Keep the legacy updater URL and offer an explicit chip name for manual delivery.
 delivery="$PWD/_output/CCBox-$version-desktop"
 mkdir -p "$delivery"

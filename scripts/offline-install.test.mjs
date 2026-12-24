@@ -79,6 +79,22 @@ test("full desktop candidates forward verified media without changing default ca
   }
 });
 
+test("manual full releases keep signing and the Lite channel separate", () => {
+  const release = read(".github/workflows/release-platforms.yml");
+  assert.match(release, /unsigned_full:\n +description:.*\n +type: boolean\n +default: false/);
+  assert.match(release, /if: .* !inputs.unsigned_full .*needs.linux.result/);
+  assert.match(release, /unsigned_preview: .*inputs.unsigned_full/);
+  assert.equal(release.match(/full_dmg: .*inputs.unsigned_full/g)?.length, 2);
+  const mac = read(".github/workflows/macos-build.yml");
+  assert.match(mac, /test_intel_sources\.py/);
+  assert.match(mac, /verify-macos-release\.sh .*--unsigned-preview/);
+  const pack = read("scripts/package-macos.sh");
+  assert.match(pack, /--unsigned-full-dmg\)/);
+  assert.ok(pack.indexOf("macos-signing-zip.sh") < pack.indexOf("hdiutil create"));
+  assert.match(read("scripts/verify-macos-release.sh"), /verify-vm-assets/);
+  assert.match(read("scripts/test-linux-install.sh"), /verify-vm-assets/);
+});
+
 test("Windows Lite prepares WebView2 before replacing application files", () => {
   const installer = read("packaging/windows/CCBox.nsi");
   const setup = installer.indexOf('"$StageDir\\CCBox.exe" --setup-webview2 $LANGUAGE $1');

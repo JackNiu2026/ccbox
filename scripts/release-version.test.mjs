@@ -191,6 +191,19 @@ test('metadata marks an explicitly requested unsigned preview, only for Windows 
   assert.equal(JSON.parse(readFileSync(output, 'utf8')).unsigned, true);
   const linux = spawnSync(process.execPath, [modulePath, 'metadata', 'linux', join(directory, 'linux.json')], { env, encoding: 'utf8' });
   assert.notEqual(linux.status, 0);
+  for (const mode of ['lite','update','full']) {
+    const target = join(directory, mode+'.json');
+    const manual = spawnSync(process.execPath, [modulePath, 'metadata', 'linux', target], {
+      env: { ...process.env, CCBOX_UNSIGNED_FULL: '1', CCBOX_PACKAGE_MODE: mode }, encoding: 'utf8'
+    });
+    if (mode === 'full') {
+      assert.equal(manual.status, 0, manual.stderr);
+      assert.equal(JSON.parse(readFileSync(target, 'utf8')).unsigned, true);
+    } else {
+      assert.notEqual(manual.status, 0);
+      assert.ok(!existsSync(target));
+    }
+  }
   const signed = spawnSync(process.execPath, [modulePath, 'metadata', 'macos', join(directory, 'macos.json')], { encoding: 'utf8', env: { ...process.env, CCBOX_UNSIGNED_PREVIEW: '' } });
   assert.equal(signed.status, 0, signed.stderr);
   assert.equal(JSON.parse(readFileSync(join(directory, 'macos.json'), 'utf8')).unsigned, undefined);
