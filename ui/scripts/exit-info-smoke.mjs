@@ -46,6 +46,7 @@ let records = [
   },
 ];
 let lookups = 0,
+  failNext = false,
   changes = 0;
 const { page, browser, state, errors } = await createWorkbench({
   waitForReady: false,
@@ -84,13 +85,17 @@ const { page, browser, state, errors } = await createWorkbench({
       lookups++;
       const current = state.status.safety.exit_ip;
       assert.deepEqual(r.request().postDataJSON(), { ip: current, run_id: "run", revision: "v1" });
+      if (failNext) {
+        failNext = false;
+        return r.fulfill({ status: 502, body: "暂时无法获取 IPPure 数据，请稍后重试" });
+      }
       return r.fulfill({
         json: {
           ip: current,
-          ...loc,
+          ...(current === ip ? loc : { country: "日本", city: "东京" }),
           checked_at: now,
-          fraudScore: 12,
-          asn: 64500,
+          fraudScore: current === ip ? 12 : 5,
+          asn: current === ip ? 64500 : 64501,
           asOrganization: "Example Network",
           isResidential: current === ip,
           isBroadcast: current !== ip,
@@ -127,24 +132,27 @@ try {
   const overview = page.locator(".cc-overview");
   const quality = overview.locator(".ip-home");
   const launchers = page.getByRole("group", { name: "快捷启动" });
-  await quality.getByText("待查询").waitFor();
+  await quality.getByText("12").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
   await overview.getByText("美国 · 洛杉矶").waitFor();
   await overview.getByText("洛杉矶 01").waitFor();
   await overview.getByText("128 ms").first().waitFor();
   await overview.getByText(ip, { exact: true }).waitFor();
   assert.equal(await launchers.locator(".cc-launcher-art").count(), 3);
-  assert.equal(lookups, 0);
-  await shot("home-before-query");
+  assert.equal(lookups, 1);
+  await shot("home-auto-query");
   await overview.getByRole("button", { name: /出口 IP 203/ }).click();
   await btn("保存 IP").click();
-  assert.equal(lookups, 0);
+  assert.equal(lookups, 1);
   const name = page.getByLabel("出口名称", { exact: true });
   await name.fill("主力线路");
   await btn("保存").click();
   await btn("IP 已保存").waitFor();
   assert.equal(records.length, 3);
-  await btn("查询 IP 质量").click();
-  await page.getByRole("dialog").getByRole("button", { name: "查询 IPPure" }).click();
+  await btn("重新查询").click();
+  await btn("重新查询").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(lookups, 2);
   await page.getByText("AS64500").waitFor();
   await fits();
   await shot("lines");
@@ -192,13 +200,13 @@ try {
   await page.emulateMedia({ colorScheme: "light" });
   state.status.safety.exit_ip = "203.0.113.43";
   await quality.getByText("12").waitFor({ state: "hidden" });
-  await quality.getByText("待查询").waitFor();
+  await quality.getByText("机房").waitFor();
+  assert.equal(lookups, 3);
+  await overview.getByText("日本 · 东京", { exact: true }).waitFor();
   assert.ok(!(await overview.innerText()).includes("美国 · 洛杉矶"));
   await btn("查看出口 IP 详情").click();
   await page.getByText("地址已变化", { exact: true }).waitFor();
-  assert.equal(await page.getByText("AS64500").count(), 0);
-  await btn("查询 IP 质量").click();
-  await page.getByRole("dialog").getByRole("button", { name: "查询 IPPure" }).click();
+  await top.getByText("AS64501").waitFor();
   await top.getByText("广播 · 机房", { exact: true }).waitFor();
   await btn("工作台").click();
   await quality.getByText("机房").waitFor();
@@ -215,12 +223,32 @@ try {
   assert.equal(changes, 0);
   await btn("工作台").click();
   await overview.getByText("192.0.2.20", { exact: true }).waitFor();
+  await quality.getByText("5", { exact: true }).waitFor();
+  assert.equal(lookups, 4);
+  await btn("查看出口 IP 详情").click();
+  const automatic = page.getByRole("checkbox", { name: /自动查询 IP 质量/ });
+  await automatic.uncheck();
+  await btn("工作台").click();
+  await quality.getByText("待查询").waitFor();
+  await page.reload();
+  await quality.getByText("待查询").waitFor();
+  assert.equal(lookups, 4);
+  await btn("查看出口 IP 详情").click();
+  failNext = true;
+  await automatic.check();
+  await top.getByText("暂不可用").waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  await btn("查询 IP 质量").click();
+  await top.getByText("广播 · 机房", { exact: true }).waitFor();
+  assert.equal(await page.getByRole("dialog").count(), 0);
+  assert.equal(lookups, 6);
+  await btn("工作台").click();
   delete state.status.safety.exit_ip;
   await quality.getByText("等待出口验证").waitFor();
   assert.doesNotMatch(await overview.innerText(), /192\.0\.2\.20|203\.0\.113\.42/, "never fall back to stale location IP");
-  assert.equal(lookups, 2);
+  assert.equal(lookups, 6);
   assert.deepEqual(errors, []);
-  console.log("PASS: verified IP, opt-in lookup, full addresses, origin and type, exit records, route draft and changed IP");
+  console.log("PASS: verified IP, automatic lookup, no confirmation, manual refresh, full addresses, origin and type, exit records, route draft and changed IP");
 } finally {
   await browser.close();
 }

@@ -13,7 +13,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, writeClipboard } from "./api";
-import { getClientContext } from "./client-context.mjs";
+import { getClientContext, isRemoteClient } from "./client-context.mjs";
+import { readLocal } from "./workspace-state.mjs";
 import { selectedRoute } from "./control-center.mjs";
 import { translate as tr } from "./message-catalog.mjs";
 import { exitTraits, liveExit, recordStatus, place } from "./exit-info.mjs";
@@ -22,19 +23,65 @@ import "./exit-info.css";
 const date = (value) => (Date.parse(value) > 0 ? new Date(value).toLocaleString() : "—");
 const traitLabels = (traits) => [traits.origin, traits.type].filter(Boolean).map(label => tr(label));
 
-// Keep the optional result only in this workbench, scoped to one live exit.
+const autoQualityKey = "ccbox:auto-ip-quality";
+
+// Share one result between Home and Lines. Only the preference is persisted.
 export function useExitInfo(status, disconnected) {
   const live = liveExit(status, disconnected);
-  const key = live && JSON.stringify([getClientContext().connection_id, live.key]);
+  const key = live && status.exit_management && !isRemoteClient()
+    ? JSON.stringify([getClientContext().connection_id, live.key]) : null;
+  const ip = live?.ip, run = live?.run_id;
+  const [automatic, setAutomatic] = useState(() => readLocal(autoQualityKey, true) !== false);
+  const [manual, setManual] = useState(null);
   const [result, setResult] = useState(null);
+  const request = key && manual?.key === key ? manual : null;
+  useEffect(() => { setManual(null); }, [key]);
   useEffect(() => {
-    setResult(null);
-  }, [key]);
+    if (!key || (!automatic && !request)) {
+      setResult(null);
+      return;
+    }
+    const controller = new AbortController();
+    const { signal } = controller;
+    setResult(previous => ({ key, pending: true, value: previous?.key === key ? previous.value : null }));
+    async function lookup(retry) {
+      try {
+        // The cached proxy snapshot may predate startup or recovery.
+        const proxy = await api("/proxy", undefined, "GET", {}, { signal });
+        if (signal.aborted) return;
+        if (!proxy.active || !proxy.network_open || !proxy.revision) throw new Error(tr("等待出口验证"));
+        const value = await api("/proxy/quality", { ip, run_id: run, revision: proxy.revision }, "POST", {}, { signal });
+        if (signal.aborted) return;
+        if (value.ip !== ip) throw new Error(tr("等待出口验证"));
+        setResult({ key, value });
+      } catch (error) {
+        if (signal.aborted) return;
+        // Changing nodes quickly may hit the backend's 30-second cooldown.
+        if (error.status === 429 && retry) {
+          timer = setTimeout(() => lookup(false), 31000);
+          return;
+        }
+        setResult(previous => ({ key, value: previous?.key === key ? previous.value : null, error: error.message }));
+      }
+    }
+    let timer = setTimeout(() => lookup(!request), 0);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [key, ip, run, automatic, request]);
+  const current = key && result?.key === key ? result : null;
   return {
     live,
-    quality: key && result?.key === key ? result.value : null,
-    accept: (value) => {
-      if (key && value.ip === live.ip) setResult({ key, value });
+    quality: current?.value,
+    pending: current?.pending,
+    error: current?.error,
+    automatic,
+    refresh: () => { if (key && !current?.pending) setManual({ key }); },
+    setAutomatic: (value) => {
+      setManual(null);
+      setAutomatic(value);
+      try { localStorage.setItem(autoQualityKey, JSON.stringify(value)); } catch { /* Session only. */ }
     },
   };
 }
@@ -58,7 +105,8 @@ function Score({ value }) {
 export function HomeExit({ info, onOpen }) {
   const q = info.quality;
   const labels = q ? traitLabels(exitTraits(q)) : [];
-  const detail = q ? labels.join(" · ") || tr("未知") : tr(info.live ? "待查询" : "等待出口验证");
+  const detail = q ? labels.join(" · ") || tr("未知") : tr(!info.live ? "等待出口验证" :
+    info.pending ? "查询中…" : info.error ? "暂不可用" : "待查询");
   const description = Number.isInteger(q?.fraudScore) ? [tr("风险系数"), q.fraudScore, detail].join(" ") : detail;
   return (
     <button type="button" className="ip-home" onClick={onOpen} aria-label={tr("查看出口 IP 详情")}
@@ -105,32 +153,9 @@ function Address({ ip }) {
   );
 }
 
-function ExitSummary({ info, proxy, status, onConfirm, onSave, saved, busy }) {
-  const { live, quality: q } = info;
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
+function ExitSummary({ info, proxy, status, onSave, saved, busy }) {
+  const { live, quality: q, pending, error } = info;
   const enabled = live && proxy.network_open && proxy.active && proxy.revision && status.exit_management;
-  async function check() {
-    if (!enabled || pending) return;
-    if (
-      !q &&
-      !(await onConfirm({
-        title: tr("查询 IP 质量？"),
-        body: tr("将通过当前线路访问 IPPure。对方会看到出口 IP。评分仅供参考，不影响联网检查。"),
-        confirm: tr("查询 IPPure"),
-      }))
-    )
-      return;
-    setPending(true);
-    setError("");
-    try {
-      info.accept(await api("/proxy/quality", { ip: live.ip, run_id: live.run_id, revision: proxy.revision }));
-    } catch (e) {
-      setError(e.message);
-    } finally {
-      setPending(false);
-    }
-  }
   const loc = live?.location;
   const traits = q && exitTraits(q);
   const differentRoute = saved && !recordStatus(saved, proxy, live).sameRoute;
@@ -157,13 +182,13 @@ function ExitSummary({ info, proxy, status, onConfirm, onSave, saved, busy }) {
             <Score value={q?.fraudScore} />
             <div>
               <strong>{traits ? traitLabels(traits).join(" · ") || tr("未知") : tr("IP 质量")}</strong>
-              <small>{q ? date(q.checked_at) : tr("待查询")}</small>
+              <small>{q ? date(q.checked_at) : tr(pending ? "查询中…" : error ? "暂不可用" : "待查询")}</small>
               {status.exit_management && (
                 <button
                   className="text-button"
                   type="button"
                   disabled={busy || !enabled || pending}
-                  onClick={check}
+                  onClick={info.refresh}
                 >
                   {pending ? <LoaderCircle size={14} className="spin" /> : <RefreshCw size={14} />}
                   {tr(pending ? "查询中…" : q ? "重新查询" : "查询 IP 质量")}
@@ -190,6 +215,13 @@ function ExitSummary({ info, proxy, status, onConfirm, onSave, saved, busy }) {
           </button>
         )}
       </div>
+      {status.exit_management && !isRemoteClient() && (
+        <label className="ip-auto-check">
+          <input type="checkbox" checked={info.automatic} onChange={event => info.setAutomatic(event.target.checked)} />
+          {tr("自动查询 IP 质量")}
+          <small>{tr("查询服务会看到当前线路的出口 IP。")}</small>
+        </label>
+      )}
       {error && (
         <p role="alert" className="error-message">
           {error}
@@ -318,7 +350,7 @@ export function ExitWorkspace({
     <>
       <ExitSummary
         key={identity}
-        {...{ info, proxy, status, onConfirm }}
+        {...{ info, proxy, status }}
         busy={blocked || !records || Boolean(draft) || editing}
         saved={saved}
         onSave={async () => {
