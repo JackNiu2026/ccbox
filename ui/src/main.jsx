@@ -71,6 +71,7 @@ import { guestCapability } from "./guest-capabilities.mjs";
 // Loaded last: the visual refresh layers over every component stylesheet.
 import "./refresh.css";
 import { TrialIndicator, LicenseReminder } from "./desktop-license";
+import { ServiceCenter } from "./service-center";
 import { connectionView, startObservation, trayStatus } from "./control-center.mjs";
 import { ControlCenter } from "./control-center.jsx";
 import { useExitInfo } from "./exit-info.jsx";
@@ -1675,7 +1676,9 @@ function App({ firstLaunch }) {
   const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
-  const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": "Claude 账号管理" };
+  const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": "Claude 账号管理", store: "服务中心" };
+  const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
+  const openStore = storeAvailable ? fromSidebar(() => setManagementPage("store")) : undefined;
   const safetyProps = {
     status: connectionError ? {
       ...status, safety: { ...status.safety, gate: null, error: "控制服务连接中断，无法确认当前外网状态" },
@@ -1690,6 +1693,7 @@ function App({ firstLaunch }) {
       <div className="workbench-shell cc-shell">
         {!sidebarCollapsed && (
           <WorkspaceSidebar
+            storeAvailable={storeAvailable}
             page={page}
             fileSharesAvailable={Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote")}
             onPage={id => {
@@ -1774,7 +1778,7 @@ function App({ firstLaunch }) {
             </div>
           )}
           {settingsOpen && (
-            <SettingsPanel exitInfo={exitInfo} updates={appUpdates} key={settingsSection} current={settings} status={status}
+            <SettingsPanel onOpenStore={openStore} exitInfo={exitInfo} updates={appUpdates} key={settingsSection} current={settings} status={status}
               migrationJob={migrationJob} onMigrationJob={setMigrationJob}
               assistEnabled={browserAssist}
               onAssistChange={assistSupported ? value => persist("ccbox-browser-assist", value, setBrowserAssist) : undefined}
@@ -1793,6 +1797,7 @@ function App({ firstLaunch }) {
                 expandSidebar={sidebarButton()} onBack={() => setManagementPage("")}
                 disabled={sshActive && ssh.busy} />
               <div className="management-content">
+                {managementPage === "store" && storeAvailable && <ServiceCenter onLicense={() => openSettings("license")} onConfirm={confirm} />}
                 {managementPage === "shares" && <FileShares status={status} groups={groups}
                   disabled={busy || Boolean(connectionError)} dialogOpen={Boolean(projectDialog)}
                   onProject={setProjectDialog} canManage={canManageProjects}
@@ -1944,7 +1949,7 @@ function App({ firstLaunch }) {
                     onDesktop={openClaudeDesktop} onCode={() => openClaudeCode()}
                     expandSidebar={sidebarButton()}>
                     {firstLaunch?.content}
-                    {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={()=>openSettings("license")} />}
+                    {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={openStore || (() => openSettings("license"))} />}
                     {!firstLaunch && !busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
                       <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} initializing={homeInstall} />}
                     {running && <div className="cc-tools">

@@ -874,7 +874,10 @@ export function OnlineAccountSettings({ onLinked, afterTrial = false }) {
       </ul>}
       {info && <p className="field-help">每个账户最多同时登录 {info.max_devices} 台设备。</p>}
       <div className="account-online-actions">
-        <button type="button" className="quiet-button" disabled={busy} onClick={() => run(() => load({ action: "refresh" }), "已同步授权")}>同步授权</button>
+        <button type="button" className="quiet-button" disabled={busy} onClick={() => run(async () => {
+          await load({ action: "refresh" });
+          window.dispatchEvent(new Event("ccbox-activated"));
+        }, "已同步授权")}>同步授权</button>
         <button type="button" className="quiet-button" disabled={busy} onClick={() => run(async () => { await act("online-logout"); window.dispatchEvent(new Event("ccbox-activated")); await load(); }, "已退出线上账户，本机授权在到期前仍可使用")}>退出线上账户</button>
       </div>
     </> : <form onSubmit={link}>

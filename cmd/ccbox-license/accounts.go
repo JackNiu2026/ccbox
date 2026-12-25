@@ -94,6 +94,8 @@ type accountAPI struct {
 }
 
 type accountRequest struct {
+	Action      string `json:"action"`
+	Revision    string `json:"revision"`
 	Contact     string `json:"contact"`
 	Username    string `json:"username"`
 	Password    string `json:"password"`
@@ -107,6 +109,8 @@ type accountRequest struct {
 
 func registerAccountAPI(mux *http.ServeMux, store *license.Store) {
 	a := newAccountAPI(store, time.Now)
+	mux.HandleFunc("POST /v1/account/catalog", a.handle(false, a.catalog))
+	mux.HandleFunc("POST /v1/account/orders", a.handle(true, a.orders))
 	mux.HandleFunc("POST /v1/auth/register", a.handle(false, a.register))
 	mux.HandleFunc("POST /v1/auth/login", a.handle(false, a.login))
 	mux.HandleFunc("POST /v1/auth/logout", a.handle(false, a.logout))

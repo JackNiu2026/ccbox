@@ -112,7 +112,7 @@ const CODE_STATUS = {
   revoked: ["已停用", "bad"],
 };
 function codeLabel(code) {
-  if (code.kind === "code") return `${code.duration_days ?? config.duration_days} 天激活码`;
+  if (code.kind === "code" || code.kind === "renewal") return `${code.duration_days ?? config.duration_days} 天${CODE_KIND[code.kind]}`;
   return CODE_KIND[code.kind] || code.kind;
 }
 const CODE_KIND = { code: "激活码", transfer: "换机码", renewal: "续期码" };
@@ -128,6 +128,7 @@ const AUDIT_ACTION = {
   "updates.publish": "推送新版",
   "updates.pause": "暂停更新推送",
   "trial.settings": "调整试用时长",
+  "products.update": "修改商品",
   "codes.issue": "生成激活码",
   "codes.revoke": "停用激活码",
   "batches.revoke": "停用批次",
@@ -301,6 +302,7 @@ function renderLogin(message = "") {
 const ROUTES = [
   { id: "overview", label: "概览", icon: "overview", render: renderOverview },
   { id: "users", label: "用户", icon: "users", render: renderUsers },
+  { id: "products", label: "商品管理", icon: "batches", render: renderProducts },
   { id: "codes", label: "激活码", icon: "codes", render: renderCodes },
   { id: "batches", label: "批次", icon: "batches", render: renderBatches },
   { id: "devices", label: "设备", icon: "devices", render: renderDevices },
@@ -495,11 +497,15 @@ async function busy(button, label, task) {
   }
 }
 
-function issueDialog(onDone) {
-  const count = h("input", { id: "issue-count", type: "number", min: 1, max: config.max_batch, step: 1, value: 1, required: true });
-  const duration = h("select", { id: "issue-duration", required: true },
+function durationSelect(id) {
+  return h("select", { id, required: true },
     (config.code_durations ?? [config.duration_days]).map(days =>
       h("option", { value: days, selected: days === config.duration_days }, `${days} 天`)));
+}
+
+function issueDialog(onDone) {
+  const count = h("input", { id: "issue-count", type: "number", min: 1, max: config.max_batch, step: 1, value: 1, required: true });
+  const duration = durationSelect("issue-duration");
   const note = h("input", { id: "issue-note", type: "text", maxlength: config.max_note, placeholder: "例如：渠道 A · 11 月活动" });
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const submit = submitButton("生成激活码");
@@ -621,18 +627,19 @@ function transferDialog(from = "", onDone) {
 
 function renewDialog(device = "", onDone) {
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
-  const submit = submitButton(`续期 ${config.duration_days} 天`);
+  const submit = submitButton("确认续期并生成续期码");
+  const duration = durationSelect("renew-duration");
   const field = deviceInput("renew-device", "设备编号", device);
   const dialog = openDialog({
     title: "设备续期",
-    description: `为指定设备增加 ${config.duration_days} 天，生成仅该设备可用的续期码。适用于补偿或人工续费。`,
+    description: "确认后立即延长设备期限。续期码仅限该设备使用，兑换时不会再次加时。线上账户请在用户页调整期限。",
     body: h("form", { id: "renew-form", novalidate: true, style: "display:grid;gap:14px", onsubmit: async event => {
       event.preventDefault();
       error.hidden = true;
       try {
-        const result = await busy(submit, "正在生成…", () => api("devices/renew", { device: field.querySelector("input").value }));
+        const result = await busy(submit, "正在生成…", () => api("devices/renew", { device: field.querySelector("input").value, duration_days: Number(duration.value) }));
         dialog.close();
-        singleCodeDialog({ title: "续期码已生成", description: "账本中的到期时间已更新，设备兑换后即可离线使用新期限。", code: result.code,
+        singleCodeDialog({ title: `${result.duration_days} 天续期码已生成`, description: "账本中的到期时间已更新，设备兑换后即可离线使用新期限。", code: result.code,
           details: h("dl", { class: "kv" }, h("dt", {}, "设备"), h("dd", { class: "mono" }, result.device), h("dt", {}, "新到期时间"), h("dd", {}, fmtTime(result.expires))) });
         onDone?.();
       } catch (failure) {
@@ -640,7 +647,7 @@ function renewDialog(device = "", onDone) {
         error.textContent = failure.message;
         error.hidden = false;
       }
-    } }, field, error),
+    } }, field, h("div", { class: "field" }, h("label", { for: "renew-duration" }, "续期时长"), duration), error),
     footer: [h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "取消"), submit],
   });
   submit.setAttribute("form", "renew-form");
@@ -829,7 +836,7 @@ async function renderOverview(view, _params, alive) {
         h("div", { class: "card-head" }, h("h2", {}, "快捷操作")),
         h("div", { class: "card-body" }, h("ul", { class: "list" },
           h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "查询激活码"), h("div", { class: "secondary-text" }, "核对用户反馈的码是否已被兑换")), h("button", { class: "btn small", type: "button", onclick: () => lookupDialog(reload) }, "查询")),
-          h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "设备续期"), h("div", { class: "secondary-text" }, `补偿或人工续费 ${config.duration_days} 天`)), h("button", { class: "btn small", type: "button", onclick: () => renewDialog("", reload) }, "续期")),
+          h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "设备续期"), h("div", { class: "secondary-text" }, "为指定设备选择续期时长")), h("button", { class: "btn small", type: "button", onclick: () => renewDialog("", reload) }, "续期")),
           h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "换机"), h("div", { class: "secondary-text" }, "保留剩余期限迁移到新设备")), h("button", { class: "btn small", type: "button", onclick: () => transferDialog("", reload) }, "换机")),
           h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "操作日志"), h("div", { class: "secondary-text" }, "登录、发码、停用与换机记录")), h("a", { class: "btn small", href: "#/audit" }, "查看")))))),
   );
@@ -1166,6 +1173,54 @@ async function userDialog(id, onChange) {
 
 // --------------------------------------------------------------------- Audit
 
+async function renderProducts(view, _params, alive) {
+  const { products } = await api("products");
+  if (!alive()) return;
+  const name = p => `CCBox · ${p.days} 天授权`;
+  const price = p => (p.price_fen / 100).toFixed(2);
+  function edit(p) {
+    const amount = h("input", { id: "product-price", inputmode: "decimal", value: price(p), maxlength: 9 });
+    const sale = h("select", { id: "product-sale" },
+      h("option", { value: "on", selected: p.enabled }, "上架"),
+      h("option", { value: "off", selected: !p.enabled }, "下架"));
+    const error = h("p", { class: "form-error", role: "alert", hidden: true });
+    const save = submitButton("保存商品");
+    save.setAttribute("form", "product-form");
+    const dialog = openDialog({
+      title: name(p), description: "新价格只适用于新订单。下架后不再接受该商品的新订单。",
+      body: h("form", { id: "product-form", class: "dialog-body", onsubmit: async event => {
+        event.preventDefault();
+        error.hidden = true;
+        const value = amount.value.trim();
+        if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(value) || Number(value) <= 0) {
+          error.textContent = "请输入 0.01 至 999999.99 元，最多两位小数。";
+          error.hidden = false;
+          return;
+        }
+        try {
+          await busy(save, "保存中…", () => api("products", { id: p.id, revision: p.revision,
+            price_fen: Math.round(Number(value) * 100), enabled: sale.value === "on" }));
+          dialog.close();
+          toast("商品已更新");
+          route();
+        } catch (failure) {
+          error.textContent = failure.message;
+          error.hidden = false;
+        }
+      } }, h("div", { class: "field" }, h("label", { for: "product-price" }, "售价（元）"), amount),
+      h("div", { class: "field" }, h("label", { for: "product-sale" }, "销售状态"), sale), error),
+      footer: [h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "取消"), save],
+    });
+    amount.select();
+  }
+  view.replaceChildren(pageHead("商品管理", "管理服务中心的授权售价与上架状态。已有订单保留原价，激活码不受影响。",
+    h("button", { class: "btn", type: "button", onclick: () => route() }, icon("refresh"), "刷新")),
+    table(["商品", "售价", "状态", "操作"], products.map(p => h("tr", {},
+      h("td", {}, h("div", { class: "primary-text" }, name(p)), h("div", { class: "secondary-text mono" }, p.id)),
+      h("td", {}, "¥" + price(p)), h("td", {}, badge(p.enabled ? ["已上架", "ok"] : ["已下架", ""])),
+      h("td", { class: "actions" }, h("button", { class: "btn small", type: "button", onclick: () => edit(p) }, "编辑"))))));
+}
+
 async function renderUpdates(view, _params, alive) {
   view.append(pageHead("版本推送", "官网上架后，在这里选择何时通知桌面用户。"),
     h("p", { role: "status" }, "正在读取发布状态…"));
@@ -1233,7 +1288,7 @@ async function renderAudit(view, params, alive) {
     h("td", { class: "mono muted" }, entry.address || "—")));
   view.replaceChildren(
     pageHead("操作日志", "记录登录与所有写操作，不包含激活码原文。保存在授权服务状态目录的 admin-audit.jsonl。"),
-    h("div", { class: "toolbar" }, chips([["", "全部"], ["login", "登录"], ["users", "用户"], ["codes", "激活码"], ["batches", "批次"], ["devices", "设备"], ["updates", "版本推送"]], action, value => navigate("audit", { action: value }), "操作类型")),
+    h("div", { class: "toolbar" }, chips([["", "全部"], ["login", "登录"], ["users", "用户"], ["products", "商品"], ["codes", "激活码"], ["batches", "批次"], ["devices", "设备"], ["updates", "版本推送"]], action, value => navigate("audit", { action: value }), "操作类型")),
     h("section", { class: "card" }, data.items.length
       ? [table(["时间", "操作", "详情", "来源地址"], rows), pager(data, next => navigate("audit", { action, page: next }))]
       : emptyState("audit", "暂无记录", "管理员操作会记录在这里。")),

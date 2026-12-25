@@ -30,6 +30,21 @@ func fakeAccountService(t *testing.T, store *license.Store) *http.Client {
 		var reply any
 		var err error
 		switch strings.TrimPrefix(r.URL.String(), strings.TrimSuffix(licenseEndpoint, "/v1/redeem")) {
+		case "/v1/account/catalog":
+			if token != "" || len(input) != 0 {
+				t.Fatal("catalog sent account data")
+			}
+			products, productErr := store.Products()
+			err = productErr
+			reply = map[string]any{"products": products}
+		case "/v1/account/orders":
+			account, accountErr := store.Account(token, input["device"], now)
+			if accountErr != nil || input["username"] != account.Username || input["revision"] != "1" {
+				t.Fatal("wrong session or order", accountErr)
+			}
+			orders, orderErr := store.ShopOrders(account.ID, input["action"], input["target"], 1, now)
+			err = orderErr
+			reply = map[string]any{"orders": orders}
 		case "/v1/auth/register":
 			var info license.AccountInfo
 			token, info, err = store.RegisterWithContact(input["username"], input["password"], input["device"], license.DeviceMeta{Name: input["device_name"]}, input["contact"], now)
@@ -61,8 +76,9 @@ func fakeAccountService(t *testing.T, store *license.Store) *http.Client {
 			reply = map[string]string{"token": signed}
 		case "/v1/account/grant":
 			var signed string
-			signed, _, err = store.AccountGrant(token, input["device"], now)
-			reply = map[string]string{"token": signed}
+			var info license.AccountInfo
+			signed, info, err = store.AccountGrant(token, input["device"], now)
+			reply = map[string]any{"token": signed, "account": info}
 		case "/v1/account/redeem":
 			_, err = store.RedeemToAccount(token, input["device"], input["code"], now)
 			reply = map[string]bool{"ok": true}
@@ -105,6 +121,75 @@ func onlineTestServer(t *testing.T) *Server {
 	}
 	s.account = account
 	return s
+}
+
+func TestServiceStore(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(nil)
+	key, client := licensePublicKey, activationHTTP
+	t.Cleanup(func() { licensePublicKey, activationHTTP = key, client })
+	licensePublicKey = base64.RawURLEncoding.EncodeToString(public)
+	activationHTTP = fakeAccountService(t, license.NewStore(t.TempDir(), private))
+	s := onlineTestServer(t)
+	request := httptest.NewRequest(http.MethodPost, "/api/account/create", nil)
+	if err := s.createWithOnline("register", "store-buyer", "password1", "", request); err != nil {
+		t.Fatal(err)
+	}
+	check := func(trusted bool, body string, status int, want string) {
+		t.Helper()
+		method := "GET"
+		if body != "" {
+			method = "POST"
+		}
+		r := httptest.NewRequest(method, "/api/account/store", strings.NewReader(body))
+		r.Header.Set("Content-Type", "application/json")
+		if trusted {
+			r.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)})
+		}
+		w := httptest.NewRecorder()
+		s.serviceStore(w, r)
+		if w.Code != status || !strings.Contains(w.Body.String(), want) {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	check(false, "", 403, "")
+	check(true, "", 200, `"price_fen":3900`)
+	body := `{"action":"create","target":"ccbox-30d","revision":1,"username":"store-buyer"}`
+	check(true, body, 200, `"price_fen":9900`)
+	s.account.lock()
+	check(true, body, 403, "")
+}
+
+func TestOnlineAccountWeeklyAndMonthlyExpiry(t *testing.T) {
+	public, private, _ := ed25519.GenerateKey(nil)
+	key, client := licensePublicKey, activationHTTP
+	t.Cleanup(func() { licensePublicKey, activationHTTP = key, client })
+	licensePublicKey = base64.RawURLEncoding.EncodeToString(public)
+	store := license.NewStore(t.TempDir(), private)
+	activationHTTP = fakeAccountService(t, store)
+	s := onlineTestServer(t)
+	req := httptest.NewRequest(http.MethodPost, "/api/account/create", nil)
+	if err := s.createWithOnline("register", "weekly-user", "password1", "", req); err != nil {
+		t.Fatal(err)
+	}
+	var previous int64
+	for _, days := range []int{7, 30, 7} {
+		code, err := store.IssueForDays(days)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := s.redeemOnline(context.Background(), code)
+		if err != nil || view.Expires > time.Now().Add(license.AccountGrantTerm).Unix() {
+			t.Fatalf("%d-day redemption: %+v %v", days, view, err)
+		}
+		if previous != 0 && view.AccountExpires != previous+int64(days)*86400 {
+			t.Fatal("incorrect mixed renewal")
+		}
+		previous = view.AccountExpires
+		cached, err := s.loadOnlineRecord()
+		if err != nil || cached == nil || cached.Expires != previous {
+			t.Fatal("account term not cached", err)
+		}
+	}
 }
 
 func TestOnlineAccountRegisterRedeemAndSignIn(t *testing.T) {

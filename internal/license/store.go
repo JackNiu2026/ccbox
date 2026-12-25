@@ -17,9 +17,10 @@ import (
 )
 
 var (
-	ErrInvalid      = errors.New("激活码无效")
-	ErrCodeDuration = errors.New("请选择支持的激活码授权时长")
-	ErrUsed         = errors.New("激活码已被其他设备使用")
+	ErrInvalid        = errors.New("激活码无效")
+	ErrCodeDuration   = errors.New("请选择支持的激活码授权时长")
+	ErrAccountRenewal = errors.New("线上账户的期限更长，请在用户页调整账户期限或发放普通激活码")
+	ErrUsed           = errors.New("激活码已被其他设备使用")
 	// ErrRedeemedHere is a code already counted in the same online account.
 	ErrRedeemedHere = errors.New("此激活码已兑换到当前账户，期限已计入")
 	ErrRevoked      = errors.New("激活码已停用")
@@ -29,8 +30,9 @@ var (
 const MaxIssueBatch = 500
 
 const DefaultCodeDays = int(Duration / (24 * time.Hour))
+const weeklyDays = 7
 
-func CodeDurations() []int { return []int{DefaultCodeDays, 7} }
+func CodeDurations() []int { return []int{DefaultCodeDays, weeklyDays} }
 
 // Original ledger entries predate the duration field and always granted 30 days.
 func codeDays(days int) int {
@@ -135,7 +137,7 @@ func (s *Store) update(change func(*ledger) (bool, error)) error {
 	return writeLedger(s.dir, path, current)
 }
 
-func writeLedger(dir, path string, value ledger) error {
+func writeLedger(dir, path string, value any) error {
 	file, err := os.CreateTemp(dir, ".ledger-*")
 	if err != nil {
 		return err
@@ -167,7 +169,16 @@ func codeDigest(code string) string {
 }
 
 func (s *Store) Issue() (string, error) {
-	return s.issue(nil)
+	return s.IssueForDays(DefaultCodeDays)
+}
+
+func (s *Store) IssueForDays(days int) (string, error) {
+	if !slices.Contains(CodeDurations(), days) {
+		return "", ErrCodeDuration
+	}
+	return s.issue(func(*ledger) (codeRecord, error) {
+		return codeRecord{Kind: KindCode, Issued: time.Now().Unix(), DurationDays: days}, nil
+	})
 }
 
 func (s *Store) issue(prepare func(*ledger) (codeRecord, error)) (string, error) {
@@ -321,14 +332,29 @@ func (s *Store) Transfer(from, to string, now time.Time) (string, error) {
 // Renew extends one device by a full term and returns a code that only that
 // device can redeem. It serves support cases such as compensation.
 func (s *Store) Renew(device string, now time.Time) (string, int64, error) {
+	return s.RenewForDays(device, DefaultCodeDays, now)
+}
+
+// RenewForDays reserves the new device expiry at issuance. Redemption just
+// delivers the signed grant and must never extend the term a second time.
+func (s *Store) RenewForDays(device string, days int, now time.Time) (string, int64, error) {
+	if !slices.Contains(CodeDurations(), days) {
+		return "", 0, ErrCodeDuration
+	}
 	if !ValidDevice(device) {
 		return "", 0, errors.New("设备编号无效")
 	}
 	var expires int64
 	code, err := s.issue(func(state *ledger) (codeRecord, error) {
-		expires = max(now.Unix(), state.Expires[device]) + int64(Duration/time.Second)
+		base := max(now.Unix(), state.Expires[device])
+		// A bound code carries an absolute expiry. Applying it to a longer
+		// account via raiseTo would silently lose part or all of the credit.
+		if owner := state.Owners[device]; owner != "" && state.Users[owner].Expires > base {
+			return codeRecord{}, ErrAccountRenewal
+		}
+		expires = base + int64(days)*86400
 		state.Expires[device] = expires
-		return codeRecord{Kind: KindRenewal, Issued: now.Unix(), Expires: expires,
+		return codeRecord{Kind: KindRenewal, DurationDays: days, Issued: now.Unix(), Expires: expires,
 			Device: device, Token: Grant{Version: 1, Device: device, Expires: expires}.sign(s.key)}, nil
 	})
 	return code, expires, err
@@ -423,7 +449,7 @@ func (record codeRecord) info(id string) CodeInfo {
 	if info.Kind == "" {
 		info.Kind = KindCode
 	}
-	if info.Kind == KindCode {
+	if info.Kind == KindCode || info.Kind == KindRenewal {
 		info.DurationDays = codeDays(record.DurationDays)
 	}
 	switch {

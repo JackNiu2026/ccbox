@@ -406,6 +406,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/account/{action}", s.accountAction)
 	mux.HandleFunc("GET /api/account/online", s.onlineAccountRoute)
 	mux.HandleFunc("POST /api/account/online", s.onlineAccountRoute)
+	mux.HandleFunc("GET /api/account/store", s.serviceStore)
+	mux.HandleFunc("POST /api/account/store", s.serviceStore)
 	mux.HandleFunc("GET /api/desktop-license", s.desktopLicense)
 	mux.HandleFunc("POST /api/desktop-license", s.desktopLicense)
 	mux.HandleFunc("GET /api/settings", s.getSettings)

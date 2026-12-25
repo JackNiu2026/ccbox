@@ -1,9 +1,38 @@
 import { networkState } from "./safety-state.mjs";
 
+export function termExpiry(license) {
+  return license?.account && license.account_expires || license?.expires;
+}
+
 export function remainingDays(license, now = Date.now()) {
-  const expiry = license?.account && license.account_expires || license?.expires;
+  const expiry = termExpiry(license);
   if (!Number.isFinite(expiry) || license?.state !== "active") return null;
   return Math.max(0, Math.ceil((expiry * 1000 - now) / 86400000));
+}
+
+export function renewalThreshold(license, now = Date.now()) {
+  const days = remainingDays(license, now);
+  return days && days <= 3 ? days : 0;
+}
+
+// Claim on first visible display. A countdown boundary can occur in the
+// middle of a calendar day, so deduplicate both the day and the countdown.
+const seen = new Map();
+export function claimRenewalReminder(license, now = Date.now(), storage = globalThis) {
+  const days = renewalThreshold(license, now);
+  if (!days) return false;
+  const key = "ccbox:term:" + termExpiry(license);
+  const today = new Date(now).toDateString();
+  let last = seen.get(key);
+  try { last = storage.localStorage.getItem(key) || last; } catch { /* session only */ }
+  if (last) {
+    const [previousDays, date] = last.split(":");
+    if (Number(previousDays) <= days || date === today) return false;
+  }
+  const mark = days + ":" + today;
+  seen.set(key, mark);
+  try { storage.localStorage.setItem(key, mark); } catch { /* session only */ }
+  return true;
 }
 
 export function maskedAccount(text, hide) {

@@ -79,6 +79,7 @@ export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, d
 }
 
 export function SettingsPanel({
+  onOpenStore,
   exitInfo,
   migrationJob,
   onMigrationJob,
@@ -310,7 +311,7 @@ export function SettingsPanel({
           {section === "terminal-notifications" && <TerminalNotificationSettings />}
           {section === "archived-sessions" && <ArchivedSessions ready={status.ready && !busy} />}
           {section === "account" && <AccountSettings busy={busy} onDirty={setAccountDirty} onConfirm={onConfirm} />}
-          {section === "license" && <DesktopLicenseSettings />}
+          {section === "license" && <DesktopLicenseSettings onOpenStore={onOpenStore} />}
           {section === "memory" && memoryAvailable(status, isRemoteClient()) &&
             <MemoryBackup ready={status.ready && !busy} onConfirm={onConfirm} />}
           {section === "cold-migration" && migrationAvailable &&

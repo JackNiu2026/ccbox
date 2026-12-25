@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -38,7 +39,7 @@ func run(args []string) error {
 		return nil
 	}
 	if len(args) < 3 {
-		return errors.New("usage: ccbox-license init-key KEY | issue STATE KEY | serve STATE KEY | transfer STATE KEY FROM TO")
+		return errors.New("usage: ccbox-license init-key KEY | issue STATE KEY [7|30] | serve STATE KEY | transfer STATE KEY FROM TO")
 	}
 	if err := host.CheckPrivateFile(args[2]); err != nil {
 		return err
@@ -54,8 +55,15 @@ func run(args []string) error {
 	store := license.NewStore(args[1], ed25519.NewKeyFromSeed(seed))
 	clear(seed)
 	switch {
-	case args[0] == "issue" && len(args) == 3:
-		code, err := store.Issue()
+	case args[0] == "issue" && (len(args) == 3 || len(args) == 4):
+		days := license.DefaultCodeDays
+		if len(args) == 4 {
+			days, err = strconv.Atoi(args[3])
+			if err != nil {
+				return license.ErrCodeDuration
+			}
+		}
+		code, err := store.IssueForDays(days)
 		if err == nil {
 			fmt.Println(code)
 		}

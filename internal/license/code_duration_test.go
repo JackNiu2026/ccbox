@@ -6,6 +6,65 @@ import (
 	"time"
 )
 
+func TestWeeklyDeviceRenewalsAndAccountGuard(t *testing.T) {
+	store, pub := accountStore(t)
+	if _, err := store.IssueForDays(8); !errors.Is(err, ErrCodeDuration) {
+		t.Fatalf("invalid single code duration: %v", err)
+	}
+	if _, _, err := store.RenewForDays(deviceA, 0, t0); !errors.Is(err, ErrCodeDuration) {
+		t.Fatalf("invalid renewal duration: %v", err)
+	}
+	code, err := store.IssueForDays(7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(code string, now time.Time, days int) {
+		t.Helper()
+		signed, err := store.Redeem(code, deviceA, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := Verify(pub, signed, deviceA)
+		if err != nil || g.Expires != t0.AddDate(0, 0, days).Unix() {
+			t.Fatalf("unexpected device grant %+v: %v", g, err)
+		}
+	}
+	check(code, t0, 7)
+	renew, _, err := store.RenewForDays(deviceA, 7, t0.Add(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Redeem(renew, deviceB, t0); !errors.Is(err, ErrUsed) {
+		t.Fatalf("foreign device: %v", err)
+	}
+	check(renew, t0.Add(2*time.Hour), 14)
+	check(renew, t0.Add(3*time.Hour), 14)
+	later := t0.AddDate(0, 0, 16)
+	monthly, _, err := store.RenewForDays(deviceA, 30, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check(monthly, later, 46)
+	token, _, err := store.Register("weekly-user", "password1", deviceA, DeviceMeta{}, later)
+	if err != nil {
+		t.Fatal(err)
+	}
+	week, err := store.IssueForDays(7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = store.RedeemToAccount(token, deviceA, week, later); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err = store.RenewForDays(deviceA, 7, later); !errors.Is(err, ErrAccountRenewal) {
+		t.Fatalf("must not issue a renewal partially swallowed by the account: %v", err)
+	}
+	snap, err := store.Snapshot()
+	if err != nil || len(snap.Codes) != 4 || snap.Expires[deviceA] != t0.AddDate(0, 0, 46).Unix() {
+		t.Fatal("rejected renewal mutated ledger", err)
+	}
+}
+
 func TestWeeklyCodeDeviceAndLinkedAccount(t *testing.T) {
 	store, pub := accountStore(t)
 	const day = 24 * time.Hour

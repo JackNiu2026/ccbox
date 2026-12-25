@@ -112,6 +112,8 @@ func (a *adminServer) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+adminPrefix+"api/login", a.login)
 	mux.HandleFunc("POST "+adminPrefix+"api/logout", a.api(true, a.logout))
 	mux.HandleFunc("GET "+adminPrefix+"api/overview", a.api(true, a.overview))
+	mux.HandleFunc("GET "+adminPrefix+"api/products", a.api(true, a.products))
+	mux.HandleFunc("POST "+adminPrefix+"api/products", a.api(true, a.products))
 	mux.HandleFunc("GET "+adminPrefix+"api/codes", a.api(true, a.listCodes))
 	mux.HandleFunc("POST "+adminPrefix+"api/trial-settings", a.api(true, a.saveTrialSettings))
 	mux.HandleFunc("POST "+adminPrefix+"api/codes", a.api(true, a.issueCodes))
@@ -798,23 +800,31 @@ func (a *adminServer) transfer(r *http.Request, _ string) (any, error) {
 }
 
 func (a *adminServer) renew(r *http.Request, _ string) (any, error) {
-	var input struct {
-		Device string `json:"device"`
-	}
+	days := license.DefaultCodeDays
+	input := struct {
+		Device       string `json:"device"`
+		DurationDays *int   `json:"duration_days"`
+	}{DurationDays: &days}
 	if err := decodeBody(r, &input); err != nil {
 		return nil, err
+	}
+	if input.DurationDays == nil {
+		return nil, badRequest(license.ErrCodeDuration.Error())
 	}
 	input.Device = strings.ToLower(strings.TrimSpace(input.Device))
 	if !license.ValidDevice(input.Device) {
 		return nil, badRequest("设备编号应为 64 位十六进制字符")
 	}
 	now := a.now()
-	code, expires, err := a.store.Renew(input.Device, now)
+	code, expires, err := a.store.RenewForDays(input.Device, days, now)
+	if errors.Is(err, license.ErrCodeDuration) || errors.Is(err, license.ErrAccountRenewal) {
+		return nil, badRequest(err.Error())
+	}
 	if err != nil {
 		return nil, err
 	}
-	a.audit.record(now, "devices.renew", input.Device[:12], clientAddress(r))
-	return map[string]any{"code": code, "device": input.Device, "expires": expires}, nil
+	a.audit.record(now, "devices.renew", input.Device[:12]+" · "+strconv.Itoa(days)+" 天", clientAddress(r))
+	return map[string]any{"code": code, "device": input.Device, "expires": expires, "duration_days": days}, nil
 }
 
 // --- Audit ------------------------------------------------------------------

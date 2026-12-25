@@ -141,6 +141,47 @@ func TestAdminLoginRateLimit(t *testing.T) {
 	}
 }
 
+func TestAdminDeviceRenewalDurations(t *testing.T) {
+	client, store, server := newTestAdmin(t)
+	now := time.Now().UTC()
+	server.now = func() time.Time { return now }
+	client.cookie = client.do("POST", "api/login", testOrigin, goodLogin).Result().Cookies()[0]
+	device := strings.Repeat("a", 64)
+	renew := func(days any) *httptest.ResponseRecorder {
+		return client.do("POST", "api/devices/renew", testOrigin, map[string]any{"device": device, "duration_days": days})
+	}
+	for _, invalid := range []any{nil, 0, -7, 1, 7.5, "7", 90} {
+		if got := renew(invalid); got.Code != 400 {
+			t.Fatalf("duration %v: %d", invalid, got.Code)
+		}
+	}
+	want := now.Unix()
+	for _, days := range []int{7, 30} {
+		result := decode[struct {
+			Code    string
+			Expires int64
+			Days    int `json:"duration_days"`
+		}](t, renew(days))
+		want += int64(days) * 86400
+		if result.Days != days || result.Expires != want {
+			t.Fatalf("duration %d, expiry %d, want %d", result.Days, result.Expires, want)
+		}
+		got := decode[license.CodeInfo](t, client.do("POST", "api/codes/lookup", testOrigin, map[string]string{"code": result.Code}))
+		if got.DurationDays != days || got.Kind != license.KindRenewal {
+			t.Fatalf("unexpected renewal details: %+v", got)
+		}
+		for range 2 {
+			if _, err := store.Redeem(result.Code, device, now); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	snap, err := store.Snapshot()
+	if err != nil || len(snap.Codes) != 2 || snap.Expires[device] != want {
+		t.Fatal("unexpected ledger after renewals", err)
+	}
+}
+
 func TestAdminCodeDurations(t *testing.T) {
 	client, store, _ := newTestAdmin(t)
 	client.cookie = client.do("POST", "api/login", testOrigin, goodLogin).Result().Cookies()[0]
