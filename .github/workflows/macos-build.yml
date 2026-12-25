@@ -116,7 +116,7 @@ jobs:
           path: _output/macos-signing/*.zip
           compression-level: 0
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 2
           overwrite: true
       - name: Verify and expose the bundled Intel QEMU for Lima tests
         if: inputs.architecture == 'amd64'
@@ -194,7 +194,7 @@ jobs:
           if-no-files-found: error
           overwrite: true
           compression-level: 0
-          retention-days: 14
+          retention-days: 2
 
   release:
     if: ${{ inputs.release && github.event_name == 'workflow_dispatch' }}

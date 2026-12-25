@@ -61,4 +61,4 @@ jobs:
           path: _output/ci-macos-dmg/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 14
+          retention-days: 2

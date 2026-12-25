@@ -39,4 +39,4 @@ jobs:
           name: ccbox-website
           path: www/dist/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 2
