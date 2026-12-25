@@ -24,7 +24,12 @@ const measurementId = process.env.PUBLIC_GA_MEASUREMENT_ID?.trim();
 const brandMark = fs.readFileSync(path.join(dist, 'ccbox-icon.svg'), 'utf8');
 assert.match(brandMark, /<path\b/, 'Published logo must contain vector geometry');
 assert.doesNotMatch(brandMark, /<image\b|data:image\//i, 'Published logo must not embed a raster image');
-const htmlFiles = fs.readdirSync(dist, { recursive: true }).filter(file => file.endsWith('.html'));
+// Baidu expects the original challenge bytes without any page markup.
+const challenge = 'baidu_verify_codeva-nCw7LA6tG9.html';
+const original = fs.readFileSync(path.join(root, 'www/public', challenge));
+assert.match(original.toString('utf8'), /^[a-f0-9]{32}$/);
+assert.deepEqual(fs.readFileSync(path.join(dist, challenge)), original, 'Baidu verification file changed');
+const htmlFiles = fs.readdirSync(dist, { recursive: true }).filter(file => file.endsWith('.html') && file !== challenge);
 for (const file of htmlFiles) {
   const html = fs.readFileSync(path.join(dist, file), 'utf8');
   assert.match(html, /<link\b[^>]*\brel="icon"[^>]*\bhref="\/ccbox-icon\.svg"/, `${file}: vector favicon is missing`);
