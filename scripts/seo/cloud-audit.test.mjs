@@ -86,3 +86,11 @@ test('Use only high-volume page-level signals and never expose queries',async()=
   guard(edits,[edits[0].file]);
   assert.equal(proposals({...site,pages},editions,source,[]).length,0);
 });
+test('Private history round-trips in timestamped logs and rejects corrupted archives',async()=>{
+  const {pack,unpack}=await import('./cloud-history.mjs');
+  const d=[{day:'2026-12-26',events:[],site}];
+  const log=pack(d).map(s=>'2026-12-26T01:00:00Z '+s).join('\r\n');
+  assert.deepEqual(unpack(log),d);
+  assert.throws(()=>unpack(log.slice(0,-7)));
+  assert.equal(unpack('no earlier baseline'),null);
+});
