@@ -13,8 +13,10 @@ const { homeHref = base, homeLabel = 'CCBox' } = Astro.props;
     </a>
     <nav class="home-nav-links">
       <slot name="links">
+        <a class="nav-secondary" href={base+"features/"}>产品功能</a>
+        <a class="nav-secondary" href={base+"learn/"}>技术教程</a>
         <a href={base + 'docs/'}>使用文档</a>
-        <a class="nav-download" href={base + '#download'}>下载应用 <span aria-hidden="true">↓</span></a>
+        <a class="nav-download" href={base + 'installers/'}>下载应用 <span aria-hidden="true">↓</span></a>
       </slot>
     </nav>
     <slot />

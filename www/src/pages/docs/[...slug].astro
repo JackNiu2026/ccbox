@@ -1,4 +1,7 @@
 ---
+import SearchHead from '../../components/SearchHead.astro';
+import {articles} from '../../lib/library';
+import {guideTitles} from '../../lib/search';
 import GoogleAnalytics from '../../components/GoogleAnalytics.astro';
 import SiteFooter from '../../components/SiteFooter.astro';
 import SiteHeader from '../../components/SiteHeader.astro';
@@ -16,8 +19,8 @@ const previous = guidePages[index - 1];
 const next = guidePages[index + 1];
 const headings = page.content.getHeadings().filter(heading => heading.depth === 2);
 const html = guideHTML(await page.content.compiledContent());
-const search = guidePages.map(item => ({ title: item.title, description: item.description, url: guideURL(item.slug), text: `${item.keywords || ''} ${item.content.rawContent()}` }));
-const canonical = Astro.site && new URL(guideURL(page.slug), Astro.site);
+const related=articles.find(a=>a.guide===page.slug && a.section==="learn");
+const searchTitle = guideTitles[page.slug] || page.title;
 ---
 <!doctype html>
 <html lang="zh-CN">
@@ -25,19 +28,18 @@ const canonical = Astro.site && new URL(guideURL(page.slug), Astro.site);
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <GoogleAnalytics />
-  <meta name="description" content={page.description} />
+  <SearchHead title={searchTitle.includes("CCBox") ? searchTitle : searchTitle+" · CCBox 使用文档"} description={page.description} kind="article" parent={page.slug==="index" ? undefined : ["使用文档",guideURL("index")]}/>
   <meta name="theme-color" content="#0f1316" />
-  <title>{page.title} · CCBox 使用文档</title>
-  {canonical && <link rel="canonical" href={canonical} />}
   <SiteIcons />
 </head>
 <body class="guide-page">
   <a class="skip-link" href="#article">跳到正文</a>
   <SiteHeader>
     <Fragment slot="links">
+      <a class="nav-secondary" href={related?.href ?? base+"learn/"} title={related?.title}>{related ? "相关教程":"技术教程"}</a>
       <a class="nav-secondary" href={base}>官网首页</a>
       <a href={guideURL('index')} aria-current="page">使用文档</a>
-      <a class="nav-download" href={base + '#download'}>下载应用 <span aria-hidden="true">↓</span></a>
+      <a class="nav-download" href={base + 'installers/'}>下载应用 <span aria-hidden="true">↓</span></a>
     </Fragment>
   </SiteHeader>
   <div class="guide-shell wrap">
@@ -68,10 +70,8 @@ const canonical = Astro.site && new URL(guideURL(page.slug), Astro.site);
     </main>
   </div>
   <SiteFooter note="独立社区项目，与 Anthropic 无隶属关系。"><a href="#article">回到正文 ↑</a></SiteFooter>
-  <script id="guide-search-data" type="application/json" set:html={JSON.stringify(search).replaceAll('<', '\\u003c')} />
   <script>
     type SearchPage = { title: string; description: string; url: string; text: string };
-    const searchData: SearchPage[] = JSON.parse(document.querySelector('#guide-search-data')!.textContent!);
     const input = document.querySelector<HTMLInputElement>('#guide-search')!;
     const results = document.querySelector<HTMLElement>('#search-results')!;
     const article = document.querySelector<HTMLElement>('#guide-article')!;
@@ -79,14 +79,30 @@ const canonical = Astro.site && new URL(guideURL(page.slug), Astro.site);
     const status = document.querySelector<HTMLElement>('#search-status')!;
     const clear = document.querySelector<HTMLButtonElement>('#clear-search')!;
     const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase().replace(/\s+/g, ' ').trim();
-    const indexed = searchData.map(page => ({ ...page, haystack: normalize(`${page.title} ${page.description} ${page.text}`) }));
-    function search() {
+    let pending: ReturnType<typeof readIndex> | undefined;
+    async function readIndex() {
+      const result = await fetch(import.meta.env.BASE_URL+'docs/search.json');
+      if (!result.ok) throw Error('search index');
+      const pages: SearchPage[] = await result.json();
+      return pages.map(page => ({ ...page, haystack: normalize(`${page.title} ${page.description} ${page.text}`) }));
+    }
+    async function search() {
       const query = normalize(input.value);
       results.hidden = !query;
       article.hidden = !!query;
       clear.hidden = !query;
       list.replaceChildren();
       if (!query) return;
+      status.textContent='正在搜索…';
+      let indexed;
+      try {
+        indexed=await (pending ??= readIndex());
+      } catch {
+        pending=undefined;
+        status.textContent='搜索索引暂时不可用，请重试或使用文档目录。';
+        return;
+      }
+      if (normalize(input.value)!==query) return;
       const tokens = query.split(' ');
       const found = indexed.filter(page => tokens.every(token => page.haystack.includes(token))).sort((a, b) => Number(normalize(b.title).includes(query)) - Number(normalize(a.title).includes(query)));
       status.textContent = found.length ? `找到 ${found.length} 篇文档` : '没有找到相关文档。请换个关键词，或清空搜索后浏览目录。';

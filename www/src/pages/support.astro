@@ -1,10 +1,10 @@
 ---
 import '../styles/ccbox.css';
+import SearchHead from '../components/SearchHead.astro';
 import GoogleAnalytics from '../components/GoogleAnalytics.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import SiteHeader from '../components/SiteHeader.astro';
 import SiteIcons from '../components/SiteIcons.astro';
-const base = import.meta.env.BASE_URL;
 
 ---
 <!doctype html>
@@ -13,8 +13,7 @@ const base = import.meta.env.BASE_URL;
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <GoogleAnalytics />
-  <title>订单与退款 · CCBox</title>
-  {Astro.site && <link rel="canonical" href={new URL(base + 'support/', Astro.site)} />}
+  <SearchHead title="CCBox 订单支持与退款说明" description="了解 CCBox 软件服务订单的处理方式、退款计算与申请前需要准备的信息。"/>
   <meta name="theme-color" content="#0f1316" />
   <SiteIcons />
 </head>

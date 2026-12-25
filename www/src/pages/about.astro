@@ -1,0 +1,13 @@
+---
+import ReadingPage from '../components/ReadingPage.astro';
+import {downloadVersion} from '../lib/search';
+const base=import.meta.env.BASE_URL;
+---
+<ReadingPage kind="about" title="关于 CCBox" description="CCBox 是一款独立开发的桌面工作台，让 Claude Code、Claude Desktop 和 Claude 网页版在单独的工作环境中运行。">
+  <h2>为什么做 CCBox</h2>
+  <p>开发项目需要特定的网络和工具，日常办公又依赖原有的系统设置。CCBox 把开发环境放进本地虚拟机，让你按项目决定哪些目录可以共享。需要持续运行的任务，也可以部署到自己的 Linux 服务器。</p>
+  <h2>软件和服务的边界</h2>
+  <p>CCBox 与 Anthropic 无隶属关系。请自备有权使用的 Claude 账号和可用线路。CCBox 不提供 Claude 订阅或网络服务。隔离环境中的应用仍可能将提交的内容发送给云服务，请先确认资料的使用权限。</p>
+  <h2>版本与支持</h2>
+  <p>查看 <a href={base+'installers/'}>CCBox {downloadVersion} 安装包</a>、<a href={base+'releases/'}>更新日志</a>和<a href={base+'docs/troubleshooting/'}>故障排查</a>。订单问题请参阅<a href={base+'support/'}>订单支持</a>。</p>
+</ReadingPage>

@@ -1,0 +1,43 @@
+---
+import type { CCBoxLocale } from '../i18n/ccbox';
+interface Props { locale: CCBoxLocale }
+const base = import.meta.env.BASE_URL;
+const [label,...links] = {
+  zh:['探索','产品功能','技术教程','方案对比','下载中心','关于 CCBox','订单支持'],
+  'zh-TW':['探索','產品功能','技術教學','方案比較','下載中心','關於 CCBox','訂單支援'],
+  en:['Explore','Features','Tutorials','Comparisons','Downloads','About CCBox','Order help'],
+}[Astro.props.locale];
+const paths = ['features','learn','compare','installers','about','support'];
+---
+<details class="explore">
+  <summary>{label}</summary>
+  <nav aria-label={label}>
+    {links.map((text,i)=><a href={base+paths[i]+'/'} hreflang="zh-CN">{text}</a>)}
+  </nav>
+</details>
+<style>
+.explore { position:relative; color:var(--ink); }
+summary { cursor:pointer; display:flex; align-items:center; gap:8px; min-height:44px; font-weight:500; white-space:nowrap; list-style:none }
+summary::-webkit-details-marker { display:none }
+summary::after { content:''; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg) }
+[open] summary { color:var(--accent) }
+.explore nav { position:absolute; inset:100% 0 auto auto; z-index:3; display:grid!important; width:178px; padding:8px; border:1px solid var(--line); border-radius:14px; background:var(--paper); box-shadow:0 12px 40px #0001 }
+.explore a { display:block; padding:11px 12px; border-radius:9px; font-size:14px }
+.explore a:hover {background:color-mix(in srgb,currentColor 6%,transparent)}
+@media(max-width:1000px){
+  .explore nav { position:static; grid-template-columns:1fr 1fr; width:100%; border:0; padding:0; box-shadow:none }
+}
+</style>
+<script>
+  const explore = document.querySelector<HTMLDetailsElement>('.explore')!;
+  document.addEventListener('click', e => {
+    if (e.target instanceof Node && !explore.contains(e.target)) explore.open=false;
+  });
+  explore.addEventListener('keydown', e => {
+    if (e.key==='Escape' && explore.open) {
+      e.preventDefault();
+      explore.open=false;
+      explore.querySelector('summary')?.focus();
+    }
+  });
+</script>

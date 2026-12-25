@@ -1,4 +1,6 @@
 ---
+import SearchHead from './SearchHead.astro';
+import {homeSearch} from '../lib/search';
 import GoogleAnalytics from './GoogleAnalytics.astro';
 import '@fontsource-variable/inter';
 import Icon from './Icon.astro';
@@ -14,12 +16,13 @@ import HomeIsolation from './home/HomeIsolation.astro';
 import DownloadDialog from './home/DownloadDialog.astro';
 import '../styles/ccbox.css';
 import '../styles/home.css';
+import Explore from './Explore.astro';
 import { languages, type CCBoxLocale } from '../i18n/ccbox';
 import { docHref, homeContext, pathFor } from '../lib/home';
 interface Props { locale: CCBoxLocale }
 const { locale } = Astro.props;
 const ctx = homeContext(locale);
-const { base, copy: c, hero, ui, published } = ctx;
+const { base, copy: c, ui } = ctx;
 const sectionNames = {
   zh: ['产品优势', '环境检测', '多账号管理', '项目存放'],
   'zh-TW': ['產品優勢', '環境檢測', '多帳號管理', '專案存放'],
@@ -33,15 +36,8 @@ const navItems = [
   [docHref('index'), ui.nav[1], 'book'],
   [base + 'releases/', ctx.show.historyLink, 'clock'],
 ] as const;
-const pageTitle = `CCBox — ${hero.lead} ${hero.emphasis}`;
+const [pageTitle, description] = homeSearch[locale];
 const site = Astro.site;
-const canonical = site && new URL(pathFor(locale), site);
-const structuredData = JSON.stringify({
-  '@context': 'https://schema.org', '@type': 'SoftwareApplication', name: 'CCBox',
-  applicationCategory: 'DeveloperApplication', operatingSystem: 'macOS 14+, Windows 10/11, Debian 12, Ubuntu 22.04/24.04',
-  softwareVersion: published.version, description: hero.description, inLanguage: c.lang,
-  ...(canonical ? { url: canonical.href } : {}),
-}).replaceAll('<', '\\u003c');
 ---
 <!doctype html>
 <html lang={c.lang} dir={c.dir} class="no-js">
@@ -55,19 +51,12 @@ const structuredData = JSON.stringify({
     } catch {}
   </script>
   <GoogleAnalytics />
-  <meta name="description" content={hero.description} />
+  <SearchHead title={pageTitle} description={description} language={c.lang} kind="home"/>
+  <link rel="preload" as="image" href={base + "workbench-1.3.1.png"} fetchpriority="high"/>
   <meta name="theme-color" content="#ffffff" />
-  <title>{pageTitle}</title>
-  {canonical && <link rel="canonical" href={canonical} />}
   {site && languages.map(l => <link rel="alternate" hreflang={l.lang} href={new URL(pathFor(l.code), site)} />)}
   {site && <link rel="alternate" hreflang="x-default" href={new URL(base, site)} />}
   <SiteIcons />
-  <meta property="og:type" content="website" /><meta property="og:site_name" content="CCBox" />
-  <meta property="og:title" content={pageTitle} /><meta property="og:description" content={hero.description} />
-  <meta property="og:locale" content={c.lang.replace('-', '_')} />
-  {canonical && <meta property="og:url" content={canonical} />}<meta property="og:image" content={site ? new URL(base + 'workbench-1.3.1.png', site) : base + 'workbench-1.3.1.png'} />
-  <meta name="twitter:card" content="summary_large_image" />
-  <script type="application/ld+json" set:html={structuredData} />
 </head>
 <body class="home">
   <header class="site-header">
@@ -79,12 +68,13 @@ const structuredData = JSON.stringify({
             <a href={href}><Icon name={icon}/>{label}</a>
           ))}
         </nav>
+        <Explore locale={locale}/>
         <button id="theme" aria-label={ui.theme} aria-pressed="false">
           <Icon name="moon" class="moon" /><Icon name="sun" class="sun" /><span>{ui.theme}</span>
         </button>
         <LanguagePicker locale={locale} label={c.languageLabel} />
       </div>
-      <a class="button nav-cta" href="#download" data-download-open aria-haspopup="dialog"><Icon name="download"/>{ui.download}</a>
+      <a class="button nav-cta" href={base + "installers/"} data-download-open aria-haspopup="dialog"><Icon name="download"/>{ui.download}</a>
       <button id="menu" aria-label={ui.menu} aria-controls="navigation" aria-expanded="false"><Icon name="menu" /></button>
     </div>
   </header>

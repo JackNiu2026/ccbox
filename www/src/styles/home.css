@@ -513,3 +513,8 @@ body:has(dialog[open]){overflow:hidden}
  .account-stage>div:not([hidden]){animation:open-dialog .36s cubic-bezier(.2,.8,.3,1)}
  @keyframes open-dialog{from{opacity:.4;transform:translateY(8px) scale(.99)}}
 }
+
+@media (min-width:1001px) and (max-width:1160px) {
+  html[lang="en"] #navigation > .primary-links { gap: 13px; }
+  html[lang="en"] #navigation { gap: 8px; font-size: 14px; }
+}

@@ -1,0 +1,61 @@
+---
+import GoogleAnalytics from './GoogleAnalytics.astro';
+import SearchHead from './SearchHead.astro';
+import SiteFooter from './SiteFooter.astro';
+import SiteHeader from './SiteHeader.astro';
+import SiteIcons from './SiteIcons.astro';
+import '../styles/ccbox.css';
+import '../styles/guide.css';
+import {sections,type Section} from '../lib/library';
+interface Props {
+  title:string; description:string; section?:Section; image?:string; kind:'collection'|'article'|'about'
+}
+const {title,description,section,image,kind}=Astro.props;
+const base=import.meta.env.BASE_URL;
+const parent:[string,string]|undefined=section && kind==='article' ? [sections[section].title,base+section+'/'] : undefined;
+---
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <meta name="theme-color" content="#0f1316"/>
+  <GoogleAnalytics/>
+  <SearchHead title={title.includes('CCBox') ? title : title+' · CCBox'} description={description} kind={kind} image={image} parent={parent}/>
+  <SiteIcons/>
+</head>
+<body>
+  <SiteHeader/>
+  <main class="reading wrap">
+    <header class="page-intro dark-surface">
+      <nav class="guide-breadcrumb" aria-label="当前位置">
+        <a href={base}>首页</a>
+        {parent && <><span aria-hidden="true">/</span><a href={parent[1]}>{parent[0]}</a></>}
+        <span aria-hidden="true">/</span><span aria-current="page">{title}</span>
+      </nav>
+      <h1>{title}</h1>
+      <p>{description}</p>
+    </header>
+    <div class="columns">
+      <div class="guide-prose"><slot/></div>
+      <aside aria-label="继续阅读">
+        <slot name="links"/>
+        <nav aria-label="更多内容">
+          {Object.entries(sections).map(([key,item])=><a href={base+key+'/'} aria-current={section===key&&kind==='collection'?'page':undefined}>{item.title}</a>)}
+          <a href={base+'docs/'}>使用文档</a>
+        </nav>
+        <a class="button" href={base+'installers/'} data-article-download={kind==='article' || undefined}>下载 CCBox <span aria-hidden="true">↓</span></a>
+      </aside>
+    </div>
+  </main>
+  <SiteFooter/>
+</body>
+</html>
+<style>
+.reading{padding-block:clamp(28px,4vw,52px) var(--section-space);max-width:1100px}
+.columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(215px,26%);gap:clamp(32px,5vw,72px);align-items:start;margin-top:clamp(30px,4vw,54px)}
+aside{display:grid;gap:24px;line-height:1.7;font-size:15px}
+aside nav,aside :global(.related){display:grid;gap:12px;border-block-start:1px solid var(--line);padding-top:20px}
+aside :global(a:not(.button):hover),aside a[aria-current]{color:var(--accent)}
+@media(max-width:800px){.columns{grid-template-columns:minmax(0,1fr)}}
+</style>

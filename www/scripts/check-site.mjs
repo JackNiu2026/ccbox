@@ -19,8 +19,7 @@ const codes = [...menu.matchAll(/\]\(README(?:\.([\w-]+))?\.md\)/g)].map(m => m[
 assert.equal(codes[0], 'zh');
 assert.deepEqual(codes, ['zh', 'zh-TW', 'en'], 'The site offers Simplified Chinese, Traditional Chinese and English');
 const dist = path.join(root,'www/dist');
-const siteURL = process.env.SITE_URL?.trim();
-const site = siteURL ? new URL(siteURL) : undefined;
+const site = new URL(process.env.SITE_URL?.trim() || 'https://ccbox.org/');
 const measurementId = process.env.PUBLIC_GA_MEASUREMENT_ID?.trim();
 const brandMark = fs.readFileSync(path.join(dist, 'ccbox-icon.svg'), 'utf8');
 assert.match(brandMark, /<path\b/, 'Published logo must contain vector geometry');
@@ -34,6 +33,12 @@ for (const file of htmlFiles) {
   assert.doesNotMatch(html, upstreamReleaseURL, file + ": public page links to an upstream service");
   for (const [, href] of html.matchAll(/<a\b[^>]*\bhref="((?:https?:)?\/\/[^"]+)"/gi)) {
     const destination = new URL(href, 'https://ccbox.org/');
+    const disclosure = file === path.join('privacy','index.html') && measurementId && [
+      'https://policies.google.com/technologies/partner-sites?hl=zh-CN',
+      'https://policies.google.com/technologies/partner-sites?hl=en',
+      'https://tools.google.com/dlpage/gaoptout/',
+    ].includes(destination.href);
+    if (disclosure) continue;
     assert.equal(destination.origin, 'https://ccbox.org', `${file}: public page links outside CCBox`);
   }
   assert.ok(!/\b(?:Claude Cage|Lee-xeo|GetToken)\b/i.test(html), `${file}: legacy brand appears in a public page`);
@@ -47,11 +52,7 @@ for (const file of htmlFiles) {
   assert.ok(!/(?:src|href)="\/Claude-Cage(?:\/|")/.test(html), `${file}: old project base remains`);
   if (file !== '404.html') {
     const route = file.replaceAll(path.sep, '/').replace(/index\.html$/, '');
-    if (site) {
-      assert.ok(html.includes(`rel="canonical" href="${new URL(route, site)}"`), file + ": incorrect canonical URL");
-    } else {
-      assert.ok(!html.includes('rel="canonical"'), file + ": no canonical origin is configured");
-    }
+    assert.ok(html.includes(`rel="canonical" href="${new URL(route, site)}"`), file + ": incorrect canonical URL");
   }
   if (file !== path.join('privacy', 'index.html')) {
     assert.ok(html.includes('href="/privacy/"'), `${file}: analytics disclosure link is missing`);

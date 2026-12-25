@@ -1,0 +1,5 @@
+# Import once at top level alongside the existing ccbox.org block.
+# DNS A/AAAA records must point to this public Caddy before certificate issuance.
+http://www.ccbox.org, https://www.ccbox.org {
+	redir https://ccbox.org{uri} 308
+}

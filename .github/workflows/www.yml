@@ -14,7 +14,9 @@ jobs:
     timeout-minutes: 15
     env:
       PUBLIC_GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
-      SITE_URL: ${{ vars.SITE_URL }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://ccbox.org/' }}
+      PUBLIC_GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+      PUBLIC_BAIDU_SITE_VERIFICATION: ${{ vars.BAIDU_SITE_VERIFICATION }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -25,11 +27,12 @@ jobs:
           cache: npm
           cache-dependency-path: www/package-lock.json
       - run: npm ci --prefix www
-      - run: node --test www/scripts/stage-downloads.test.mjs www/scripts/stage-webview2.test.mjs www/scripts/hosted-release.test.mjs
+      - run: node --test www/scripts/baidu-push.test.mjs www/scripts/stage-downloads.test.mjs www/scripts/stage-webview2.test.mjs www/scripts/hosted-release.test.mjs
       - run: node www/scripts/hosted-release.mjs
       - run: npm run --prefix www check
       - run: npm run --prefix www build
       - run: node www/scripts/check-site.mjs
+      - run: node www/scripts/check-seo.mjs
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'pull_request'
         with:

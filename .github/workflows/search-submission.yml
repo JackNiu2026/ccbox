@@ -1,0 +1,58 @@
+name: Published website search submission
+on:
+  workflow_dispatch:
+    inputs:
+      submit:
+        type: boolean
+        description: Submit changed public pages to Baidu
+        default: false
+  schedule:
+    - cron: '31 1,13 * * *'
+  deployment_status:
+permissions:
+  contents: read
+concurrency:
+  group: ccbox-search-submission
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: >-
+      github.repository == 'JackNiu2026/ccbox' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (vars.BAIDU_AUTO_PUSH == 'true' &&
+        (github.event_name == 'schedule' ||
+         (github.event.deployment_status.state == 'success' && github.event.deployment.environment == 'production'))))
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/cache/restore@v4
+        with:
+          path: _output/seo-push/sent.json
+          key: ccbox-sent-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccbox-sent-v1-
+      - name: Inspect live pages
+        if: github.event_name == 'workflow_dispatch' && !inputs.submit
+        run: node www/scripts/baidu-push.mjs
+      - name: Submit only changed pages after publication
+        if: github.event_name != 'workflow_dispatch' || inputs.submit
+        env:
+          BAIDU_PUSH_TOKEN: ${{ secrets.BAIDU_PUSH_TOKEN }}
+        run: node www/scripts/baidu-push.mjs --send
+      - uses: actions/cache/save@v4
+        if: success() && hashFiles('_output/seo-push/sent.json') != '' && (github.event_name != 'workflow_dispatch' || inputs.submit)
+        with:
+          path: _output/seo-push/sent.json
+          key: ccbox-sent-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('_output/seo-push/pending.txt') != ''
+        with:
+          name: changed-public-pages
+          path: _output/seo-push/pending.txt
+          retention-days: 7

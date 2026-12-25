@@ -1,0 +1,51 @@
+---
+import {downloadVersion} from '../lib/search';
+interface Props {
+  title: string;
+  description: string;
+  language?: string;
+  kind?: 'home' | 'software' | 'article' | 'page' | 'collection' | 'about';
+  parent?: [string,string];
+  image?: string;
+}
+const {title,description,language='zh-CN',kind='page',parent,image='workbench-1.3.1.png'} = Astro.props;
+const base = import.meta.env.BASE_URL;
+const absolute = (path:string) => Astro.site ? new URL(path, Astro.site).href : undefined;
+const url = absolute(Astro.url.pathname);
+const home = absolute(base);
+const cover = absolute(base+image);
+const org = { '@type':'Organization', name:'CCBox', url:home, logo:absolute(base+'ccbox-icon.png') };
+const isHome = kind === 'home';
+const schema = [
+  ...(isHome ? [org, { '@type':'WebSite',name:'CCBox',url:home,inLanguage:['zh-CN','zh-TW','en'] }] : []),
+  ...(isHome || kind==='software' ? [{
+    '@type':'SoftwareApplication', name:'CCBox', applicationCategory:'DeveloperApplication',
+    operatingSystem:['macOS 14+', 'Windows 10 22H2 / 11 x64', 'Debian 12', 'Ubuntu 22.04 / 24.04'],
+    softwareVersion:downloadVersion, url, inLanguage:language, description,
+    screenshot:cover, installUrl:absolute(base+'installers/'),
+  }] : []),
+  ...(!isHome ? [
+    { '@type':kind==='article' ? 'TechArticle' : kind==='collection' ? 'CollectionPage' : kind==='about' ? 'AboutPage' : 'WebPage',
+      name:title, headline:title, description, url, image:cover, inLanguage:language, publisher:org },
+    { '@type':'BreadcrumbList',itemListElement:[['CCBox',home],...(parent ? [[parent[0],absolute(parent[1])]]:[]),[title,url]]
+      .map(([name,item],i)=>({'@type':'ListItem',position:i+1,name,item})) }
+  ] : []),
+];
+const json=JSON.stringify({'@context':'https://schema.org','@graph':schema}).replaceAll('<','\\u003c');
+const google=import.meta.env.PUBLIC_GOOGLE_SITE_VERIFICATION?.trim();
+const baidu=import.meta.env.PUBLIC_BAIDU_SITE_VERIFICATION?.trim();
+---
+<title>{title}</title>
+<meta name="description" content={description}/>
+{url && <link rel="canonical" href={url}/>}
+{Astro.url.pathname===base && google && <meta name="google-site-verification" content={google}/>}
+{Astro.url.pathname===base && baidu && <meta name="baidu-site-verification" content={baidu}/>}
+<meta property="og:site_name" content="CCBox"/>
+<meta property="og:title" content={title}/>
+<meta property="og:description" content={description}/>
+<meta property="og:type" content={kind==='article' ? 'article':'website'}/>
+<meta property="og:locale" content={language==='en'?'en_US':language.replace('-','_')}/>
+{url && <meta property="og:url" content={url}/>}
+<meta property="og:image" content={cover ?? base+image}/>
+<meta name="twitter:card" content="summary_large_image"/>
+<script is:inline type="application/ld+json" set:html={json} />

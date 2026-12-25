@@ -17,6 +17,9 @@ const { homeHref = base, guideLabel = '使用文档', privacyLabel = '统计与�
     <div class="site-footer-links">
       <a href={base + 'docs/'}>{guideLabel}</a>
       <a href={base + 'privacy/'}>{privacyLabel}</a>
+      <a href={base+"learn/"}>技术教程</a>
+      <a href={base+"about/"}>关于 CCBox</a>
+      <a href={base+"support/"}>订单支持</a>
       <slot />
     </div>
     {note && <small>{note}</small>}

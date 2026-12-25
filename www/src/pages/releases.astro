@@ -1,5 +1,6 @@
 ---
 import '../styles/ccbox.css';
+import SearchHead from '../components/SearchHead.astro';
 import GoogleAnalytics from '../components/GoogleAnalytics.astro';
 import SiteFooter from '../components/SiteFooter.astro';
 import SiteHeader from '../components/SiteHeader.astro';
@@ -19,9 +20,7 @@ const earlier = changelog.slice(recentCount);
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <GoogleAnalytics />
-  <title>更新日志 · CCBox</title>
-  <meta name="description" content="按版本查看 CCBox 工作台、环境检测、线路和账号管理的功能改进、问题修复与开发进展。" />
-  {Astro.site && <link rel="canonical" href={new URL(base + 'releases/', Astro.site)} />}
+  <SearchHead title="CCBox 更新日志 - 桌面客户端版本记录" description="按版本查看 CCBox 工作台、环境检测、线路和账号管理的功能改进、问题修复与开发进展。"/>
   <meta name="theme-color" content="#ffffff" />
   <SiteIcons />
 </head>

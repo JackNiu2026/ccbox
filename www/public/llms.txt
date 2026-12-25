@@ -1,5 +1,19 @@
 # CCBox
 
+> Independent workspace for Claude Code, Claude Desktop and the web on Windows, macOS and Linux. Bring your own account and network. Local projects can be shared by folder.
+
+## Product
+
+- [安装包与校验文件 / Desktop downloads](https://ccbox.org/installers/)
+- [产品功能 / Features](https://ccbox.org/features/)
+- [教程 / Tutorials](https://ccbox.org/learn/)
+- [方案对比 / Comparisons](https://ccbox.org/compare/)
+- [更新日志 / Release history](https://ccbox.org/releases/)
+- [共享目录与权限 / File permissions](https://ccbox.org/learn/folder-permissions/)
+- [English overview](https://ccbox.org/en/)
+
+## Reference
+
 - [Agent guide](./agent.md)
 - [Full agent guide](./llms-full.txt)
 - [User guide](./docs/agent/)

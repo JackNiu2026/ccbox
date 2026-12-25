@@ -19,5 +19,25 @@ const cookiePath = import.meta.env.BASE_URL;
       page_location: window.location.origin + window.location.pathname,
       page_referrer: document.referrer ? new URL(document.referrer).origin : '',
     });
+    document.addEventListener('DOMContentLoaded', () => {
+      const path=location.pathname.slice(cookiePath.length);
+      const report=(event, fields={})=>window.gtag('event',event,fields);
+      if (/^(docs|learn)\//.test(path)) report('guide_view');
+      if (path.startsWith('features/')) report('feature_view');
+      document.addEventListener('ccbox:chooser',e=>{
+        report('download_open');
+        report('platform_select',{platform_name:e.detail});
+      });
+      document.addEventListener('click',event=>{
+        if (!(event.target instanceof Element)) return;
+        const link=event.target.closest('a');
+        if (link?.hasAttribute('data-article-download')) report('article_download_click');
+        const card=event.target.closest('[data-machine][data-edition]');
+        if (!card) return;
+        const choice={platform_name:card.dataset.machine,edition:card.dataset.edition};
+        if (link && /\.(exe|dmg|deb|zip)$/i.test(link.pathname)) report('download_click',choice);
+        else if (!link && !event.target.closest('[data-copy-hash]')) report('edition_select',choice);
+      });
+    });
   </script>
 </>}

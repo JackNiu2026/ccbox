@@ -42,6 +42,8 @@ jobs:
       RELEASE_PLATFORMS: ${{ inputs.platforms }}
       RELEASE_RUNS: ${{ inputs.release_runs }}
       SITE_URL: ${{ vars.SITE_URL }}
+      PUBLIC_GOOGLE_SITE_VERIFICATION: ${{ vars.GOOGLE_SITE_VERIFICATION }}
+      PUBLIC_BAIDU_SITE_VERIFICATION: ${{ vars.BAIDU_SITE_VERIFICATION }}
       PUBLIC_GA_MEASUREMENT_ID: ${{ vars.GA_MEASUREMENT_ID }}
     steps:
       - name: Require an immutable build source
@@ -136,6 +138,7 @@ jobs:
           npm run --prefix www check
           npm run --prefix www build
           node www/scripts/check-site.mjs
+          node www/scripts/check-seo.mjs
           if [[ " $RELEASE_PLATFORMS " =~ [[:blank:]]windows[[:blank:]] ]]; then
             node www/scripts/stage-webview2.mjs
             node www/scripts/stage-webview2.mjs --verify-staged
