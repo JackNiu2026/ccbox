@@ -21,6 +21,8 @@ jobs:
     if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event.repository.private == true
     runs-on: ubuntu-latest
     timeout-minutes: 6
+    outputs:
+      summary: ${{ steps.google.outputs.summary }}
     environment: ccbox-seo-readonly
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -31,9 +33,99 @@ jobs:
       - name: Verify report isolation
         run: node --test scripts/seo/cloud-report.test.mjs
       - name: Read aggregate search and download reports
+        id: google
         if: ${{ !inputs.check_only }}
         env:
           SEO_GOOGLE_CLIENT_ID: ${{ secrets.SEO_GOOGLE_CLIENT_ID }}
           SEO_GOOGLE_CLIENT_SECRET: ${{ secrets.SEO_GOOGLE_CLIENT_SECRET }}
           SEO_GOOGLE_REFRESH_TOKEN: ${{ secrets.SEO_GOOGLE_REFRESH_TOKEN }}
         run: node scripts/seo/cloud-report.mjs
+
+  audit:
+    needs: reports
+    if: ${{ !cancelled() && !inputs.check_only && github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event.repository.private == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      actions: read
+      contents: read
+    env:
+      PUBLIC_GA_MEASUREMENT_ID: G-CCBOXTEST1
+      PUBLIC_BAIDU_SITE_VERIFICATION: codeva-test
+      SITE_URL: https://ccbox.org/
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 24
+      - name: Find preceding private audit and determine Shanghai weekday
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "weekday=$(TZ=Asia/Shanghai date +%u)" >> "$GITHUB_OUTPUT"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ccbox-seo-daily&per_page=20" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main" and .workflow_run.head_repository_id == .workflow_run.repository_id)] | sort_by(.created_at) | last | .workflow_run.id // empty')
+          if [[ -n "$id" ]]; then echo "artifact=$id" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: steps.prior.outputs.artifact != ''
+        with:
+          name: ccbox-seo-daily
+          run-id: ${{ steps.prior.outputs.artifact }}
+          github-token: ${{ github.token }}
+          path: _output/cloud-seo/previous
+      - name: Build unmodified baseline
+        run: |
+          npm ci --prefix www --no-audit --no-fund
+          node --test scripts/seo/cloud-audit.test.mjs
+          npm run --prefix www build
+      - name: Archive daily observation and weekly changes
+        env:
+          SEO_SUMMARY: ${{ needs.reports.outputs.summary }}
+        run: node scripts/seo/cloud-audit.mjs collect
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: ccbox-seo-daily
+          path: _output/cloud-seo/daily/history.json
+          if-no-files-found: error
+          retention-days: 42
+          overwrite: true
+      - name: Prepare at most three non-homepage articles
+        if: steps.prior.outputs.weekday == '6'
+        run: |
+          node scripts/check-ccbox-brand.mjs
+          node www/scripts/hosted-release.mjs
+          node --test www/scripts/baidu-push.test.mjs www/scripts/stage-downloads.test.mjs www/scripts/stage-webview2.test.mjs www/scripts/hosted-release.test.mjs
+          node www/scripts/check-site.mjs
+          node www/scripts/check-seo.mjs
+          node scripts/seo/cloud-audit.mjs plan
+      - name: Validate candidate with static checks and isolated browser
+        if: steps.prior.outputs.weekday == '6'
+        run: |
+          set -euo pipefail
+          npm run --prefix www check
+          npm run --prefix www build
+          node www/scripts/check-site.mjs
+          node www/scripts/check-seo.mjs
+          node scripts/seo/check-home.mjs _output/cloud-seo/before www/dist
+          npm install --prefix "$RUNNER_TEMP/seo-qa" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/seo-qa/node_modules/playwright"
+          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          python3 -m http.server 4822 --bind 127.0.0.1 --directory www/dist > "$RUNNER_TEMP/seo-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 8 --retry-connrefused --fail --silent http://127.0.0.1:4822/ -o /dev/null
+          node www/scripts/seo-smoke.mjs
+          node scripts/seo/cloud-audit.mjs accept
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: steps.prior.outputs.weekday == '6'
+        with:
+          name: ccbox-seo-weekly-review
+          path: _output/cloud-seo/weekly/
+          if-no-files-found: error
+          retention-days: 42
+          overwrite: true
