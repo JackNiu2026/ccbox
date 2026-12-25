@@ -141,6 +141,48 @@ func TestAdminLoginRateLimit(t *testing.T) {
 	}
 }
 
+func TestAdminCodeDurations(t *testing.T) {
+	client, store, _ := newTestAdmin(t)
+	client.cookie = client.do("POST", "api/login", testOrigin, goodLogin).Result().Cookies()[0]
+	config := decode[struct {
+		Default int   `json:"duration_days"`
+		Options []int `json:"code_durations"`
+	}](t, client.do("GET", "api/session", "", nil))
+	if config.Default != 30 || len(config.Options) != 2 || config.Options[0] != 30 || config.Options[1] != 7 {
+		t.Fatalf("unexpected duration choices: %+v", config)
+	}
+	for _, invalid := range []any{nil, -7, 0, 1, 8, 90, 7.5, "7"} {
+		got := client.do("POST", "api/codes", testOrigin, map[string]any{"count": 1, "duration_days": invalid})
+		if got.Code != 400 {
+			t.Fatalf("duration %v: %d", invalid, got.Code)
+		}
+	}
+	for _, days := range []int{7, 30} {
+		result := decode[struct {
+			Batch        string
+			DurationDays int `json:"duration_days"`
+			Codes        []string
+		}](t, client.do("POST", "api/codes", testOrigin, map[string]int{"count": 2, "duration_days": days}))
+		if result.DurationDays != days || len(result.Codes) != 2 {
+			t.Fatalf("unexpected %d-day batch", days)
+		}
+		for _, code := range result.Codes {
+			got := decode[license.CodeInfo](t, client.do("POST", "api/codes/lookup", testOrigin, map[string]string{"code": code}))
+			if got.DurationDays != days || got.Batch != result.Batch {
+				t.Fatalf("incorrect lookup: %+v", got)
+			}
+		}
+		got := decode[struct{ Items []batchRow }](t, client.do("GET", "api/batches?q="+result.Batch, "", nil))
+		if len(got.Items) != 1 || got.Items[0].DurationDays != days || got.Items[0].Unused != 2 {
+			t.Fatal("incorrect batch summary")
+		}
+	}
+	snapshot, err := store.Snapshot()
+	if err != nil || len(snapshot.Codes) != 4 || len(snapshot.Batches) != 2 {
+		t.Fatal("invalid requests must not issue codes", err)
+	}
+}
+
 func TestAdminIssueAndManage(t *testing.T) {
 	client, store, _ := newTestAdmin(t)
 	client.cookie = client.do("POST", "api/login", testOrigin, goodLogin).Result().Cookies()[0]
@@ -169,7 +211,7 @@ func TestAdminIssueAndManage(t *testing.T) {
 	}
 	lookup := client.do("POST", "api/codes/lookup", testOrigin, map[string]string{"code": strings.ToLower(issued.Codes[0])})
 	found := decode[license.CodeInfo](t, lookup)
-	if lookup.Code != 200 || found.Status != license.StatusRedeemed || found.Device != device || found.Batch != issued.Batch {
+	if lookup.Code != 200 || found.Status != license.StatusRedeemed || found.Device != device || found.Batch != issued.Batch || found.DurationDays != 30 {
 		t.Fatalf("lookup: %d %+v", lookup.Code, found)
 	}
 	if strings.Contains(lookup.Body.String(), "token") {

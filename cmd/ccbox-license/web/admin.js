@@ -111,6 +111,10 @@ const CODE_STATUS = {
   pending: ["待兑换", "warn"],
   revoked: ["已停用", "bad"],
 };
+function codeLabel(code) {
+  if (code.kind === "code") return `${code.duration_days ?? config.duration_days} 天激活码`;
+  return CODE_KIND[code.kind] || code.kind;
+}
 const CODE_KIND = { code: "激活码", transfer: "换机码", renewal: "续期码" };
 const DEVICE_STATUS = {
   active: ["有效", "ok"],
@@ -493,6 +497,9 @@ async function busy(button, label, task) {
 
 function issueDialog(onDone) {
   const count = h("input", { id: "issue-count", type: "number", min: 1, max: config.max_batch, step: 1, value: 1, required: true });
+  const duration = h("select", { id: "issue-duration", required: true },
+    (config.code_durations ?? [config.duration_days]).map(days =>
+      h("option", { value: days, selected: days === config.duration_days }, `${days} 天`)));
   const note = h("input", { id: "issue-note", type: "text", maxlength: config.max_note, placeholder: "例如：渠道 A · 11 月活动" });
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const submit = submitButton("生成激活码");
@@ -506,7 +513,7 @@ function issueDialog(onDone) {
       return;
     }
     try {
-      const result = await busy(submit, "正在生成…", () => api("codes", { count: value, note: note.value }));
+      const result = await busy(submit, "正在生成…", () => api("codes", { count: value, note: note.value, duration_days: Number(duration.value) }));
       dialog.close();
       issuedDialog(result);
       onDone?.();
@@ -519,8 +526,9 @@ function issueDialog(onDone) {
     h("div", { class: "dialog-body" },
       h("div", { class: "row-2" },
         h("div", { class: "field" }, h("label", { for: "issue-count" }, "数量"), count),
-        h("div", { class: "field" }, h("label", { for: "issue-note" }, "批次备注（可选）"), note)),
-      h("p", { class: "field hint", style: "margin:0" }, `每枚激活码可为一台设备激活或续期 ${config.duration_days} 天，单批最多 ${config.max_batch} 枚。`),
+        h("div", { class: "field" }, h("label", { for: "issue-duration" }, "授权时长"), duration)),
+      h("div", { class: "field" }, h("label", { for: "issue-note" }, "批次备注（可选）"), note),
+      h("p", { class: "field hint", style: "margin:0" }, `同一批次时长相同，单批最多 ${config.max_batch} 枚。兑换后开始计时，提前续期从原到期时间累加。`),
       error),
     h("div", { class: "dialog-foot" }, h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "取消"), submit));
   const dialog = h("dialog", { "aria-labelledby": "issue-title" },
@@ -536,11 +544,12 @@ function issueDialog(onDone) {
 function issuedDialog(result) {
   const text = result.codes.join("\n");
   const area = h("textarea", { class: "code-out", readonly: true, wrap: "off", rows: Math.min(10, result.codes.length + 1), "aria-label": "已生成的激活码" }, text);
-  const filename = `ccbox-codes-${result.batch}`;
+  const days = result.duration_days ?? config.duration_days;
+  const filename = `ccbox-codes-${result.batch}-${days}d`;
   let saved = false;
   const mark = () => { saved = true; };
   openDialog({
-    title: `已生成 ${result.codes.length} 枚激活码`,
+    title: `已生成 ${result.codes.length} 枚 ${days} 天激活码`,
     description: `批次 ${result.batch}${result.note ? ` · ${result.note}` : ""}`,
     wide: true,
     canClose: () => saved || window.confirm("尚未复制或下载激活码，关闭后将无法再次查看。确定关闭？"),
@@ -549,7 +558,7 @@ function issuedDialog(result) {
       area,
     ],
     footer: [
-      h("button", { class: "btn left", type: "button", onclick: () => { mark(); download(`${filename}.csv`, toCSV([["激活码", "批次", "备注", "生成时间"], ...result.codes.map(code => [code, result.batch, result.note, fmtTime(result.created)])]), "text/csv"); } }, icon("download"), "下载 CSV"),
+      h("button", { class: "btn left", type: "button", onclick: () => { mark(); download(`${filename}.csv`, toCSV([["激活码", "批次", "备注", "生成时间", "授权天数"], ...result.codes.map(code => [code, result.batch, result.note, fmtTime(result.created), days])]), "text/csv"); } }, icon("download"), "下载 CSV"),
       h("button", { class: "btn", type: "button", onclick: () => { mark(); download(`${filename}.txt`, text); } }, icon("download"), "下载 TXT"),
       h("button", { class: "btn primary", type: "button", onclick: () => { mark(); copyText(text, `已复制 ${result.codes.length} 枚激活码`); } }, icon("copy"), "复制全部"),
     ],
@@ -642,7 +651,7 @@ function codeDetails(code) {
   const status = CODE_STATUS[code.status] || [code.status, ""];
   return h("dl", { class: "kv" },
     h("dt", {}, "状态"), h("dd", {}, badge(status)),
-    h("dt", {}, "类型"), h("dd", {}, CODE_KIND[code.kind] || code.kind),
+    h("dt", {}, "类型"), h("dd", {}, codeLabel(code)),
     h("dt", {}, "尾号"), h("dd", { class: "mono" }, code.hint ? `…${code.hint}` : "—"),
     h("dt", {}, "批次"), h("dd", {}, code.batch || "—"),
     h("dt", {}, "生成时间"), h("dd", {}, fmtTime(code.issued)),
@@ -846,12 +855,12 @@ async function renderCodes(view, params, alive) {
   const reload = () => route();
   const exportCSV = async event => {
     const items = await busy(event.currentTarget, "正在导出…", () => fetchAll("codes", filters));
-    download(`ccbox-code-records-${stamp()}.csv`, toCSV([["记录编号", "尾号", "类型", "状态", "批次", "生成时间", "兑换时间", "停用时间", "设备", "原设备", "授权到期"],
-      ...items.map(code => [code.id, code.hint, CODE_KIND[code.kind] || code.kind, CODE_STATUS[code.status]?.[0] || code.status, code.batch, fmtTime(code.issued), fmtTime(code.redeemed), fmtTime(code.revoked), code.device, code.from, fmtTime(code.expires)])]), "text/csv");
+    download(`ccbox-code-records-${stamp()}.csv`, toCSV([["记录编号", "尾号", "类型", "状态", "批次", "生成时间", "兑换时间", "停用时间", "设备", "原设备", "授权到期", "授权天数"],
+      ...items.map(code => [code.id, code.hint, CODE_KIND[code.kind] || code.kind, CODE_STATUS[code.status]?.[0] || code.status, code.batch, fmtTime(code.issued), fmtTime(code.redeemed), fmtTime(code.revoked), code.device, code.from, fmtTime(code.expires), code.duration_days ?? ""])]), "text/csv");
   };
   const rows = data.items.map(code => h("tr", {},
     h("td", { class: "mono" }, code.hint ? `…${code.hint}` : h("span", { class: "muted" }, "旧记录")),
-    h("td", {}, h("span", { class: "tag" }, CODE_KIND[code.kind] || code.kind)),
+    h("td", {}, h("span", { class: "tag" }, codeLabel(code))),
     h("td", {}, badge(CODE_STATUS[code.status] || [code.status, ""])),
     h("td", {}, code.batch ? h("a", { href: `#/codes${query({ batch: code.batch })}` }, code.batch) : h("span", { class: "muted" }, "—")),
     h("td", { title: fmtTime(code.issued) }, fmtShort(code.issued)),
@@ -887,7 +896,8 @@ function batchTable(batches, reload, compact = false) {
   const rows = batches.map(batch => {
     const total = batch.count || batch.unused + batch.redeemed + batch.revoked || 1;
     return h("tr", {},
-      h("td", {}, h("a", { class: "mono", href: `#/codes${query({ batch: batch.id })}` }, batch.id)),
+      h("td", {}, h("a", { class: "mono", href: `#/codes${query({ batch: batch.id })}` }, batch.id),
+        h("div", { class: "secondary-text" }, `${batch.duration_days ?? config.duration_days} 天激活码`)),
       h("td", { class: "wrap" }, batch.note || h("span", { class: "muted" }, "—")),
       !compact && h("td", { title: fmtTime(batch.created) }, fmtShort(batch.created)),
       h("td", {}, fmtNumber(batch.count)),

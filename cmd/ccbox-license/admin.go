@@ -307,7 +307,8 @@ func (a *adminServer) sessionInfo(r *http.Request, token string) (any, error) {
 	expires, user := current.seen.Add(sessionIdle).Unix(), current.user
 	a.mu.Unlock()
 	return map[string]any{"authenticated": true, "expires": expires, "user": user, "idle": int(sessionIdle / time.Second),
-		"duration_days": int(license.Duration / (24 * time.Hour)), "max_batch": license.MaxIssueBatch, "max_note": license.MaxNoteLength}, nil
+		"duration_days": license.DefaultCodeDays, "code_durations": license.CodeDurations(),
+		"max_batch": license.MaxIssueBatch, "max_note": license.MaxNoteLength}, nil
 }
 
 func (a *adminServer) login(w http.ResponseWriter, r *http.Request) {
@@ -543,12 +544,18 @@ func (a *adminServer) listCodes(r *http.Request, _ string) (any, error) {
 }
 
 func (a *adminServer) issueCodes(r *http.Request, _ string) (any, error) {
-	var input struct {
-		Count int    `json:"count"`
-		Note  string `json:"note"`
-	}
+	// Older admin clients omit duration_days. Explicit null or zero is invalid.
+	defaultDays := license.DefaultCodeDays
+	input := struct {
+		Count        int    `json:"count"`
+		Note         string `json:"note"`
+		DurationDays *int   `json:"duration_days"`
+	}{DurationDays: &defaultDays}
 	if err := decodeBody(r, &input); err != nil {
 		return nil, err
+	}
+	if input.DurationDays == nil {
+		return nil, badRequest(license.ErrCodeDuration.Error())
 	}
 	if input.Count < 1 || input.Count > license.MaxIssueBatch {
 		return nil, badRequest("请输入 1 至 " + strconv.Itoa(license.MaxIssueBatch) + " 之间的整数")
@@ -557,12 +564,16 @@ func (a *adminServer) issueCodes(r *http.Request, _ string) (any, error) {
 		return nil, badRequest("备注最多 " + strconv.Itoa(license.MaxNoteLength) + " 个字符")
 	}
 	now := a.now()
-	batch, codes, err := a.store.IssueLabeled(input.Count, input.Note, now)
+	days := *input.DurationDays
+	batch, codes, err := a.store.IssueLabeledForDays(input.Count, input.Note, days, now)
+	if errors.Is(err, license.ErrCodeDuration) {
+		return nil, badRequest(err.Error())
+	}
 	if err != nil {
 		return nil, err
 	}
-	a.audit.record(now, "codes.issue", batch+" ×"+strconv.Itoa(len(codes)), clientAddress(r))
-	return map[string]any{"batch": batch, "codes": codes, "created": now.Unix(), "note": strings.TrimSpace(input.Note)}, nil
+	a.audit.record(now, "codes.issue", batch+" · "+strconv.Itoa(days)+" 天 ×"+strconv.Itoa(len(codes)), clientAddress(r))
+	return map[string]any{"batch": batch, "codes": codes, "duration_days": days, "created": now.Unix(), "note": strings.TrimSpace(input.Note)}, nil
 }
 
 func (a *adminServer) findCode(id string) (license.CodeInfo, error) {

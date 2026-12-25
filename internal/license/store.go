@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -16,8 +17,9 @@ import (
 )
 
 var (
-	ErrInvalid = errors.New("激活码无效")
-	ErrUsed    = errors.New("激活码已被其他设备使用")
+	ErrInvalid      = errors.New("激活码无效")
+	ErrCodeDuration = errors.New("请选择支持的激活码授权时长")
+	ErrUsed         = errors.New("激活码已被其他设备使用")
 	// ErrRedeemedHere is a code already counted in the same online account.
 	ErrRedeemedHere = errors.New("此激活码已兑换到当前账户，期限已计入")
 	ErrRevoked      = errors.New("激活码已停用")
@@ -25,6 +27,18 @@ var (
 )
 
 const MaxIssueBatch = 500
+
+const DefaultCodeDays = int(Duration / (24 * time.Hour))
+
+func CodeDurations() []int { return []int{DefaultCodeDays, 7} }
+
+// Original ledger entries predate the duration field and always granted 30 days.
+func codeDays(days int) int {
+	if days == 0 {
+		return DefaultCodeDays
+	}
+	return days
+}
 
 type Store struct {
 	dir string
@@ -43,24 +57,30 @@ const (
 )
 
 type codeRecord struct {
-	Device   string `json:"device,omitempty"`
-	Token    string `json:"token,omitempty"`
-	Kind     string `json:"kind,omitempty"`
-	Issued   int64  `json:"issued,omitempty"`
-	Batch    string `json:"batch,omitempty"`
-	Hint     string `json:"hint,omitempty"`
-	Redeemed int64  `json:"redeemed,omitempty"`
-	Revoked  int64  `json:"revoked,omitempty"`
-	From     string `json:"from,omitempty"`
-	Expires  int64  `json:"expires,omitempty"`
+	DurationDays int    `json:"duration_days,omitempty"`
+	Device       string `json:"device,omitempty"`
+	Token        string `json:"token,omitempty"`
+	Kind         string `json:"kind,omitempty"`
+	Issued       int64  `json:"issued,omitempty"`
+	Batch        string `json:"batch,omitempty"`
+	Hint         string `json:"hint,omitempty"`
+	Redeemed     int64  `json:"redeemed,omitempty"`
+	Revoked      int64  `json:"revoked,omitempty"`
+	From         string `json:"from,omitempty"`
+	Expires      int64  `json:"expires,omitempty"`
 	// Account is set when the code was redeemed into an online account.
 	Account string `json:"account,omitempty"`
 }
 
+func (record codeRecord) durationSeconds() int64 {
+	return int64(codeDays(record.DurationDays)) * 86400
+}
+
 type batchRecord struct {
-	Created int64  `json:"created"`
-	Count   int    `json:"count"`
-	Note    string `json:"note,omitempty"`
+	DurationDays int    `json:"duration_days,omitempty"`
+	Created      int64  `json:"created"`
+	Count        int    `json:"count"`
+	Note         string `json:"note,omitempty"`
 }
 
 type ledger struct {
@@ -165,6 +185,13 @@ func (s *Store) IssueBatch(count int) ([]string, error) {
 // IssueLabeled issues a named batch so administrators can find its codes
 // later without the service keeping the codes themselves.
 func (s *Store) IssueLabeled(count int, note string, now time.Time) (string, []string, error) {
+	return s.IssueLabeledForDays(count, note, DefaultCodeDays, now)
+}
+
+func (s *Store) IssueLabeledForDays(count int, note string, days int, now time.Time) (string, []string, error) {
+	if !slices.Contains(CodeDurations(), days) {
+		return "", nil, ErrCodeDuration
+	}
 	note = strings.TrimSpace(note)
 	if len([]rune(note)) > MaxNoteLength {
 		return "", nil, errors.New("备注过长")
@@ -179,8 +206,8 @@ func (s *Store) IssueLabeled(count int, note string, now time.Time) (string, []s
 		if state.Batches == nil {
 			state.Batches = map[string]batchRecord{}
 		}
-		state.Batches[id] = batchRecord{Created: now.Unix(), Count: count, Note: note}
-		return codeRecord{Kind: KindCode, Issued: now.Unix(), Batch: id}, nil
+		state.Batches[id] = batchRecord{Created: now.Unix(), Count: count, Note: note, DurationDays: days}
+		return codeRecord{Kind: KindCode, Issued: now.Unix(), Batch: id, DurationDays: days}, nil
 	})
 	if err != nil {
 		return "", nil, err
@@ -250,14 +277,15 @@ func (s *Store) Redeem(code, device string, now time.Time) (string, error) {
 			token = record.Token
 			return s.redeemBound(state, digest, now), nil
 		}
-		expires := max(now.Unix(), state.Expires[device]) + int64(Duration/time.Second)
+		seconds := record.durationSeconds()
+		expires := max(now.Unix(), state.Expires[device]) + seconds
 		token = Grant{Version: 1, Device: device, Expires: expires}.sign(s.key)
 		record.Device, record.Token, record.Redeemed, record.Expires = device, token, now.Unix(), expires
 		// An older client on a device already linked to an account still
 		// extends that account, so the term is not lost when it upgrades.
 		if owner := state.Owners[device]; owner != "" {
 			if user, ok := state.Users[owner]; ok {
-				user.extend(now, int64(Duration/time.Second), "code", digest[:12], "")
+				user.extend(now, seconds, SourceCode, digest[:12], "")
 				state.Users[owner] = user
 				record.Account = owner
 			}
@@ -351,25 +379,27 @@ func CodeID(code string) string { return codeDigest(code) }
 // CodeInfo is the administrator view of a code; it never includes the code
 // or the signed grant.
 type CodeInfo struct {
-	ID       string `json:"id"`
-	Kind     string `json:"kind"`
-	Status   string `json:"status"`
-	Hint     string `json:"hint,omitempty"`
-	Batch    string `json:"batch,omitempty"`
-	Issued   int64  `json:"issued,omitempty"`
-	Redeemed int64  `json:"redeemed,omitempty"`
-	Revoked  int64  `json:"revoked,omitempty"`
-	Device   string `json:"device,omitempty"`
-	From     string `json:"from,omitempty"`
-	Expires  int64  `json:"expires,omitempty"`
-	Account  string `json:"account,omitempty"`
+	DurationDays int    `json:"duration_days,omitempty"`
+	ID           string `json:"id"`
+	Kind         string `json:"kind"`
+	Status       string `json:"status"`
+	Hint         string `json:"hint,omitempty"`
+	Batch        string `json:"batch,omitempty"`
+	Issued       int64  `json:"issued,omitempty"`
+	Redeemed     int64  `json:"redeemed,omitempty"`
+	Revoked      int64  `json:"revoked,omitempty"`
+	Device       string `json:"device,omitempty"`
+	From         string `json:"from,omitempty"`
+	Expires      int64  `json:"expires,omitempty"`
+	Account      string `json:"account,omitempty"`
 }
 
 type BatchInfo struct {
-	ID      string `json:"id"`
-	Created int64  `json:"created"`
-	Count   int    `json:"count"`
-	Note    string `json:"note,omitempty"`
+	DurationDays int    `json:"duration_days"`
+	ID           string `json:"id"`
+	Created      int64  `json:"created"`
+	Count        int    `json:"count"`
+	Note         string `json:"note,omitempty"`
 }
 
 type Snapshot struct {
@@ -392,6 +422,9 @@ func (record codeRecord) info(id string) CodeInfo {
 		Redeemed: record.Redeemed, Revoked: record.Revoked, Device: record.Device, From: record.From, Expires: record.Expires, Account: record.Account}
 	if info.Kind == "" {
 		info.Kind = KindCode
+	}
+	if info.Kind == KindCode {
+		info.DurationDays = codeDays(record.DurationDays)
 	}
 	switch {
 	case record.Revoked != 0:
@@ -430,7 +463,7 @@ func (s *Store) Snapshot() (Snapshot, error) {
 			snapshot.Expires[device] = expires
 		}
 		for id, batch := range state.Batches {
-			snapshot.Batches = append(snapshot.Batches, BatchInfo{ID: id, Created: batch.Created, Count: batch.Count, Note: batch.Note})
+			snapshot.Batches = append(snapshot.Batches, BatchInfo{ID: id, Created: batch.Created, Count: batch.Count, Note: batch.Note, DurationDays: codeDays(batch.DurationDays)})
 		}
 		return false, nil
 	})
