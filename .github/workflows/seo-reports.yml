@@ -1,0 +1,39 @@
+name: CCBox SEO reports
+on:
+  schedule:
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Run offline checks only'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ccbox-seo-reports
+  cancel-in-progress: false
+
+jobs:
+  reports:
+    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    environment: ccbox-seo-readonly
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/seo
+      - name: Verify report isolation
+        run: node --test scripts/seo/cloud-report.test.mjs
+      - name: Read aggregate search and download reports
+        if: ${{ !inputs.check_only }}
+        env:
+          SEO_GOOGLE_CLIENT_ID: ${{ secrets.SEO_GOOGLE_CLIENT_ID }}
+          SEO_GOOGLE_CLIENT_SECRET: ${{ secrets.SEO_GOOGLE_CLIENT_SECRET }}
+          SEO_GOOGLE_REFRESH_TOKEN: ${{ secrets.SEO_GOOGLE_REFRESH_TOKEN }}
+        run: node scripts/seo/cloud-report.mjs
