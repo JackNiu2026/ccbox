@@ -50,6 +50,7 @@ type session struct {
 }
 
 type adminServer struct {
+	supplier supplierAPI
 	store    *license.Store
 	username [32]byte
 	password [32]byte
@@ -114,6 +115,9 @@ func (a *adminServer) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+adminPrefix+"api/overview", a.api(true, a.overview))
 	mux.HandleFunc("GET "+adminPrefix+"api/products", a.api(true, a.products))
 	mux.HandleFunc("POST "+adminPrefix+"api/products", a.api(true, a.products))
+	mux.HandleFunc("POST "+adminPrefix+"api/categories", a.api(true, a.categories))
+	mux.HandleFunc("GET "+adminPrefix+"api/orders", a.api(true, a.storeOrders))
+	mux.HandleFunc("POST "+adminPrefix+"api/supplier", a.api(true, a.supplyLookup))
 	mux.HandleFunc("GET "+adminPrefix+"api/codes", a.api(true, a.listCodes))
 	mux.HandleFunc("POST "+adminPrefix+"api/trial-settings", a.api(true, a.saveTrialSettings))
 	mux.HandleFunc("POST "+adminPrefix+"api/codes", a.api(true, a.issueCodes))

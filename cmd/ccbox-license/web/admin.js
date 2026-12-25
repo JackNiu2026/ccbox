@@ -129,6 +129,7 @@ const AUDIT_ACTION = {
   "updates.pause": "暂停更新推送",
   "trial.settings": "调整试用时长",
   "products.update": "修改商品",
+  "products.category": "管理分类",
   "codes.issue": "生成激活码",
   "codes.revoke": "停用激活码",
   "batches.revoke": "停用批次",
@@ -1173,52 +1174,194 @@ async function userDialog(id, onChange) {
 
 // --------------------------------------------------------------------- Audit
 
-async function renderProducts(view, _params, alive) {
-  const { products } = await api("products");
+
+async function renderProducts(view, params, alive) {
+  const { products, categories = [], bindings = {}, configured } = await api("products");
   if (!alive()) return;
-  const name = p => `CCBox · ${p.days} 天授权`;
-  const price = p => (p.price_fen / 100).toFixed(2);
-  function edit(p) {
-    const amount = h("input", { id: "product-price", inputmode: "decimal", value: price(p), maxlength: 9 });
-    const sale = h("select", { id: "product-sale" },
-      h("option", { value: "on", selected: p.enabled }, "上架"),
-      h("option", { value: "off", selected: !p.enabled }, "下架"));
-    const error = h("p", { class: "form-error", role: "alert", hidden: true });
-    const save = submitButton("保存商品");
-    save.setAttribute("form", "product-form");
-    const dialog = openDialog({
-      title: name(p), description: "新价格只适用于新订单。下架后不再接受该商品的新订单。",
-      body: h("form", { id: "product-form", class: "dialog-body", onsubmit: async event => {
-        event.preventDefault();
-        error.hidden = true;
-        const value = amount.value.trim();
-        if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(value) || Number(value) <= 0) {
-          error.textContent = "请输入 0.01 至 999999.99 元，最多两位小数。";
-          error.hidden = false;
-          return;
-        }
-        try {
-          await busy(save, "保存中…", () => api("products", { id: p.id, revision: p.revision,
-            price_fen: Math.round(Number(value) * 100), enabled: sale.value === "on" }));
-          dialog.close();
-          toast("商品已更新");
-          route();
-        } catch (failure) {
-          error.textContent = failure.message;
-          error.hidden = false;
-        }
-      } }, h("div", { class: "field" }, h("label", { for: "product-price" }, "售价（元）"), amount),
-      h("div", { class: "field" }, h("label", { for: "product-sale" }, "销售状态"), sale), error),
-      footer: [h("button", { class: "btn", type: "button", onclick: () => dialog.close() }, "取消"), save],
-    });
-    amount.select();
+  const tab = params.get("tab") || "products";
+  const name = p => p.name || ("CCBox · " + p.days + " 天授权");
+  const type = p => ({ license: "软件授权", own: "自营商品", partner: "API 供货" }[p.kind] || "软件授权");
+  const price = fen => (fen / 100).toFixed(2);
+  const field = (label, control, hint) => h("div", { class: "field" }, h("label", { for: control.id }, label), control,
+    hint && h("small", { class: "hint" }, hint));
+  const input = (id, value, attrs) => h("input", { id, value, type: "text", ...attrs });
+  const select = (id, value, list) => h("select", { id }, list.map(([key, label]) =>
+    h("option", { value: key, selected: key === value }, label)));
+  const button = (label, onclick, variant = "") => h("button", { type: "button", class: "btn " + variant, onclick }, label);
+  function amount(el) {
+    if (!/^\d{1,6}(?:\.\d{1,2})?$/.test(el.value.trim()) || Number(el.value) <= 0)
+      throw new Error("请输入 0.01 至 999999.99 元，最多两位小数。");
+    return Math.round(Number(el.value) * 100);
   }
-  view.replaceChildren(pageHead("商品管理", "管理服务中心的授权售价与上架状态。已有订单保留原价，激活码不受影响。",
-    h("button", { class: "btn", type: "button", onclick: () => route() }, icon("refresh"), "刷新")),
-    table(["商品", "售价", "状态", "操作"], products.map(p => h("tr", {},
-      h("td", {}, h("div", { class: "primary-text" }, name(p)), h("div", { class: "secondary-text mono" }, p.id)),
-      h("td", {}, "¥" + price(p)), h("td", {}, badge(p.enabled ? ["已上架", "ok"] : ["已下架", ""])),
-      h("td", { class: "actions" }, h("button", { class: "btn small", type: "button", onclick: () => edit(p) }, "编辑"))))));
+
+  function editor(p, category = false, detail = null) {
+    const source = bindings[p.id];
+    const partner = p.kind === "partner";
+    const title = input("shop-name", p.name || "", { maxlength: category ? 24 : 64,
+      required: category || p.kind !== "license", placeholder: p.days ? name(p) : "请输入名称" });
+    const rank = input("shop-rank", p.rank ?? 50, { type: "number", min: 0, max: 9999, required: true });
+    const sale = select("product-sale", p.enabled ? "on" : "off", [["on", "上架"], ["off", "下架"]]);
+    const group = select("shop-category", p.category || categories[0]?.id, categories.map(c => [c.id, c.name + (c.enabled ? "" : "（已隐藏）")]));
+    const retail = input("product-price", p.price_fen ? price(p.price_fen) : "", { inputmode: "decimal", maxlength: 9, required: true });
+    const description = h("textarea", { id: "shop-description", rows: 3, maxlength: 320 }, p.description || "");
+    const selection = detail?.price_selection || {};
+    const code = source?.spec.code || detail?.code;
+    const race = input("shop-race", source?.spec.race || selection.race || "", { readonly: !!source });
+    const sku = h("div", { class: "shop-options" });
+    const quote = h("span", { role: "status" });
+    const invalidate = () => { quote.textContent = ""; };
+    race.oninput = invalidate;
+    function option(key = "", value = "") {
+      if (sku.childElementCount >= 12) return;
+      const control = (label, text) => h("input", { type: "text", placeholder: label, "aria-label": label,
+        maxlength: 128, required: true, value: String(text), readonly: !!source, oninput: invalidate });
+      const row = h("div", {}, control("规格名", key), control("选项值", value),
+        !source && button("移除", () => { row.remove(); invalidate(); }, "small"));
+      sku.append(row);
+      invalidate();
+    }
+    const initial = source?.spec.sku ?? selection.sku;
+    if (initial && typeof initial === "object" && !Array.isArray(initial)) {
+      for (const [key, value] of Object.entries(initial)) option(key, value);
+    }
+    const ceiling = input("shop-limit", source ? price(source.ceiling_fen) : "", { inputmode: "decimal", required: true });
+    const spec = () => {
+      const data = Object.create(null);
+      for (const row of sku.children) {
+        const [key, value] = Array.from(row.querySelectorAll("input"), el => el.value.trim());
+        if (!key || !value || Object.hasOwn(data, key)) throw new Error("请填写规格和选项，规格名不能重复。");
+        data[key] = value;
+      }
+      return { code, race: race.value.trim(), sku: data };
+    };
+    const check = button("核对库存与报价", async () => {
+      quote.textContent = "";
+      try {
+        const result = await busy(check, "正在查询…", () => api("supplier", { action: "quote", spec: spec() }));
+        quote.textContent = "库存 " + result.stock + " · 采购价 ¥" + price(result.cost_fen);
+        if (!ceiling.value) ceiling.value = price(result.cost_fen);
+      } catch (e) { quote.textContent = e.message; }
+    });
+    const error = h("p", { class: "form-error", role: "alert", hidden: true });
+    const save = submitButton(category ? "保存分类" : "保存商品");
+    save.setAttribute("form", "product-form");
+    const form = h("form", { id: "product-form", class: "shop-editor", onsubmit: async event => {
+      event.preventDefault();
+      if (save.disabled) return;
+      error.hidden = true;
+      try {
+        const payload = { id: p.id, revision: p.revision || 0, name: title.value.trim(), rank: Number(rank.value), enabled: sale.value === "on" };
+        if (!category) Object.assign(payload, { kind: p.kind || "license", category: group.value, days: p.days,
+          price_fen: amount(retail), description: description.value.trim().replace(/[\r\n\t]+/g, " ") });
+        if (partner) payload.binding = { spec: spec(), ceiling_fen: amount(ceiling) };
+        await busy(save, "保存中…", () => api(category ? "categories" : "products", payload));
+        dialog.close();
+        toast(category ? "分类已保存" : "商品已保存");
+        if (tab === "supplier") navigate("products"); else route();
+      } catch (e) { error.hidden = false; error.textContent = e.message; }
+    } },
+    field(category ? "分类名称" : "商品名称", title),
+    !category && field("所属分类", group),
+    !category && field("商品说明", description),
+    partner && h("div", { class: "shop-source" }, h("strong", {}, "供货编码 · " + code),
+      detail && h("details", {}, h("summary", {}, "查看上游规格与下单要求"), h("pre", {}, JSON.stringify({ config: detail.config, widget: detail.widget }, null, 2))),
+      field("上游类别（无则留空）", race), sku,
+      !source && h("div", { class: "field" }, button("添加规格", () => option(), "small"),
+        h("small", { class: "hint" }, "例如规格名「时长」、选项值「月付」。每种规格单独建品，保存后不能更换。")),
+      h("div", { class: "toolbar" }, check, quote),
+      field("采购限价（元）", ceiling, "高于限价或缺货时暂停接受订单。限价不可高于售价。")),
+    !category && field("售价（元）", retail),
+    field("排序（数值小的靠前）", rank), field("展示状态", sale), error);
+    const dialog = openDialog({ title: (p.id ? "编辑" : "新增") + (category ? "分类" : type(p)),
+      description: category ? "下架分类将同时隐藏分类下全部商品。" : "售价变更仅适用于新订单，已有订单保留原价。",
+      body: form, footer: [button("取消", () => dialog.close()), save], canClose: () => !save.disabled });
+  }
+
+  const actions = [];
+  if (tab === "products") actions.push(button("新增自营商品", () => editor({ kind: "own" }), "primary"));
+  if (tab === "categories") actions.push(button("新增分类", () => editor({}, true), "primary"));
+  view.replaceChildren(pageHead("商品管理", "管理服务中心的分类、零售价与供货。在线收款暂未开放。", ...actions, button("刷新", () => route())),
+    h("div", { class: "toolbar" }, chips([["products", "在库商品"], ["categories", "商品分类"], ["supplier", "API 供货"], ["orders", "商城订单"]],
+      tab, next => navigate("products", { tab: next }), "商城管理")));
+  const cell = (...args) => h("td", {}, args);
+  const sub = value => h("div", { class: "secondary-text mono" }, value);
+  if (tab === "categories") {
+    view.append(table(["分类", "商品数", "排序", "状态", "操作"], categories.map(c => h("tr", {},
+      cell(c.name), cell(products.filter(p => p.category === c.id).length), cell(c.rank),
+      cell(badge(c.enabled ? ["展示中", "ok"] : ["已隐藏", ""])), cell(button("编辑", () => editor(c, true), "small"))))));
+    return;
+  }
+  if (tab === "orders") {
+    const q = params.get("q") || "", status = params.get("status") || "";
+    const page = Math.max(1, Number(params.get("page")) || 1);
+    const { orders, total } = await api("orders" + query({ q, status, offset: (page - 1) * 50 }));
+    if (!alive()) return;
+    const search = input("order-search", q, { type: "search", placeholder: "订单号、账户 ID 或商品名", "aria-label": "查找订单" });
+    view.append(h("form", { class: "toolbar", onsubmit: e => { e.preventDefault(); navigate("products", { tab, status, q: search.value.trim() }); } },
+      h("div", { class: "search" }, icon("search"), search), submitButton("查找"),
+      chips([["", "全部"], ["pending", "待支付"], ["cancelled", "已取消"], ["expired", "已过期"]], status, next => navigate("products", { tab, q, status: next }), "订单状态")),
+      orders.length ? table(["订单号 / 创建时间", "商品", "下单金额", "账户 ID", "状态"], orders.map(o => h("tr", {},
+        cell(o.id, sub(fmtTime(o.created))), cell(name(o.product)), cell("¥" + price(o.product.price_fen)),
+        cell(button(o.account.slice(0, 10) + "…", () => copyText(o.account, "已复制账户 ID"), "small")),
+        cell(badge(({ pending: ["待支付", "warn"], cancelled: ["已取消", ""], expired: ["已过期", ""] })[o.status] || [o.status, ""]))))) :
+        emptyState("search", "暂无订单", "请检查搜索条件或稍后刷新。"),
+      pager({ page, total, size: 50 }, next => navigate("products", { tab, q, status, page: next })));
+    return;
+  }
+  if (tab === "supplier") {
+    if (!configured) {
+      view.append(emptyState("batches", "尚未配置供货接口", "在授权服务器配置 CCBOX_SUPPLY_APP_ID 和 CCBOX_SUPPLY_KEY_FILE，并在供货平台启用 API、添加服务器出口 IP 白名单。"));
+      return;
+    }
+    const note = h("p", { role: "status" }, "仅查询与选品。导入不会向供应商下单。");
+    const results = h("div", {});
+    const connect = button("测试连接", async () => {
+      try {
+        const info = await busy(connect, "连接中…", () => api("supplier", { action: "connect" }));
+        note.textContent = info.shopName + " · 余额 ¥" + info.balance;
+      } catch (e) { note.textContent = e.message; }
+    });
+    const load = button("读取供货目录", async () => {
+      try {
+        const groups = await busy(load, "读取中…", () => api("supplier", { action: "items" }));
+        const items = groups.flatMap(group => (group.children || []).map(item => ({ ...item, group: group.name }))).filter(item => item.code);
+        const search = input("supply-search", "", { type: "search", placeholder: "筛选商品或编码", "aria-label": "筛选供货商品" });
+        const rows = h("div", {});
+        function display(page = 1) {
+          const filtered = items.filter(i => [i.group, i.name, i.code].join(" ").toLowerCase().includes(search.value.trim().toLowerCase()));
+          rows.replaceChildren(table(["上游分类", "商品", "对接编码", "操作"], filtered.slice((page - 1) * 50, page * 50).map(i =>
+            h("tr", {}, cell(i.group), cell(i.name), cell(i.code), cell(button("选择规格", async e => {
+              try {
+                const d = await busy(e.currentTarget, "读取中…", () => api("supplier", { action: "detail", spec: { code: i.code } }));
+                if (alive()) editor({ kind: "partner", name: d.name }, false, d);
+              } catch (error) { toast(error.message, "error"); }
+            }, "small"))))), pager({ page, size: 50, total: filtered.length }, display));
+        }
+        search.oninput = () => display();
+        results.replaceChildren(h("div", { class: "toolbar" }, h("div", { class: "search" }, icon("search"), search)), rows);
+        display();
+      } catch (e) { note.textContent = e.message; }
+    }, "primary");
+    view.append(h("div", { class: "toolbar" }, load, connect, note), results);
+    return;
+  }
+  const group = select("catalog-group", "", [["", "全部分类"], ...categories.map(c => [c.id, c.name])]);
+  const search = input("product-search", "", { type: "search", placeholder: "商品名称或编码", "aria-label": "查找商品" });
+  const list = h("div", {});
+  function display() {
+    const rows = products.filter(p => (!group.value || p.category === group.value) &&
+      [name(p), p.id, bindings[p.id]?.spec.code].join(" ").toLowerCase().includes(search.value.trim().toLowerCase()));
+    list.replaceChildren(table(["商品", "分类", "来源", "售价", "状态", "操作"], rows.map(p => {
+      const c = categories.find(c => c.id === p.category);
+      const state = !p.enabled ? ["已下架", ""] : c && !c.enabled ? ["分类已隐藏", "warn"] :
+        p.kind === "partner" && !configured ? ["供货未配置", "warn"] : ["已上架", "ok"];
+      return h("tr", {}, cell(h("strong", {}, name(p)), sub(p.id)), cell(c?.name || "—"), cell(type(p)),
+        cell("¥" + price(p.price_fen)), cell(badge(state)), cell(button("编辑", () => editor(p), "small")));
+    })));
+  }
+  group.onchange = search.oninput = display;
+  view.append(h("div", { class: "toolbar" }, h("div", { class: "search" }, icon("search"), search), group), list);
+  display();
 }
 
 async function renderUpdates(view, _params, alive) {

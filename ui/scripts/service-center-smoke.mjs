@@ -6,6 +6,8 @@ const products = [
   { id: "ccbox-7d", days: 7, price_fen: 3900, revision: 1, enabled: true },
   { id: "ccbox-30d", days: 30, price_fen: 9900, revision: 1, enabled: true },
 ];
+const categories = [{ id: "licenses", name: "软件授权", enabled: true, revision: 1 }];
+for (const p of products) Object.assign(p, { kind: "license", category: "licenses" });
 const orders = [];
 let signedIn = true;
 const { page, browser, context, errors } = await createWorkbench({
@@ -18,7 +20,7 @@ const { page, browser, context, errors } = await createWorkbench({
     await page.route("**/api/account/online", route => route.fulfill({ json: { enabled: true, linked: false } }));
     await page.route("**/api/account/store", route => {
       const r = route.request();
-      if (r.method() === "GET") return route.fulfill({ json: { products: products.filter(p => p.enabled) } });
+      if (r.method() === "GET") return route.fulfill({ json: { categories, products: products.filter(p => p.enabled) } });
       const { action, target, username, revision } = r.postDataJSON();
       assert.equal(username, "buyer");
       if (action === "create") {
@@ -40,7 +42,11 @@ try {
   assert.equal(await page.locator(".shop-total b").textContent(), "¥39");
   await page.locator(".shop-plans button").last().click();
   assert.equal(await page.locator(".shop-total b").textContent(), "¥99");
-  if (process.env.SHOP_SCREENSHOT) await page.screenshot({ path: process.env.SHOP_SCREENSHOT });
+  const capture = async (screen, name) => {
+    if (process.env.SHOP_SCREENSHOT) await screen.screenshot({ path: process.env.SHOP_SCREENSHOT.replace(".png", "-" + name + ".png") });
+  };
+  await page.mouse.move(0, 0);
+  await capture(page, "home");
 
   const admin = await context.newPage();
   admin.setDefaultTimeout(6000);
@@ -48,9 +54,27 @@ try {
     const r = route.request();
     const path = new URL(r.url()).pathname;
     if (path === "/api/session") return route.fulfill({ json: { authenticated: true, user: "operator" } });
+    if (path === "/api/categories") {
+      const item = { ...r.postDataJSON(), revision: 1, id: "tools" };
+      categories.push(item);
+      return route.fulfill({ json: item });
+    }
+    if (path === "/api/supplier") {
+      const replies = {
+        items: [{ name: "供货分类", children: [{ name: "云端工具", code: "TOOL" }] }],
+        detail: { name: "云端工具", code: "TOOL", price_selection: { sku: { "时长": "月付" } } },
+        quote: { stock: 10, cost_fen: 1200 },
+      };
+      return route.fulfill({ json: replies[r.postDataJSON().action] });
+    }
     if (path === "/api/products") {
-      if (r.method() === "GET") return route.fulfill({ json: { products } });
+      if (r.method() === "GET") return route.fulfill({ json: { products, categories, configured: true } });
       const data = r.postDataJSON();
+      if (!data.id) {
+        const item = { ...data, id: "item" + products.length, revision: 1 };
+        products.push(item);
+        return route.fulfill({ json: item });
+      }
       const p = products.find(p => p.id === data.id);
       Object.assign(p, data, { revision: p.revision + 1 });
       return route.fulfill({ json: p });
@@ -72,13 +96,56 @@ try {
   await button("提交订单").click();
   await button("支付暂未开放").waitFor();
   assert.equal(await button("支付暂未开放").isDisabled(), true);
-  await button("授权商城").click();
+  await button("服务商城").click();
   await button("查看待支付订单").click();
   await button("取消订单").click();
   await page.getByRole("dialog").getByRole("button", { name: "取消订单", exact: true }).click();
-  await page.getByText("已取消", { exact: true }).waitFor();
-  await button("授权商城").click();
+  await page.locator(".shop-order").getByText("已取消", { exact: true }).waitFor();
+  await button("服务商城").click();
+  const manage = name => admin.getByRole("button", { name, exact: true });
+  await manage("商品分类").click();
+  await manage("新增分类").click();
+  await admin.locator("#shop-name").fill("数字服务");
+  await admin.locator("#product-sale").selectOption("on");
+  await manage("保存分类").click();
+  await admin.getByText("数字服务", { exact: true }).waitFor();
+  await manage("在库商品").click();
+  await manage("新增自营商品").click();
+  await admin.locator("#shop-name").fill("环境配置指导");
+  await admin.locator("#shop-category").selectOption("tools");
+  await admin.locator("#product-price").fill("59");
+  await admin.locator("#product-sale").selectOption("on");
+  await manage("保存商品").click();
+  await admin.getByText("环境配置指导").waitFor();
+  await manage("API 供货").click();
+  await manage("读取供货目录").click();
+  await manage("选择规格").click();
+  await manage("核对库存与报价").click();
+  await admin.getByText(/采购价 ¥12/).waitFor();
+  await admin.locator("#shop-category").selectOption("tools");
+  await admin.locator("#product-price").fill("19");
+  await admin.locator("#product-sale").selectOption("on");
+  await manage("保存商品").click();
+  await admin.getByText("云端工具", { exact: true }).waitFor();
+  assert.equal(products[3].binding.spec.sku["时长"], "月付");
+  await admin.locator(".toast").first().waitFor({state: "hidden"});
+  await admin.getByRole("button", { name: "编辑" }).nth(1).click();
+  await admin.locator("#product-price").fill("99");
+  await manage("保存商品").click();
+  await admin.getByText("¥99.00", { exact: true }).waitFor();
+  await admin.locator(".toast").first().waitFor({state: "hidden"});
+  await capture(admin, "admin");
+  await button("刷新").click();
+  await button("数字服务").click();
+  assert.equal(await page.locator(".shop-plans button").count(), 2);
+  await page.getByPlaceholder("搜索商品").fill("云端");
+  assert.equal(await page.locator(".shop-plans button").count(), 1);
+  assert.equal(await page.locator(".shop-total b").textContent(), "¥19");
+  await page.getByPlaceholder("搜索商品").fill("");
+  await button("全部").click();
+  await capture(page, "catalog");
   await page.setViewportSize({ width: 800, height: 650 });
+  await capture(page, "compact");
   signedIn = false;
   await button("刷新").click();
   await button("登录或注册 CCBox 账户").waitFor();
@@ -86,7 +153,7 @@ try {
   assert.equal(await button("提交订单").count(), 0);
   await button("登录或注册 CCBox 账户").click();
   await page.locator(".account-online-settings input").first().waitFor();
-  await button("授权商城").click();
+  await button("服务商城").click();
   for (const p of products) p.enabled = false;
   await button("刷新").click();
   await page.getByText("暂无在售商品").waitFor();

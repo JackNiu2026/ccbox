@@ -18,9 +18,10 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var reply struct {
-		Products []license.Product `json:"products"`
-		Orders   []license.Order   `json:"orders"`
-		Expires  int64             `json:"account_expires"`
+		Categories []license.Category `json:"categories"`
+		Products   []license.Product  `json:"products"`
+		Orders     []license.Order    `json:"orders"`
+		Expires    int64              `json:"account_expires"`
 	}
 	if r.Method == http.MethodGet {
 		if err := onlineCall(r.Context(), "/v1/account/catalog", "", map[string]string{}, &reply); err != nil {

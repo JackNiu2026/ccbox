@@ -18,6 +18,7 @@ import (
 
 	"github.com/sylvinus/agent-vm/internal/host"
 	"github.com/sylvinus/agent-vm/internal/license"
+	"github.com/sylvinus/agent-vm/internal/supply"
 )
 
 func main() {
@@ -82,7 +83,14 @@ func run(args []string) error {
 		store.MaxDevices = limit
 		mux := http.NewServeMux()
 		mux.HandleFunc("POST /v1/redeem", redeemHandler(store))
-		registerAccountAPI(mux, store)
+		supplier, err := supply.FromEnv()
+		if err != nil {
+			log.Print("供货商户配置无效，已关闭第三方商品。请核对 CCBOX_SUPPLY_APP_ID 和 CCBOX_SUPPLY_KEY_FILE")
+		}
+		accounts := registerAccountAPI(mux, store)
+		if supplier != nil {
+			accounts.supplier = supplier
+		}
 		updates := newUpdateChannel(args[1])
 		updates.register(mux)
 		mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok\n") })
@@ -111,6 +119,7 @@ func run(args []string) error {
 			}
 			admin := newAdminServer(store, args[1], username, password, origins)
 			admin.updates = updates
+			admin.supplier = accounts.supplier
 			admin.register(mux)
 		}
 		address := "127.0.0.1:8791"

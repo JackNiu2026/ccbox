@@ -87,6 +87,7 @@ func (l *rateLimiter) count(key string, window time.Duration, now time.Time) int
 }
 
 type accountAPI struct {
+	supplier          supplierAPI
 	store             *license.Store
 	limiter           rateLimiter
 	now               func() time.Time
@@ -107,7 +108,7 @@ type accountRequest struct {
 	Target      string `json:"target"`
 }
 
-func registerAccountAPI(mux *http.ServeMux, store *license.Store) {
+func registerAccountAPI(mux *http.ServeMux, store *license.Store) *accountAPI {
 	a := newAccountAPI(store, time.Now)
 	mux.HandleFunc("POST /v1/account/catalog", a.handle(false, a.catalog))
 	mux.HandleFunc("POST /v1/account/orders", a.handle(true, a.orders))
@@ -122,6 +123,7 @@ func registerAccountAPI(mux *http.ServeMux, store *license.Store) {
 	mux.HandleFunc("POST /v1/account/redeem", a.handle(true, a.redeem))
 	mux.HandleFunc("POST /v1/account/devices/remove", a.handle(true, a.removeDevice))
 	mux.HandleFunc("POST /v1/account/password", a.handle(true, a.password))
+	return a
 }
 
 func newAccountAPI(store *license.Store, now func() time.Time) *accountAPI {

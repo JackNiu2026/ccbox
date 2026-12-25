@@ -102,7 +102,11 @@ func onlineCall(ctx context.Context, path, token string, body map[string]string,
 		return errOnlineNetwork
 	}
 	defer response.Body.Close()
-	payload, err := io.ReadAll(io.LimitReader(response.Body, 64<<10))
+	limit := int64(64 << 10)
+	if path == "/v1/account/catalog" || path == "/v1/account/orders" {
+		limit = 1 << 20
+	}
+	payload, err := io.ReadAll(io.LimitReader(response.Body, limit))
 	if err != nil {
 		return errOnlineNetwork
 	}
