@@ -4,7 +4,7 @@ import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {pack} from './cloud-history.mjs';
+import {pack,savePublic} from './cloud-history.mjs';
 import {audit} from './public-audit.mjs';
 import {checkHome} from './check-home.mjs';
 
@@ -161,6 +161,7 @@ async function collect(){
     fixedThisWeek:week.flatMap(p=>p.events).filter(i=>i.state==='恢复').length};
   fs.mkdirSync(dir+'/daily',{recursive:true});
   write(dir+'/daily/history.json',days);
+  savePublic(days);
   for(const line of pack(days))console.log(line);
   summary('CCBOX_SEO_AUDIT '+JSON.stringify(out));
   if(!out.complete)console.log('::warning::Some production requests were inconclusive. Do not assume an outage.');

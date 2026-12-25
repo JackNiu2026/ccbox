@@ -1,6 +1,6 @@
 import {deflateRawSync,inflateRawSync} from 'node:zlib';
 import {execFileSync} from 'node:child_process';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {existsSync,readFileSync,mkdirSync,writeFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -27,7 +27,40 @@ export function unpack(log){
   assert.ok(days.every(d=>/^\d{4}-\d{2}-\d{2}$/.test(d.day)&&Array.isArray(d.events)&&d.site?.pages));
   return days;
 }
-function restore(){
+const cachePath='_output/cloud-seo/public/site.txt';
+export function publicArchive(days){
+  return pack(days.map(({day,site,events,review,tracking,open})=>({day,site,events,review,tracking,open}))).join('\n');
+}
+export function savePublic(days) {
+  mkdirSync('_output/cloud-seo/public',{recursive:true});
+  writeFileSync(cachePath,publicArchive(days));
+}
+function persist(days,source){
+  mkdirSync('_output/cloud-seo/previous',{recursive:true});
+  writeFileSync('_output/cloud-seo/previous/history.json',JSON.stringify(days));
+  console.log('CCBOX_HISTORY_RESTORED '+days.length+' days from '+source);
+}
+async function priorLog(id){
+  assert.ok(Number.isSafeInteger(id));
+  const res=await fetch('https://api.github.com/repos/JackNiu2026/ccbox/actions/jobs/'+id+'/logs',{
+    redirect:'manual',signal:AbortSignal.timeout(15000),
+    headers:{Authorization:'Bearer '+process.env.GH_TOKEN,'User-Agent':'CCBox-SEO-audit'}
+  });
+  if(res.status===200)return res.text();
+  assert.equal(res.status,302);
+  const url=new URL(res.headers.get('location'));
+  assert.ok(url.protocol==='https:' && !url.username && !url.password);
+  const log=await fetch(url,{redirect:'error',signal:AbortSignal.timeout(15000)});
+  assert.equal(log.status,200);
+  return log.text();
+}
+async function restore(){
+  if(existsSync(cachePath)){
+    try{
+      const days=unpack(readFileSync(cachePath,'utf8'));
+      if(days)return persist(days,'public-cache');
+    }catch{console.log('::warning::Public cache rejected, checking prior run.');}
+  }
   const api=path=>execFileSync('gh',['api','repos/JackNiu2026/ccbox/actions/'+path],
     {encoding:'utf8',timeout:20000,maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']});
   const runs=JSON.parse(api('workflows/seo-reports.yml/runs?branch=main&per_page=20')).workflow_runs;
@@ -37,16 +70,13 @@ function restore(){
       s=>s.name==='Archive daily observation and weekly changes'&&s.conclusion==='success'));
     if(!job)continue;
     try{
-      const days=unpack(api('jobs/'+job.id+'/logs'));
+      const days=unpack(await priorLog(job.id));
       if(!days)continue;
-      mkdirSync('_output/cloud-seo/previous',{recursive:true});
-      writeFileSync('_output/cloud-seo/previous/history.json',JSON.stringify(days));
-      console.log('CCBOX_HISTORY_RESTORED '+days.length+' days from '+run.id);
-      return;
-    }catch{console.log('::warning::Could not validate previous audit '+run.id);}
+      return persist(days,run.id);
+    }catch(err){console.log('::warning::Previous audit unavailable '+run.id+' '+err.name+(Number.isInteger(err.actual)?' status '+err.actual:''));}
   }
   console.log('CCBOX_HISTORY_BASELINE No verified earlier history available.');
 }
 if(process.argv[1]&&pathToFileURL(process.argv[1]).href===import.meta.url){
-  try{restore();}catch{console.log('::warning::Prior reports were unavailable. Today starts a new baseline.');}
+  try{await restore();}catch{console.log('::warning::Prior reports were unavailable. Today starts a new baseline.');}
 }

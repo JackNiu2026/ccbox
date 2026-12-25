@@ -25,7 +25,7 @@ jobs:
       summary: ${{ steps.google.outputs.summary }}
     environment: ccbox-seo-readonly
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
           sparse-checkout: |
@@ -55,12 +55,18 @@ jobs:
       SITE_URL: https://ccbox.org/
       ASTRO_TELEMETRY_DISABLED: '1'
     steps:
-      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
         with:
           node-version: 24
+          package-manager-cache: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: _output/cloud-seo/public/site.txt
+          key: ccbox-public-audit-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccbox-public-audit-v1-
       - name: Find preceding private audit and determine Shanghai weekday
         id: prior
         env:
@@ -78,6 +84,10 @@ jobs:
         env:
           SEO_SUMMARY: ${{ needs.reports.outputs.summary }}
         run: node scripts/seo/cloud-audit.mjs collect
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: _output/cloud-seo/public/site.txt
+          key: ccbox-public-audit-v1-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Prepare at most three non-homepage articles
         if: steps.prior.outputs.weekday == '6'
         run: |

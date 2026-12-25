@@ -94,3 +94,8 @@ test('Private history round-trips in timestamped logs and rejects corrupted arch
   assert.throws(()=>unpack(log.slice(0,-7)));
   assert.equal(unpack('no earlier baseline'),null);
 });
+test('Recovery cache excludes all analytics, OAuth data, and non-public fields',async()=>{
+  const {publicArchive,unpack}=await import('./cloud-history.mjs');
+  const entry={day:'2026-12-26',site,events:[],stats:{ga4:'private'},credentials:'private'};
+  assert.deepEqual(unpack(publicArchive([entry])),[{day:entry.day,site,events:[]}]);
+});
