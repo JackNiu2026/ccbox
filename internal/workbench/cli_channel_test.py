@@ -401,6 +401,49 @@ class ChannelTests(unittest.TestCase):
         with patch.object(channel, "running_sessions", return_value=[]):
             self.assertFalse(channel.discover(request)[0]["claude_desktop"])
 
+    def test_purge_preflights_entire_history_and_live_channels(self):
+        request = {"cli_id": self.session, "account": "default", "workspace": self.project}
+        target = self.history(self.session, self.project, [{"type": "user", "message": {"content": "keep this"}}])
+        first = target.read_bytes()
+        state = self.root / str(uuid.uuid4()) / "state.json"
+        other = str(self.home / "other")
+        with patch.object(channel, "active_session", return_value=False), patch.object(channel, "live", return_value=True):
+            for reason in ("live-channel", "oversize", "partial", "changed-project"):
+                with self.subTest(reason=reason), patch.object(channel, "HISTORY_ROW_LIMIT", 2048):
+                    data = first
+                    if reason == "live-channel":
+                        channel.save(state, {"cli_id": self.session, "config": str(self.home / ".claude"), "pid": 999})
+                    else:
+                        state.unlink(missing_ok=True)
+                        if reason == "oversize":
+                            data += b'{"value":"' + b"x" * 3000 + b'"}\n'
+                        if reason == "changed-project":
+                            data += (json.dumps({"cwd": other}) + "\n").encode()
+                        data += b'{"type":"system"}\n' * 5000
+                        if reason == "partial":
+                            data += b'{"cwd":"/pending"'
+                    target.write_bytes(data)
+                    with self.assertRaises(ValueError):
+                        channel.purge_session(request)
+                    self.assertEqual(target.read_bytes(), data)
+
+    def test_purge_preserves_history_changed_after_scan(self):
+        request = {"cli_id": self.session, "account": "default", "workspace": self.project}
+        target = self.history(self.session, self.project, [{"type": "user", "message": {"content": "keep"}}])
+        latest = target.read_bytes() + b'{"type":"system"}\n'
+        snapshot = channel.purge_history_snapshot
+
+        def append_after_read(path, workspace):
+            result = snapshot(path, workspace)
+            path.write_bytes(latest)
+            return result
+
+        with patch.object(channel, "active_session", return_value=False), patch.object(
+                channel, "purge_history_snapshot", side_effect=append_after_read):
+            with self.assertRaises(ValueError):
+                channel.purge_session(request)
+        self.assertEqual(target.read_bytes(), latest)
+
     def test_purge_removes_only_target_transcripts_and_retries(self):
         target = self.history(self.session, self.project, [{"type":"user", "message":{"content":"delete this"}}])
         other = self.history(str(uuid.uuid4()), self.project, [{"type":"user", "message":{"content":"keep this"}}])

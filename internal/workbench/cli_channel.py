@@ -731,6 +731,33 @@ def cancel_account_switch(request):
     return {"ok": True}
 
 
+def purge_history_snapshot(path, workspace):
+    # The fast listing only samples the head and tail. A destructive operation
+    # must also see incomplete writes and workspace changes in the middle.
+    if path.is_symlink() or path.parent.is_symlink():
+        raise ValueError("会话历史路径已变化，请检查主机配置")
+    found = False
+    with path.open("rb") as stream:
+        before = os.fstat(stream.fileno())
+        while line := read_history_line(stream, display=False):
+            if not line.strip():
+                continue
+            try:
+                row = json.loads(line)
+            except (ValueError, RecursionError):
+                raise ValueError("会话历史不完整，聊天记录已保留。") from None
+            if not isinstance(row, dict):
+                raise ValueError("会话历史格式异常，聊天记录已保留。")
+            directory = row.get("cwd")
+            if directory:
+                if not isinstance(directory, str) or not workspace_within(directory, workspace):
+                    raise ValueError("会话历史与已授权项目不一致")
+                found = True
+    if not found:
+        raise ValueError("无法确认会话所属项目，聊天记录已保留。")
+    return before
+
+
 def purge_session(request):
     session_id = identifier(request["cli_id"])
     config = Path(request["config"]) if request.get("config") else config_directory(request.get("account") or "default")
@@ -742,19 +769,30 @@ def purge_session(request):
     if projects.is_symlink():
         raise ValueError("会话目录是符号链接，请检查主机配置")
     paths = list(projects.glob("*/" + session_id + ".jsonl"))
-    for path in paths:
-        if path.is_symlink() or path.parent.is_symlink():
-            raise ValueError("会话历史路径已变化，请检查主机配置")
-        try:
-            directory, _ = history_summary(path)
-        except UnicodeDecodeError:
-            raise ValueError("电脑未能读取会话状态，聊天记录已保留。") from None
-        if not workspace_within(directory, workspace):
-            raise ValueError("会话历史与已授权项目不一致")
+    try:
+        snapshots = {path: purge_history_snapshot(path, workspace) for path in paths}
+    except UnicodeDecodeError:
+        raise ValueError("电脑未能读取会话状态，聊天记录已保留。") from None
     key = hashlib.sha256((str(config) + "\n" + session_id).encode()).hexdigest()
     receipt = ROOT.parent / "cli-deleted" / (key + ".json")
     if not paths and request.get("expect_history") and not receipt.exists():
         raise ValueError("当前账号配置中未找到原始会话，请核对主机配置后重试")
+    # Check every local channel before writing a deletion receipt or removing
+    # any file, including when the CLI's own process list missed a live peer.
+    channels = []
+    for path in ROOT.glob("*/state.json"):
+        state = read_json(path, {})
+        if state.get("cli_id") == session_id and state.get("config") == str(config):
+            if live(state.get("pid")) and not state.get("closed"):
+                raise ValueError("会话通道尚未退出，请稍后重试")
+            channels.append(path.parent)
+    if projects.is_symlink() or set(projects.glob("*/" + session_id + ".jsonl")) != set(paths):
+        raise ValueError("会话历史路径已变化，请重新确认")
+    for path, before in snapshots.items():
+        now = path.lstat()
+        if (path.parent.is_symlink() or not os.path.samestat(before, now) or
+                before.st_size != now.st_size or before.st_mtime_ns != now.st_mtime_ns):
+            raise ValueError("会话历史已变化，请重新确认")
     # The SDK's delete_session removes the transcript and its sibling session
     # directory. Keep a content-free receipt so a lost response can be retried.
     save(receipt, {"cli_id": session_id, "config": str(config), "complete": False})
@@ -765,12 +803,8 @@ def purge_session(request):
         elif related.exists():
             shutil.rmtree(related)
         path.unlink(missing_ok=True)
-    for path in ROOT.glob("*/state.json"):
-        state = read_json(path, {})
-        if state.get("cli_id") == session_id and state.get("config") == str(config):
-            if live(state.get("pid")) and not state.get("closed"):
-                raise ValueError("会话通道尚未退出，请稍后重试")
-            shutil.rmtree(path.parent)
+    for directory in channels:
+        shutil.rmtree(directory)
     identity = ROOT.parent / "mobile-cli-identities" / session_id
     identity.unlink(missing_ok=True)
     handoff_receipt(config, session_id).unlink(missing_ok=True)
