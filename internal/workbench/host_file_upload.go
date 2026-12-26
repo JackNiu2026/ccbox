@@ -120,8 +120,13 @@ func UploadHostFilesForConnection(configPath, connectionID, target, id string, p
 	if err != nil || status != http.StatusOK {
 		return nil, errors.New("无法连接文件上传会话")
 	}
-	if _, err = client.bindConnection(connectionID); err != nil {
+	current, err := client.bindConnection(connectionID)
+	if err != nil {
 		return nil, err
+	}
+	// Forward the local picker's proof for uploads to numbered desktops.
+	if target == "desktop" && current.Mode == "local" {
+		client.setTrustedViewCookie(entry)
 	}
 	client.client.Timeout = 30 * time.Minute
 	pathsResult, err := streamSelectedHostFiles(client.client, client.origin, target, id, files)

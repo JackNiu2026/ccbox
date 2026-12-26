@@ -33,6 +33,10 @@ func (s *Server) pasteInputStart(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &input) {
 		return
 	}
+	if !s.allowDesktopTransfer(r, input.Target, input.Desktop) {
+		http.NotFound(w, r)
+		return
+	}
 	if input.Target == "browser" && (input.ID == "" || len(input.ID) > 256) {
 		http.Error(w, "请选择粘贴的网页", http.StatusBadRequest)
 		return
@@ -85,6 +89,10 @@ func (s *Server) pasteInputStart(w http.ResponseWriter, r *http.Request) {
 func (s *Server) pasteInputCancel(w http.ResponseWriter, r *http.Request) {
 	var input imageInputRequest
 	if !readJSON(w, r, &input) {
+		return
+	}
+	if !s.allowDesktopTransfer(r, input.Target, input.Desktop) {
+		http.NotFound(w, r)
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -172,6 +180,10 @@ func (s *Server) imageInput(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &input, int64(base64.StdEncoding.EncodedLen(maxImageBytes)+4096)) {
 		return
 	}
+	if !s.allowDesktopTransfer(r, input.Target, input.Desktop) {
+		http.NotFound(w, r)
+		return
+	}
 	if (input.Target != "browser" && input.Target != "desktop" && input.Target != "terminal") || (input.Target != "desktop" && input.ID == "") || len(input.ID) > 256 {
 		http.Error(w, "图片目标无效", 400)
 		return
@@ -237,6 +249,12 @@ func (s *Server) imageInput(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+		// The one-shot binding is already consumed. A subsequent UI cancel
+		// cannot reach the broker, even if the upload itself timed out.
+		cleanup, stop := context.WithTimeout(context.WithoutCancel(r.Context()), 3*time.Second)
+		defer stop()
+		body, _ := json.Marshal(map[string]string{"id": input.Transfer})
+		_, _ = s.guestFilesAt(cleanup, input.Desktop, "desktop", "POST", "/cancel", bytes.NewReader(body), "")
 		http.Error(w, "图片未能交给原输入位置，请核对窗口和客机组件后重新粘贴", http.StatusConflict)
 		return
 	}

@@ -40,13 +40,25 @@ func numberedDesktopResizeScript(slot desktopSlot, width, height int, scale stri
 	).Replace(desktopResizeScript(width, height, scale))
 }
 
+func (s *Server) allowDesktopTransfer(r *http.Request, target, slot string) bool {
+	if slot == "" {
+		return true
+	}
+	_, ok := numberedDesktopSlot(slot)
+	return target == "desktop" && ok && s.allowDesktopInstance(r)
+}
+
+func (s *Server) allowDesktopInstance(r *http.Request) bool {
+	if !s.hasTrustedView(r) || s.clientOnly || s.macosGuest != nil || s.windowsGuest != nil || containerenv.Configured(s.profile) {
+		return false
+	}
+	system, err := s.installedLinuxSystem()
+	return err == nil && system == guestos.Debian13
+}
+
 func (s *Server) desktopInstance(w http.ResponseWriter, r *http.Request) {
 	slot, ok := numberedDesktopSlot(r.PathValue("slot"))
-	if !ok || !s.hasTrustedView(r) || s.clientOnly || s.macosGuest != nil || s.windowsGuest != nil || containerenv.Configured(s.profile) {
-		http.NotFound(w, r)
-		return
-	}
-	if system, err := s.installedLinuxSystem(); err != nil || system != guestos.Debian13 {
+	if !ok || !s.allowDesktopInstance(r) {
 		http.NotFound(w, r)
 		return
 	}

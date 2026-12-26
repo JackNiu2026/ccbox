@@ -245,6 +245,10 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &input) {
 		return
 	}
+	if !s.allowDesktopTransfer(r, input.Target, input.Desktop) {
+		http.NotFound(w, r)
+		return
+	}
 	action := r.PathValue("action")
 	if action != "start" && action != "finish" && action != "cancel" && action != "directory" && action != "download-retry" {
 		http.NotFound(w, r)
@@ -485,6 +489,10 @@ func (s *Server) fileInputUpload(w http.ResponseWriter, r *http.Request) {
 	if target == "desktop" {
 		var bound bool
 		slot, bound = s.fileTransferSlot(id)
+		if !s.allowDesktopTransfer(r, target, slot) {
+			http.NotFound(w, r)
+			return
+		}
 		if !bound && s.windowsGuest == nil && s.macosGuest == nil {
 			http.Error(w, "文件传递已失效，请重新选择文件", http.StatusConflict)
 			return

@@ -23,6 +23,10 @@ func shareRepairEligible(layout, container bool, b guestObservation) bool {
 // The client cannot supply a path. Every request repeats the live checks under
 // the lifecycle lock with the network gate closed, even after a recent report.
 func (s *Server) repairShare(w http.ResponseWriter, r *http.Request) {
+	if !s.hasTrustedView(r) {
+		http.Error(w, "请在已信任的 CCBox 窗口重新连接共享目录", http.StatusForbidden)
+		return
+	}
 	if !readJSON(w, r, &struct{}{}) {
 		return
 	}
