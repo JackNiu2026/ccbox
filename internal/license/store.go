@@ -89,6 +89,7 @@ type batchRecord struct {
 }
 
 type ledger struct {
+	Sandbox      bool                      `json:"payment_sandbox,omitempty"`
 	Purchases    map[string]purchaseRecord `json:"purchases,omitempty"`
 	TrialMinutes int                       `json:"trial_minutes,omitempty"`
 	Trials       []Trial                   `json:"trials,omitempty"`
@@ -122,11 +123,23 @@ func (s *Store) update(change func(*ledger) (bool, error)) error {
 		return err
 	}
 	path := filepath.Join(s.dir, "ledger.json")
-	current := ledger{Codes: map[string]codeRecord{}, Expires: map[string]int64{}}
+	current := ledger{Sandbox: s.sandbox, Codes: map[string]codeRecord{}, Expires: map[string]int64{}}
 	data, err := os.ReadFile(path)
 	if err == nil {
 		if err := json.Unmarshal(data, &current); err != nil {
 			return err
+		}
+		if current.Sandbox != s.sandbox {
+			return errCommerceMode
+		}
+		// Earlier test ledgers predate the marker. Mock grants must never
+		// be used to renew an account under a production signing key.
+		if !s.sandbox {
+			for _, purchase := range current.Purchases {
+				if purchase.Receipt.Channel == "mock" {
+					return errCommerceMode
+				}
+			}
 		}
 		if current.Codes == nil || current.Expires == nil {
 			return errors.New("invalid activation ledger")

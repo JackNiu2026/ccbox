@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"log"
-	"net"
 	"net/http"
 	"os"
 	"strconv"
@@ -31,37 +30,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 2 && args[0] == "sandbox" {
-		// Never load production credentials, supplier settings or public listeners.
-		store, key, err := license.NewPaymentSandbox(args[1])
-		if err != nil {
-			return err
-		}
-		if err = store.OpenCommerce(); err != nil {
-			return err
-		}
-		defer store.CloseCommerce()
-		listener, err := net.Listen("tcp4", "127.0.0.1:0")
-		if err != nil {
-			return err
-		}
-		defer listener.Close()
-		mux := http.NewServeMux()
-		accounts := registerAccountAPI(mux, store)
-		accounts.supplier = demoSupplier{}
-		origin := "http://" + listener.Addr().String()
-		password := rand.Text()
-		adminDir, err := os.MkdirTemp(args[1], "sandbox-admin-")
-		if err != nil {
-			return err
-		}
-		admin := newAdminServer(store, adminDir, "sandbox", password, []string{origin})
-		admin.supplier = accounts.supplier
-		admin.register(mux)
-		if err = json.NewEncoder(os.Stdout).Encode(map[string]string{"url": origin, "key": base64.RawURLEncoding.EncodeToString(key), "password": password}); err != nil {
-			return err
-		}
-		server := &http.Server{Handler: mux, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10}
-		return server.Serve(listener)
+		return runPaymentSandbox(args[1])
 	}
 	if len(args) == 2 && args[0] == "init-key" {
 		public, private, err := ed25519.GenerateKey(rand.Reader)

@@ -293,7 +293,7 @@ function Services({ state, now, onBuy }) {
   );
 }
 
-function Help({ onLicense }) {
+function Help({ onLicense, mock }) {
   return (
     <section className="shop-panel shop-help">
       <h3>{tr("购买与激活")}</h3>
@@ -304,7 +304,11 @@ function Help({ onLicense }) {
       </button>
       <h3>{tr("续费与售后")}</h3>
       <p>{tr("提前续费将累加时长。已过期的授权从开通当天重新计算。")}</p>
-      <p>{tr("模拟订单可在我的订单申请退款。外部购买请联系原渠道，仅提供订单号，不要发送激活码或密码。")}</p>
+      <p>
+        {mock
+          ? tr("模拟订单可在我的订单申请退款。外部购买请联系原渠道，仅提供订单号，不要发送激活码或密码。")
+          : tr("外部购买请联系原渠道，仅提供订单号，不要发送激活码或密码。")}
+      </p>
     </section>
   );
 }
@@ -465,7 +469,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
           <OnlineAccountSettings onLinked={() => refresh()} />
         </div>
       ) : tab === "help" ? (
-        <Help onLicense={onLicense} />
+        <Help onLicense={onLicense} mock={state.mock_payments} />
       ) : tab === "services" ? (
         unavailable || (
           <Services

@@ -10,8 +10,8 @@ $runtime = Join-Path $HOME '.cache/codex-runtimes/codex-primary-runtime/dependen
 & (Join-Path $PSScriptRoot 'dev-local.ps1') -Test {
     $output = Join-Path (Get-Location) '_output/payment'
     [IO.Directory]::CreateDirectory($output) | Out-Null
-    $binary = Join-Path $output ('ccbox-license' + $(if ($IsWindows) { '.exe' }))
-    & $go build -buildvcs=false -o $binary ./cmd/ccbox-license
+    $binary = Join-Path $output ('ccbox-license-sandbox' + $(if ($IsWindows) { '.exe' }))
+    & $go build -tags ccbox_payment_sandbox -buildvcs=false -o $binary ./cmd/ccbox-license
     $saved = $env:CCBOX_TEST_PAYMENT_SERVER, $env:SHOP_SCREENSHOT, $env:CCBOX_PAYMENT_INTERACTIVE, $env:CAGE_PLAYWRIGHT_MODULE, $env:CAGE_TEST_BROWSER_PATH
     try {
         if (!$env:CAGE_PLAYWRIGHT_MODULE -and !(Test-Path 'ui/node_modules/playwright') -and (Test-Path $runtime)) {

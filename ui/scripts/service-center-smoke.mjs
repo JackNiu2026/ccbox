@@ -152,6 +152,10 @@ try {
   await button("刷新").click();
   await button("输入激活码").waitFor();
   assert.equal(await button("立即续费").count(),0);
+  await button("帮助与售后").click();
+  await page.getByText(/外部购买请联系原渠道/).waitFor();
+  assert.equal(await page.locator(".shop-help").getByText(/模拟/).count(), 0);
+  await button("服务商城").click();
   mock=true;
   signedIn = false;
   await button("刷新").click();

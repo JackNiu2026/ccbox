@@ -14,6 +14,8 @@ import (
 	"github.com/sylvinus/agent-vm/internal/host"
 )
 
+var errCommerceMode = errors.New("订单或授权数据与当前运行模式不符，请核对正式目录与测试目录")
+
 func (s *Store) SetStorefront(recommended string, paused bool) error {
 	return s.withCatalog(func(dir string, c *Catalog) error {
 		if !slices.ContainsFunc(c.Products, func(p Product) bool { return p.ID == recommended && licenseSKU(p) }) {
@@ -70,6 +72,21 @@ func (s *Store) OpenCommerce() error {
  `)
 		if err != nil {
 			return err
+		}
+		// Fresh sandboxes always get a separate directory. Reject a copied
+		// test database, including old mock receipts without a mode marker.
+		if s.sandbox {
+			if _, err = tx.Exec("INSERT OR IGNORE INTO meta(key) VALUES('payment_sandbox')"); err != nil {
+				return err
+			}
+		} else {
+			var testData bool
+			if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM meta WHERE key='payment_sandbox') OR EXISTS(SELECT 1 FROM orders WHERE txn GLOB 'mock_*')").Scan(&testData); err != nil {
+				return err
+			}
+			if testData {
+				return errCommerceMode
+			}
 		}
 		var done int
 		if err = tx.QueryRow("SELECT count(*) FROM meta WHERE key='import_v1'").Scan(&done); err != nil {
