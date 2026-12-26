@@ -331,7 +331,7 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 	}
 	owner := transferOwner{slot: input.Desktop}
 	if action == "finish" || action == "cancel" {
-		if _, bound := s.fileTransferSlot(input.ID); bound || input.Desktop != "" {
+		if _, bound := s.fileTransferSlot(input.ID); bound || input.Desktop != "" || (s.windowsGuest == nil && s.macosGuest == nil) {
 			if !s.takeTransfer(input.ID, owner, time.Now()) {
 				http.Error(w, "文件接收目标已切换", 409)
 				return
@@ -370,6 +370,7 @@ func (s *Server) desktopFileRequests(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	s.rememberDesktopChoosers(result)
 	s.rememberDesktopDownloads(result)
 	s.acknowledgeDesktopDownloads(ctx, result)
 	jsonReply(w, result)
@@ -482,7 +483,12 @@ func (s *Server) fileInputUpload(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, browserFileLimit)
 	slot := ""
 	if target == "desktop" {
-		slot, _ = s.fileTransferSlot(id)
+		var bound bool
+		slot, bound = s.fileTransferSlot(id)
+		if !bound && s.windowsGuest == nil && s.macosGuest == nil {
+			http.Error(w, "文件传递已失效，请重新选择文件", http.StatusConflict)
+			return
+		}
 	}
 	result, err := s.guestFilesAt(ctx, slot, target, "POST", "/upload?"+url.Values{"id": {id}, "name": {name}}.Encode(), r.Body, name)
 	if err != nil {

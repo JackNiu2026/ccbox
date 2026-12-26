@@ -5,7 +5,7 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 import { startDisplay } from "./rfb-wire-fixture.mjs";
 
 const display = await startDisplay(process.env.CAGE_UI_URL || "http://127.0.0.1:5198");
-let available = true, activations = 0, finishHandoff;
+let available = false, activations = 0, finishHandoff;
 const { browser, page, errors } = await createWorkbench({
   mockWebSockets: false,
   url: display.url,
@@ -62,9 +62,12 @@ try {
     };
   });
   for (const interruption of ["none", "shortcut", "native-command"]) {
-    available = true;
+    // The RFB client may already have focused the canvas during connection.
+    // Start every case in a local field so we observe a new activation.
+    await page.getByRole("textbox", { name: "网页地址或搜索", exact: true }).focus();
     finishHandoff = undefined;
     const previousActivations = activations;
+    available = true;
     await canvas.click({ position: { x: 50, y: 50 } });
     await until(() => activations > previousActivations);
     if (interruption === "shortcut") await page.keyboard.down("Control");

@@ -190,7 +190,8 @@ export const RemoteView = forwardRef(function RemoteView(
             pasteContent: (content, prepared) => {
               const id = current.current.tabId;
               const epoch = pasteEpoch.current;
-              const valid = () => epoch === pasteEpoch.current && !disposed && current.current.visible && current.current.tabId === id;
+              const valid = () => (prepared?.valid?.() ?? true) && epoch === pasteEpoch.current &&
+                !disposed && current.current.visible && current.current.tabId === id;
               return client.cagePasteContent(content,
                 (payload) => {
                   if (!valid()) throw new Error("输入目标已切换，请重新粘贴图片");

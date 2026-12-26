@@ -106,6 +106,7 @@ export function prepareClipboardPaste(target, id, { windowTarget, desktop, valid
     void prepared.then(binding => api("/input/paste/cancel", { ...destination, ...binding })).catch(() => {});
   };
   return {
+    valid: () => !disposed && valid(),
     async send(payload) {
       check();
       const binding = await prepared;

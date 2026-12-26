@@ -2,8 +2,10 @@ package workbench
 
 import (
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
 	"time"
@@ -40,6 +42,56 @@ func TestPortProfileAcrossVolumes(t *testing.T) {
 		t.Fatal("unexpected fallback")
 	}
 }
+
+func TestPortArchivePartialCopy(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "guest-profile.json"), filepath.Join(dir, "copy")
+	if err := os.WriteFile(src, []byte("source"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := copyArchiveFile(src, dst, func(out io.Writer, in io.Reader) (int64, error) {
+		n, _ := io.CopyN(out, in, 2)
+		return n, syscall.ENOSPC
+	})
+	data, readErr := os.ReadFile(src)
+	_, statErr := os.Stat(dst)
+	if !errors.Is(err, syscall.ENOSPC) || readErr != nil || string(data) != "source" || !errors.Is(statErr, os.ErrNotExist) {
+		t.Fatal(err, readErr, statErr)
+	}
+	if runtime.GOOS == "windows" {
+		if err := moveArchiveWith(src, dst, func(string, string) error { return &os.LinkError{Err: syscall.Errno(17)} }); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestPortDesktopFileBinding(t *testing.T) {
+	s := new(Server)
+	const chooser = "61c716bb-5e8f-4a32-b872-cfa099a695ef"
+	const upload = "769fca45-8026-44bc-8952-79a4501f6998"
+	if !s.bindTransfer(upload, transferOwner{slot: "2"}, time.Now()) {
+		t.Fatal("bind")
+	}
+	s.rememberDesktopChoosers(map[string]any{"uploads": []any{
+		map[string]any{"id": chooser}, map[string]any{"id": upload}, map[string]any{"id": testBrowserFileID, "kind": "paste"},
+	}})
+	if _, ok := s.fileTransferSlot(testBrowserFileID); ok {
+		t.Fatal("not a chooser")
+	}
+	if slot, ok := s.fileTransferSlot(chooser); !ok || slot != "" {
+		t.Fatal("lost chooser")
+	}
+	if slot, ok := s.fileTransferSlot(upload); !ok || slot != "2" {
+		t.Fatal("rebound to primary")
+	}
+	if s.takeTransfer(upload, transferOwner{}, time.Now()) || !s.takeTransfer(upload, transferOwner{slot: "2"}, time.Now()) {
+		t.Fatal("wrong desktop")
+	}
+	if _, ok := s.fileTransferSlot(upload); ok {
+		t.Fatal("finished request can upload")
+	}
+}
+
 func TestPortTransferOwnership(t *testing.T) {
 	s := new(Server)
 	now := time.Now()

@@ -45,6 +45,7 @@ func (s *Server) bindTransfer(id string, owner transferOwner, now time.Time) boo
 	s.transfers[id] = pendingTransfer{owner, now.Add(35 * time.Minute)}
 	return true
 }
+
 func (s *Server) takeTransfer(id string, owner transferOwner, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -56,12 +57,31 @@ func (s *Server) takeTransfer(id string, owner transferOwner, now time.Time) boo
 	return now.Before(v.expires)
 }
 
+// The primary Linux chooser starts inside the guest, unlike host paste/drop.
+// Accept only IDs observed on that socket. A stale upload must never fall back
+// to the primary desktop after an instance has consumed its own binding.
+func (s *Server) rememberDesktopChoosers(result map[string]any) {
+	if s.macosGuest != nil || s.windowsGuest != nil {
+		return
+	}
+	items, _ := result["uploads"].([]any)
+	for _, v := range items {
+		item, _ := v.(map[string]any)
+		id, _ := item["id"].(string)
+		kind, _ := item["kind"].(string)
+		if browserFileID.MatchString(id) && (kind == "" || kind == "chooser") {
+			s.bindTransfer(id, transferOwner{}, time.Now())
+		}
+	}
+}
+
 func (s *Server) fileTransferSlot(id string) (string, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	v, ok := s.transfers[id]
 	return v.owner.slot, ok && !v.owner.image && time.Now().Before(v.expires)
 }
+
 func (input imageInputRequest) owner() transferOwner {
 	return transferOwner{slot: input.Desktop, image: true, window: input.Window, pid: input.PID, surface: input.Surface}
 }
