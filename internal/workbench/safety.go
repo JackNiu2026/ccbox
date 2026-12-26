@@ -82,6 +82,7 @@ type guestObservation struct {
 	UDPAttempted        bool               `json:"udp_attempted"`
 	PublicDNSAnswered   bool               `json:"public_dns_answered"`
 	PrivateFile         string             `json:"private_file"`
+	SharedFileStatus    string             `json:"shared_file_status,omitempty"`
 	SharedFile          bool               `json:"shared_file"`
 	Egress              networkObservation `json:"egress"`
 	DNS                 networkObservation `json:"dns"`
@@ -722,7 +723,9 @@ func (s *Server) checkExitPolicy(ctx context.Context, cfg cage.Config, ip string
 	return state, message
 }
 
-func (s *Server) runSafetyCheck() (returned error) {
+func (s *Server) runSafetyCheck() error { return s.runSafetyCheckWithRepair(false) }
+
+func (s *Server) runSafetyCheckWithRepair(repair bool) (returned error) {
 	defer func() {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -958,6 +961,18 @@ func (s *Server) runSafetyCheck() (returned error) {
 			}
 		}
 		boundary, boundaryErr = s.guestObservation(ctx, boundaryInput)
+		if boundaryErr == nil && linuxProbe && shareRepairEligible(shares && networkLayout, containerenv.Configured(s.profile), boundary) {
+			report.ShareRepairAvailable = true
+			if repair {
+				if err = s.recoverMissingShare(ctx, shareRoot, shared, challenge); err != nil {
+					set("filesystem_boundary", cage.CheckFailed, err.Error(), "检查客机目录占用情况，保留原目录中的文件")
+					return err
+				}
+				// A mount alone is never sufficient evidence to reopen egress.
+				boundary, boundaryErr = s.guestObservation(ctx, boundaryInput)
+				report.ShareRepairAvailable = false
+			}
+		}
 		after, err = client.Status(ctx)
 		_ = diagnostics.New(s.profile).Record("info", "safety-probe", fmt.Sprintf("stage=boundary error=%v status_error=%v observation=%+v counters_before=%+v counters_after=%+v shares=%t network_layout=%t", boundaryErr, err, boundary, state.Counters, after.Counters, shares, networkLayout))
 		if err != nil {

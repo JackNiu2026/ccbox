@@ -600,11 +600,16 @@ func (s *Server) closeProjectShares() {
 	s.mu.Lock()
 	shares := s.projectShares
 	s.projectShares = nil
+	repair := s.repairedShare
+	s.repairedShare = nil
 	for _, f := range s.sessionFolders {
 		s.projectErrors = slices.DeleteFunc(s.projectErrors, func(e projectShareError) bool { return e.Path == f.Path })
 	}
 	s.sessionFolders = nil
 	s.mu.Unlock()
+	if repair != nil {
+		repair.close()
+	}
 	for _, share := range shares {
 		share.stop()
 	}

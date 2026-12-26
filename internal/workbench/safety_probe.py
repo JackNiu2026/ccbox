@@ -192,6 +192,8 @@ except OSError: print('unknown')
                 shared.truncate()
                 shared.flush()
                 result["shared_file"] = True
+    except FileNotFoundError:
+        result["shared_file_status"] = "missing"
     except OSError:
         pass
 

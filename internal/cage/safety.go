@@ -34,6 +34,8 @@ type SafetyCheck struct {
 }
 
 type SafetyReport struct {
+	ShareRepairAvailable bool `json:"share_repair_available,omitempty"`
+
 	Policy        string        `json:"policy"`
 	ID            string        `json:"id"`
 	RunID         string        `json:"run_id"`

@@ -827,7 +827,12 @@ function App({ firstLaunch }) {
       if (!await confirm({title:"暂停联网？",body:"外网将暂停，环境、文件和终端会保留。恢复联网时将重新检测。",confirm:"暂停联网"})) return;
       try { localStorage.setItem("ccbox:pause-explained","true"); } catch { /* storage unavailable */ }
     }
-    await api(action === "pause" ? "/safety/close" : "/safety/check", {});
+    let path = action === "pause" ? "/safety/close" : "/safety/check";
+    if (action === "check" && status?.safety?.report?.share_repair_available &&
+        await confirm({ title: "尝试重新连接下载共享目录？",
+          body: "仅在原目录未挂载、为空且未被占用时尝试连接。保留终端和文件。取消后仅重新检测。",
+          confirm: "重新连接并检测" })) path = "/safety/repair-share";
+    await api(path, {});
     await refreshStatus.current?.();
   };
   const [openingCode, setOpeningCode] = useState(false);
