@@ -22,6 +22,10 @@ type networkRecovery struct {
 
 // Called with s.mu held. Reuse the ordinary network status text on every
 // platform; no independent timer or cached permission is introduced.
+func hostPressureOnly(r cage.ResourceStatus) bool {
+	return r.HostPressure && !r.Pressure && r.Guest != nil && !r.ObservedAt.IsZero() && r.UpdatedAt.Equal(r.ObservedAt)
+}
+
 func (s *Server) networkRecoveryMessageLocked(now time.Time) string {
 	r := s.recovery
 	if r.RunID == "" || s.networkPaused || s.closing || s.safety.pauseVersion != r.PauseVersion || s.safety.Gate == nil || s.safety.Gate.RunID != r.RunID || s.safety.Gate.Configuration != r.Configuration || s.safety.Gate.Mode == cage.GateOpen {
@@ -116,7 +120,7 @@ func (s *Server) recoverNetwork() {
 	// Only a recent pressure measurement should postpone the full gate check.
 	resources, err := cage.ReadResourceStatus(s.instanceDir())
 	guestPressure := resources.Pressure && time.Since(resources.ObservedAt) <= 10*time.Second
-	if err == nil && (guestPressure || resources.HostPressure) {
+	if err == nil && !hostPressureOnly(resources) && (guestPressure || resources.HostPressure) {
 		timing.result = "memory_pressure"
 		s.mu.Lock()
 		logWait := s.recovery == r && !r.pressureLogged

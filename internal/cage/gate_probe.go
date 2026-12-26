@@ -85,7 +85,7 @@ const (
 
 // An empty reachability URL skips the follow-up request after a timeout.
 func probeExitIP(ctx context.Context, e *Egress, reachability string) (string, error) {
-	transport := &http.Transport{Proxy: nil, DialContext: e.DialContext, DisableKeepAlives: true}
+	transport := &http.Transport{Proxy: nil, DialContext: e.DialContext, DisableKeepAlives: true, TLSHandshakeTimeout: exitProbeRequestTimeout}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: exitProbeRequestTimeout, CheckRedirect: func(*http.Request, []*http.Request) error { return errors.New("probe redirect refused") }}
 	return probeExitIPServices(ctx, client, exitProbeServices, exitProbeStagger, reachability)
@@ -143,6 +143,7 @@ func probeExitIPServices(ctx context.Context, client *http.Client, services []ex
 	allTimedOut := true
 	allProxyConnectFailed := true
 	allTLSHandshakeFailed := true
+	var refusal error
 	started, pending := 1, 1
 	start(0)
 	timer := time.NewTimer(stagger)
@@ -152,7 +153,7 @@ func probeExitIPServices(ctx context.Context, client *http.Client, services []ex
 		select {
 		case result = <-results:
 		case <-timer.C:
-			if started < len(services) && ctx.Err() == nil {
+			if refusal == nil && started < len(services) && ctx.Err() == nil {
 				start(started)
 				started, pending = started+1, pending+1
 				timer.Reset(stagger)
@@ -166,7 +167,15 @@ func probeExitIPServices(ctx context.Context, client *http.Client, services []ex
 		}
 		pending--
 		if result.err == nil {
+			// Finish canceling outstanding requests before closing the transport.
+			cancel()
+			for range pending {
+				<-results
+			}
 			return result.ip, nil
+		}
+		if denied := proxyDenial(result.err); denied != nil {
+			refusal = denied
 		}
 		service := services[result.index]
 		// Fixed service IDs survive URL redaction in exported diagnostics.
@@ -182,11 +191,14 @@ func probeExitIPServices(ctx context.Context, client *http.Client, services []ex
 		if !result.timing.tlsError {
 			allTLSHandshakeFailed = false
 		}
-		if pending == 0 && started < len(services) && ctx.Err() == nil {
+		if pending == 0 && refusal == nil && started < len(services) && ctx.Err() == nil {
 			start(started)
 			started, pending = started+1, pending+1
 			timer.Reset(stagger)
 		}
+	}
+	if refusal != nil {
+		return "", usererror.New("代理连接", refusal.Error(), "外网保持关闭。", ErrProxyConnectFailed)
 	}
 	var reported []string
 	for _, failure := range failures {
@@ -364,6 +376,9 @@ func queryExitIPServiceTimed(ctx context.Context, client *http.Client, service e
 			result.stage = "response"
 		}
 		mu.Unlock()
+		if denied := proxyDenial(err); denied != nil {
+			return "", result, denied
+		}
 		return "", result, usererror.Display("通过所选代理查询出口 IP", err, "请检查网络与代理，再重新检测。")
 	}
 	defer resp.Body.Close()
