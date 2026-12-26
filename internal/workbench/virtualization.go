@@ -26,7 +26,8 @@ func virtualizationBlocked(ctx context.Context) (host.VirtualizationReport, bool
 }
 
 func writeVirtualizationBlocked(w http.ResponseWriter, report host.VirtualizationReport) {
-	http.Error(w, report.Summary+"请按客户机系统选项下方的提示处理后再安装。", http.StatusConflict)
+	w.Header().Set("X-Cage-Recovery", "virtualization")
+	http.Error(w, report.Summary, http.StatusConflict)
 }
 
 // freshLinuxInstall reports whether starting now would create the first
@@ -96,7 +97,7 @@ func (s *Server) virtualization(w http.ResponseWriter, r *http.Request) {
 	if !after.Ready {
 		after = host.VirtualizationReport{State: host.VirtRebootPending,
 			Summary: "设置已完成，重启电脑后生效。", NeedsRestart: true,
-			Steps: []string{"保存其他程序中的工作，点击「立即重启」或手动重启电脑。", "重启后回到 CCBox，重新选择系统并继续安装。"}}
+			Steps: []string{"保存其他程序中的工作，点击「立即重启」或手动重启电脑。", "重启后回到 CCBox 继续安装。"}}
 	}
 	jsonReply(w, after)
 }

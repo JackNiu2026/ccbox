@@ -49,7 +49,7 @@ export function HostCloneSummary({ pending, onChange }) {
   </div>;
 }
 
-export function GuestSystemPicker({ system, onChange, preserveOnUnmount = false, deferMatch = false, initializing = false }) {
+export function GuestSystemPicker({ system, onChange, preserveOnUnmount = false, deferMatch = false, initializing = false, hostCheck = 0 }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
@@ -147,7 +147,7 @@ export function GuestSystemPicker({ system, onChange, preserveOnUnmount = false,
         <label><input type="checkbox" checked={system.editor_terms} disabled={system.pending}
           onChange={(e) => change({ editor_terms: e.target.checked })} />我接受上述编辑器许可条款</label>
       </div>}
-      {isLinuxGuest(os) && !system.activate && <VirtualizationNotice key={os} onReady={reportHostReady} />}
+      {isLinuxGuest(os) && !system.activate && <VirtualizationNotice key={os + hostCheck} onReady={reportHostReady} />}
       {view.reason && !view.available && (!initializing || system.pending) && <small className="guest-install-fields">{view.reason}</small>}
       {!initializing && view.reselect && <button type="button" className="guest-install-fields" onClick={async () => {
         try {

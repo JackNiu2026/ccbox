@@ -7,6 +7,13 @@ export function isLinuxGuest(system) {
   return linuxGuests.has(system);
 }
 
+// Older controllers returned a pointer to a picker the full setup can skip.
+const legacyHint = "请按客户机系统选项下方的提示处理后再安装。";
+export function virtualizationBlock(error) {
+  if (error.status !== 409 || (error.recovery !== "virtualization" && !error.message?.includes(legacyHint))) return "";
+  return error.message?.replace(legacyHint, "").trim() || "请检查这台电脑的虚拟化设置。";
+}
+
 // Actions in display order. Only the ones the report offers are returned.
 export function virtualizationActions(report) {
   if (!report || report.ready) return [];

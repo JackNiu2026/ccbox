@@ -331,6 +331,18 @@ func TestLiteMediaBeforeGuestNetwork(t *testing.T) {
 	}
 }
 
+func TestLiteMediaVirtualizationRecovery(t *testing.T) {
+	if !vm.LiteInstaller() {
+		t.Skip("requires lite installer flags")
+	}
+	s := testServer(t)
+	stubVirtualization(t, featureOff)
+	w := trustedRequest(s, http.MethodPost, "/api/environment/initialization", `{"action":"prepare-media","guest_system":"debian-13"}`)
+	if w.Code != http.StatusConflict || w.Header().Get("X-Cage-Recovery") != "virtualization" || s.jobs.snapshot().ID != "" {
+		t.Fatalf("expected recovery before media download: %d %v %q", w.Code, w.Header(), w.Body.String())
+	}
+}
+
 func TestLiteReinstalledEmptyStorage(t *testing.T) {
 	if !vm.LiteInstaller() {
 		t.Skip("requires lite installer flags")

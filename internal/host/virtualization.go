@@ -130,7 +130,7 @@ func ClassifyWindowsVirtualization(f WindowsVirtualizationFacts) VirtualizationR
 	case f.RebootPending && !(f.FeatureEnabled != nil && !*f.FeatureEnabled):
 		return VirtualizationReport{State: VirtRebootPending,
 			Summary:      "Windows 有尚未生效的功能或更新变更，重启后虚拟化才能启用。",
-			Steps:        []string{"保存其他程序中的工作，点击「立即重启」或手动重启电脑。", "重启后回到 CCBox，重新选择系统并继续安装。"},
+			Steps:        []string{"保存其他程序中的工作，点击「立即重启」或手动重启电脑。", "重启后回到 CCBox 继续安装。"},
 			NeedsRestart: true}
 	case featureOff:
 		return VirtualizationReport{State: VirtFeatureOff,

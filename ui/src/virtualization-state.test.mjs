@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionConfirmation, hostAllowsInstall, isLinuxGuest, virtualizationActions } from "./virtualization-state.mjs";
+import { actionConfirmation, hostAllowsInstall, isLinuxGuest, virtualizationActions, virtualizationBlock } from "./virtualization-state.mjs";
+
+test("only virtualization conflicts open host recovery", () => {
+  const error = { status: 409, recovery: "virtualization", message: "Host not ready" };
+  assert.equal(virtualizationBlock(error), error.message);
+  assert.equal(virtualizationBlock({ ...error, status: 403 }), "");
+  assert.equal(virtualizationBlock({ ...error, recovery: "guest-login" }), "");
+  assert.equal(virtualizationBlock({ status: 409, message: "尚未启用。请按客户机系统选项下方的提示处理后再安装。" }), "尚未启用。");
+});
 
 test("Linux guests are recognized; native guests are not", () => {
   for (const system of ["debian-13", "ubuntu-22.04"]) assert.ok(isLinuxGuest(system));

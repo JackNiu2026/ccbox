@@ -1,17 +1,22 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "./api";
 import { actionConfirmation, actionDone, actionProgress, virtualizationActions } from "./virtualization-state.mjs";
 import "./virtualization-notice.css";
 
-// Shown under a Linux guest choice: checks the host before any image is
-// downloaded and offers the fixes the server reports as possible.
-export function VirtualizationNotice({ onReady }) {
+// Reuse the same host check for the picker and blocked installation attempts.
+export function VirtualizationNotice({ onReady, blocked = "" }) {
   const [report, setReport] = useState(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [pendingConfirm, setPendingConfirm] = useState("");
   const [message, setMessage] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const notice = useRef(null);
+
+  // A long proxy form can push the newly inserted recovery actions off screen.
+  useLayoutEffect(() => {
+    if (blocked) notice.current?.scrollIntoView({ block: "nearest" });
+  }, [blocked, report, error, pendingConfirm]);
 
   useEffect(() => {
     let active = true;
@@ -24,11 +29,14 @@ export function VirtualizationNotice({ onReady }) {
     }).catch((failure) => {
       if (!active) return;
       // Remote or older backends have no check; the install path still has one.
-      if (failure.status === 403 || failure.status === 404) onReady(true);
+      if (!blocked && (failure.status === 403 || failure.status === 404)) {
+        setReport({ unavailable: true });
+        onReady(true);
+      }
       else setError(failure.message);
     });
     return () => { active = false; };
-  }, [attempt, onReady]);
+  }, [attempt, onReady, blocked]);
 
   async function run(action) {
     setPendingConfirm("");
@@ -57,8 +65,10 @@ export function VirtualizationNotice({ onReady }) {
     setAttempt((value) => value + 1);
   }
 
+  if (report?.unavailable) return null;
   if (error && !report) {
-    return <div className="guest-install-fields virtualization-notice" role="alert">
+    return <div ref={notice} className="guest-install-fields virtualization-notice" role="alert">
+      {blocked && <strong>{blocked}</strong>}
       <small>无法检查这台电脑的虚拟化：{error}</small>
       <div><button type="button" onClick={recheck}>重新检测</button></div>
     </div>;
@@ -68,7 +78,7 @@ export function VirtualizationNotice({ onReady }) {
 
   const firmware = report.firmware;
   const actions = virtualizationActions(report);
-  return <div className="guest-install-fields virtualization-notice" role="alert" aria-live="polite">
+  return <div ref={notice} className="guest-install-fields virtualization-notice" role="alert" aria-live="polite">
     <strong>{report.summary}</strong>
     {report.steps?.length > 0 && <ol>{report.steps.map((step) => <li key={step}>{step}</li>)}</ol>}
     {firmware && <div className="virtualization-firmware">

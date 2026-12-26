@@ -64,6 +64,9 @@ func TestLinuxInstallsStopBeforeDownloadWhenVirtualizationIsUnavailable(t *testi
 		s := testServer(t)
 		stubVirtualization(t, featureOff)
 		w, job := startRequest(t, s, body)
+		if w.Header().Get("X-Cage-Recovery") != "virtualization" || strings.Contains(w.Body.String(), "客户机系统选项下方") {
+			t.Fatalf("missing in-place recovery: %v %q", w.Header(), w.Body.String())
+		}
 		if w.Code != http.StatusConflict || job.ID != "" || !strings.Contains(w.Body.String(), featureOff.Summary) {
 			t.Fatalf("%s: fresh install not stopped before download: %d %q job=%+v", body, w.Code, w.Body.String(), job)
 		}
