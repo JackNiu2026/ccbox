@@ -324,6 +324,10 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
   const reconnect = useRef({ id: session.id, failures: 0 });
   const closedRef = useRef(session.closed);
   closedRef.current = session.closed;
+  const focusInput = () => {
+    if (visibleRef.current && !closedRef.current && !box.current?.classList.contains("terminal-preparing"))
+      instance.current?.focus();
+  };
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const focusedRef = useRef(focused);
@@ -380,7 +384,6 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
       startupVisible = true;
       clearTimeout(startupTimer);
       setPreparing(false);
-      if (visibleRef.current && focusedRef.current) terminal.focus();
     };
     revealStartup.current = reveal;
     // A stalled launch or login prompt must remain accessible. The output is
@@ -416,7 +419,7 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
       stableTimer = setTimeout(() => { reconnect.current.failures = 0; }, 10000);
       setConnected(true);
       resize();
-      if (startupVisible && visibleRef.current && focusedRef.current) terminal.focus();
+      if (startupVisible && visibleRef.current && focusedRef.current && document.activeElement === document.body) terminal.focus();
     };
     let historyFrame = false, replayingHistory = false;
     const clipboardHandler = terminal.parser.registerOscHandler(52, async (data) => {
@@ -565,6 +568,7 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
     };
     host.addEventListener("copy", onCopy, true);
     onControls?.({
+      focus: focusInput,
       edit(action) {
         if (!box.current?.contains(document.activeElement)) return false;
         if (action === "copy") {
@@ -658,7 +662,7 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
   useEffect(() => {
     if (visible) {
       fit.current?.fit();
-      if (focused && !preparing) instance.current?.focus();
+      if (focused && !preparing && document.activeElement === document.body) focusInput();
       const ws = socket.current,
         t = instance.current;
       if (ws?.readyState === WebSocket.OPEN && t)
@@ -673,7 +677,9 @@ export function TerminalView({ session, visible, focused = true, onStatus, onCon
     if (visibleRef.current) fit.current?.fit();
   }, [theme, variant, appearance.codeFontSize]);
   return (
-    <div className={`terminal-view ${visible ? "" : "concealed"}`}>
+    <div className={`terminal-view ${visible ? "" : "concealed"}`} onClick={event => {
+      if (event.target === event.currentTarget || event.target === box.current || event.target === instance.current?.textarea) focusInput();
+    }}>
       {session.workspace_notice && <p className="connection-banner" role="status">{session.workspace_notice}</p>}
       {visible && session.cli_session_id && <SessionAccount id={session.cli_session_id} request={terminalAccountRequest} compact
         onChanged={onAccountChanged} />}

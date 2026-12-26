@@ -207,14 +207,11 @@ try {
   await page.keyboard.press("Enter");
   assert.equal(messages.filter((m) => m.type === "input").length, 0);
   release();
-  await poll(() => messages.filter((m) => m.type === "input").length === 2);
-  assert.deepEqual(
-    messages.filter((m) => m.type === "input").map((m) => m.data),
-    [
-      "\x1b[200~'/home/cage/.local/share/cage/attachments/image-test.png' \x1b[201~",
-      "\r",
-    ],
-  );
+  // The PTY batches synchronous input. Validate the exact byte stream across frames.
+  const input = () => messages.filter(m => m.type === "input").map(m => m.data).join("");
+  const expected = "\x1b[200~'/home/cage/.local/share/cage/attachments/image-test.png' \x1b[201~\r";
+  await poll(() => input().endsWith("\r"));
+  assert.equal(input(), expected);
   assert.equal(received[2].target, "terminal");
   fail = true;
   await imageEvent(".xterm-helper-textarea", "paste");
@@ -222,9 +219,10 @@ try {
   await page.keyboard.press("Enter");
   release();
   await page.getByRole("status").filter({ hasText: "图片传递失败" }).waitFor();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(
-    messages.filter((m) => m.type === "input").length,
-    2,
+    input(),
+    expected,
     "failed image cancels queued submit",
   );
   assert.deepEqual(errors, []);

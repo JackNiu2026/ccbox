@@ -451,7 +451,18 @@ function App({ firstLaunch }) {
     if (tab?.kind === "browser-settings") setLayout({ active: id });
     else setActive(id);
     if (!tab?.incognito) localStorage.setItem(clientStorageKey("cage-active"), id);
-    if (tab?.kind === "terminal") setSelectedProject(tab.workspace);
+    if (tab?.kind === "terminal") {
+      setSelectedProject(tab.workspace);
+      // A previously active tab need not trigger a React visibility change.
+      // Preserve focus on the tab list during arrow navigation and rename.
+      if (focusContent) {
+        const trigger = document.activeElement;
+        requestAnimationFrame(() => {
+          if (activeRef.current === id && (document.activeElement === trigger || document.activeElement === document.body))
+            terminalControls.current.get(id)?.focus();
+        });
+      }
+    }
     if (tab && tab.kind !== "terminal") {
       try {
         await api("/browser/activate", { id });

@@ -32,6 +32,8 @@ export function installRemoteInput(
     compositionSequence = 0,
     caretState,
     caretTimer,
+    keyCaretTimer,
+    nativeCaret,
     caretWait = caretPollFast,
     lastAction = Date.now(),
     caretPending = false,
@@ -119,6 +121,10 @@ export function installRemoteInput(
   const updateNative = (rect) => {
     if (nativeFailed || !window.cageNativeIMEAvailable || !nativeAvailable() || !focused()) return;
     if (!nativeOwned && composing) return;
+    const context = caretState?.context, scale = window.devicePixelRatio;
+    if (nativeOwned && nativeCaret && nativeCaret.context === context && nativeCaret.scale === scale &&
+        nativeCaret.x === rect.x && nativeCaret.y === rect.y && nativeCaret.height === rect.height) return;
+    nativeCaret = { ...rect, context, scale };
     const operation = nativeOwned ? "caret" : "activate";
     if (!nativeOwned) { nativeOwner = crypto.randomUUID(); nativeTarget = getTargetId(); nativeOwned = true; }
     const owner = nativeOwner;
@@ -130,6 +136,7 @@ export function installRemoteInput(
       }
     }).catch(() => { if (owner === nativeOwner) { deactivateNative(); nativeFailed = true; } });
   };
+  on(window, "resize", () => { nativeCaret = null; });
   const position = (x, y) => {
     target.style.left = `${Math.max(0, Math.min(x, window.innerWidth - 1))}px`;
     target.style.top = `${Math.max(0, Math.min(y, window.innerHeight - 24))}px`;
@@ -148,7 +155,7 @@ export function installRemoteInput(
       }
       if (cursorOnly) return;
       caretState = value?.available ? { ...value, target: id, time: Date.now() } : null;
-      if (!value?.available) { deactivateNative(true); return; }
+      if (!value?.available) { if (nativeOwned) deactivateNative(true); return; }
       if (!value.rect || value.rect[3] <= 0) return;
       const canvas = surface?.() || container.querySelector("canvas");
       const width = value.width || canvas?.width, imageHeight = value.height || canvas?.height;
@@ -503,14 +510,16 @@ export function installRemoteInput(
     if (copyRequested) await receiveCopy({ id: getTargetId(), text: lastText, context: copyContext });
   });
   const release = () => {
+    clearTimeout(keyCaretTimer);
+    nativeCaret = null;
     cancelCopy();
     for (const [code, keysym] of remote) transport.sendKey(keysym, code, false);
     remote.clear();
     physical.clear();
     handled.clear();
   };
-  on(window, "cage-input-interrupted", () => { focusHandoff = null; });
-  on(window, "cage-window-deactivated", () => { focusHandoff = null; });
+  on(window, "cage-input-interrupted", () => { focusHandoff = null; release(); });
+  on(window, "cage-window-deactivated", () => { focusHandoff = null; release(); });
   on(window, "blur", () => {
     // Moving between the native editor and WebView2 also raises DOM blur.
     if (!window.chrome?.webview) focusHandoff = null;
@@ -687,8 +696,10 @@ export function installRemoteInput(
         (focused() && mode() === "mac" && event.key === "Meta")
       )
         event.stopImmediatePropagation();
-      else if (focused() && !composing && caretRect)
-        setTimeout(() => void syncCaret(), 35);
+      else if (focused() && !composing && caretRect) {
+        clearTimeout(keyCaretTimer);
+        keyCaretTimer = setTimeout(() => void syncCaret(), 35);
+      }
     },
     true,
   );
