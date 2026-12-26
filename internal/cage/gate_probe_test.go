@@ -261,8 +261,9 @@ func TestExitProbePublicIPv4Service(t *testing.T) {
 				t.Fatal(err)
 			}
 			address, err := netip.ParseAddr(ip)
-			if err != nil || !address.Is4() || !address.IsGlobalUnicast() || address.IsPrivate() || requests.Load() != 1 {
-				t.Fatal("public service did not return IPv4 through the selected proxy")
+			valid := err == nil && address.Is4() && address.IsGlobalUnicast() && !address.IsPrivate()
+			if !valid || requests.Load() != 1 {
+				t.Fatalf("live probe: valid IPv4=%t, primary connections=%d", valid, requests.Load())
 			}
 			t.Log("public endpoint returned a public IPv4 through the isolated proxy")
 		})
@@ -366,6 +367,13 @@ func exitProbeProxy(t *testing.T, scheme, upstream string) (string, *atomic.Int3
 				case "ipv4.icanhazip.com:443", "checkip.amazonaws.com:443", "whatismyip.akamai.com:443", "1.1.1.1:443", "api.ipify.org:443", "ipv4.geojs.io:443":
 				default:
 					t.Errorf("probe followed a redirect or changed destination: %s", target)
+					return
+				}
+				// A slow live primary starts staggered backups. Only forward
+				// (and count) the one matching TLS destination in the live
+				// fixture. Never send backup SNI to the primary host. Local
+				// TLS fixtures still exercise and count every destination.
+				if upstream == "ipv4.icanhazip.com:443" && target != upstream {
 					return
 				}
 				count.Add(1)
