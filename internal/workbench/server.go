@@ -43,8 +43,9 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
-	memoryMu sync.Mutex
-	trial    trialSession
+	transfers map[string]pendingTransfer // guarded by mu
+	memoryMu  sync.Mutex
+	trial     trialSession
 
 	// safetyProbeControl stands in for the guest safety probe's SSH command in tests.
 	safetyProbeControl func(context.Context, string) ([]byte, error)

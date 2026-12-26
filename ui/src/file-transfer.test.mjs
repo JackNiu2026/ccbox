@@ -20,6 +20,12 @@ function fixture({ fail, switchAfterUpload = false } = {}) {
   return { ...functions, calls, valid: () => active };
 }
 
+test("a desktop transfer keeps its original slot through completion", async () => {
+  const f = fixture();
+  await f.sendFiles({files:[{name:"test.txt",size:5}]}, "desktop", "", {desktop:"2"});
+  assert.deepEqual([f.calls[0][1].desktop, f.calls.at(-1)[1].desktop], ["2","2"]);
+});
+
 test("video and document files remain one ordered batch and bypass image conversion", async () => {
   const f = fixture();
   const files = [{ name: "原视频.mp4", size: 8 << 20 }, { name: "中文.txt", size: 13 }];

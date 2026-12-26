@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from "react";
 import { Folder, ListFilter, RefreshCw, Search, Trash2 } from "lucide-react";
 import { api } from "./api";
 import { InlineSelect } from "./inline-select";
+import { archivedTargetsMatch } from "./archive-targets.mjs";
+import { useWindowVisibility } from "./window-visibility";
 import "./cli-sessions.css";
 
 export const desktopSessionRequest = (path, options = {}) => api("/cli" + path, options.body);
@@ -60,7 +62,8 @@ export function ArchivedSessions({ request = desktopSessionRequest, ready, onRes
   const [error, setError] = useState("");
   const [readError, setReadError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirming, setConfirming] = useState("");
+  const [confirming, setConfirming] = useState(null);
+  const windowVisible = useWindowVisibility();
   const [revision, setRevision] = useState(0);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -77,20 +80,30 @@ export function ArchivedSessions({ request = desktopSessionRequest, ready, onRes
         if (live) {
           const list = result.sessions || [];
           setSessions(list); setReadError(result.notice || "");
+          const matches = items => !result.notice && archivedTargetsMatch(items, list, filter === "pinned");
+          setBulkConfirm(items => items && matches(items) ? items : null);
+          setConfirming(item => item && matches([item]) ? item : null);
           setSelected(previous => new Set([...previous].filter(id => list.some(session => session.id === id))));
         }
       } catch (error) { if (live) setReadError(error.message); }
       if (live) timer = setTimeout(load, 5000);
     };
-    if (!busy) void load();
+    if (!busy && windowVisible) void load();
     return () => { live = false; clearTimeout(timer); };
-  }, [request, revision, busy]);
+  }, [request, revision, busy, filter, windowVisible]);
   const change = async (items, operation) => {
     if (busy) return;
     setBusy(true); setError(""); setResultMessage("");
     setProgress({done:0, total:items.length});
     const completed = new Set(), failures = [];
     try {
+      if (operation === "purge") {
+        const current = await request("/sessions?archived=true");
+        if (current.notice || !archivedTargetsMatch(items, current.sessions || [], filter === "pinned")) {
+          setConfirming(null); setBulkConfirm(null); setError(current.notice || "会话已变化，请重新确认。");
+          return;
+        }
+      }
       for (const session of items) {
         try {
           await request("/sessions/" + session.id + "/" + operation, {body:operation === "purge" ? {confirm:true} : {}});
@@ -101,17 +114,17 @@ export function ArchivedSessions({ request = desktopSessionRequest, ready, onRes
       setSessions(list => list.filter(item => !completed.has(item.id)));
       setSelected(previous => new Set([...previous].filter(id => !completed.has(id))));
       if (completed.size) {
-        setConfirming("");
+        setConfirming(null);
         setResultMessage(`已${operation === "restore" ? "取消归档" : "永久删除"} ${completed.size} 个会话。`);
         sessionsChanged();
       }
       setBulkConfirm(null);
       if (failures.length) setError(`${failures.length} 个会话处理失败：${failures.map(({session,message}) => `“${session.title || "新会话"}”：${message}`).join("；")}`);
       if (operation === "restore") for (const id of completed) onRestored?.(id);
-    } finally { setBusy(false); setProgress(null); }
+    } catch (error) { setError(error.message); } finally { setBusy(false); setProgress(null); }
   };
   const resetSelection = (setter, value) => {
-    setter(value); setSelected(new Set()); setBulkConfirm(null); setConfirming(""); setResultMessage("");
+    setter(value); setSelected(new Set()); setBulkConfirm(null); setConfirming(null); setResultMessage("");
   };
   const toggleSelection = items => {
     const all = items.every(item => selected.has(item.id));
@@ -120,7 +133,7 @@ export function ArchivedSessions({ request = desktopSessionRequest, ready, onRes
       for (const item of items) { if (all) next.delete(item.id); else next.add(item.id); }
       return next;
     });
-    setBulkConfirm(null); setConfirming(""); setResultMessage("");
+    setBulkConfirm(null); setConfirming(null); setResultMessage("");
   };
   const projects = [...new Set(sessions?.map(session => session.workspace) || [])];
   const selectedProject = projects.includes(project) ? project : "";
@@ -158,7 +171,7 @@ export function ArchivedSessions({ request = desktopSessionRequest, ready, onRes
       <div className="archived-session-actions">
         <button className="archive-button" disabled={busy || !selectedItems.length} onClick={() => resetSelection(setSelected, new Set())}>清空选择</button>
         <button className="archive-restore" disabled={busy || !selectedItems.length || hasDeleting} onClick={() => change(selectedItems, "restore")}>批量取消归档</button>
-        <button className="archive-button archive-delete" disabled={busy || !ready || !selectedItems.length} onClick={() => { setConfirming(""); setBulkConfirm(selectedItems); }}>批量删除</button>
+        <button className="archive-button archive-delete" disabled={busy || !ready || !selectedItems.length} onClick={() => { setConfirming(null); setBulkConfirm(selectedItems); }}>批量删除</button>
       </div>
       {hasDeleting && <p className="archive-note archive-bulk-note">所选会话包含删除未完成项，请取消选择这些会话后再取消归档。</p>}
     </div>}
@@ -189,15 +202,15 @@ export function ArchivedSessions({ request = desktopSessionRequest, ready, onRes
             </div>
             <div className="archived-session-actions">
               <button className="archive-icon-button" aria-label={session.deleting ? "重试删除" : "删除会话"} title={session.deleting ? "重试删除" : "删除会话"}
-                disabled={busy || !ready} onClick={() => { setBulkConfirm(null); session.deleting ? change([session], "purge") : setConfirming(session.id); }}>
+                disabled={busy || !ready} onClick={() => { setBulkConfirm(null); session.deleting ? change([session], "purge") : setConfirming(session); }}>
                 {session.deleting ? <RefreshCw size={16}/> : <Trash2 size={16}/>}</button>
               <button className="archive-restore" disabled={busy || session.deleting} onClick={() => change([session], "restore")}>取消归档</button>
             </div>
           </div>
           {session.deleting && <p className="archive-note">永久删除尚未完成，连接恢复后可重试。</p>}
-          {confirming === session.id && <div className="archive-confirm" role="group" aria-label="确认永久删除会话">
+          {confirming?.id === session.id && <div className="archive-confirm" role="group" aria-label="确认永久删除会话">
             <p>永久删除“{session.title || "新会话"}”及其 Claude Code 原始对话和子代理记录？此操作无法撤销。</p>
-            <div className="archived-session-actions"><button className="archive-button" disabled={busy} onClick={() => setConfirming("")}>取消</button>
+            <div className="archived-session-actions"><button className="archive-button" disabled={busy} onClick={() => setConfirming(null)}>取消</button>
               <button className="archive-button archive-delete" disabled={busy || !ready} onClick={() => change([session], "purge")}>永久删除</button></div>
           </div>}
         </article>;

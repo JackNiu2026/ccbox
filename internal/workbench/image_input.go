@@ -21,6 +21,7 @@ type imageInputRequest struct {
 	Surface  string  `json:"surface,omitempty"`
 	Target   string  `json:"target"`
 	ID       string  `json:"id"`
+	Desktop  string  `json:"desktop,omitempty"`
 	Transfer string  `json:"transfer,omitempty"`
 	Context  string  `json:"context,omitempty"`
 	Window   uint32  `json:"window,omitempty"`
@@ -48,9 +49,9 @@ func (s *Server) pasteInputStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if input.Target == "desktop" {
 		body, _ := json.Marshal(map[string]any{"kind": "image", "window": input.Window, "pid": input.PID, "surface": input.Surface})
-		result, err := s.guestFiles(ctx, "desktop", "POST", "/start", bytes.NewReader(body), "")
+		result, err := s.guestFilesAt(ctx, input.Desktop, "desktop", "POST", "/start", bytes.NewReader(body), "")
 		id, _ := result["id"].(string)
-		if err != nil || !browserFileID.MatchString(id) {
+		if err != nil || !browserFileID.MatchString(id) || !s.bindTransfer(id, input.owner(), time.Now()) {
 			http.Error(w, "粘贴目标未能绑定，请重新点击输入框。旧客机需要先同步环境组件", http.StatusConflict)
 			return
 		}
@@ -88,9 +89,9 @@ func (s *Server) pasteInputCancel(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
-	if input.Target == "desktop" && browserFileID.MatchString(input.Transfer) {
+	if input.Target == "desktop" && browserFileID.MatchString(input.Transfer) && s.takeTransfer(input.Transfer, input.owner(), time.Now()) {
 		body, _ := json.Marshal(map[string]string{"id": input.Transfer})
-		_, _ = s.guestFiles(ctx, "desktop", "POST", "/cancel", bytes.NewReader(body), "")
+		_, _ = s.guestFilesAt(ctx, input.Desktop, "desktop", "POST", "/cancel", bytes.NewReader(body), "")
 	} else if input.Target == "browser" && validInputToken(input.Transfer) && (s.macosGuest != nil || s.windowsGuest != nil) {
 		_, _ = s.nativeBrowserClient().request(ctx, "POST", "/paste-cancel", map[string]string{"transfer": input.Transfer})
 	}
@@ -223,14 +224,14 @@ func (s *Server) imageInput(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if input.Target == "desktop" {
-		if !browserFileID.MatchString(input.Transfer) {
+		if !browserFileID.MatchString(input.Transfer) || !s.takeTransfer(input.Transfer, input.owner(), time.Now()) {
 			http.Error(w, "图片目标尚未绑定，请重新点击输入框后粘贴", http.StatusConflict)
 			return
 		}
-		if _, err = s.guestFiles(ctx, "desktop", "POST", "/upload?id="+input.Transfer, bytes.NewReader(data), "image.png"); err == nil {
+		if _, err = s.guestFilesAt(ctx, input.Desktop, "desktop", "POST", "/upload?id="+input.Transfer+"&name=image.png", bytes.NewReader(data), "image.png"); err == nil {
 			body, _ := json.Marshal(map[string]string{"id": input.Transfer})
 			var result map[string]any
-			result, err = s.guestFiles(ctx, "desktop", "POST", "/finish-image", bytes.NewReader(body), "")
+			result, err = s.guestFilesAt(ctx, input.Desktop, "desktop", "POST", "/finish-image", bytes.NewReader(body), "")
 			if err == nil {
 				jsonReply(w, result)
 				return

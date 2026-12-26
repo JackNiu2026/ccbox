@@ -791,7 +791,7 @@ func moveIfExists(src, dst string) (bool, error) {
 	} else if err != nil {
 		return false, err
 	}
-	if err := os.Rename(src, dst); err != nil {
+	if err := moveArchive(src, dst); err != nil {
 		return false, err
 	}
 	return true, nil
@@ -877,7 +877,7 @@ func (s *Server) executeLimaRebuild(ctx context.Context, nextProfile *guestprofi
 		if !moved {
 			return true
 		}
-		return os.Rename(dst, src) == nil
+		return moveArchive(dst, src) == nil
 	}
 	rollback := func() {
 		s.setMessage("新机构建未完成，正在自动回滚原环境…")
@@ -1013,7 +1013,7 @@ func (s *Server) executeContainerRebuild(ctx context.Context, nextProfile *guest
 			return fmt.Errorf("新容器重建未完成，已恢复原容器：%w", cause)
 		}
 		if manifest.HasGuestProfile {
-			if err := os.Rename(profileDst, profileSrc); err != nil {
+			if err := moveArchive(profileDst, profileSrc); err != nil {
 				return errors.Join(cause, containerenv.ErrArchiveRecoveryIncomplete, err)
 			}
 		}
@@ -1221,11 +1221,11 @@ func (s *Server) restoreDeviceArchive(archiveID string) error {
 	undo := func() {
 		for i := len(restoredFromArchive) - 1; i >= 0; i-- {
 			p := restoredFromArchive[i]
-			_ = os.Rename(p.dst, p.src)
+			_ = moveArchive(p.dst, p.src)
 		}
 		ok := true
 		for _, p := range curPairs {
-			if *p.moved && os.Rename(p.dst, p.src) != nil {
+			if *p.moved && moveArchive(p.dst, p.src) != nil {
 				ok = false
 			}
 		}
@@ -1247,7 +1247,7 @@ func (s *Server) restoreDeviceArchive(archiveID string) error {
 		if !*p.moved {
 			continue
 		}
-		if err := os.Rename(p.src, p.dst); err != nil {
+		if err := moveArchive(p.src, p.dst); err != nil {
 			undo()
 			return fmt.Errorf("恢复旧环境失败，已还原当前环境：%w", err)
 		}
@@ -1297,7 +1297,7 @@ func (s *Server) restoreContainerArchive(ctx context.Context, env containerArchi
 	}
 	rollback := func(err error) error {
 		if swap.HasGuestProfile {
-			if moveErr := os.Rename(swapProfile, liveProfile); moveErr != nil {
+			if moveErr := moveArchive(swapProfile, liveProfile); moveErr != nil {
 				return errors.Join(containerenv.ErrArchiveRecoveryIncomplete, err, moveErr)
 			}
 		}
@@ -1326,7 +1326,7 @@ func (s *Server) restoreContainerArchive(ctx context.Context, env containerArchi
 		return errors.Join(containerenv.ErrArchiveRecoveryIncomplete, errors.New("原客机配置已保留，但未找到对应容器"))
 	}
 	if manifest.HasGuestProfile {
-		if err := os.Rename(archivedProfile, liveProfile); err != nil {
+		if err := moveArchive(archivedProfile, liveProfile); err != nil {
 			return errors.Join(containerenv.ErrArchiveRecoveryIncomplete, err)
 		}
 	}

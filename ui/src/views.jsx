@@ -42,6 +42,8 @@ export const RemoteView = forwardRef(function RemoteView(
     input = useRef(),
     current = useRef({ visible, keyboard, onStatus, onFallback }),
     displayResize = useRef();
+  const pasteEpoch = useRef(0);
+  React.useLayoutEffect(() => { pasteEpoch.current++; }, [copyScope, desktopInstance, screenVisible, focused]);
   current.current = { visible: screenVisible && focused, keyboard, guestPlatform, systemClipboard, tabId, onStatus, onFallback, zoom };
   const failures = useRef(0);
   const [connection, setConnection] = useState("connecting"),
@@ -145,10 +147,11 @@ export const RemoteView = forwardRef(function RemoteView(
           unwatchDensity = watchPixelRatio(resize);
           resize();
           const preparePaste = () => {
-            if (desktopInstance) return;
+            const epoch = pasteEpoch.current;
             const id = current.current.tabId;
             return prepareClipboardPaste(desktop ? "desktop" : "browser", id, {
-              valid: () => !disposed && current.current.visible && current.current.tabId === id,
+              desktop: desktopInstance,
+              valid: () => epoch === pasteEpoch.current && !disposed && current.current.visible && current.current.tabId === id,
             });
           };
           input.current = installRemoteInput({
@@ -186,13 +189,13 @@ export const RemoteView = forwardRef(function RemoteView(
             preparePaste,
             pasteContent: (content, prepared) => {
               const id = current.current.tabId;
-              const valid = () => !disposed && current.current.visible && current.current.tabId === id;
+              const epoch = pasteEpoch.current;
+              const valid = () => epoch === pasteEpoch.current && !disposed && current.current.visible && current.current.tabId === id;
               return client.cagePasteContent(content,
                 (payload) => {
                   if (!valid()) throw new Error("输入目标已切换，请重新粘贴图片");
-                  if (desktopInstance) throw new Error(tr("独立实例支持粘贴文字，请在默认实例使用文件和图片传输。"));
                   return payload.files || payload.fileSelection
-                    ? sendFiles(payload, desktop ? "desktop" : "browser", id, { valid })
+                    ? sendFiles(payload, desktop ? "desktop" : "browser", id, { valid, desktop: desktopInstance })
                     : sendImage(payload, desktop ? "desktop" : "browser", id, { prepared });
                 }, valid, !desktop && !current.current.systemClipboard ? text => prepared.send({ text }) : undefined);
             },

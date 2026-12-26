@@ -56,6 +56,17 @@ func validFileTargetID(target, id string) bool {
 // Desktop requests use the private session socket, carried over the existing
 // SSH connection. Directory selections use an authorized project's guest path.
 func (s *Server) guestFiles(ctx context.Context, target, method, path string, body io.Reader, name string) (map[string]any, error) {
+	return s.guestFilesAt(ctx, "", target, method, path, body, name)
+}
+
+func (s *Server) guestFilesAt(ctx context.Context, slot, target, method, path string, body io.Reader, name string) (map[string]any, error) {
+	socket, err := desktopTransferSocket(slot)
+	if err != nil {
+		return nil, err
+	}
+	if slot != "" && (s.windowsGuest != nil || s.macosGuest != nil || target != "desktop") {
+		return nil, errors.New("桌面实例不可用")
+	}
 	if s.macosGuest != nil && target == "desktop" {
 		parsed, err := url.Parse(path)
 		if err != nil {
@@ -126,7 +137,7 @@ func (s *Server) guestFiles(ctx context.Context, target, method, path string, bo
 	if err != nil {
 		return nil, err
 	}
-	script := asWorkUser + "curl --silent --show-error --max-time 1800 --write-out '\\nCAGE_FILE_HTTP:%{http_code}' --unix-socket /run/cage-desktop/files.sock -X " + method
+	script := asWorkUser + "curl --silent --show-error --max-time 1800 --write-out '\\nCAGE_FILE_HTTP:%{http_code}' --unix-socket " + socket + " -X " + method
 	if target == "terminal" {
 		script = asWorkUser + "/usr/local/bin/cage-desktop-files --save-file " + shellescape.Quote(name)
 		if s.macosGuest != nil {
@@ -220,6 +231,7 @@ func (s *Server) fileTargetReady(target, id string) bool {
 
 func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 	var input struct {
+		Desktop   string  `json:"desktop,omitempty"`
 		Target    string  `json:"target"`
 		ID        string  `json:"id"`
 		Kind      string  `json:"kind"`
@@ -317,7 +329,26 @@ func (s *Server) fileInputAction(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(data)
 		return
 	}
-	result, err := s.guestFiles(ctx, "desktop", "POST", "/"+action, bytes.NewReader(body), "")
+	owner := transferOwner{slot: input.Desktop}
+	if action == "finish" || action == "cancel" {
+		if _, bound := s.fileTransferSlot(input.ID); bound || input.Desktop != "" {
+			if !s.takeTransfer(input.ID, owner, time.Now()) {
+				http.Error(w, "文件接收目标已切换", 409)
+				return
+			}
+		}
+	} else if action != "start" && input.Desktop != "" {
+		http.Error(w, "文件目标无效", 400)
+		return
+	}
+	result, err := s.guestFilesAt(ctx, input.Desktop, "desktop", "POST", "/"+action, bytes.NewReader(body), "")
+	if action == "start" && err == nil {
+		id, _ := result["id"].(string)
+		if !browserFileID.MatchString(id) || !s.bindTransfer(id, owner, time.Now()) {
+			http.Error(w, "文件目标未能绑定", 409)
+			return
+		}
+	}
 	if err != nil {
 		requestError(w, err)
 		return
@@ -449,7 +480,11 @@ func (s *Server) fileInputUpload(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Minute)
 	defer cancel()
 	r.Body = http.MaxBytesReader(w, r.Body, browserFileLimit)
-	result, err := s.guestFiles(ctx, target, "POST", "/upload?"+url.Values{"id": {id}, "name": {name}}.Encode(), r.Body, name)
+	slot := ""
+	if target == "desktop" {
+		slot, _ = s.fileTransferSlot(id)
+	}
+	result, err := s.guestFilesAt(ctx, slot, target, "POST", "/upload?"+url.Values{"id": {id}, "name": {name}}.Encode(), r.Body, name)
 	if err != nil {
 		requestError(w, err)
 		return
