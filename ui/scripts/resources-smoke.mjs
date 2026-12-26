@@ -1,3 +1,4 @@
+import { smokeOutput } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
@@ -41,7 +42,7 @@ try {
   await discard.waitFor();
   await discard.getByRole("button", { name: "返回继续编辑", exact: true }).click();
   assert.equal(await page.getByLabel("内存上限（GiB）", { exact: true }).inputValue(), "4");
-  await page.screenshot({ path: "/tmp/cage-resource-settings.png", fullPage: true });
+  await page.screenshot({ path: smokeOutput("cage-resource-settings.png"), fullPage: true });
   await page.getByRole("button", { name: "保存资源配置", exact: true }).click();
   await page.getByText("已保存，下次启动环境时生效。", { exact: true }).waitFor();
   assert.deepEqual(allocation, { automatic: false, memory_gib: 4, cpus: 2 });

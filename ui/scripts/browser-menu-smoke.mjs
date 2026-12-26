@@ -1,3 +1,4 @@
+import { smokeOutput } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { createWorkbench } from "./workbench-fixture.mjs";
@@ -5,7 +6,7 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 // Isolated UI data; no running environment, credentials or personal files.
 const { browser, page, state, errors } = await createWorkbench();
 page.setDefaultTimeout(10000);
-const output = process.env.CAGE_MENU_CAPTURE || `/tmp/cage-browser-menu-${browser.browserType().name()}`;
+const output = process.env.CAGE_MENU_CAPTURE || smokeOutput(`cage-browser-menu-${browser.browserType().name()}`);
 await fs.mkdir(output, { recursive: true });
 
 try {

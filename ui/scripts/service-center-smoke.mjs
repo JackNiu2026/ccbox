@@ -10,6 +10,7 @@ const categories = [{ id: "licenses", name: "软件授权", enabled: true, revis
 for (const p of products) Object.assign(p, { kind: "license", category: "licenses" });
 const orders = [];
 let signedIn = true;
+let mock = true;
 const { page, browser, context, errors } = await createWorkbench({
   waitForReady: false,
   beforeNavigate: async (page, state) => {
@@ -20,16 +21,16 @@ const { page, browser, context, errors } = await createWorkbench({
     await page.route("**/api/account/online", route => route.fulfill({ json: { enabled: true, linked: false } }));
     await page.route("**/api/account/store", route => {
       const r = route.request();
-      if (r.method() === "GET") return route.fulfill({ json: { categories, products: products.filter(p => p.enabled) } });
+      if (r.method() === "GET") return route.fulfill({ json: { categories, products: products.filter(p => p.enabled), mock_payments: mock } });
       const { action, target, username, revision } = r.postDataJSON();
       assert.equal(username, "buyer");
       if (action === "create") {
         const product = products.find(p => p.id === target);
         if (revision !== product.revision) return route.fulfill({ status: 409, body: "商品已更新" });
-        orders.unshift({ id: "example", product: { ...product }, status: "pending", created: Date.now() / 1000 });
+        orders.unshift({ id: "example", product: { ...product }, status: "pending", created: Date.now() / 1000, expires:Date.now()/1000+1800 });
       } else if (action === "cancel") orders.find(o => o.id === target).status = "cancelled";
       else assert.equal(action, "list");
-      return route.fulfill({ json: { orders, account_expires: Date.now() / 1000 + 86400 } });
+      return route.fulfill({ json: { orders, mock_payments:mock,account_expires: Date.now() / 1000 + 86400 } });
     });
   },
 });
@@ -53,7 +54,7 @@ try {
   await admin.route("http://admin.test/**", route => {
     const r = route.request();
     const path = new URL(r.url()).pathname;
-    if (path === "/api/session") return route.fulfill({ json: { authenticated: true, user: "operator" } });
+    if (path === "/api/session") return route.fulfill({ json: { authenticated: true, user: "operator", role:"owner" } });
     if (path === "/api/categories") {
       const item = { ...r.postDataJSON(), revision: 1, id: "tools" };
       categories.push(item);
@@ -80,7 +81,7 @@ try {
       return route.fulfill({ json: p });
     }
     const file = path === "/" ? "index.html" : path.slice(8);
-    if (!["index.html","admin.js","admin.css","inter.woff2","icon.svg"].includes(file)) return route.abort();
+    if (!["index.html","admin.js","business.js","admin.css","inter.woff2","icon.svg"].includes(file)) return route.abort();
     return route.fulfill({ path: fileURLToPath(new URL("../../cmd/ccbox-license/web/" + file, import.meta.url)) });
   });
   await admin.goto("http://admin.test/#/products");
@@ -89,15 +90,15 @@ try {
   await admin.getByRole("button", { name: "保存商品" }).click();
   await admin.getByText("¥98.50", { exact: true }).waitFor();
   assert.equal(products[1].price_fen, 9850);
-  await button("提交订单").click();
+  await button("立即续费").click();
   await page.getByText("商品或账户已变更，请重新确认订单。").waitFor();
   await page.locator(".shop-total b", { hasText: "¥98.50" }).waitFor();
   assert.equal(orders.length, 0);
-  await button("提交订单").click();
-  await button("支付暂未开放").waitFor();
-  assert.equal(await button("支付暂未开放").isDisabled(), true);
+  await button("立即续费").click();
+  await button("确认模拟支付").waitFor();
   await button("服务商城").click();
-  await button("查看待支付订单").click();
+  await button("继续支付").click();
+  await button("返回订单").click();
   await button("取消订单").click();
   await page.getByRole("dialog").getByRole("button", { name: "取消订单", exact: true }).click();
   await page.locator(".shop-order").getByText("已取消", { exact: true }).waitFor();
@@ -146,6 +147,12 @@ try {
   await capture(page, "catalog");
   await page.setViewportSize({ width: 800, height: 650 });
   await capture(page, "compact");
+  await button("软件授权").click();
+  mock=false;
+  await button("刷新").click();
+  await button("输入激活码").waitFor();
+  assert.equal(await button("立即续费").count(),0);
+  mock=true;
   signedIn = false;
   await button("刷新").click();
   await button("登录或注册 CCBox 账户").waitFor();

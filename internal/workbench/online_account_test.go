@@ -15,6 +15,7 @@ import (
 
 	"github.com/sylvinus/agent-vm/internal/guestos"
 	"github.com/sylvinus/agent-vm/internal/license"
+	_ "modernc.org/sqlite"
 )
 
 // fakeAccountService answers the desktop's account requests from a real
@@ -124,11 +125,18 @@ func onlineTestServer(t *testing.T) *Server {
 }
 
 func TestServiceStore(t *testing.T) {
-	public, private, _ := ed25519.GenerateKey(nil)
+	store, public, err := license.NewPaymentSandbox(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.OpenCommerce(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.CloseCommerce)
 	key, client := licensePublicKey, activationHTTP
 	t.Cleanup(func() { licensePublicKey, activationHTTP = key, client })
 	licensePublicKey = base64.RawURLEncoding.EncodeToString(public)
-	activationHTTP = fakeAccountService(t, license.NewStore(t.TempDir(), private))
+	activationHTTP = fakeAccountService(t, store)
 	s := onlineTestServer(t)
 	request := httptest.NewRequest(http.MethodPost, "/api/account/create", nil)
 	if err := s.createWithOnline("register", "store-buyer", "password1", "", request); err != nil {

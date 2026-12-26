@@ -108,7 +108,17 @@ func (a *adminServer) userDetail(r *http.Request, _ string) (any, error) {
 	if len(related) > 50 {
 		related = related[:50]
 	}
-	return map[string]any{"user": user, "audit": related}, nil
+	result := map[string]any{"user": user, "audit": related}
+	// Reading the optional sales book must not block account support.
+	if actor(r) != a.user {
+		for i := range related {
+			related[i].Address = ""
+		}
+	}
+	if customer, err := a.customerSummary(user); err == nil {
+		result["customer"] = customer
+	}
+	return result, nil
 }
 
 type userAction struct {
@@ -154,7 +164,7 @@ func (a *adminServer) disableUser(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.audit.record(now, "users.disable", auditDetail(input.ID, user.Username, input.Reason), clientAddress(r))
+	a.audit.recordBy(actor(r), now, "users.disable", auditDetail(input.ID, user.Username, input.Reason), clientAddress(r))
 	return user, nil
 }
 
@@ -168,7 +178,7 @@ func (a *adminServer) enableUser(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.audit.record(now, "users.enable", auditDetail(input.ID, user.Username, input.Reason), clientAddress(r))
+	a.audit.recordBy(actor(r), now, "users.enable", auditDetail(input.ID, user.Username, input.Reason), clientAddress(r))
 	return user, nil
 }
 
@@ -192,7 +202,7 @@ func (a *adminServer) adjustUser(r *http.Request, _ string) (any, error) {
 	if input.Days > 0 {
 		days = "+" + days
 	}
-	a.audit.record(now, "users.adjust", auditDetail(input.ID, user.Username, days+" 天", input.Reason), clientAddress(r))
+	a.audit.recordBy(actor(r), now, "users.adjust", auditDetail(input.ID, user.Username, days+" 天", input.Reason), clientAddress(r))
 	return user, nil
 }
 
@@ -210,7 +220,7 @@ func (a *adminServer) removeUserDevice(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.audit.record(now, "users.device-remove", auditDetail(input.ID, user.Username, input.Device[:12], input.Reason), clientAddress(r))
+	a.audit.recordBy(actor(r), now, "users.device-remove", auditDetail(input.ID, user.Username, input.Device[:12], input.Reason), clientAddress(r))
 	return user, nil
 }
 
@@ -231,6 +241,6 @@ func (a *adminServer) resetUser(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.audit.record(now, "users.reset", auditDetail(input.ID, user.Username, input.Reason), clientAddress(r))
+	a.audit.recordBy(actor(r), now, "users.reset", auditDetail(input.ID, user.Username, input.Reason), clientAddress(r))
 	return map[string]any{"code": code, "expires": expires, "user": user}, nil
 }

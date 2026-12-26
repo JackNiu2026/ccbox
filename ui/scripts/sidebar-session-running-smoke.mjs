@@ -1,8 +1,9 @@
+import { smokeOutput } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import { mkdir } from "node:fs/promises";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
-const output = process.env.CAGE_TEST_CAPTURE || "/tmp/cage-sidebar-session-running";
+const output = process.env.CAGE_TEST_CAPTURE || smokeOutput("cage-sidebar-session-running");
 await mkdir(output, {recursive:true});
 for (const platform of ["darwin", "windows", "linux"]) {
   const sessions = [

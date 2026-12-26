@@ -1,3 +1,8 @@
+CCBox
+Original proprietary material is covered by the CCBox Proprietary Commercial
+License in LICENSE. Earlier grants and third-party licenses remain in force.
+Appendix A of LICENSE reproduces the upstream MIT notice in full.
+
 Claude Cage
 Copyright (c) 2026 Claude Cage contributors (MIT, see LICENSE)
 Based on agent-vm.
@@ -14,7 +19,7 @@ texts are in Contents/Resources/licenses/sshfs.
 Their complete corresponding source, patches, build recipes and static relink
 materials are in the cage-macos-guest-VERSION-source.tar.gz release asset,
 also retained in Contents/Resources/guest-os/sources inside the macOS App.
-The root MIT license does not replace these third-party license terms.
+Neither the CCBox license nor the upstream MIT license replaces these terms.
 
 agent-vm
 Copyright (c) 2026 Sylvain Zimmer (MIT, see LICENSE)

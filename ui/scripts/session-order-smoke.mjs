@@ -1,9 +1,10 @@
+import { smokeOutput } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
 const engine = process.env.CAGE_TEST_BROWSER || "chromium";
-const output = process.env.CAGE_TEST_CAPTURE || "/tmp/cage-session-order";
+const output = process.env.CAGE_TEST_CAPTURE || smokeOutput("cage-session-order");
 let state, opens = 0;
 const sessions = [
   { id:"order-idle", title:"已打开的空闲会话", updated_at:"2026-11-07T10:00:00Z" },

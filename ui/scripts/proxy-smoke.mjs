@@ -1,11 +1,11 @@
 // Uses the built app, real workbench APIs, real Mihomo, and local CONNECT
 // fixtures on a separate Docker bridge. No user profile or subscription needed.
+import { smokeProfile } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
-import os from "node:os";
 import { openTestWorkspace, proxyState } from "./proxy-test-setup.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -19,9 +19,9 @@ const executable = process.env.CAGE_SUBSCRIPTION_QA_EXECUTABLE || path.join(appB
 const output = path.resolve(process.env.CAGE_PROXY_QA_OUTPUT || path.join(root, "_output/managed-proxy"));
 await fs.mkdir(output, { recursive: true });
 await fs.writeFile(path.join(output, "result.json"), JSON.stringify({ passed: false, state: "running" }));
-const profile = await fs.mkdtemp(path.join(process.env.CCBOX_QA_TMP || os.tmpdir(), "cage-proxy-qa-"));
+const profile = await smokeProfile("cage-proxy-qa-");
 const config = path.join(profile, "config.json");
-const env = { ...process.env, ...(process.env.CCBOX_QA_TMP ? { TMP: profile, TEMP: profile, USERPROFILE: profile } : {}), CCBOX_CONFIG: config };
+const env = { ...process.env, ...(process.env.CCBOX_QA_TMP ? { USERPROFILE: profile } : {}), CCBOX_CONFIG: config };
 await run(executable, ["init"], { env });
 const fixtureIP = process.env.CCBOX_TEST_UPSTREAM;
 assert.ok(net.isIPv4(fixtureIP), "Run the private test upstream in Docker and set CCBOX_TEST_UPSTREAM to its bridge IP");

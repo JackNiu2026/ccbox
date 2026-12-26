@@ -24,6 +24,7 @@ type auditLog struct {
 }
 
 type auditEntry struct {
+	Actor   string `json:"actor,omitempty"`
 	Time    int64  `json:"time"`
 	Action  string `json:"action"`
 	Detail  string `json:"detail,omitempty"`
@@ -36,7 +37,10 @@ const (
 )
 
 func (l *auditLog) record(now time.Time, action, detail, address string) {
-	line, _ := json.Marshal(auditEntry{Time: now.Unix(), Action: action, Detail: detail, Address: address})
+	l.recordBy("", now, action, detail, address)
+}
+func (l *auditLog) recordBy(actor string, now time.Time, action, detail, address string) {
+	line, _ := json.Marshal(auditEntry{Actor: actor, Time: now.Unix(), Action: action, Detail: detail, Address: address})
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if err := host.EnsurePrivateDir(l.dir); err != nil {

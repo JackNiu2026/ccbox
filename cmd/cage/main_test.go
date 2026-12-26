@@ -117,7 +117,8 @@ func TestStatelessCommandsNeedNoProfile(t *testing.T) {
 		{name: "short version", args: []string{"-V"}, wantStdout: version.Version},
 		{name: "version gate met", args: []string{"version", "--min", "0.0.0"}},
 		{name: "version gate missed", args: []string{"version", "--min", "99.0.0"}, wantCode: 1, wantStderr: "CCBox " + version.Version + " is older than"},
-		{name: "licenses", args: []string{"licenses"}, wantStdout: "MIT License"},
+		{name: "licenses", args: []string{"licenses"}, wantStdout: "CCBox Proprietary Commercial License"},
+		{name: "licenses upstream notice", args: []string{"licenses"}, wantStdout: "MIT License"},
 		{name: "licenses usage", args: []string{"licenses", "x"}, wantCode: 2, wantStderr: "Usage: ccbox licenses"},
 	}
 	for _, tc := range cases {

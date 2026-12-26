@@ -27,7 +27,7 @@ func (f *fixtureSupplier) Quote(_ context.Context, s supply.Spec) (supply.Quote,
 }
 
 func TestCatalogAndSupplyBoundaries(t *testing.T) {
-	admin, store, web := newTestAdmin(t)
+	admin, store, web := newSandboxAdmin(t)
 	now := time.Now()
 	web.now = func() time.Time { return now }
 	app := newAccountAPI(store, web.now)

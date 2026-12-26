@@ -8,7 +8,14 @@ import (
 )
 
 func TestShopConcurrentCheckouts(t *testing.T) {
-	dir := t.TempDir()
+	owner, _, err := NewPaymentSandbox(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = owner.OpenCommerce(); err != nil {
+		t.Fatal(err)
+	}
+	defer owner.CloseCommerce()
 	buyer := strings.Repeat("a", 32)
 	plan := defaultProducts()[0]
 	var workers sync.WaitGroup
@@ -16,7 +23,12 @@ func TestShopConcurrentCheckouts(t *testing.T) {
 		workers.Add(1)
 		go func() {
 			defer workers.Done()
-			store := NewStore(dir, nil)
+			store := &Store{dir: owner.dir, sandbox: true}
+			if err := store.OpenCommerce(); err != nil {
+				t.Error(err)
+				return
+			}
+			defer store.CloseCommerce()
 			orders, err := store.ShopOrders(buyer, "create", plan.ID, plan.Revision, time.Now())
 			if err != nil || len(orders) != 1 || orders[0].Product != plan {
 				t.Errorf("checkout: %+v %v", orders, err)
@@ -24,7 +36,7 @@ func TestShopConcurrentCheckouts(t *testing.T) {
 		}()
 	}
 	workers.Wait()
-	orders, err := NewStore(dir, nil).ShopOrders(buyer, "list", "", 0, time.Now())
+	orders, err := owner.ShopOrders(buyer, "list", "", 0, time.Now())
 	if err != nil || len(orders) != 1 || orders[0].Status != "pending" {
 		t.Fatalf("stored orders: %+v %v", orders, err)
 	}

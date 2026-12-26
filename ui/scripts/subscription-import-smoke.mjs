@@ -1,9 +1,9 @@
 // Real authenticated workbench and bundled Mihomo, with a new private profile.
 // Uses synthetic local YAML only; never reads the user's profile or subscription.
+import { smokeOutput, smokeProfile } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import path from "node:path";
-import os from "node:os";
 import { openTestWorkspace, proxyState } from "./proxy-test-setup.mjs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -14,10 +14,10 @@ const { chromium } = require(process.env.CAGE_PLAYWRIGHT_MODULE || "playwright")
 const run = promisify(execFile);
 const executable = process.env.CAGE_SUBSCRIPTION_QA_EXECUTABLE;
 assert.ok(executable, "Set CAGE_SUBSCRIPTION_QA_EXECUTABLE to the newly built cage beside mihomo");
-const output = path.resolve(process.env.CAGE_SUBSCRIPTION_QA_OUTPUT || "/tmp/cage-subscription-ui");
+const output = path.resolve(process.env.CAGE_SUBSCRIPTION_QA_OUTPUT || smokeOutput("cage-subscription-ui"));
 await fs.mkdir(output, { recursive: true });
-const profile = await fs.mkdtemp(path.join(process.env.CCBOX_QA_TMP || os.tmpdir(), "cage-subscription-qa-"));
-const env = { ...process.env, ...(process.env.CCBOX_QA_TMP ? { TMP: profile, TEMP: profile, USERPROFILE: profile } : {}), CCBOX_CONFIG: path.join(profile, "config.json") };
+const profile = await smokeProfile("cage-subscription-qa-");
+const env = { ...process.env, ...(process.env.CCBOX_QA_TMP ? { USERPROFILE: profile } : {}), CCBOX_CONFIG: path.join(profile, "config.json") };
 await run(executable, ["init"], { env });
 let browser;
 const errors = [];

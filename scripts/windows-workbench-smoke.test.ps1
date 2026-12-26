@@ -1,6 +1,6 @@
 # Cross-platform regression for the real smoke-report and CI artifact contract.
 . (Join-Path $PSScriptRoot 'windows-common.ps1')
-$directory = Join-Path ([IO.Path]::GetTempPath()) ('cage-smoke-contract-' + [guid]::NewGuid().ToString('N'))
+$directory = Join-Path (Get-WindowsWorkbenchTestBase) ('cage-smoke-contract-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $directory | Out-Null
 $savedRunnerTemp = $env:RUNNER_TEMP
 function Assert-SmokeContract([bool]$Condition, [string]$Message) { if (-not $Condition) { throw $Message } }
@@ -47,13 +47,15 @@ try {
     Assert-SmokeContract ($env:TEMP -eq $savedTemp -and $env:TMP -eq $savedTmp) 'Failed tests changed the caller temp environment.'
     Assert-SmokeContract (-not (Test-Path -LiteralPath $childEnv.temp)) 'Owned test temp was not cleaned.'
     Remove-Item Env:RUNNER_TEMP -ErrorAction SilentlyContinue
+    $localBase = Join-Path (Split-Path $PSScriptRoot -Parent) 'tmp/w'
+    Assert-SmokeContract ((Get-WindowsWorkbenchTestBase) -eq $localBase) 'Local tests must stay in the checkout.'
     if ($IsWindows) {
         $savedTemp = $env:TEMP; $savedTmp = $env:TMP
         try {
             $env:TEMP = $env:TMP = Join-Path $env:USERPROFILE 'AppData\Local\Temp'
-            Assert-SmokeContract ((Get-WindowsWorkbenchTestBase) -eq [IO.Path]::GetFullPath($env:USERPROFILE)) 'Smoke profile must not be shared from AppData.'
+            Assert-SmokeContract ((Get-WindowsWorkbenchTestBase) -eq $localBase) 'Smoke profile must not be shared from AppData.'
             $env:TEMP = $env:TMP = Join-Path $env:USERPROFILE 'ccbox-temporary-fixture'
-            Assert-SmokeContract ((Get-WindowsWorkbenchTestBase) -eq [IO.Path]::GetTempPath()) 'A custom local temp must be preserved.'
+            Assert-SmokeContract ((Get-WindowsWorkbenchTestBase) -eq $localBase) 'Local temp must not redirect smoke profiles outside the checkout.'
         } finally { $env:TEMP = $savedTemp; $env:TMP = $savedTmp }
     }
     $report = Join-Path $directory 'smoke.json'

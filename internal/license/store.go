@@ -4,6 +4,7 @@ import (
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -43,8 +44,10 @@ func codeDays(days int) int {
 }
 
 type Store struct {
-	dir string
-	key ed25519.PrivateKey
+	commerce *sql.DB
+	dir      string
+	key      ed25519.PrivateKey
+	sandbox  bool
 	// MaxDevices limits devices signed in to one account; 0 uses
 	// DefaultMaxDevices.
 	MaxDevices int
@@ -86,11 +89,12 @@ type batchRecord struct {
 }
 
 type ledger struct {
-	TrialMinutes int                    `json:"trial_minutes,omitempty"`
-	Trials       []Trial                `json:"trials,omitempty"`
-	Codes        map[string]codeRecord  `json:"codes"`
-	Expires      map[string]int64       `json:"expires"`
-	Batches      map[string]batchRecord `json:"batches,omitempty"`
+	Purchases    map[string]purchaseRecord `json:"purchases,omitempty"`
+	TrialMinutes int                       `json:"trial_minutes,omitempty"`
+	Trials       []Trial                   `json:"trials,omitempty"`
+	Codes        map[string]codeRecord     `json:"codes"`
+	Expires      map[string]int64          `json:"expires"`
+	Batches      map[string]batchRecord    `json:"batches,omitempty"`
 	// Online accounts. Names maps a normalized username to its user ID,
 	// Sessions maps a token digest to its session, and Owners records which
 	// account a device's legacy activation was moved into.

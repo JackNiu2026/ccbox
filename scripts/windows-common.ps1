@@ -18,14 +18,10 @@ function Invoke-BuildTool {
 
 function Get-WindowsWorkbenchTestBase {
     if ($env:RUNNER_TEMP) { return [IO.Path]::GetFullPath($env:RUNNER_TEMP) }
-    $temp = [IO.Path]::GetTempPath()
-    # A smoke profile is also a test workspace. The controller correctly
-    # refuses shares below AppData. Keep the per-run random directory under
-    # the current user's home when the OS temp falls inside that boundary.
-    if ($IsWindows -and $env:USERPROFILE -and ($temp.Split([IO.Path]::DirectorySeparatorChar) -contains 'AppData')) {
-        return [IO.Path]::GetFullPath($env:USERPROFILE)
-    }
-    return $temp
+    # A local smoke profile is also a shared workspace. Keep its path short
+    # and separate from AppData and the process temp directory.
+    $base = Join-Path (Split-Path $PSScriptRoot -Parent) 'tmp/w'
+    return [IO.Directory]::CreateDirectory($base).FullName
 }
 
 function Invoke-InIsolatedTestTemp {

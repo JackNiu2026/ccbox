@@ -78,8 +78,8 @@ Environment=CCBOX_LICENSE_ADMIN_ORIGINS=https://ccbox.org
 
 - 已登录的管理员可用 `GET /admin/license/api/products` 查看完整目录。向同一路径 POST 商品信息、`revision`、`price_fen`（整数分）和 `enabled`（布尔值）。编辑冲突返回 409，刷新后再保存。分类保存用 `POST /admin/license/api/categories`，订单查询用 `GET /admin/license/api/orders`，供货查询用 `POST /admin/license/api/supplier`。
 - 桌面端用 `POST /v1/account/catalog` 获取在售商品。下单只提交商品 ID 和版本，服务端重新核对并保存当时的价格。商品变更返回 409，需重新确认。
-- `POST /v1/account/orders` 沿用设备绑定会话，请求带 `device`、`username` 与 `action`。支持 `list`、`create`（`target` 为商品 ID，`revision` 为版本字符串）、`cancel`（`target` 为订单 ID）。每个账户每款商品最多一笔待支付订单。返回最近 50 笔和全部待支付订单。预留的 `pay` 返回 501，尚未接入收款、回调或授权发放。
-- 订单保留 30 分钟后过期。备份时包含状态目录中的 `shop/`，其中存放商品配置和按账户分开的订单。分类、普通自营商品和固定规格代销商品均可在管理后台新增。第三方密钥通过 `CCBOX_SUPPLY_KEY_FILE` 指向服务器私有文件，商户 ID 由 `CCBOX_SUPPLY_APP_ID` 配置。详见[商城配置与上线检查](../../docs/store-1.3.2.md)。
+- `POST /v1/account/orders` 使用设备绑定会话。正式服务允许查询、取消历史待支付订单，创建和付款返回 501。激活码兑换保持可用。仅回环沙箱允许创建、模拟付款、申请和审核模拟退款，沙箱密钥与正式授权不通用。
+- 待支付订单 30 分钟后过期。停服备份整个状态目录，包括授权账本及 `shop/` 中的商品配置和 `orders.sqlite`。首次启动自动导入旧订单文件。管理后台可新增分类、自营及固定规格代销商品。第三方密钥通过 `CCBOX_SUPPLY_KEY_FILE` 指向服务器私有文件，商户 ID 由 `CCBOX_SUPPLY_APP_ID` 配置。详见[商城配置与上线检查](../../docs/store-1.3.2.md)。
 
 ## 线上账户
 

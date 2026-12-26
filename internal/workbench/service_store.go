@@ -3,7 +3,9 @@ package workbench
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
+	"time"
 
 	"github.com/sylvinus/agent-vm/internal/license"
 )
@@ -18,10 +20,16 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var reply struct {
-		Categories []license.Category `json:"categories"`
-		Products   []license.Product  `json:"products"`
-		Orders     []license.Order    `json:"orders"`
-		Expires    int64              `json:"account_expires"`
+		Categories   []license.Category         `json:"categories"`
+		Products     []license.Product          `json:"products"`
+		Orders       []license.Order            `json:"orders"`
+		Expires      int64                      `json:"account_expires"`
+		MockPayments bool                       `json:"mock_payments,omitempty"`
+		SyncPending  bool                       `json:"sync_pending,omitempty"`
+		Events       []license.EntitlementEvent `json:"events,omitempty"`
+		Recommended  string                     `json:"recommended,omitempty"`
+		Paused       bool                       `json:"paused,omitempty"`
+		ServerTime   int64                      `json:"server_time,omitempty"`
 	}
 	if r.Method == http.MethodGet {
 		if err := onlineCall(r.Context(), "/v1/account/catalog", "", map[string]string{}, &reply); err != nil {
@@ -40,11 +48,15 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Target   string `json:"target"`
 		Revision int    `json:"revision"`
+		Channel  string `json:"channel"`
 	}
 	if !readJSON(w, r, &in, 1024) {
 		return
 	}
 	body := map[string]string{"action": in.Action, "target": in.Target, "revision": strconv.Itoa(in.Revision), "username": in.Username}
+	if in.Action == "pay" {
+		body["channel"] = in.Channel
+	}
 	if err := s.signedInCall(r.Context(), "/v1/account/orders", body, &reply); err != nil {
 		if onlineCode(err) == "product_changed" || onlineCode(err) == "account_changed" {
 			http.Error(w, err.Error(), http.StatusConflict)
@@ -52,6 +64,27 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		}
 		requestError(w, err)
 		return
+	}
+	// The order result is final even if the independent grant download fails.
+	// Re-open the store to recover from a lost response without paying again.
+	if (in.Action == "pay" || in.Action == "list") &&
+		slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
+			return o.Product.Kind == license.LicenseProduct && o.Payment != nil && (o.Status == "paid" || o.Status == "refunded" || o.Status == "review")
+		}) {
+		cached, _ := s.loadOnlineRecord()
+		local, _ := s.licenseStatus()
+		if reply.Expires <= time.Now().Unix() {
+			// An expired account has no new grant to fetch. Preserve independent
+			// offline licenses and only update the displayed account term.
+			if cached != nil && cached.Username == in.Username {
+				onlineMu.Lock()
+				s.rememberAccountTerm(onlineAccount{ID: cached.User, Expires: reply.Expires})
+				onlineMu.Unlock()
+			}
+		} else if cached == nil || cached.Expires != reply.Expires || local.State != "active" {
+			view, err := s.refreshOnlineGrant(r.Context())
+			reply.SyncPending = err != nil || view.AccountExpires != reply.Expires
+		}
 	}
 	jsonReply(w, reply)
 }

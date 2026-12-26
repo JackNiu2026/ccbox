@@ -270,6 +270,6 @@ func (a *adminServer) changeDesktopUpdates(r *http.Request, _ string) (any, erro
 	if err := a.updates.save(state); err != nil {
 		return nil, err
 	}
-	a.audit.record(a.now(), action, strings.TrimPrefix(tag, "v"), clientAddress(r))
+	a.audit.recordBy(actor(r), a.now(), action, strings.TrimPrefix(tag, "v"), clientAddress(r))
 	return state, nil
 }

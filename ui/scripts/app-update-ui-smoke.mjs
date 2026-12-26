@@ -1,8 +1,9 @@
+import { smokeOutput } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
-const output = process.env.CAGE_UPDATE_QA_OUTPUT || "/tmp/cage-update-diagnosis/ui";
+const output = process.env.CAGE_UPDATE_QA_OUTPUT || smokeOutput("cage-update-diagnosis/ui");
 await fs.mkdir(output, { recursive: true });
 const calls = [];
 const references = [];

@@ -1,3 +1,86 @@
+CCBox Proprietary Commercial License
+CCBox 专有商业软件许可协议
+
+保留所有未明确授予的权利。All rights reserved in the proprietary portions.
+
+一、适用范围与权利归属
+
+本协议仅适用于随附或明确引用本协议、且许可方有权按专有条款授权的 CCBox
+原创部分，包括程序、源代码、界面设计、图形、文档及其他原创材料。许可方
+为相关权利人或其合法授权主体，具体以有效的授权文件或订单为准。被许可人
+为依本协议取得试用或正式授权的个人或组织。授权不转让任何知识产权。
+
+本协议不追溯变更此前已授予的许可。已按 MIT 或其他许可取得的内容，继续
+适用取得时的许可。本协议不限制适用法律规定不得排除或限制的权利，也不
+限制第三方许可已授予的权利。以下所有条款均受本条约束。
+
+二、有限使用权
+
+1. 试用。获得官方试用资格的用户可在产品明示的期限和范围内安装、运行官方
+   客户端以评估软件。试用期满后继续使用专有功能须取得有效的正式授权。
+2. 正式授权。许可方授予被许可人有限、非独占、不可转让、不可再许可的权利，
+   允许在有效授权范围内安装和运行官方客户端，用于个人工作或组织内部业务。
+   授权对象、用途、期限、设备及用户数量以双方有效约定、订单和授权凭证为准。
+   正常使用所需的安装、更新和备份包含在该授权内。
+3. 仓库可访问、取得副本、下载、付费或持有激活凭证本身不授予源码开发权、
+   再发行权或对外经营权。平台服务条款明确授予的站内操作权利不受影响。
+   CCBox 授权不包含第三方账户、订阅、网络服务或操作系统的授权。
+
+三、禁止行为
+
+除本协议明确允许或事先取得许可方书面授权外，无论是否收费、是否营利，
+任何人均不得对本协议涵盖的专有部分实施以下行为：
+
+1. 复制、摘取、修改、翻译、改编、编译、合并、移植、二次开发或制作衍生作品。
+2. 发布、上传、镜像、传播、分发、出售、出租、出借、转让、分许可，或将其
+   捆绑、嵌入其他产品，以贴牌、换标、预装等形式提供给第三方。
+3. 通过共享账户、远程访问、代运营、托管、接口、云服务或其他方式，向未获
+   授权的第三方提供软件本身或其功能，或超出约定范围部署和使用。
+4. 对程序进行逆向工程、反编译、反汇编，或以其他方式尝试还原专有源代码。
+5. 规避、干扰或破坏激活、许可校验、试用期限及其他授权限制，伪造、共享、
+   出售授权凭证，或提供专用于上述行为的工具或服务。
+6. 删除、掩盖或篡改权利声明、署名或授权信息，冒用 CCBox 名称、标识或
+   发行身份，或暗示未经许可的合作、认证或背书。
+
+四、第三方组件与历史版本
+
+Claude Cage 与 agent-vm 的上游 MIT 许可及版权声明全文保留在附录 A。
+noVNC 及其受 MPL-2.0 约束的修改、独立运行的 Mihomo（GPL-3.0）以及
+其他第三方材料均按各自许可提供。对这些材料的使用、修改、再分发和获取
+相应源代码等权利由相应许可决定。详见 NOTICE、THIRD_PARTY_LICENSES、
+各文件的许可声明及发行包内的许可材料。本协议不对这些权利附加限制。
+
+五、终止与责任
+
+授权到期或依法解除、终止后，被许可人应停止未经授权的使用，删除不再有权
+保留的专有软件副本。该义务不涉及用户自己的文件、项目和数据，也不影响
+依法保留的副本、第三方组件或其他有效许可。违反本协议时，许可方有权依法
+要求停止侵害、采取补救措施、解除相关授权并追究相应责任。
+
+六、其他约定
+
+经双方有效订立的专项书面许可就同一事项另有约定的，以该约定为准。任何
+条款依法无效或不可执行时，不影响其余可独立履行条款的效力。需要源码使用、
+定制、集成、经销或托管权限的，请在开展相关活动前通过 https://ccbox.org/
+联系许可方取得专项书面授权。
+
+English summary of the Chinese terms above
+
+Only the CCBox original material that the licensor is entitled to license
+under these terms is proprietary. An official trial permits evaluation within
+its stated limits. A valid commercial grant permits personal or internal use
+of official binaries within its scope. No transfer or sublicensing is granted.
+Access to this repository confers no general right to build, modify, reproduce,
+redistribute, rebrand, sell, host or reverse engineer proprietary material.
+Bypassing licensing controls or sharing activation credentials is prohibited.
+Additional rights require prior written authorization. Mandatory statutory
+rights, applicable hosting platform rights, prior grants and third-party
+licenses remain unaffected. The following notice covers upstream material only.
+
+---------------------------------------------------------------------------
+附录 A / Appendix A — Upstream MIT notice for Claude Cage and agent-vm
+---------------------------------------------------------------------------
+
 MIT License
 
 Copyright (c) 2026 Sylvain Zimmer

@@ -1,6 +1,8 @@
 // CCBox license administration. Dependency-free and served under a strict
 // CSP: every value from the server is inserted as text, never as HTML.
 
+import {businessUI} from "./business.js";
+const isOwner = () => session?.role === 'owner';
 const API = "api/";
 const app = document.getElementById("app");
 const toasts = document.getElementById("toasts");
@@ -122,6 +124,11 @@ const DEVICE_STATUS = {
   transferred: ["已转出", ""],
 };
 const AUDIT_ACTION = {
+  "business.sales": "登记外部订单",
+  "business.refund": "登记外部退款",
+  "business.reminders": "标记已跟进",
+  "business.versions": "登记客户版本",
+  "business.channels": "调整渠道或库存预警",
   login: "登录",
   "login.failed": "登录失败",
   logout: "退出登录",
@@ -130,6 +137,8 @@ const AUDIT_ACTION = {
   "trial.settings": "调整试用时长",
   "products.update": "修改商品",
   "products.category": "管理分类",
+  "products.refund": "模拟退款",
+  "products.settings": "商城设置",
   "codes.issue": "生成激活码",
   "codes.revoke": "停用激活码",
   "batches.revoke": "停用批次",
@@ -147,7 +156,7 @@ const USER_STATUS = {
   none: ["未授权", "info"],
   disabled: ["已停用", "bad"],
 };
-const EVENT_SOURCE = { code: "兑换激活码", legacy: "旧版设备授权转入", admin: "后台调整" };
+const EVENT_SOURCE = { code: "兑换激活码", legacy: "旧版设备授权转入", admin: "后台调整", shop: "商城订单" };
 
 const badge = ([label, kind]) => h("span", { class: `badge ${kind}` }, label);
 
@@ -300,8 +309,20 @@ function renderLogin(message = "") {
 
 // ---------------------------------------------------------------------- Shell
 
+const business=businessUI({h,api,query,navigate,route,toast,table,pager,stat,pageHead,openDialog,userDialog,fmtTime,role:()=>session?.role});
+const roleNames={owner:"管理员",support:"客服",operations:"运营",publisher:"发布",viewer:"只读"};
+const rolePages={
+  support:["overview","users","codes","batches","devices","search","reminders","sales"],
+  operations:["overview","users","codes","batches","devices","search","reminders","sales","business","products"],
+  publisher:["updates"],viewer:["business"]
+};
+const availableRoutes=()=>ROUTES.filter(item=>isOwner()||rolePages[session?.role]?.includes(item.id));
 const ROUTES = [
   { id: "overview", label: "概览", icon: "overview", render: renderOverview },
+  { id: "business", label: "经营分析", icon: "overview", render: business.dashboard },
+  { id: "sales", label: "销售订单", icon: "audit", render: business.orders },
+  { id: "reminders", label: "到期跟进", icon: "renew", render: business.reminders },
+  { id: "search", label: "全局查询", icon: "search", render: business.search },
   { id: "users", label: "用户", icon: "users", render: renderUsers },
   { id: "products", label: "商品管理", icon: "batches", render: renderProducts },
   { id: "codes", label: "激活码", icon: "codes", render: renderCodes },
@@ -313,7 +334,8 @@ const ROUTES = [
 
 function currentRoute() {
   const [path, search = ""] = location.hash.replace(/^#\/?/, "").split("?");
-  const route = ROUTES.find(item => item.id === path) || ROUTES[0];
+  const pages=availableRoutes();
+  const route = pages.find(item => item.id === path) || pages[0];
   return { route, params: new URLSearchParams(search) };
 }
 
@@ -326,14 +348,14 @@ let renderToken = 0;
 
 function renderShell() {
   const nav = h("nav", { class: "nav", "aria-label": "管理导航" },
-    ROUTES.map(route => h("a", { href: `#/${route.id}`, dataset: { route: route.id } }, icon(route.icon), h("span", {}, route.label))));
+    availableRoutes().map(route => h("a", { "aria-label":route.label, title:route.label, href: `#/${route.id}`, dataset: { route: route.id } }, icon(route.icon), h("span", {}, route.label))));
   const idleLabel = session?.idle ? `闲置 ${session.idle / 60} 分钟后退出` : "";
   const sidebar = h("aside", { class: "sidebar" },
     h("a", { class: "brand", href: "#/overview" }, h("img", { src: "assets/icon.svg", alt: "" }),
       h("div", {}, h("strong", {}, "CCBox"), h("small", {}, "授权管理后台"))),
     nav,
     h("div", { class: "side-foot" },
-      h("span", { class: "side-user" }, h("i", { "aria-hidden": "true" }, (session?.user || "?").slice(0, 1).toUpperCase()), h("span", {}, h("strong", {}, session?.user || ""), h("span", { class: "session-text" }, idleLabel))),
+      h("span", { class: "side-user" }, h("i", { "aria-hidden": "true" }, (session?.user || "?").slice(0, 1).toUpperCase()), h("span", {}, h("strong", {}, session?.user || "", " · ",roleNames[session?.role]), h("span", { class: "session-text" }, idleLabel))),
       h("button", { type: "button", onclick: logout }, "退出登录")),
   );
   shellMain = h("main", { class: "main", id: "main", tabindex: "-1" });
@@ -683,7 +705,7 @@ function lookupDialog(onChange) {
       result.replaceChildren();
       try {
         const code = await busy(submit, "正在查询…", () => api("codes/lookup", { code: input.value }));
-        const actions = code.status === "unused" ? h("div", { style: "margin-top:14px" }, h("button", { class: "btn danger small", type: "button", onclick: async () => {
+        const actions = isOwner() && code.status === "unused" ? h("div", { style: "margin-top:14px" }, h("button", { class: "btn danger small", type: "button", onclick: async () => {
           if (await revoke(code)) {
             dialog.close();
             onChange?.();
@@ -795,6 +817,7 @@ function trialDialog(minutes, reload) {
 
 async function renderOverview(view, _params, alive) {
   const data = await api("overview");
+  const businessData = business.canEdit()?await api("business").catch(()=>null):null;
   if (!alive()) return;
   const codes = data.codes || {};
   const devices = data.devices || {};
@@ -805,11 +828,13 @@ async function renderOverview(view, _params, alive) {
   const reload = () => route();
   view.replaceChildren(
     pageHead("概览", `数据更新于 ${fmtTime(data.generated)}`,
-      h("button", { class: "btn", type: "button", onclick: () => trialDialog(data.trial_minutes, reload) },
+      isOwner() && h("button", { class: "btn", type: "button", onclick: () => trialDialog(data.trial_minutes, reload) },
         `试用时长 · ${data.trial_minutes} 分钟`),
       h("button", { class: "btn", type: "button", onclick: reload }, icon("refresh"), "刷新"),
-      h("button", { class: "btn", type: "button", onclick: () => transferDialog("", reload) }, icon("transfer"), "换机"),
-      h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "生成激活码")),
+      isOwner() && h("button", { class: "btn", type: "button", onclick: () => transferDialog("", reload) }, icon("transfer"), "换机"),
+      business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "生成激活码")),
+    businessData && business.signals(businessData),
+    businessData ? business.top(businessData) : business.canEdit() && h("p",{role:"alert"},"经营数据读取失败，请检查销售台账。"),
     h("section", { class: "stats", "aria-label": "关键指标" },
       stat("注册用户", (data.users || {}).total, `近 30 天新增 ${fmtNumber((data.users || {}).new30)} · 有效 ${fmtNumber((data.users || {}).active)}`, "var(--brand)"),
       stat("累计发放", codes.issued, `近 30 天 ${fmtNumber(issued30)}`, "var(--muted)"),
@@ -827,7 +852,7 @@ async function renderOverview(view, _params, alive) {
         h("div", { class: "card-head" }, h("h2", {}, "即将到期"), h("a", { href: "#/devices?status=active" }, "全部设备")),
         h("div", { class: "card-body" }, (data.expiring || []).length ? h("ul", { class: "list" }, data.expiring.map(device =>
           h("li", {}, h("div", {}, h("div", { class: "primary-text" }, deviceCell(device.device)), h("div", { class: "secondary-text" }, `${fmtTime(device.expires)} · ${remaining(device.expires)}`)),
-            h("button", { class: "btn small", type: "button", onclick: () => renewDialog(device.device, reload) }, "续期"))))
+            isOwner() && h("button", { class: "btn small", type: "button", onclick: () => renewDialog(device.device, reload) }, "续期"))))
           : h("p", { class: "empty-mini" }, "7 天内没有到期的设备")))),
     h("div", { class: "grid-2" },
       h("section", { class: "card" },
@@ -837,9 +862,9 @@ async function renderOverview(view, _params, alive) {
         h("div", { class: "card-head" }, h("h2", {}, "快捷操作")),
         h("div", { class: "card-body" }, h("ul", { class: "list" },
           h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "查询激活码"), h("div", { class: "secondary-text" }, "核对用户反馈的码是否已被兑换")), h("button", { class: "btn small", type: "button", onclick: () => lookupDialog(reload) }, "查询")),
-          h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "设备续期"), h("div", { class: "secondary-text" }, "为指定设备选择续期时长")), h("button", { class: "btn small", type: "button", onclick: () => renewDialog("", reload) }, "续期")),
-          h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "换机"), h("div", { class: "secondary-text" }, "保留剩余期限迁移到新设备")), h("button", { class: "btn small", type: "button", onclick: () => transferDialog("", reload) }, "换机")),
-          h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "操作日志"), h("div", { class: "secondary-text" }, "登录、发码、停用与换机记录")), h("a", { class: "btn small", href: "#/audit" }, "查看")))))),
+          isOwner() && h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "设备续期"), h("div", { class: "secondary-text" }, "为指定设备选择续期时长")), h("button", { class: "btn small", type: "button", onclick: () => renewDialog("", reload) }, "续期")),
+          isOwner() && h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "换机"), h("div", { class: "secondary-text" }, "保留剩余期限迁移到新设备")), h("button", { class: "btn small", type: "button", onclick: () => transferDialog("", reload) }, "换机")),
+          isOwner() && h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "操作日志"), h("div", { class: "secondary-text" }, "登录、发码、停用与换机记录")), h("a", { class: "btn small", href: "#/audit" }, "查看")))))),
   );
 }
 
@@ -877,12 +902,13 @@ async function renderCodes(view, params, alive) {
     h("td", {}, code.expires ? h("span", { title: remaining(code.expires) }, fmtDate(code.expires)) : h("span", { class: "muted" }, "—")),
     h("td", { class: "actions" },
       h("button", { class: "btn ghost small", type: "button", onclick: () => openDialog({ title: "激活码详情", body: codeDetails(code), wide: true }) }, "详情"),
-      code.status === "unused" && h("button", { class: "btn danger small", type: "button", onclick: async () => { if (await revoke(code)) reload(); } }, "停用"))));
+      business.canEdit() && code.kind === "code" && code.status !== "revoked" && h("button",{class:"btn small",type:"button",onclick:()=>business.fromCode(code)},"登记销售"),
+      isOwner() && code.status === "unused" && h("button", { class: "btn danger small", type: "button", onclick: async () => { if (await revoke(code)) reload(); } }, "停用"))));
   const filtered = Object.values(filters).some(Boolean);
   view.replaceChildren(
     pageHead("激活码", "每个码记录类型、批次、兑换设备与到期时间；原码不在服务器保存。",
       h("button", { class: "btn", type: "button", onclick: () => lookupDialog(reload) }, icon("search"), "查询完整激活码"),
-      h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "生成激活码")),
+      business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "生成激活码")),
     h("div", { class: "toolbar" },
       searchBox(filters.q, "尾号、设备编号或批次", q => update({ q })),
       chips([["", "全部"], ["unused", "未使用"], ["redeemed", "已兑换"], ["pending", "待兑换"], ["revoked", "已停用"]], filters.status, status => update({ status }), "状态"),
@@ -894,7 +920,7 @@ async function renderCodes(view, params, alive) {
     h("section", { class: "card" },
       data.items.length ? [table(["尾号", "类型", "状态", "批次", "生成时间", "兑换时间", "设备", "到期", ""], rows), pager(data, next => navigate("codes", { ...filters, page: next }))]
         : filtered ? emptyState("search", "没有匹配的记录", "调整筛选条件后重试。", h("button", { class: "btn", type: "button", onclick: () => navigate("codes") }, "清除筛选"))
-          : emptyState("inbox", "还没有激活码", "生成第一批激活码后，会在这里看到兑换进度。", h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "生成激活码"))),
+          : emptyState("inbox", "还没有激活码", "生成第一批激活码后，会在这里看到兑换进度。", business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "生成激活码"))),
   );
 }
 
@@ -917,7 +943,7 @@ function batchTable(batches, reload, compact = false) {
       !compact && h("td", {}, fmtNumber(batch.unused)),
       !compact && h("td", { class: "actions" },
         h("a", { class: "btn ghost small", href: `#/codes${query({ batch: batch.id })}` }, "查看"),
-        batch.unused > 0 && h("button", { class: "btn danger small", type: "button", onclick: async () => {
+        isOwner() && batch.unused > 0 && h("button", { class: "btn danger small", type: "button", onclick: async () => {
           const ok = await confirmAction({ title: "停用整批未使用的激活码？", text: `批次 ${batch.id} 中 ${batch.unused} 枚未使用的激活码将无法兑换，已兑换的不受影响。`, confirm: "停用未使用的码" });
           if (!ok) return;
           try {
@@ -941,12 +967,12 @@ async function renderBatches(view, params, alive) {
   const reload = () => route();
   view.replaceChildren(
     pageHead("批次", "按发放渠道或活动管理激活码，可一键停用整批未使用的码。",
-      h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "新建批次")),
+      business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "新建批次")),
     h("div", { class: "toolbar" }, searchBox(q, "批次编号或备注", value => navigate("batches", { q: value }))),
     h("section", { class: "card" }, data.items.length
       ? [batchTable(data.items, reload), pager(data, next => navigate("batches", { q, page: next }))]
       : q ? emptyState("search", "没有匹配的批次", "换个关键词试试。")
-        : emptyState("batches", "还没有批次", "在后台生成的每一批激活码都会记录为一个批次；命令行生成的码不归入批次。", h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "新建批次"))),
+        : emptyState("batches", "还没有批次", "在后台生成的每一批激活码都会记录为一个批次；命令行生成的码不归入批次。", business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "新建批次"))),
   );
 }
 
@@ -976,14 +1002,14 @@ async function renderDevices(view, params, alive) {
       h("td", {}, fmtDate(device.last_seen)),
       h("td", { class: "actions" },
         h("a", { class: "btn ghost small", href: `#/codes${query({ q: device.device })}` }, "记录"),
-        device.status !== "transferred" && h("button", { class: "btn small", type: "button", onclick: () => renewDialog(device.device, reload) }, "续期"),
-        device.status === "active" && h("button", { class: "btn small", type: "button", onclick: () => transferDialog(device.device, reload) }, "换机")));
+        device.status !== "transferred" && isOwner() && h("button", { class: "btn small", type: "button", onclick: () => renewDialog(device.device, reload) }, "续期"),
+        device.status === "active" && isOwner() && h("button", { class: "btn small", type: "button", onclick: () => transferDialog(device.device, reload) }, "换机")));
   });
   const filtered = Object.values(filters).some(Boolean);
   view.replaceChildren(
     pageHead("设备", "设备编号来自客户端「设置 → 授权」，是产品范围内的哈希，不含原始系统标识。",
-      h("button", { class: "btn", type: "button", onclick: () => renewDialog("", reload) }, icon("renew"), "续期"),
-      h("button", { class: "btn primary", type: "button", onclick: () => transferDialog("", reload) }, icon("transfer"), "换机")),
+      isOwner() && h("button", { class: "btn", type: "button", onclick: () => renewDialog("", reload) }, icon("renew"), "续期"),
+      isOwner() && h("button", { class: "btn primary", type: "button", onclick: () => transferDialog("", reload) }, icon("transfer"), "换机")),
     h("div", { class: "toolbar" },
       searchBox(filters.q, "设备编号前缀", q => update({ q })),
       chips([["", "全部"], ["active", "有效"], ["expired", "已到期"], ["transferred", "已转出"]], filters.status, status => update({ status }), "状态"),
@@ -1108,7 +1134,7 @@ async function userDialog(id, onChange) {
       h("td", {}, device.platform || h("span", { class: "muted" }, "—")),
       h("td", { title: fmtTime(device.added) }, fmtShort(device.added)),
       h("td", { title: fmtTime(device.seen) }, fmtShort(device.seen)),
-      h("td", { class: "actions" }, h("button", { class: "btn danger small", type: "button", onclick: () => userActionDialog({
+      h("td", { class: "actions" }, isOwner() && h("button", { class: "btn danger small", type: "button", onclick: () => userActionDialog({
         title: "解绑设备？", description: `设备 ${shortDevice(device.id)} 将退出登录并释放一个设备名额；已签发的离线授权最长 7 天后失效。`,
         reasonRequired: false, confirm: "解绑", danger: true,
         onSubmit: async reason => { await api("users/devices/remove", { id, device: device.id, reason }); toast("设备已解绑"); refresh(); },
@@ -1139,18 +1165,25 @@ async function userDialog(id, onChange) {
         h("dt", {}, "注册时间"), h("dd", {}, fmtTime(user.created)),
         h("dt", {}, "最近登录"), h("dd", {}, fmtTime(user.last_login)),
         user.reset_pending ? [h("dt", {}, "重置码"), h("dd", {}, "已发放，尚未使用")] : null),
+      h("h3", { class:"section-title" }, "服务与购买"),
+      business.customer(data.customer),
+      business.canEdit() && h("div",{class:"biz-actions"},
+        h("button", {class:"btn small",type:"button",onclick:()=>{dialog.close();business.version(user.id)}}, "登记客户版本"),
+        h("button", {class:"btn small",type:"button",onclick:()=>{dialog.close();business.fromCode({account:user.id})}}, "登记销售")),
       h("h3", { class: "section-title" }, "登录的设备"), devices,
       h("h3", { class: "section-title" }, "授权记录"), events,
+      h("button",{class:"btn",type:"button",onclick:()=>{closeDialogs();navigate("sales",{q:id})}},"查看关联销售订单"),
+      h("button",{class:"btn",type:"button",onclick:()=>copyText(id,"已复制用户 ID")},"复制用户 ID"),
       h("h3", { class: "section-title" }, "后台操作"), audit,
     ],
-    footer: [
+    footer: isOwner() && [
       h("button", { class: `btn left ${disabled ? "" : "danger"}`, type: "button", onclick: () => disabled
         ? userActionDialog({ title: "恢复此账户？", description: "恢复后用户可以重新登录。", reasonRequired: false, confirm: "恢复账户",
           onSubmit: async reason => { await api("users/enable", { id, reason }); toast("账户已恢复"); refresh(); } })
         : userActionDialog({ title: "停用此账户？", description: "所有设备立即退出登录，无法再登录或续签授权；已签发的离线授权最长 7 天后失效。", confirm: "停用账户", danger: true,
           onSubmit: async reason => { await api("users/disable", { id, reason }); toast("账户已停用"); refresh(); } }) },
         disabled ? "恢复账户" : "停用账户"),
-      h("button", { class: "btn", type: "button", onclick: () => userActionDialog({
+      isOwner() && h("button", { class: "btn", type: "button", onclick: () => userActionDialog({
         title: "发放密码重置码", description: "生成一次性重置码，24 小时内有效。原密码在用户完成重置前仍然可用。", reasonRequired: false, confirm: "生成重置码",
         onSubmit: async reason => { const result = await api("users/reset", { id, reason }); resetCodeDialog(result); onChange?.(); },
       }) }, icon("lock"), "重置密码"),
@@ -1176,7 +1209,7 @@ async function userDialog(id, onChange) {
 
 
 async function renderProducts(view, params, alive) {
-  const { products, categories = [], bindings = {}, configured } = await api("products");
+  const { products, categories = [], bindings = {}, configured, recommended, paused, mock_payments: sandbox } = await api("products");
   if (!alive()) return;
   const tab = params.get("tab") || "products";
   const name = p => p.name || ("CCBox · " + p.days + " 天授权");
@@ -1281,10 +1314,18 @@ async function renderProducts(view, params, alive) {
   if (tab === "products") actions.push(button("新增自营商品", () => editor({ kind: "own" }), "primary"));
   if (tab === "categories") actions.push(button("新增分类", () => editor({}, true), "primary"));
   view.replaceChildren(pageHead("商品管理", "管理服务中心的分类、零售价与供货。在线收款暂未开放。", ...actions, button("刷新", () => route())),
-    h("div", { class: "toolbar" }, chips([["products", "在库商品"], ["categories", "商品分类"], ["supplier", "API 供货"], ["orders", "商城订单"]],
+    h("div", { class: "toolbar" }, chips([["products", "在库商品"], ["categories", "商品分类"], ["supplier", "API 供货"], ["orders", "商城订单"],["storefront","商城设置"]],
       tab, next => navigate("products", { tab: next }), "商城管理")));
   const cell = (...args) => h("td", {}, args);
   const sub = value => h("div", { class: "secondary-text mono" }, value);
+  if (tab==="storefront") {
+    const plan=select("shop-recommend",recommended||"ccbox-30d",products.filter(p=>p.kind==="license").map(p=>[p.id,name(p)]));
+    const mode=select("shop-mode",paused?"off":"on",[["on",sandbox?"模拟支付与激活码":"展示商品与激活码"],["off","暂停下单，保留激活码"]]);
+    view.append(h("section",{class:"card"},field("推荐套餐",plan,"套餐下架后自动展示其他在售商品。"),
+      field("营业模式",mode,"微信、支付宝均未启用。模拟交易仅在独立测试环境可用，不计入外部销售收入。"),
+      button("保存商城设置",async()=>{try{await api("storefront",{recommended:plan.value,paused:mode.value==="off"});toast("商城设置已保存");route();}catch(e){toast(e.message,"error");}},"primary")));
+    return;
+  }
   if (tab === "categories") {
     view.append(table(["分类", "商品数", "排序", "状态", "操作"], categories.map(c => h("tr", {},
       cell(c.name), cell(products.filter(p => p.category === c.id).length), cell(c.rank),
@@ -1294,16 +1335,36 @@ async function renderProducts(view, params, alive) {
   if (tab === "orders") {
     const q = params.get("q") || "", status = params.get("status") || "";
     const page = Math.max(1, Number(params.get("page")) || 1);
-    const { orders, total } = await api("orders" + query({ q, status, offset: (page - 1) * 50 }));
+    const { orders, total, mock_payments, stats } = await api("orders" + query({ q, status, offset: (page - 1) * 50 }));
     if (!alive()) return;
-    const search = input("order-search", q, { type: "search", placeholder: "订单号、账户 ID 或商品名", "aria-label": "查找订单" });
+    const search = input("order-search", q, { type: "search", placeholder: "订单号、流水、账户 ID 或商品名", "aria-label": "查找订单" });
+    if(stats && mock_payments) view.append(h("div",{class:"stats"},
+      stat("模拟成交","¥"+price(stats.sales_fen),stats.paid+" / "+stats.orders+" 笔订单"),
+      stat("模拟净额","¥"+price(stats.sales_fen-stats.refund_fen),"已退 ¥"+price(stats.refund_fen)),
+      stat("待审退款",stats.review,"仅限模拟订单"),stat("待核对",stats.unmatched,"含处理中与异常交易")));
+    const refund = async (o,approve) => {
+      if (!await confirmAction({ title: approve?"批准模拟退款？":"拒绝退款申请？", text: "申请金额 ¥"+price(o.payment.refund_fen)+"。批准后将扣回该笔剩余权益。已签发的离线授权按原期限失效。", confirm: approve?"确认退款":"确认拒绝" })) return;
+      try {
+        await api("orders/refund", { account: o.account, order: o.id,decision:approve?"approve":"deny" });
+        toast(approve?"模拟退款已完成":"已拒绝退款");
+        if (alive()) route();
+      } catch (error) {
+        if (error.status !== 401) toast(error.message, "error");
+      }
+    };
+    const orderStates = { pending: ["待支付", "warn"], processing:["交付中","info"],paid: ["已支付", "ok"],review:["退款审核中","warn"],refunding:["退款中","info"],refunded: ["已退款", "info"],exception:["待人工复核","bad"], cancelled: ["已取消", ""], expired: ["已过期", ""] };
     view.append(h("form", { class: "toolbar", onsubmit: e => { e.preventDefault(); navigate("products", { tab, status, q: search.value.trim() }); } },
       h("div", { class: "search" }, icon("search"), search), submitButton("查找"),
-      chips([["", "全部"], ["pending", "待支付"], ["cancelled", "已取消"], ["expired", "已过期"]], status, next => navigate("products", { tab, q, status: next }), "订单状态")),
+      chips([["", "全部"], ...Object.entries(orderStates).map(([key, [label]]) => [key, label])], status, next => navigate("products", { tab, q, status: next }), "订单状态")),
       orders.length ? table(["订单号 / 创建时间", "商品", "下单金额", "账户 ID", "状态"], orders.map(o => h("tr", {},
-        cell(o.id, sub(fmtTime(o.created))), cell(name(o.product)), cell("¥" + price(o.product.price_fen)),
+        cell(o.id, sub(fmtTime(o.created)), o.payment && sub(o.payment.id)), cell(name(o.product)), cell("¥" + price(o.product.price_fen),
+          o.payment && sub((o.payment.channel === "mock" ? "模拟支付" : o.payment.channel) + " · " + fmtTime(o.payment.paid_at)),
+          o.payment?.refund_fen && sub("退款 ¥" + price(o.payment.refund_fen)),o.payment?.refunded_at && sub(fmtTime(o.payment.refunded_at))),
         cell(button(o.account.slice(0, 10) + "…", () => copyText(o.account, "已复制账户 ID"), "small")),
-        cell(badge(({ pending: ["待支付", "warn"], cancelled: ["已取消", ""], expired: ["已过期", ""] })[o.status] || [o.status, ""]))))) :
+        cell(badge(orderStates[o.status] || [o.status, ""]),
+          o.after_sale==="denied" && sub("退款未通过"),
+          isOwner() && mock_payments && o.status === "review" && o.payment?.channel === "mock" &&
+            [button("批准退款", () => refund(o,true), "small"),button("拒绝",()=>refund(o,false),"small")])))) :
         emptyState("search", "暂无订单", "请检查搜索条件或稍后刷新。"),
       pager({ page, total, size: 50 }, next => navigate("products", { tab, q, status, page: next })));
     return;
@@ -1420,20 +1481,29 @@ async function renderUpdates(view, _params, alive) {
 async function renderAudit(view, params, alive) {
   const action = params.get("action") || "";
   const page = Number(params.get("page")) || 1;
-  const data = await api("audit" + query({ action, page }));
-  if (!alive() || pastEnd(data, "audit", { action })) return;
+  const filters=Object.fromEntries(params);
+  const data = await api("audit" + query({...filters,action,page}));
+  if (!alive() || pastEnd(data,"audit",filters)) return;
   const tone = { "login.failed": "bad", "codes.revoke": "bad", "batches.revoke": "bad", "codes.issue": "brand", "devices.transfer": "info", "devices.renew": "info",
     "users.disable": "bad", "users.enable": "ok", "users.adjust": "info", "users.device-remove": "warn", "users.reset": "warn" };
   const rows = data.items.map(entry => h("tr", {},
     h("td", { title: fmtTime(entry.time) }, fmtShort(entry.time)),
+    h("td", {}, entry.actor || "—"),
     h("td", {}, badge([AUDIT_ACTION[entry.action] || entry.action, tone[entry.action] || ""])),
     h("td", { class: "mono wrap" }, entry.detail || h("span", { class: "muted" }, "—")),
     h("td", { class: "mono muted" }, entry.address || "—")));
   view.replaceChildren(
-    pageHead("操作日志", "记录登录与所有写操作，不包含激活码原文。保存在授权服务状态目录的 admin-audit.jsonl。"),
-    h("div", { class: "toolbar" }, chips([["", "全部"], ["login", "登录"], ["users", "用户"], ["products", "商品"], ["codes", "激活码"], ["batches", "批次"], ["devices", "设备"], ["updates", "版本推送"]], action, value => navigate("audit", { action: value }), "操作类型")),
+    pageHead("操作日志", "在最近 1 MiB 内检索最多 5000 条记录。日期按北京时间筛选，旧记录可能没有操作人。"),
+    business.filterForm("audit",{},{
+      actor:business.input("actor","操作人",{value:filters.actor}),
+      q:business.input("q","对象或详情",{value:filters.q}),
+      from:business.input("from","开始日期",{type:"date",value:filters.from}),
+      to:business.input("to","结束日期",{type:"date",value:filters.to}),
+      action:business.input("action","类型",{type:"hidden",value:action})
+    }),
+    h("div", { class: "toolbar" }, chips([["", "全部"], ["login", "登录"], ["users", "用户"], ["products", "商品"], ["codes", "激活码"], ["batches", "批次"], ["devices", "设备"], ["updates", "版本推送"],["business","经营"],["trial","试用"]], action, value => navigate("audit", { ...filters,page:1,action: value }), "操作类型")),
     h("section", { class: "card" }, data.items.length
-      ? [table(["时间", "操作", "详情", "来源地址"], rows), pager(data, next => navigate("audit", { action, page: next }))]
+      ? [table(["时间","操作人", "操作", "详情", "来源地址"], rows), pager(data, next => navigate("audit", { ...filters, page: next }))]
       : emptyState("audit", "暂无记录", "管理员操作会记录在这里。")),
   );
 }

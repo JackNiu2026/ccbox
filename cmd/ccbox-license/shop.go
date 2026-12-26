@@ -42,7 +42,7 @@ func (a *adminServer) categories(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, catalogError(err)
 	}
-	a.audit.record(a.now(), "products.category", fmt.Sprintf("%s · %s · 启用 %t", updated.ID, updated.Name, updated.Enabled), clientAddress(r))
+	a.audit.recordBy(actor(r), a.now(), "products.category", fmt.Sprintf("%s · %s · 启用 %t", updated.ID, updated.Name, updated.Enabled), clientAddress(r))
 	return updated, nil
 }
 
@@ -50,7 +50,33 @@ func (a *adminServer) storeOrders(r *http.Request, _ string) (any, error) {
 	q := r.URL.Query()
 	offset, _ := strconv.Atoi(q.Get("offset"))
 	rows, total, err := a.store.AdminOrders(strings.TrimSpace(q.Get("q")), q.Get("status"), offset, a.now())
-	return map[string]any{"orders": rows, "total": total}, err
+	if err != nil {
+		return nil, err
+	}
+	stats, err := a.store.CommerceStats(a.now())
+	return map[string]any{"orders": rows, "total": total, "stats": stats, "mock_payments": a.store.MockPayments()}, err
+}
+
+func (a *adminServer) refundMock(r *http.Request, _ string) (any, error) {
+	var in struct {
+		Account  string `json:"account"`
+		Order    string `json:"order"`
+		Decision string `json:"decision"`
+	}
+	if err := decodeBody(r, &in); err != nil {
+		return nil, err
+	}
+	if in.Decision != "approve" && in.Decision != "deny" {
+		return nil, badRequest("请明确审核结果")
+	}
+	if err := a.store.ReviewRefund(in.Account, in.Order, in.Decision == "approve", a.now()); err != nil {
+		if errors.Is(err, license.ErrShopRequest) || errors.Is(err, license.ErrNotFound) {
+			return nil, badRequest("订单或授权已变更，请复核后再操作")
+		}
+		return nil, err
+	}
+	a.audit.recordBy(actor(r), a.now(), "products.refund", in.Order+" "+in.Decision, clientAddress(r))
+	return map[string]bool{"ok": true}, nil
 }
 
 func (a *adminServer) supplyLookup(r *http.Request, _ string) (any, error) {
@@ -119,7 +145,7 @@ func available(ctx context.Context, client supplierAPI, b license.Binding) error
 func (a *adminServer) products(r *http.Request, _ string) (any, error) {
 	if r.Method == "GET" {
 		c, err := a.store.Catalog()
-		return map[string]any{"products": c.Products, "categories": c.Categories, "bindings": c.Bindings, "configured": a.supplier != nil}, err
+		return map[string]any{"products": c.Products, "categories": c.Categories, "bindings": c.Bindings, "configured": a.supplier != nil, "recommended": c.Recommended, "paused": c.Paused, "mock_payments": a.store.MockPayments()}, err
 	}
 	var in struct {
 		license.Product
@@ -145,7 +171,7 @@ func (a *adminServer) products(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, catalogError(err)
 	}
-	a.audit.record(a.now(), "products.update", fmt.Sprintf("%s · %d → %d 分 · 上架 %t → %t", after.ID, before.Price, after.Price, before.Enabled, after.Enabled), clientAddress(r))
+	a.audit.recordBy(actor(r), a.now(), "products.update", fmt.Sprintf("%s · %d → %d 分 · 上架 %t → %t", after.ID, before.Price, after.Price, before.Enabled, after.Enabled), clientAddress(r))
 	return after, nil
 }
 
@@ -161,7 +187,22 @@ func (a *accountAPI) catalog(r *http.Request, _ accountRequest, _ string) (any, 
 		return !c.Listed(p) || p.Kind == license.PartnerProduct && a.supplier == nil
 	})
 	groups := slices.DeleteFunc(c.Categories, func(k license.Category) bool { return !k.Enabled })
-	return map[string]any{"products": items, "categories": groups}, nil
+	return map[string]any{"products": items, "categories": groups, "recommended": c.Recommended, "paused": c.Paused, "mock_payments": a.store.MockPayments(), "server_time": a.now().Unix()}, nil
+}
+
+func (a *adminServer) storefront(r *http.Request, _ string) (any, error) {
+	var input struct {
+		Recommended string `json:"recommended"`
+		Paused      bool   `json:"paused"`
+	}
+	if err := decodeBody(r, &input); err != nil {
+		return nil, err
+	}
+	if err := a.store.SetStorefront(input.Recommended, input.Paused); err != nil {
+		return nil, catalogError(err)
+	}
+	a.audit.recordBy(actor(r), a.now(), "products.settings", fmt.Sprintf("%s paused=%v", input.Recommended, input.Paused), clientAddress(r))
+	return map[string]bool{"ok": true}, nil
 }
 
 func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (any, error) {
@@ -178,6 +219,9 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 	}
 	revision, _ := strconv.Atoi(in.Revision)
 	if in.Action == "create" {
+		if !a.store.MockPayments() {
+			return nil, reject(501, "payment_unavailable", license.ErrPaymentUnavailable.Error())
+		}
 		c, err := a.store.Catalog()
 		if err != nil {
 			return nil, err
@@ -195,7 +239,19 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			}
 		}
 	}
-	items, err := a.store.ShopOrders(account.ID, in.Action, in.Target, revision, a.now())
+	action := in.Action
+	if action == "refund" {
+		err = a.store.RequestRefund(token, in.Device, account.ID, in.Target, a.now())
+		action = "list"
+	}
+	if action == "pay" {
+		err = a.store.PayLicense(token, in.Device, account.ID, in.Target, in.Channel, a.now())
+		action = "list"
+	}
+	var items []license.Order
+	if err == nil {
+		items, err = a.store.ShopOrders(account.ID, action, in.Target, revision, a.now())
+	}
 	switch {
 	case errors.Is(err, license.ErrShopChanged):
 		return nil, reject(http.StatusConflict, "product_changed", err.Error())
@@ -206,5 +262,12 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 	case err != nil:
 		return nil, err
 	}
-	return map[string]any{"orders": items, "account_expires": account.Expires}, nil
+	events, expires, err := a.store.ServiceEvents(token, in.Device, a.now())
+	if err == nil && a.store.MockPayments() {
+		at := a.now()
+		for i := range items {
+			items[i].RefundPreview = items[i].RefundEstimate(expires, at)
+		}
+	}
+	return map[string]any{"orders": items, "account_expires": expires, "mock_payments": a.store.MockPayments(), "events": events, "server_time": a.now().Unix()}, err
 }

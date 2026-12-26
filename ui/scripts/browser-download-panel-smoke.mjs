@@ -1,3 +1,4 @@
+import { smokeOutput } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { createWorkbench } from "./workbench-fixture.mjs";
@@ -33,7 +34,7 @@ const downloads = [
   })),
 ];
 let records = downloads;
-const output = process.env.CAGE_DOWNLOAD_CAPTURE || "/tmp/cage-download-panel";
+const output = process.env.CAGE_DOWNLOAD_CAPTURE || smokeOutput("cage-download-panel");
 await fs.mkdir(output, { recursive: true });
 for (const platform of ["darwin", "win32", "linux"]) {
   const calls = [];

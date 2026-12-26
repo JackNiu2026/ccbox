@@ -1,16 +1,42 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, Boxes, CalendarDays, Check, Package, Search, KeyRound, ReceiptText, RefreshCw, Store } from "lucide-react";
+import {
+  ArrowLeft,
+  Boxes,
+  CalendarDays,
+  Check,
+  FlaskConical,
+  Package,
+  Search,
+  KeyRound,
+  ReceiptText,
+  RefreshCw,
+  Store,
+  BadgeCheck,
+  CircleHelp,
+} from "lucide-react";
 import { api } from "./api";
 import { OnlineAccountSettings } from "./account";
 import { translate as tr } from "./message-catalog.mjs";
 import art from "./store-art.svg";
 import "./service-center.css";
 
-const money = fen => "¥" + (fen / 100).toFixed(2).replace(/\.00$/, "");
-const source = p => tr(p.kind === "partner" ? "合作供货" : "CCBox 自营");
-const title = product => product.name || tr("{0} 天授权", product.days);
-const date = seconds => new Date(seconds * 1000).toLocaleDateString();
+const money = (fen) => "¥" + (fen / 100).toFixed(2).replace(/\.00$/, "");
+const source = (p) => tr(p.kind === "partner" ? "合作供货" : "CCBox 自营");
+const title = (product) => product.name || tr("{0} 天授权", product.days);
+const date = (seconds) => new Date(seconds * 1000).toLocaleDateString();
 const endpoint = "/account/store";
+const labels = {
+  paid: "已支付",
+  review: "退款审核中",
+  refunded: "已退款",
+  refunding: "退款处理中",
+  processing: "交付中",
+  expired: "已过期",
+  cancelled: "已取消",
+  exception: "待人工复核",
+};
+const activationLabel = (expiry, now) => (expiry > now ? "立即续费" : expiry ? "恢复授权" : "立即开通");
+const serverOffset = (seconds) => (seconds ? seconds - Date.now() / 1000 : 0);
 
 async function loadStore(signal) {
   const get = (path, body) => api(path, body, undefined, {}, { signal });
@@ -18,6 +44,10 @@ async function loadStore(signal) {
   const data = {
     products: catalog.value?.products,
     categories: catalog.value?.categories || [],
+    recommended: catalog.value?.recommended,
+    paused: catalog.value?.paused,
+    mock_payments: catalog.value?.mock_payments,
+    offset: serverOffset(catalog.value?.server_time),
     disabled: license.value?.state === "disabled",
     username: license.value?.account,
     error: license.reason?.message,
@@ -27,6 +57,10 @@ async function loadStore(signal) {
       const result = await get(endpoint, { action: "list", username: data.username });
       data.orders = result.orders;
       data.account_expires = result.account_expires;
+      data.mock_payments = result.mock_payments;
+      data.sync_pending = result.sync_pending;
+      data.events = result.events || [];
+      data.offset = serverOffset(result.server_time);
     } catch (e) {
       data.error = e.message;
     }
@@ -34,46 +68,251 @@ async function loadStore(signal) {
   return data;
 }
 
-function ProductCard({ product: p, active, busy, onClick }) {
+function ProductCard({ product: p, active, busy, onClick, recommended, weekly }) {
   const Icon = p.days ? CalendarDays : p.kind === "partner" ? Boxes : Package;
-  return <button type="button" disabled={busy} onClick={onClick} aria-pressed={active}>
-    <span className="shop-card-head"><i><Icon size={20} /></i>{source(p)}
-      <span>{active && <Check size={13} strokeWidth={3} />}</span>
-    </span>
-    <strong>{title(p)}</strong>
-    <small>{p.description || (p.days ? tr("一次购买，不自动续费") : tr("查看商品详情"))}</small>
-    <span className="shop-price"><b>{money(p.price_fen)}</b>
-      {p.days && p.price_fen >= p.days && <small>{tr("约 {0} / 天", money(p.price_fen / p.days))}</small>}</span>
-  </button>;
+  const saving = weekly && p.days === 30 && Math.round(100 * (1 - (p.price_fen * 7) / (weekly.price_fen * 30)));
+  return (
+    <button type="button" disabled={busy} onClick={onClick} aria-pressed={active}>
+      <span className="shop-card-head">
+        <i>
+          <Icon size={20} />
+        </i>
+        {source(p)}
+        {recommended && <em>{tr("推荐")}</em>}
+        <span>{active && <Check size={13} strokeWidth={3} />}</span>
+      </span>
+      <strong>{title(p)}</strong>
+      <small>
+        {p.description || (p.days ? tr(p.days === 7 ? "短期项目 · 完整功能" : "日常使用 · 完整功能") : tr("查看商品详情"))}
+      </small>
+      {saving > 0 && <small className="shop-saving">{tr("比 7 天套餐日均省 {0}%", saving)}</small>}
+      <span className="shop-price">
+        <b>{money(p.price_fen)}</b>
+        {p.days && p.price_fen >= p.days && <small>{tr("约 {0} / 天", money(p.price_fen / p.days))}</small>}
+      </span>
+    </button>
+  );
 }
 
-function Orders({ orders, busy, cancel, now }) {
-  const [filter, setFilter] = useState("");
-  const items = orders.filter(o => !filter || o.status === filter);
-  return <>
-    <div className="shop-cats">
-      {Object.entries({ all: "全部", pending: "待支付", cancelled: "已取消", expired: "已过期" }).map(([key, text]) =>
-        <button key={key} aria-pressed={(filter || "all") === key} onClick={() => setFilter(key === "all" ? "" : key)}>{tr(text)}</button>)}
-    </div>
-    {!items.length && <div className="shop-panel shop-empty"><ReceiptText /><p>{tr("暂无订单")}</p></div>}
-    {items.map(o => <article className="shop-panel shop-order" key={o.id}>
-      <div>
-        <strong>{title(o.product)}　{money(o.product.price_fen)}</strong>
-        <p>{source(o.product)} · {new Date(o.created * 1000).toLocaleString()}</p>
-        <small>{tr("订单号 {0}", o.id)}</small>
+const canSimulate = (enabled, p) => enabled && ["own", "partner", "license"].includes(p.kind);
+
+function Checkout({ order, username, busy, expiry, pendingSync, onBack, onPay, onSync, offset }) {
+  const paid = order.status === "paid";
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    if (paid) return;
+    const timer = setInterval(() => setClock(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [paid]);
+  const remaining = Math.max(0, order.expires - Math.floor(clock / 1000 + offset));
+  const countdown = [Math.floor(remaining / 60), remaining % 60].map((n) => String(n).padStart(2, "0")).join(":");
+  return (
+    <section className="shop-panel shop-checkout">
+      <div className="shop-ticket">
+        <span>
+          <FlaskConical size={15} />
+          {tr("模拟支付")}
+        </span>
+        <strong>{title(order.product)}</strong>
+        <b>{money(order.product.price_fen)}</b>
+        <dl>
+          <dt>{tr("购买账户")}</dt>
+          <dd>{username}</dd>
+          {order.product.days > 0 && (
+            <>
+              <dt>{tr(paid ? "授权有效至" : "预计到期日")}</dt>
+              <dd>{date(paid ? expiry : Math.max(expiry || 0, clock / 1000 + offset) + order.product.days * 86400)}</dd>
+            </>
+          )}
+        </dl>
+        <small>{tr("订单号 {0}", order.id)}</small>
       </div>
-      {o.status === "pending" ? <>
-        <strong>{tr("待支付")}{o.expires > 0 && <small>{tr("{0} 分钟后关闭", Math.max(1, Math.ceil((o.expires - now) / 60)))}</small>}</strong>
-        <button disabled={busy} onClick={() => cancel(o.id)}>{tr("取消订单")}</button>
-        <button disabled>{tr("支付暂未开放")}</button>
-      </> : <small>{tr(o.status === "expired" ? "已过期" : "已取消")}</small>}
-    </article>)}
-  </>;
+      <div className="shop-methods">
+        {paid ? (
+          <div role="status">
+            <i>
+              <Check size={24} />
+            </i>
+            <h3>{tr(order.delivery ? "模拟交付完成" : pendingSync ? "已支付" : "授权已生效")}</h3>
+            {order.delivery && <small>{tr("测试凭证 {0}", order.delivery)}</small>}
+            <p>{tr(pendingSync ? "本机授权待同步，请刷新订单，无需再次支付。" : "测试账户已更新，本次未扣款。")}</p>
+            <small>{tr("支付流水 {0}", order.payment.id)}</small>
+          </div>
+        ) : (
+          <>
+            <h3>
+              {tr("支付方式")}
+              <small>{remaining ? countdown : tr("已过期")}</small>
+            </h3>
+            <div className="shop-method">
+              <Check size={16} />
+              {tr("模拟支付")}
+            </div>
+            <div className="shop-reserved">
+              <button disabled>{tr("微信支付")}</button>
+              <button disabled>{tr("支付宝")}</button>
+            </div>
+            <p>{tr("仅用于测试，不会扣款。授权仅在本次测试环境有效。")}</p>
+          </>
+        )}
+        {!paid && (
+          <button className="primary" disabled={busy || !remaining} onClick={onPay}>
+            {tr(busy ? "正在提交…" : "确认模拟支付")}
+          </button>
+        )}
+        {paid && pendingSync && (
+          <button className="primary" disabled={busy} onClick={onSync}>
+            {tr("同步授权")}
+          </button>
+        )}
+        <button className={paid && !pendingSync ? "primary" : ""} disabled={busy} onClick={onBack}>
+          {tr(paid ? "查看订单" : "返回订单")}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+function Orders({ orders, busy, cancel, now, mock, checkout, refund, expiry }) {
+  const [filter, setFilter] = useState("");
+  const items = orders.filter((o) => !filter || o.status === filter);
+  return (
+    <>
+      <div className="shop-cats">
+        {Object.entries({
+          all: "全部",
+          pending: "待支付",
+          paid: "已支付",
+          review: "退款审核中",
+          refunded: "已退款",
+          cancelled: "已取消",
+          expired: "已过期",
+        }).map(([key, text]) => (
+          <button key={key} aria-pressed={(filter || "all") === key} onClick={() => setFilter(key === "all" ? "" : key)}>
+            {tr(text)}
+          </button>
+        ))}
+      </div>
+      {!items.length && (
+        <div className="shop-panel shop-empty">
+          <ReceiptText />
+          <p>{tr("暂无订单")}</p>
+        </div>
+      )}
+      {items.map((o) => (
+        <article className="shop-panel shop-order" key={o.id}>
+          <div>
+            <strong>
+              {title(o.product)}　{money(o.product.price_fen)}
+            </strong>
+            <p>
+              {source(o.product)} · {new Date(o.created * 1000).toLocaleString()}
+            </p>
+            <small>{tr("订单号 {0}", o.id)}</small>
+            {o.payment && <small>{tr("支付流水 {0}", o.payment.id)}</small>}
+            {o.delivery && <small>{tr("测试凭证 {0}", o.delivery)}</small>}
+            {o.payment?.refund_fen > 0 && <small>{tr("退款金额 {0}", money(o.payment.refund_fen))}</small>}
+            {o.after_sale === "denied" && <small>{tr("退款未通过，请联系客服")}</small>}
+          </div>
+          {o.status === "pending" ? (
+            <>
+              <strong>
+                {tr("待支付")}
+                {o.expires > 0 && <small>{tr("{0} 分钟后关闭", Math.max(1, Math.ceil((o.expires - now) / 60)))}</small>}
+              </strong>
+              <button disabled={busy} onClick={() => cancel(o.id)}>
+                {tr("取消订单")}
+              </button>
+              {canSimulate(mock, o.product) ? (
+                <button className="primary" disabled={busy} onClick={() => checkout(o.id)}>
+                  {tr("继续支付")}
+                </button>
+              ) : (
+                <button disabled>{tr("支付暂未开放")}</button>
+              )}
+            </>
+          ) : (
+            <>
+              <strong>
+                <span>{tr(labels[o.status] || "待人工复核")}</span>
+                <small>{o.payment?.channel === "mock" && tr("模拟支付")}</small>
+              </strong>
+              {o.refund_preview_fen > 0 &&
+                o.status === "paid" &&
+                !o.after_sale &&
+                o.payment?.channel === "mock" &&
+                (!o.product.days || (expiry === o.payment.granted_until && expiry - now >= 86400)) && (
+                  <button disabled={busy} onClick={() => refund(o.id)}>
+                    {tr("申请退款")}
+                  </button>
+                )}
+            </>
+          )}
+        </article>
+      ))}
+    </>
+  );
+}
+
+function Services({ state, now, onBuy }) {
+  const expiry = state.account_expires;
+  return (
+    <div className="shop-services">
+      <section className="shop-panel">
+        <h3>
+          <BadgeCheck size={18} />
+          {tr("CCBox 账户授权")}
+        </h3>
+        <strong>{state.username}</strong>
+        <p>{expiry > now ? tr("有效期至 {0}", date(expiry)) : tr(expiry ? "已过期" : "尚未开通")}</p>
+        <button className="primary" onClick={onBuy}>
+          {tr("查看授权套餐")}
+        </button>
+      </section>
+      <section className="shop-panel">
+        <h3>{tr("授权记录")}</h3>
+        {!state.events?.length && <p>{tr("暂无授权记录")}</p>}
+        {state.events?.map((event, i) => (
+          <div className="shop-event" key={i}>
+            <strong>
+              {tr(
+                {
+                  code: "激活码兑换",
+                  shop: event.seconds > 0 ? "商城购买" : "商城退款",
+                  admin: "后台调整",
+                  legacy: "设备授权转入",
+                }[event.source] || "授权更新",
+              )}
+            </strong>
+            <small>{new Date(event.time * 1000).toLocaleString()}</small>
+            <span>{tr("有效期至 {0}", date(event.expires))}</span>
+          </div>
+        ))}
+      </section>
+    </div>
+  );
+}
+
+function Help({ onLicense }) {
+  return (
+    <section className="shop-panel shop-help">
+      <h3>{tr("购买与激活")}</h3>
+      <p>{tr("在线支付暂未开放。请联系 QQ 客服 40369953 购买激活码，在购买账户中兑换。")}</p>
+      <button onClick={onLicense}>
+        <KeyRound size={15} />
+        {tr("输入激活码")}
+      </button>
+      <h3>{tr("续费与售后")}</h3>
+      <p>{tr("提前续费将累加时长。已过期的授权从开通当天重新计算。")}</p>
+      <p>{tr("模拟订单可在我的订单申请退款。外部购买请联系原渠道，仅提供订单号，不要发送激活码或密码。")}</p>
+    </section>
+  );
 }
 
 export function ServiceCenter({ onLicense, onConfirm }) {
   const [tab, setTab] = useState("shop");
   const [selected, select] = useState("");
+  const [checkoutId, checkout] = useState("");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [generation, reload] = useState(0);
@@ -81,125 +320,346 @@ export function ServiceCenter({ onLicense, onConfirm }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [linking, setLinking] = useState(false);
-  const [now, setNow] = useState(() => Date.now() / 1000);
+  const [localNow, setNow] = useState(() => Date.now() / 1000);
+  const now = localNow + (state?.offset || 0);
   useEffect(() => {
     const tick = () => setNow(Date.now() / 1000);
     const timer = setInterval(tick, 15000);
     document.addEventListener("visibilitychange", tick);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", tick); };
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", tick);
+    };
   }, []);
   useEffect(() => {
     const controller = new AbortController();
-    loadStore(controller.signal).then(data => {
+    loadStore(controller.signal).then((data) => {
       if (!controller.signal.aborted) setState(data);
     });
     return () => controller.abort();
   }, [generation]);
 
   function refresh(message = "") {
+    checkout("");
     setLinking(false);
     setState(null);
     setError(message);
-    reload(n => n + 1);
+    reload((n) => n + 1);
   }
 
   const { products, categories = [], username, orders = [], account_expires: expiry, disabled } = state || {};
-  const groups = categories.filter(c => products?.some(p => p.category === c.id));
-  const current = groups.some(c => c.id === category) ? category : "";
-  const filtered = (products || []).filter(p => (!current || p.category === current) &&
-    [title(p), p.description, source(p)].join(" ").toLowerCase().includes(search.trim().toLowerCase()));
-  const plan = filtered.find(p => p.id === selected) || filtered[0];
-  const history = orders.map(o => o.status === "pending" && o.expires && o.expires <= now ? { ...o, status: "expired" } : o);
-  const pending = history.filter(o => o.status === "pending");
-  const existing = pending.find(o => o.product.id === plan?.id);
+  const groups = categories.filter((c) => products?.some((p) => p.category === c.id));
+  const current = groups.some((c) => c.id === category) ? category : "";
+  const filtered = (products || []).filter(
+    (p) =>
+      (!current || p.category === current) &&
+      [title(p), p.description, source(p)].join(" ").toLowerCase().includes(search.trim().toLowerCase()),
+  );
+  const plan = filtered.find((p) => p.id === selected) || filtered.find((p) => p.id === state.recommended) || filtered[0];
+  const weekly = products?.find((p) => p.id === "ccbox-7d");
+  const mock = state?.mock_payments && !state.paused;
+  const history = orders.map((o) => (o.status === "pending" && o.expires && o.expires <= now ? { ...o, status: "expired" } : o));
+  const pending = history.filter((o) => o.status === "pending");
+  const paying = history.find((o) => o.id === checkoutId && (o.status === "pending" || (o.status === "paid" && o.payment)));
+  const existing = pending.find((o) => o.product.id === plan?.id);
   const active = expiry > now;
   function showTab(next) {
+    checkout("");
     setLinking(false);
     setError("");
     setTab(next);
   }
   async function submit(action, target, revision) {
     if (busy) return;
-    if (action === "cancel" && !await onConfirm({
-      title: tr("取消订单？"), body: tr("取消后重新下单将使用最新售价。"), confirm: tr("取消订单"),
-    })) return;
+    if (action === "refund") {
+      const item = orders.find((o) => o.id === target);
+      if (!item?.refund_preview_fen) return;
+      const details = item.product.days
+        ? tr("按未使用的完整天数试算，审核通过后扣回对应权益。本次为模拟退款。")
+        : tr("审核通过后将撤回测试凭证。本次为模拟退款。");
+      if (!(await onConfirm({
+        title: tr("申请退款"),
+        body: tr("预计退款 {0}，以提交时的金额为准。", money(item.refund_preview_fen)) + " " + details,
+        confirm: tr("确认申请"),
+      }))) return;
+    }
+    if (
+      action === "cancel" &&
+      !(await onConfirm({
+        title: tr("取消订单？"),
+        body: tr("取消后重新下单将使用最新售价。"),
+        confirm: tr("取消订单"),
+      }))
+    )
+      return;
     setBusy(true);
     setError("");
     try {
-      const result = await api(endpoint, { action, username, target, revision });
-      setState({ ...state, orders: result.orders, account_expires: result.account_expires });
+      const result = await api(endpoint, { action, username, target, revision, channel: action === "pay" ? "mock" : undefined });
+      setState({
+        ...state,
+        orders: result.orders,
+        account_expires: result.account_expires,
+        mock_payments: result.mock_payments,
+        sync_pending: result.sync_pending,
+        events: result.events,
+        offset: serverOffset(result.server_time),
+      });
+      setNow(Date.now() / 1000);
+      if (action === "create") checkout(result.orders.find((o) => o.status === "pending" && o.product.id === target)?.id || "");
+      if ((action === "pay" || action === "list") && !result.sync_pending) window.dispatchEvent(new Event("ccbox-activated"));
       setTab("orders");
     } catch (e) {
       if (e.status === 409) refresh(tr("商品或账户已变更，请重新确认订单。"));
+      else if (action === "pay") refresh(tr("支付结果待核对，请查看订单状态后再操作。"));
       else setError(e.message);
     } finally {
       setBusy(false);
     }
   }
-  const login = <button className="primary" onClick={() => setLinking(true)}>{tr("登录或注册 CCBox 账户")}</button>;
+  const login = (
+    <button className="primary" onClick={() => setLinking(true)}>
+      {tr("登录或注册 CCBox 账户")}
+    </button>
+  );
   const retry = <button onClick={() => refresh()}>{tr("重试")}</button>;
   const unavailable = disabled ? <p>{tr("当前构建无需激活。")}</p> : state?.error ? retry : !username ? login : null;
-  return <div className="service-center">
-    <div className="shop-tools">
-      <button aria-pressed={tab === "shop"} disabled={busy} onClick={() => showTab("shop")}><Store size={16} />{tr("服务商城")}</button>
-      <button aria-pressed={tab === "orders"} disabled={busy} onClick={() => showTab("orders")}>
-        <ReceiptText size={16} />{tr("我的订单")}{pending.length > 0 && <b>{pending.length}</b>}
-      </button>
-      <span />
-      <button onClick={onLicense}><KeyRound size={16} />{tr("兑换激活码")}</button>
-      <button aria-label={tr("刷新")} title={tr("刷新")} disabled={busy || !state} onClick={() => refresh()}><RefreshCw size={16} /></button>
-    </div>
-    {(error || state?.error) && <p role="alert">{error || state.error}</p>}
-    {!state ? <p role="status">{tr("正在读取…")}</p> :
-      linking ? <div className="shop-panel">
-        <button onClick={() => setLinking(false)}><ArrowLeft size={16} />{tr("返回")}</button>
-        <OnlineAccountSettings onLinked={() => refresh()} />
-      </div> :
-      tab === "orders" ? unavailable ? <div className="shop-panel shop-empty">{unavailable}</div> :
-        <Orders orders={history} busy={busy} now={now} cancel={id => submit("cancel", id)} /> :
-      <>
-        <div className="shop-hero">
-          <div><h2>{tr("CCBox 服务商城")}</h2>
-            <p>{active ? tr("账户授权有效至 {0}，续费时长将自动叠加。", date(expiry)) : tr("选购 CCBox 授权与数字服务")}</p>
-          </div>
-          <img alt="" src={art} />
+  return (
+    <div className="service-center">
+      <div className="shop-tools">
+        <button aria-pressed={tab === "shop"} disabled={busy} onClick={() => showTab("shop")}>
+          <Store size={16} />
+          {tr("服务商城")}
+        </button>
+        <button aria-pressed={tab === "orders"} disabled={busy} onClick={() => showTab("orders")}>
+          <ReceiptText size={16} />
+          {tr("我的订单")}
+          {pending.length > 0 && <b>{pending.length}</b>}
+        </button>
+        <button aria-pressed={tab === "services"} disabled={busy} onClick={() => showTab("services")}>
+          <BadgeCheck size={16} />
+          {tr("我的服务")}
+        </button>
+        <button aria-pressed={tab === "help"} disabled={busy} onClick={() => showTab("help")}>
+          <CircleHelp size={16} />
+          {tr("帮助与售后")}
+        </button>
+        <span />
+        <button onClick={onLicense}>
+          <KeyRound size={16} />
+          {tr("兑换激活码")}
+        </button>
+        <button aria-label={tr("刷新")} title={tr("刷新")} disabled={busy || !state} onClick={() => refresh()}>
+          <RefreshCw size={16} />
+        </button>
+      </div>
+      {(error || state?.error) && <p role="alert">{error || state.error}</p>}
+      {!state ? (
+        <p role="status">{tr("正在读取…")}</p>
+      ) : linking ? (
+        <div className="shop-panel">
+          <button onClick={() => setLinking(false)}>
+            <ArrowLeft size={16} />
+            {tr("返回")}
+          </button>
+          <OnlineAccountSettings onLinked={() => refresh()} />
         </div>
-        {!products?.length ? <div className="shop-panel shop-empty"><Package /><p>{products ? tr("暂无在售商品") : tr("无法读取商品，请检查网络后重试。")}</p>{retry}</div> :
+      ) : tab === "help" ? (
+        <Help onLicense={onLicense} />
+      ) : tab === "services" ? (
+        unavailable || (
+          <Services
+            state={state}
+            now={now}
+            onBuy={() => {
+              select("");
+              setSearch("");
+              setCategory("licenses");
+              showTab("shop");
+            }}
+          />
+        )
+      ) : tab === "orders" ? (
+        unavailable ? (
+          <div className="shop-panel shop-empty">{unavailable}</div>
+        ) : paying && mock ? (
+          <Checkout
+            key={paying.id}
+            order={paying}
+            username={username}
+            busy={busy}
+            expiry={expiry}
+            offset={state.offset}
+            pendingSync={state.sync_pending}
+            onPay={() => submit("pay", paying.id)}
+            onBack={() => showTab("orders")}
+            onSync={() => submit("list")}
+          />
+        ) : (
           <>
-            <div className="shop-filters">
-              <div className="shop-cats">
-                <button aria-pressed={!current} disabled={busy} onClick={() => setCategory("")}>{tr("全部")}</button>
-                {groups.map(c => <button key={c.id} aria-pressed={current === c.id} disabled={busy} onClick={() => setCategory(c.id)}>
-                  {c.id === "licenses" && c.name === "软件授权" ? tr("软件授权") : c.name}</button>)}
-              </div>
-              <label><Search size={15} /><input type="search" value={search} disabled={busy} onChange={e => setSearch(e.target.value)}
-                aria-label={tr("搜索商品")} placeholder={tr("搜索商品")} /></label>
+            {state.sync_pending && <p role="alert">{tr("本机授权待同步，请刷新订单，无需再次支付。")}</p>}
+            <Orders
+              key={history.filter((o) => o.status === "review").length}
+              orders={history}
+              busy={busy}
+              now={now}
+              cancel={(id) => submit("cancel", id)}
+              mock={mock}
+              checkout={checkout}
+              refund={(id) => submit("refund", id)}
+              expiry={expiry}
+            />
+          </>
+        )
+      ) : (
+        <>
+          <div className="shop-hero">
+            <div>
+              <h2>{tr("CCBox 服务商城")}</h2>
+              <p>{active ? tr("账户授权有效至 {0}，续费时长将自动叠加。", date(expiry)) : tr("选购 CCBox 授权与数字服务")}</p>
             </div>
-            {!plan ? <div className="shop-panel shop-empty"><Search /><p>{tr("没有匹配的商品")}</p>
-              <button onClick={() => { setCategory(""); setSearch(""); }}>{tr("清除筛选")}</button></div> :
-              <div className="shop-grid">
-                <div className="shop-plans">{filtered.map(p =>
-                  <ProductCard key={p.id} product={p} active={p === plan} busy={busy} onClick={() => select(p.id)} />)}</div>
-                <section className="shop-panel shop-summary">
-                  <h3><ReceiptText size={18} />{tr(existing ? "待支付" : "确认订单")}</h3>
-                  <dl>
-                    <dt>{tr("商品")}</dt><dd>{title(plan)}</dd>
-                    <dt>{tr("购买账户")}</dt><dd>{username || tr("未登录")}</dd>
-                    {plan.days > 0 && <><dt>{tr("授权时长")}</dt><dd>{tr("{0} 天", plan.days)}</dd></>}
-                    {plan.days > 0 && username && !state.error && !existing && <><dt>{tr("预计到期日")}</dt>
-                      <dd>{date(Math.max(expiry || 0, now) + plan.days * 86400)}</dd></>}
-                  </dl>
-                  {plan.description && <p className="shop-description">{plan.description}</p>}
-                  <div className="shop-total">{tr("合计")}<b>{money(existing?.product.price_fen ?? plan.price_fen)}</b></div>
-                  <p>{existing ? tr("该套餐已有 {0} 的待支付订单。取消后可重新下单。", money(existing.product.price_fen)) :
-                    tr("支付暂未开放。订单保留 30 分钟，提交不会扣款或发货。")}</p>
-                  {unavailable || (existing ? <button className="primary" onClick={() => showTab("orders")}>{tr("查看待支付订单")}</button> :
-                    <button className="primary" disabled={busy} onClick={() => submit("create", plan.id, plan.revision)}>
-                      {tr(busy ? "正在提交…" : "提交订单")}
-                    </button>)}
-                </section>
-              </div>}
-          </>}
-      </>}
-  </div>;
+            <img alt="" src={art} />
+          </div>
+          {!products?.length ? (
+            <div className="shop-panel shop-empty">
+              <Package />
+              <p>{products ? tr("暂无在售商品") : tr("无法读取商品，请检查网络后重试。")}</p>
+              {retry}
+            </div>
+          ) : (
+            <>
+              <div className="shop-filters">
+                <div className="shop-cats">
+                  <button aria-pressed={!current} disabled={busy} onClick={() => setCategory("")}>
+                    {tr("全部")}
+                  </button>
+                  {groups.map((c) => (
+                    <button key={c.id} aria-pressed={current === c.id} disabled={busy} onClick={() => setCategory(c.id)}>
+                      {c.id === "licenses" && c.name === "软件授权" ? tr("软件授权") : c.name}
+                    </button>
+                  ))}
+                </div>
+                <label>
+                  <Search size={15} />
+                  <input
+                    type="search"
+                    value={search}
+                    disabled={busy}
+                    onChange={(e) => setSearch(e.target.value)}
+                    aria-label={tr("搜索商品")}
+                    placeholder={tr("搜索商品")}
+                  />
+                </label>
+              </div>
+              {!plan ? (
+                <div className="shop-panel shop-empty">
+                  <Search />
+                  <p>{tr("没有匹配的商品")}</p>
+                  <button
+                    onClick={() => {
+                      setCategory("");
+                      setSearch("");
+                    }}
+                  >
+                    {tr("清除筛选")}
+                  </button>
+                </div>
+              ) : (
+                <div className="shop-grid">
+                  <div className="shop-plans">
+                    {filtered.map((p) => (
+                      <ProductCard
+                        key={p.id}
+                        product={p}
+                        active={p === plan}
+                        busy={busy}
+                        weekly={weekly}
+                        recommended={p.id === state.recommended}
+                        onClick={() => select(p.id)}
+                      />
+                    ))}
+                  </div>
+                  <section className="shop-panel shop-summary">
+                    <h3>
+                      <ReceiptText size={18} />
+                      {tr(existing ? "待支付" : "确认订单")}
+                    </h3>
+                    <dl>
+                      <dt>{tr("商品")}</dt>
+                      <dd>{title(plan)}</dd>
+                      <dt>{tr("购买账户")}</dt>
+                      <dd>{username || tr("未登录")}</dd>
+                      {plan.days > 0 && (
+                        <>
+                          <dt>{tr("授权时长")}</dt>
+                          <dd>{tr("{0} 天", plan.days)}</dd>
+                        </>
+                      )}
+                      {plan.days > 0 && active && (
+                        <>
+                          <dt>{tr("当前到期日")}</dt>
+                          <dd>{date(expiry)}</dd>
+                        </>
+                      )}
+                      {plan.days > 0 && username && !state.error && !existing && (
+                        <>
+                          <dt>{tr("预计到期日")}</dt>
+                          <dd>{date(Math.max(expiry || 0, now) + plan.days * 86400)}</dd>
+                        </>
+                      )}
+                    </dl>
+                    {plan.description && <p className="shop-description">{plan.description}</p>}
+                    <div className="shop-total">
+                      {tr("合计")}
+                      <b>{money(existing?.product.price_fen ?? plan.price_fen)}</b>
+                    </div>
+                    {plan.days > 0 && <p>{tr("一次购买，不自动续费")}</p>}
+                    <p>
+                      {state.paused
+                        ? tr("商城暂停下单，已有激活码仍可兑换。")
+                        : !mock
+                          ? tr(
+                              plan.days
+                                ? "在线支付暂未开放。请联系 QQ 客服 40369953 购买激活码，在购买账户中兑换。"
+                                : "此商品暂未开放在线购买。",
+                            )
+                          : existing
+                            ? tr("该套餐已有 {0} 的待支付订单。取消后可重新下单。", money(existing.product.price_fen))
+                            : tr("仅用于测试，不会扣款。授权仅在本次测试环境有效。")}
+                    </p>
+                    {!mock ? (
+                      plan.days ? (
+                        <button className="primary" onClick={onLicense}>
+                          {tr("输入激活码")}
+                        </button>
+                      ) : (
+                        <button onClick={() => showTab("help")}>{tr("联系客服")}</button>
+                      )
+                    ) : (
+                      unavailable ||
+                      (existing ? (
+                        <button
+                          className="primary"
+                          onClick={() => {
+                            showTab("orders");
+                            checkout(existing.id);
+                          }}
+                        >
+                          {tr("继续支付")}
+                        </button>
+                      ) : (
+                        <button className="primary" disabled={busy} onClick={() => submit("create", plan.id, plan.revision)}>
+                          {tr(busy ? "正在提交…" : plan.days ? activationLabel(expiry, now) : "立即购买")}
+                        </button>
+                      ))
+                    )}
+                  </section>
+                </div>
+              )}
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
 }

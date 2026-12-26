@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"crypto/rand"
 	"crypto/sha256"
-	"crypto/subtle"
+
 	"embed"
 	"encoding/hex"
 	"encoding/json"
@@ -44,21 +44,24 @@ const (
 var defaultAdminOrigins = []string{"http://127.0.0.1:8791", "http://localhost:8791", "https://ccbox.org"}
 
 type session struct {
+	role   string
 	seen   time.Time
 	user   string
 	secure bool
 }
 
 type adminServer struct {
-	supplier supplierAPI
-	store    *license.Store
-	username [32]byte
-	password [32]byte
-	user     string
-	origins  []string
-	audit    *auditLog
-	updates  *updateChannel
-	now      func() time.Time
+	operators  []operator
+	businessMu sync.Mutex
+	supplier   supplierAPI
+	store      *license.Store
+	username   [32]byte
+	password   [32]byte
+	user       string
+	origins    []string
+	audit      *auditLog
+	updates    *updateChannel
+	now        func() time.Time
 
 	mu       sync.Mutex
 	sessions map[string]*session
@@ -117,6 +120,10 @@ func (a *adminServer) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+adminPrefix+"api/products", a.api(true, a.products))
 	mux.HandleFunc("POST "+adminPrefix+"api/categories", a.api(true, a.categories))
 	mux.HandleFunc("GET "+adminPrefix+"api/orders", a.api(true, a.storeOrders))
+	mux.HandleFunc("POST "+adminPrefix+"api/storefront", a.api(true, a.storefront))
+	if a.store.MockPayments() {
+		mux.HandleFunc("POST "+adminPrefix+"api/orders/refund", a.api(true, a.refundMock))
+	}
 	mux.HandleFunc("POST "+adminPrefix+"api/supplier", a.api(true, a.supplyLookup))
 	mux.HandleFunc("GET "+adminPrefix+"api/codes", a.api(true, a.listCodes))
 	mux.HandleFunc("POST "+adminPrefix+"api/trial-settings", a.api(true, a.saveTrialSettings))
@@ -132,6 +139,7 @@ func (a *adminServer) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET "+adminPrefix+"api/updates", a.api(true, a.viewDesktopUpdates))
 	mux.HandleFunc("POST "+adminPrefix+"api/updates", a.api(true, a.changeDesktopUpdates))
 	a.registerUsers(mux)
+	a.registerBusiness(mux)
 }
 
 func securityHeaders(w http.ResponseWriter) {
@@ -226,6 +234,14 @@ func (a *adminServer) api(authenticated bool, handler apiHandler) http.HandlerFu
 			writeError(w, apiError{http.StatusUnauthorized, "登录已过期，请重新登录"})
 			return
 		}
+		if authenticated {
+			authorized, err := a.authorize(r, token)
+			if err != nil {
+				writeError(w, err)
+				return
+			}
+			r = authorized
+		}
 		result, err := handler(r, token)
 		if err != nil {
 			writeError(w, err)
@@ -312,7 +328,7 @@ func (a *adminServer) sessionInfo(r *http.Request, token string) (any, error) {
 	}
 	expires, user := current.seen.Add(sessionIdle).Unix(), current.user
 	a.mu.Unlock()
-	return map[string]any{"authenticated": true, "expires": expires, "user": user, "idle": int(sessionIdle / time.Second),
+	return map[string]any{"authenticated": true, "expires": expires, "user": user, "role": current.role, "idle": int(sessionIdle / time.Second),
 		"duration_days": license.DefaultCodeDays, "code_durations": license.CodeDurations(),
 		"max_batch": license.MaxIssueBatch, "max_note": license.MaxNoteLength}, nil
 }
@@ -344,15 +360,12 @@ func (a *adminServer) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Compare both digests every time so timing reveals neither field.
-	userDigest := sha256.Sum256([]byte(input.Username))
-	passwordDigest := sha256.Sum256([]byte(input.Password))
-	userOK := subtle.ConstantTimeCompare(userDigest[:], a.username[:])
-	passwordOK := subtle.ConstantTimeCompare(passwordDigest[:], a.password[:])
-	if userOK&passwordOK != 1 {
+	role := a.authenticate(input.Username, input.Password)
+	if role == "" {
 		a.mu.Lock()
 		a.failures[address] = append(a.failures[address], now)
 		a.mu.Unlock()
-		a.audit.record(now, "login.failed", "", address)
+		a.audit.recordBy(actor(r), now, "login.failed", "", address)
 		time.Sleep(400 * time.Millisecond)
 		writeError(w, apiError{http.StatusUnauthorized, "账号或密码不正确"})
 		return
@@ -380,10 +393,10 @@ func (a *adminServer) login(w http.ResponseWriter, r *http.Request) {
 		}
 		delete(a.sessions, oldest)
 	}
-	a.sessions[token] = &session{seen: now, user: a.user, secure: secure}
+	a.sessions[token] = &session{role: role, seen: now, user: input.Username, secure: secure}
 	a.mu.Unlock()
 	setAdminSessionCookie(w, token, secure)
-	a.audit.record(now, "login", a.user, address)
+	a.audit.recordBy(input.Username, now, "login", input.Username, address)
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true})
 }
 
@@ -395,7 +408,7 @@ func (a *adminServer) logout(r *http.Request, token string) (any, error) {
 	}
 	delete(a.sessions, token)
 	a.mu.Unlock()
-	a.audit.record(a.now(), "logout", user, clientAddress(r))
+	a.audit.recordBy(actor(r), a.now(), "logout", user, clientAddress(r))
 	return map[string]bool{"ok": true}, nil
 }
 
@@ -420,7 +433,7 @@ func (a *adminServer) saveTrialSettings(r *http.Request, _ string) (any, error) 
 	if err := a.store.SetTrialMinutes(input.Minutes); err != nil {
 		return nil, err
 	}
-	a.audit.record(a.now(), "trial.settings", strconv.Itoa(input.Minutes)+" 分钟", clientAddress(r))
+	a.audit.recordBy(actor(r), a.now(), "trial.settings", strconv.Itoa(input.Minutes)+" 分钟", clientAddress(r))
 	return map[string]int{"trial_minutes": input.Minutes}, nil
 }
 
@@ -513,7 +526,10 @@ func pageParams(r *http.Request) (int, int) {
 
 func paginate[T any](items []T, page, size int) map[string]any {
 	total := len(items)
-	from := min((page-1)*size, total)
+	from := total
+	if page >= 1 && size > 0 && page-1 <= total/size {
+		from = (page - 1) * size
+	}
 	to := min(from+size, total)
 	return map[string]any{"items": items[from:to], "total": total, "page": page, "size": size}
 }
@@ -578,7 +594,7 @@ func (a *adminServer) issueCodes(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.audit.record(now, "codes.issue", batch+" · "+strconv.Itoa(days)+" 天 ×"+strconv.Itoa(len(codes)), clientAddress(r))
+	a.audit.recordBy(actor(r), now, "codes.issue", batch+" · "+strconv.Itoa(days)+" 天 ×"+strconv.Itoa(len(codes)), clientAddress(r))
 	return map[string]any{"batch": batch, "codes": codes, "duration_days": days, "created": now.Unix(), "note": strings.TrimSpace(input.Note)}, nil
 }
 
@@ -635,7 +651,7 @@ func (a *adminServer) revokeCode(r *http.Request, _ string) (any, error) {
 		}
 		return nil, badRequest(err.Error())
 	}
-	a.audit.record(now, "codes.revoke", input.ID[:12], clientAddress(r))
+	a.audit.recordBy(actor(r), now, "codes.revoke", input.ID[:12], clientAddress(r))
 	return a.findCode(input.ID)
 }
 
@@ -708,7 +724,7 @@ func (a *adminServer) revokeBatch(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.audit.record(now, "batches.revoke", input.ID+" ×"+strconv.Itoa(changed), clientAddress(r))
+	a.audit.recordBy(actor(r), now, "batches.revoke", input.ID+" ×"+strconv.Itoa(changed), clientAddress(r))
 	return map[string]int{"revoked": changed}, nil
 }
 
@@ -799,7 +815,7 @@ func (a *adminServer) transfer(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, badRequest("换机需要原设备仍在有效期内，且新设备当前没有有效授权")
 	}
-	a.audit.record(now, "devices.transfer", input.From[:12]+" → "+input.To[:12], clientAddress(r))
+	a.audit.recordBy(actor(r), now, "devices.transfer", input.From[:12]+" → "+input.To[:12], clientAddress(r))
 	return map[string]any{"code": code, "device": input.To}, nil
 }
 
@@ -827,17 +843,33 @@ func (a *adminServer) renew(r *http.Request, _ string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	a.audit.record(now, "devices.renew", input.Device[:12]+" · "+strconv.Itoa(days)+" 天", clientAddress(r))
+	a.audit.recordBy(actor(r), now, "devices.renew", input.Device[:12]+" · "+strconv.Itoa(days)+" 天", clientAddress(r))
 	return map[string]any{"code": code, "device": input.Device, "expires": expires, "duration_days": days}, nil
 }
 
 // --- Audit ------------------------------------------------------------------
 
 func (a *adminServer) listAudit(r *http.Request, _ string) (any, error) {
-	entries, err := a.audit.read(500)
+	entries, err := a.audit.read(5000)
 	if err != nil {
 		return nil, err
 	}
+	q := r.URL.Query()
+	from, to := q.Get("from"), q.Get("to")
+	for _, day := range []string{from, to} {
+		if day != "" {
+			if _, err := time.Parse(time.DateOnly, day); err != nil {
+				return nil, badRequest("日期无效")
+			}
+		}
+	}
+	if to != "" && from > to {
+		return nil, badRequest("请核对日期范围")
+	}
+	entries = slices.DeleteFunc(entries, func(e auditEntry) bool {
+		day := time.Unix(e.Time, 0).In(businessZone).Format(time.DateOnly)
+		return day < from || to != "" && day > to || !contains(e.Actor, q.Get("actor")) || !contains(e.Detail+" "+e.Action, q.Get("q"))
+	})
 	if action := r.URL.Query().Get("action"); action != "" {
 		entries = slices.DeleteFunc(entries, func(entry auditEntry) bool { return !strings.HasPrefix(entry.Action, action) })
 	}

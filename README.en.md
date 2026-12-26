@@ -2,49 +2,34 @@
 
 <h1>CCBox</h1>
 
-**Keep Claude in a box — to better protect our time together**
-
 <img src="assets/ccbox-logo.png" alt="CCBox" width="320" />
 
-[MIT](LICENSE)
+[Proprietary commercial license](LICENSE)
 
-**[Project home](https://ccbox.org/en/) · [Download](https://ccbox.org/en/#download) · [User guide (Chinese)](./docs/guide/index.md) · [FAQ (Chinese)](./docs/guide/troubleshooting.md)**
+**[Project home](https://ccbox.org/en/) · [Download](https://ccbox.org/installers/) · [User guide (Chinese)](./docs/guide/index.md) · [FAQ (Chinese)](./docs/guide/troubleshooting.md)**
 
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md)
 
 </div>
 
-> **CCBox 1.3.0 (unreleased)**
->
-> The table below describes changes in this repository. The [official downloads](#download-and-install) and checksums still refer to **1.2.7**.
+CCBox brings Claude on the web, Claude Desktop and Claude Code together in one workbench. Choose a separate network route for your environment, control access to local files and review startup checks.
 
-| Task | Changes in 1.3.0 |
-| --- | --- |
-| First installation | The full installer includes the Debian 13 image, Chromium, the editor and essential tools. Creating the default VM requires no further downloads for these components. |
-| Updating an existing environment | The lightweight update replaces the desktop application and keeps the original VM disk, configuration and storage location. Finish creating the environment with the full installer before using lightweight updates. |
-| Sharing local files | Open File sharing in the sidebar to review projects and individual folders and adjust the VM’s access permissions. |
-| Backup and migration | Choose a backup interval and folder for local Claude Code memory. To move to another computer, stop the VM and export the environment from the cold migration section in Settings. |
-| Windows | The default window is 1280 × 850 with display scaling. Minimize keeps the taskbar button. Closing the window lets you move it to the system tray, quit or cancel. |
+> **1.3.1 is available** · All four platforms offer a signed Lite installer and an unsigned Full installer. Choose Lite for a first installation or Full if you need the default Debian image in advance.
 
-Sign-in, licensing and online services still require a connection. New environments install Claude Code in the background after network checks pass. Linux hosts still need virtualization support and desktop libraries. See the [installation notes](docs/first-run.md) and [cold migration guide](docs/ccbox-cold-migration.md) in Chinese.
+## Inside the workbench
 
-## Fed up with Anthropic
+The dashboard shows your route, exit IP and latency. When IP quality data is available, you can also see a risk score, IP origin and network type. During initial setup, the dashboard shows the current step and installation progress. Once installation finishes, the three Claude launchers appear in the same space.
 
-As ordinary users who just want to talk and work with Claude, we got tired of juggling VPS instances, fingerprint browsers and environment checks, and of worrying about account bans and lost money. So we built **CCBox**: **a ready-to-use desktop app where you configure your own network proxy and manage the isolated environment, time zone, language and environment checks in one place.**
+- Import subscriptions and test latency in Routes. Selecting a node applies it automatically.
+- Check Claude Code quotas and choose an account for each new session in Accounts.
+- Manage projects, folders and guest access permissions in Shared files.
+- Manage remote connections in Connection tools or open the browser from the sidebar.
 
-CCBox lets you work with Claude in a system you know: a macOS virtual machine on a Mac, a Windows virtual machine on Windows, or a lightweight Linux environment. Terminal, browser, editor and the official Claude Desktop share one workbench; projects are shared only when you choose, and the network is managed separately. You can also connect your own server, or pick up tasks from your phone. Key features:
+![CCBox 1.3.1 workbench](www/public/workbench-1.3.1.png)
 
-- Network settings isolated from the host; CCBox routes all network traffic inside its environment through its own proxy
-- Fingerprint settings isolated from the host, including time zone and language, which can follow the proxy IP automatically
-- End-to-end support for the Claude workflow (browser sign-in, authorization, the Claude Code process)
-- Built-in network and isolation checks keep the environment offline when a critical check fails or evidence is incomplete; community and third-party checks add further reference
-
-![CCBox workbench](www/public/workbench-preview.jpg)
-
-## What you can do with it
+## Daily use and remote access
 
 - **Work in one window.** Run Claude Code in the terminal, review changes in the editor, and use the CCBox browser to preview services and sign in.
-- **Quick setup.** Confirm the guest and storage folder. Choose a route when you first turn on the workspace switch. Existing environments keep their virtual disks. [Choose a guest system](docs/guide/guest-systems.md)
 - **Control what you share.** Only the default workspace and project folders you explicitly open are shared; the host's Claude sign-in, browser profiles and SSH keys are never imported automatically.
 - **One-click startup.** Use the switch in the top right to start the environment and follow all 11 checks. Failed critical checks keep the environment offline. CCBox never falls back to a direct connection.
 - **Pick up where you left off.** Tools, files and sign-in state persist on the virtual disk, and background tasks can keep running after you close the window.
@@ -54,54 +39,44 @@ CCBox lets you work with Claude in a system you know: a macOS virtual machine on
 
 Browser bookmarks, private sessions, cookies, extensions, plus appearance, resources, storage and tool updates are covered in the [full user guide](./docs/guide/index.md).
 
-## Quick start
+## Choose an edition
 
-Send this to your agent (Codex, WorkBuddy — anything but Claude Code 😁):
+**Lite** is recommended for trials and routine upgrades. When creating the default environment, the wizard downloads and verifies the Debian 13 image. Software installation continues after you configure a route in the workbench. The Linux Lite package has a detached signature.
 
-```markdown
-Install CCBox for me and set CCBox's proxy to the xxx node of my local Clash.
-```
+**Full** includes the Debian 13 image, Chromium, the editor and essential tools. All Full installers are unsigned. Neither Mac DMG in this edition is notarized. If your system blocks installation, use the signed Lite edition.
 
-All you need is a reliable proxy node. This project does not promote any proxy provider.
+Both editions require network access for trials, sign-in, activation and online services. CCBox does not provide proxy services, Claude accounts, subscriptions or operating system licenses.
 
 ## Download and install
 
-**CCBox 1.2.7** · [Official downloads](https://ccbox.org/en/#download) · [Release notes](https://ccbox.org/downloads/1.2.7/release-notes.txt) · [SHA-256 checksums](https://ccbox.org/downloads/1.2.7/SHA256SUMS)
+**CCBox 1.3.1** · [Download center](https://ccbox.org/installers/) · [Release notes](https://ccbox.org/releases/#v1.3.1)
 
-| Host | 1.2.7 installer | Requirements |
-| --- | --- | --- |
-| Windows x64 | [Download EXE](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-windows-amd64-setup.exe) | Windows 10 22H2 or Windows 11. Manual preview. Check the release notes. |
-| Mac · Apple Silicon | [Download DMG](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-macos-arm64.dmg) | macOS 14 or later. Notarized, manual installation. |
-| Mac · Intel | [Download DMG](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-macos-amd64.dmg) | macOS 14 or later with VT-x. Preview without Apple notarization. |
-| Linux x86_64 | [Download DEB](https://ccbox.org/downloads/1.2.7/CCBox-1.2.7-linux-amd64.deb) | Debian 12, Ubuntu 22.04 or 24.04. Local VMs require KVM. |
+| Host | Lite | Full | Requirements |
+| --- | --- | --- | --- |
+| Windows x64 | [EXE](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-windows-amd64-setup.exe) | [EXE](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-windows-amd64-setup.exe) | Windows 10 22H2 / 11 |
+| Mac · Apple Silicon | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-arm64.dmg) | [DMG](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-macos-arm64.dmg) | macOS 14+ |
+| Mac · Intel | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-amd64.dmg) | [DMG](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-macos-amd64.dmg) | macOS 14+ · VT-x |
+| Linux x86_64 | [DEB](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-linux-amd64.deb) | [DEB](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-linux-amd64.deb) | Debian 12 / Ubuntu 22.04 / 24.04 · KVM |
 
-The website offers 1.2.7. Windows update notifications remain on 1.2.6. macOS and Linux offer manual updates to 1.2.7. Read the release notes first.
+[Lite SHA-256](https://ccbox.org/downloads/1.3.1/lite/SHA256SUMS) · [Full SHA-256](https://ccbox.org/downloads/1.3.1/full/SHA256SUMS)
 
-For a first install, [follow the installation guide](docs/guide/installation.md) to verify the SHA-256 checksum, install CCBox and choose a route on first start. Windows ARM64 and Linux ARM64 are unsupported. A Windows 11 guest requires a Windows 11 Pro, Enterprise or Education host with Hyper-V.
+Match the filename and SHA-256 digest before installing. See the [installation guide](docs/guide/installation.md) for signature checks. Windows and Linux on ARM64 are currently unsupported.
 
-The installer includes the workbench and the proxy core; you do not need Go, Node.js, Docker or Clash first. When you create the environment for the first time, choose the guest system and storage location, then CCBox prepares the official system image and development tools. macOS and Windows are used under their own licenses; CCBox does not provide system licenses, proxy services or Claude accounts.
-
-### Upgrading to 1.2.7
-
-1. Older desktop clients that use the official CCBox update feed show a notice when they check for updates. Download the installer from the notice or choose to be reminded tomorrow. If no notice appears, use the table above.
-2. Verify the SHA-256 checksum, save your work, stop the environment and quit CCBox.
-3. Upgrade manually in place. On Windows, keep the existing installation folder. On Mac, replace CCBox in Applications. On Linux, run `sudo apt install ./CCBox-1.2.7-linux-amd64.deb` in your download directory.
-
-This update replaces only the host application. Keep the existing profile, virtual disk and data directories, including `BoxData`, legacy `CageData` and custom paths. If first-time setup appears unexpectedly, check the original drive and paths before proceeding. Avoid creating a new environment. [Upgrade and uninstall](docs/guide/maintenance.md)
+**Upgrading an existing installation** requires saving your work, stopping the environment and quitting CCBox before installing in place. Desktop updates replace only the host app and preserve the existing configuration, virtual disk and storage location, including `BoxData`, legacy `CageData` and custom paths. If setup unexpectedly reappears, reconnect the original drive and check its path before creating another environment. [Maintenance and upgrades](docs/guide/maintenance.md)
 
 ## Get started in three steps
 
-### 1. Confirm your environment and storage
+### 1. Confirm the system and storage location
 
-Install the version for your computer. Set up your account, confirm storage and save to enter the workspace. [Installation](docs/guide/installation.md)
+In Lite, choose a folder in the wizard and enter the workbench after image verification. In Full, you can adjust the guest and storage location in the workbench. The app and environment data can reside on different drives. [Installation and first launch](docs/guide/installation.md)
 
-### 2. Turn on the switch and choose a route
+### 2. Choose a route in the workbench
 
-Use the switch at the top right. Import a subscription or local configuration, or add a node manually. Choose your exit and apply the proxy. Use Routes in the sidebar to refresh subscriptions and test latency. [Network and proxy](docs/guide/network.md)
+Open Routes and import a subscription or local configuration, or add a node manually. Test latency, select a node and confirm the exit IP on the dashboard. [Network and proxy](docs/guide/network.md)
 
 ### 3. Start the environment and open Claude
 
-Create and start the environment. Wait for the checks to pass. Minimize to keep working in the background, or select Stop environment to shut down. Open Claude on the web, Claude Desktop or Claude Code from the dashboard. [Workspace guide](docs/guide/workbench.md)
+On first launch, wait for software installation to finish and review the environment checks. New users can try CCBox without registering. The trial starts once the environment is ready and passes its first connectivity check. Choose Claude on the web, Claude Desktop or Claude Code and sign in with your Claude account. [Workbench guide](docs/guide/workbench.md)
 
 ## Know these limits before you start
 
@@ -112,7 +87,7 @@ Create and start the environment. Wait for the checks to pass. Minimize to keep 
 
 See [Network and data boundaries](docs/getting-started.md#网络与数据边界) for details.
 
-## Documentation and contributing
+## Documentation and feedback
 
 The [user guide](./docs/guide/index.md) on the website can be browsed by feature, searched, and linked by section; it is currently written in Chinese. See the [guide index](docs/README.md) for every task.
 
@@ -128,15 +103,15 @@ The [user guide](./docs/guide/index.md) on the website can be browsed by feature
 | Fix download, startup, network and sign-in problems | [Troubleshooting](./docs/guide/troubleshooting.md) |
 | Understand files, keys, and close and quit behavior | [Projects, terminals and files](./docs/guide/workbench.md) |
 
-The project is evolving quickly. Join the community group to share feedback; maintainers from the community are welcome.
+Check [troubleshooting](docs/guide/troubleshooting.md) before reporting a problem. Include the operating system, version and steps to reproduce. Remove subscription URLs, credentials and personal information.
 
 ## Origins and license
 
-CCBox is developed from Claude Cage, which is based on agent-vm.
+Original CCBox material that the licensor has authority to license commercially is governed by the [CCBox Proprietary Commercial License](LICENSE). Official trials are for evaluation only. Continued use requires a valid grant. Copying, modifying, rebranding, distributing, reselling or hosting proprietary material requires prior written permission except as expressly authorized. Statutory exceptions and prior grants remain unaffected.
 
-The project's main license is [MIT](LICENSE). Bundled components keep their own licenses, and Mihomo is distributed as a separate executable under GPL-3.0; see also [NOTICE](NOTICE) · [Third-party licenses](THIRD_PARTY_LICENSES) · [noVNC](ui/vendor/novnc/LICENSE.txt).
+CCBox builds on Claude Cage and agent-vm. Appendix A reproduces their upstream MIT notice. Third-party components, including noVNC (MPL-2.0) and the separate Mihomo executable (GPL-3.0), retain their own licenses. See [NOTICE](NOTICE), [third-party licenses](THIRD_PARTY_LICENSES) and the [noVNC license](ui/vendor/novnc/LICENSE.txt). Earlier releases retain the license terms under which they were obtained.
 
-CCBox is an independent community project and is not affiliated with Anthropic.
+CCBox is independently developed and is unaffiliated with Anthropic.
 
 ## References and thanks
 

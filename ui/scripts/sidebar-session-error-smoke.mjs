@@ -1,8 +1,9 @@
+import { smokeOutput } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
-const output = process.env.CAGE_TEST_CAPTURE || "/tmp/cage-sidebar-session-error";
+const output = process.env.CAGE_TEST_CAPTURE || smokeOutput("cage-sidebar-session-error");
 await mkdir(output, { recursive: true });
 const original = "Windows Claude Code 尚未就绪，请检查原生组件、图形登录和官方账号登录";
 const current = "未能连接 Windows 会话服务，请确认 Windows 环境已启动；持续失败时在设置中导出诊断包";

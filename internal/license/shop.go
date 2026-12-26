@@ -50,9 +50,11 @@ type Binding struct {
 	Ceiling int         `json:"ceiling_fen"`
 }
 type Catalog struct {
-	Categories []Category         `json:"categories"`
-	Products   []Product          `json:"products"`
-	Bindings   map[string]Binding `json:"bindings"`
+	Recommended string             `json:"recommended"`
+	Paused      bool               `json:"paused"`
+	Categories  []Category         `json:"categories"`
+	Products    []Product          `json:"products"`
+	Bindings    map[string]Binding `json:"bindings"`
 }
 
 func defaultProducts() []Product {
@@ -63,11 +65,16 @@ func defaultProducts() []Product {
 }
 
 type Order struct {
-	ID      string  `json:"id"`
-	Product Product `json:"product"`
-	Created int64   `json:"created"`
-	Status  string  `json:"status"`
-	Expires int64   `json:"expires"`
+	RefundPreview int      `json:"refund_preview_fen,omitempty"`
+	Fulfillment   string   `json:"fulfillment,omitempty"`
+	AfterSale     string   `json:"after_sale,omitempty"`
+	Delivery      string   `json:"delivery,omitempty"`
+	Payment       *Payment `json:"payment,omitempty"`
+	ID            string   `json:"id"`
+	Product       Product  `json:"product"`
+	Created       int64    `json:"created"`
+	Status        string   `json:"status"`
+	Expires       int64    `json:"expires"`
 }
 
 var (
@@ -137,6 +144,9 @@ func (s *Store) withCatalog(fn func(string, *Catalog) error) error {
 	}
 	if c.Bindings == nil || len(c.Categories) == 0 {
 		return ErrShopData
+	}
+	if c.Recommended == "" {
+		c.Recommended = "ccbox-30d"
 	}
 	slices.SortStableFunc(c.Categories, func(a, b Category) int { return a.Rank - b.Rank })
 	slices.SortStableFunc(c.Products, func(a, b Product) int { return a.Rank - b.Rank })
@@ -278,71 +288,15 @@ func readOrders(path string, now time.Time) ([]Order, error) {
 	return orders, nil
 }
 
-// Only authenticated account IDs are accepted. No operation here grants a license.
+// Reject requests when the order database has not been initialized.
 func (s *Store) ShopOrders(account, action, target string, revision int, now time.Time) ([]Order, error) {
 	if raw, err := hex.DecodeString(account); err != nil || len(raw) != 16 {
 		return nil, ErrShopRequest
 	}
-	var orders []Order
-	err := s.withCatalog(func(dir string, c *Catalog) error {
-		path := filepath.Join(dir, account+".json")
-		var err error
-		orders, err = readOrders(path, now)
-		if err != nil {
-			return err
-		}
-		switch action {
-		case "list":
-			return nil
-		case "create":
-			i := slices.IndexFunc(c.Products, func(p Product) bool { return p.ID == target && p.Revision == revision && c.Listed(p) })
-			if i < 0 {
-				return ErrShopChanged
-			}
-			for _, o := range orders {
-				if o.Status == "pending" && o.Product.ID == target {
-					if o.Product.Revision != revision {
-						return ErrShopChanged
-					}
-					return nil
-				}
-			}
-			id, err := randomHex(12)
-			if err != nil {
-				return err
-			}
-			orders = append(orders, Order{ID: id, Product: c.Products[i], Created: now.Unix(), Status: "pending", Expires: now.Add(OrderLifetime).Unix()})
-		case "cancel", "pay":
-			i := slices.IndexFunc(orders, func(o Order) bool { return o.ID == target })
-			if i < 0 {
-				return ErrNotFound
-			}
-			if action == "pay" {
-				return ErrPaymentUnavailable
-			}
-			if orders[i].Status == "cancelled" {
-				return nil
-			}
-			if orders[i].Status != "pending" {
-				return ErrShopRequest
-			}
-			orders[i].Status = "cancelled"
-		default:
-			return ErrShopRequest
-		}
-		return writeLedger(dir, path, orders)
-	})
-	if err != nil {
-		return nil, err
+	if s.commerce == nil {
+		return nil, ErrPaymentUnavailable
 	}
-	slices.Reverse(orders)
-	recent := orders[:0]
-	for i, o := range orders {
-		if i < 50 || o.Status == "pending" {
-			recent = append(recent, o)
-		}
-	}
-	return recent, nil
+	return s.databaseOrders(account, action, target, revision, now)
 }
 
 type AdminOrder struct {
@@ -351,43 +305,8 @@ type AdminOrder struct {
 }
 
 func (s *Store) AdminOrders(query, status string, offset int, now time.Time) ([]AdminOrder, int, error) {
-	dir := filepath.Join(s.dir, "shop")
-	entries, err := os.ReadDir(dir)
-	if errors.Is(err, os.ErrNotExist) {
-		return []AdminOrder{}, 0, nil
+	if s.commerce == nil {
+		return nil, 0, ErrPaymentUnavailable
 	}
-	if err != nil {
-		return nil, 0, err
-	}
-	rows := []AdminOrder{}
-	for _, e := range entries {
-		id := strings.TrimSuffix(e.Name(), ".json")
-		if len(id) != 32 || !strings.HasSuffix(e.Name(), ".json") || !e.Type().IsRegular() {
-			continue
-		}
-		if _, err = hex.DecodeString(id); err != nil {
-			continue
-		}
-		// Each account file is replaced atomically. Avoid holding the checkout lock for a scan.
-		orders, err := readOrders(filepath.Join(dir, e.Name()), now)
-		if err != nil {
-			return nil, 0, err
-		}
-		for _, o := range orders {
-			if (status == "" || o.Status == status) && (query == "" || strings.Contains(o.ID, query) || strings.Contains(id, query) || strings.Contains(o.Product.Name, query)) {
-				rows = append(rows, AdminOrder{o, id})
-			}
-		}
-	}
-	slices.SortFunc(rows, func(a, b AdminOrder) int {
-		if a.Created == b.Created {
-			return strings.Compare(a.ID, b.ID)
-		}
-		if a.Created > b.Created {
-			return -1
-		}
-		return 1
-	})
-	start := min(max(0, offset), len(rows))
-	return rows[start:min(start+50, len(rows))], len(rows), nil
+	return s.databaseAdminOrders(query, status, offset, now)
 }

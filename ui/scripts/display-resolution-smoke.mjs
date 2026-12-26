@@ -1,3 +1,4 @@
+import { smokeOutput } from "./smoke-captures.mjs";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { chooseInline, createWorkbench } from "./workbench-fixture.mjs";
@@ -8,7 +9,7 @@ const { browser, page, state, errors } = await createWorkbench({
   mockWebSockets: false, url: display.url, viewport: { width: 1100, height: 800 },
 });
 page.setDefaultTimeout(10000);
-const output = process.env.CAGE_DISPLAY_REPORT || "/tmp/cage-display-resolution";
+const output = process.env.CAGE_DISPLAY_REPORT || smokeOutput("cage-display-resolution");
 const requests = [], actions = [];
 let failResize = false;
 let runningDensity; // Existing guests/servers omit the density field.

@@ -1,5 +1,6 @@
 // Real authenticated workbench, bundled Mihomo and local HTTP CONNECT servers.
 // Uses a new private profile. Never touches the user's CCBox, VM or subscriptions.
+import { smokeProfile } from "./smoke-captures.mjs";
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -15,7 +16,7 @@ const root=path.resolve(import.meta.dirname,'../..');
 const executable=process.env.CAGE_CHAIN_QA_EXECUTABLE || path.join(root,'_output/proxy-chain-20261105/bin/cage');
 const output=path.join(root,'docs/test-reports/2026-11-05-proxy-chain');
 await fs.mkdir(output,{recursive:true});
-const profile=await fs.mkdtemp('/private/tmp/cage-chain-qa-');
+const profile=await smokeProfile('cage-chain-qa-');
 const env={...process.env,CCBOX_CONFIG:path.join(profile,'config.json')};
 await run(executable,['init'],{env});
 const sockets=new Set();

@@ -49,6 +49,7 @@ const (
 	SourceCode   = "code"
 	SourceLegacy = "legacy"
 	SourceAdmin  = "admin"
+	SourceShop   = "shop"
 )
 
 type userRecord struct {
@@ -528,6 +529,23 @@ func (s *Store) Account(token, device string, now time.Time) (AccountInfo, error
 		return false, nil
 	})
 	return info, err
+}
+
+// ServiceEvents returns only service durations, without code hashes, staff
+// notes or device identifiers.
+func (s *Store) ServiceEvents(token, device string, now time.Time) ([]EntitlementEvent, int64, error) {
+	events := []EntitlementEvent{}
+	var expires int64
+	err := s.withSession(token, device, now, func(_ *ledger, _ string, u *userRecord) (bool, error) {
+		expires = u.Expires
+		for i := len(u.Events) - 1; i >= 0 && len(events) < 50; i-- {
+			e := u.Events[i]
+			e.Ref, e.Note = "", ""
+			events = append(events, e)
+		}
+		return false, nil
+	})
+	return events, expires, err
 }
 
 // AccountGrant signs a device grant for the signed-in account, valid until
