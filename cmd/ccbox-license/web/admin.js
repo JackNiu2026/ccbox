@@ -1209,7 +1209,7 @@ async function userDialog(id, onChange) {
 
 
 async function renderProducts(view, params, alive) {
-  const { products, categories = [], bindings = {}, configured, recommended, paused, mock_payments: sandbox } = await api("products");
+  const { products, categories = [], bindings = {}, configured, recommended, paused, wechat_payments, mock_payments: sandbox } = await api("products");
   if (!alive()) return;
   const tab = params.get("tab") || "products";
   const name = p => p.name || ("CCBox · " + p.days + " 天授权");
@@ -1320,9 +1320,9 @@ async function renderProducts(view, params, alive) {
   const sub = value => h("div", { class: "secondary-text mono" }, value);
   if (tab==="storefront") {
     const plan=select("shop-recommend",recommended||"ccbox-30d",products.filter(p=>p.kind==="license").map(p=>[p.id,name(p)]));
-    const mode=select("shop-mode",paused?"off":"on",[["on",sandbox?"模拟支付与激活码":"展示商品与激活码"],["off","暂停下单，保留激活码"]]);
+    const mode=select("shop-mode",paused?"off":"on",[["on",sandbox?"模拟支付与激活码":wechat_payments?"微信支付与激活码":"展示商品与激活码"],["off","暂停下单，保留激活码"]]);
     view.append(h("section",{class:"card"},field("推荐套餐",plan,"套餐下架后自动展示其他在售商品。"),
-      field("营业模式",mode,"微信、支付宝均未启用。模拟交易仅在独立测试环境可用，不计入外部销售收入。"),
+      field("营业模式",mode,wechat_payments?"微信扫码支付仅适用于 7 天和 30 天授权。暂停下单后，已生成的二维码仍可能付款，系统将继续核对。":"微信、支付宝均未启用。模拟交易仅在独立测试环境可用，不计入外部销售收入。"),
       button("保存商城设置",async()=>{try{await api("storefront",{recommended:plan.value,paused:mode.value==="off"});toast("商城设置已保存");route();}catch(e){toast(e.message,"error");}},"primary")));
     return;
   }
@@ -1335,9 +1335,12 @@ async function renderProducts(view, params, alive) {
   if (tab === "orders") {
     const q = params.get("q") || "", status = params.get("status") || "";
     const page = Math.max(1, Number(params.get("page")) || 1);
-    const { orders, total, mock_payments, stats } = await api("orders" + query({ q, status, offset: (page - 1) * 50 }));
+    const { orders, total, mock_payments, wechat_payments, stats } = await api("orders" + query({ q, status, offset: (page - 1) * 50 }));
     if (!alive()) return;
     const search = input("order-search", q, { type: "search", placeholder: "订单号、流水、账户 ID 或商品名", "aria-label": "查找订单" });
+    if(stats && wechat_payments) view.append(h("div",{class:"stats"},
+      stat("微信已收款","¥"+price(stats.sales_fen),stats.paid+" / "+stats.orders+" 笔订单"),
+      stat("待核对",stats.unmatched,"含处理中与异常交易")));
     if(stats && mock_payments) view.append(h("div",{class:"stats"},
       stat("模拟成交","¥"+price(stats.sales_fen),stats.paid+" / "+stats.orders+" 笔订单"),
       stat("模拟净额","¥"+price(stats.sales_fen-stats.refund_fen),"已退 ¥"+price(stats.refund_fen)),
@@ -1358,7 +1361,7 @@ async function renderProducts(view, params, alive) {
       chips([["", "全部"], ...Object.entries(orderStates).map(([key, [label]]) => [key, label])], status, next => navigate("products", { tab, q, status: next }), "订单状态")),
       orders.length ? table(["订单号 / 创建时间", "商品", "下单金额", "账户 ID", "状态"], orders.map(o => h("tr", {},
         cell(o.id, sub(fmtTime(o.created)), o.payment && sub(o.payment.id)), cell(name(o.product)), cell("¥" + price(o.product.price_fen),
-          o.payment && sub((o.payment.channel === "mock" ? "模拟支付" : o.payment.channel) + " · " + fmtTime(o.payment.paid_at)),
+          o.payment && sub((o.payment.channel === "mock" ? "模拟支付" : o.payment.channel === "wechat" ? "微信支付" : o.payment.channel) + " · " + fmtTime(o.payment.paid_at)),
           o.payment?.refund_fen && sub("退款 ¥" + price(o.payment.refund_fen)),o.payment?.refunded_at && sub(fmtTime(o.payment.refunded_at))),
         cell(button(o.account.slice(0, 10) + "…", () => copyText(o.account, "已复制账户 ID"), "small")),
         cell(badge(orderStates[o.status] || [o.status, ""]),

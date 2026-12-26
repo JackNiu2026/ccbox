@@ -68,6 +68,12 @@ func (s *Store) OpenCommerce() error {
  CREATE INDEX IF NOT EXISTS order_expiry ON orders(status,expires);
  CREATE UNIQUE INDEX IF NOT EXISTS pending_sku ON orders(account,sku) WHERE status='pending';
  CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY,order_id TEXT NOT NULL,kind TEXT NOT NULL,ts INTEGER NOT NULL,UNIQUE(order_id,kind));
+ CREATE TABLE IF NOT EXISTS native_attempts(
+ order_id TEXT PRIMARY KEY REFERENCES orders(id),merchant TEXT NOT NULL,app TEXT NOT NULL,
+ qr TEXT NOT NULL DEFAULT '',busy_until INTEGER NOT NULL DEFAULT 0,next_check INTEGER NOT NULL,
+ checks INTEGER NOT NULL DEFAULT 0,closed INTEGER NOT NULL DEFAULT 0,
+ event_id TEXT UNIQUE,review_detail TEXT);
+ CREATE INDEX IF NOT EXISTS native_due ON native_attempts(next_check) WHERE closed=0;
  CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY);
  `)
 		if err != nil {
@@ -229,7 +235,7 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 		switch action {
 		case "list":
 		case "create":
-			if !s.sandbox || c.Paused {
+			if (!s.sandbox && s.native == nil) || c.Paused {
 				return ErrPaymentUnavailable
 			}
 			i := slices.IndexFunc(c.Products, func(p Product) bool { return p.ID == target && p.Revision == revision && c.Listed(p) })
@@ -237,6 +243,9 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 				return ErrShopChanged
 			}
 			p := c.Products[i]
+			if !s.sandbox && !licenseSKU(p) {
+				return ErrPaymentUnavailable
+			}
 			var prior string
 			err := s.commerce.QueryRow("SELECT snapshot FROM orders WHERE account=? AND sku=? AND status='pending'", account, p.ID).Scan(&prior)
 			if err == nil {
@@ -268,6 +277,13 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 			o, err := s.order(account, target)
 			if err != nil {
 				return err
+			}
+			var started bool
+			if err = s.commerce.QueryRow("SELECT EXISTS(SELECT 1 FROM native_attempts WHERE order_id=?)", o.ID).Scan(&started); err != nil {
+				return err
+			}
+			if started {
+				return ErrShopRequest
 			}
 			if o.Status != "cancelled" {
 				if o.Status != "pending" || o.Expires <= now.Unix() {

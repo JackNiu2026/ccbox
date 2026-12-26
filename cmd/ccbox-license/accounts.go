@@ -87,6 +87,7 @@ func (l *rateLimiter) count(key string, window time.Duration, now time.Time) int
 }
 
 type accountAPI struct {
+	wechatBuyer       string // authenticated account ID or explicit public rollout (all)
 	supplier          supplierAPI
 	store             *license.Store
 	limiter           rateLimiter

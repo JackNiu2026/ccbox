@@ -29,6 +29,13 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 1 && args[0] == "check-wechat" {
+		if _, err := loadWXConfig(); err != nil {
+			return err
+		}
+		fmt.Println("微信支付本地配置检查通过，未发起网络请求，未验证交易权限")
+		return nil
+	}
 	if len(args) == 2 && args[0] == "sandbox" {
 		return runPaymentSandbox(args[1])
 	}
@@ -44,7 +51,7 @@ func run(args []string) error {
 		return nil
 	}
 	if len(args) < 3 {
-		return errors.New("usage: ccbox-license init-key KEY | issue STATE KEY [7|30] | serve STATE KEY | transfer STATE KEY FROM TO")
+		return errors.New("usage: ccbox-license check-wechat | init-key KEY | issue STATE KEY [7|30] | serve STATE KEY | transfer STATE KEY FROM TO")
 	}
 	if err := host.CheckPrivateFile(args[2]); err != nil {
 		return err
@@ -95,7 +102,21 @@ func run(args []string) error {
 		if err != nil {
 			log.Print("供货商户配置无效，已关闭第三方商品。请核对 CCBOX_SUPPLY_APP_ID 和 CCBOX_SUPPLY_KEY_FILE")
 		}
+		gateway, err := wxFromEnv()
+		if err != nil {
+			log.Print("微信支付配置无效，已关闭微信收款，请核对商户配置和证书")
+		} else if gateway != nil {
+			stop, err := serveNative(mux, store, gateway)
+			if err != nil {
+				log.Print("微信支付未启用，请检查未结订单的商户号和 AppID")
+			} else {
+				defer stop()
+			}
+		}
 		accounts := registerAccountAPI(mux, store)
+		if gateway != nil && store.NativeEnabled() {
+			accounts.wechatBuyer = gateway.buyer
+		}
 		if supplier != nil {
 			accounts.supplier = supplier
 		}

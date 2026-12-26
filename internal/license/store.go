@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/sylvinus/agent-vm/internal/host"
+	"github.com/sylvinus/agent-vm/internal/payment"
 )
 
 var (
@@ -45,6 +46,7 @@ func codeDays(days int) int {
 
 type Store struct {
 	commerce *sql.DB
+	native   payment.Native
 	dir      string
 	key      ed25519.PrivateKey
 	sandbox  bool

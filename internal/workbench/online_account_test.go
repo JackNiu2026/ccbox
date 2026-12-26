@@ -163,6 +163,20 @@ func TestServiceStore(t *testing.T) {
 	check(true, "", 200, `"price_fen":3900`)
 	body := `{"action":"create","target":"ccbox-30d","revision":1,"username":"store-buyer"}`
 	check(true, body, 200, `"price_fen":9900`)
+	activationHTTP = &http.Client{Transport: activationTransport(func(r *http.Request) (*http.Response, error) {
+		var in map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			t.Fatal(err)
+		}
+		if in["channel"] != "wechat" || in["username"] != "store-buyer" || in["device"] == "" || r.Header.Get("Authorization") == "" || in["amount_fen"] != "" {
+			t.Fatal("native checkout session or pricing boundary")
+		}
+		out := httptest.NewRecorder()
+		jsonReply(out, map[string]any{"wechat_payments": true, "wechat_qr": "test-png", "orders": []license.Order{}})
+		return out.Result(), nil
+	})}
+	check(true, `{"action":"create","target":"ccbox-7d","revision":1,"username":"store-buyer","channel":"wechat"}`, 200, `"wechat_payments":true`)
+	check(true, `{"action":"pay","target":"native-order","username":"store-buyer","channel":"wechat"}`, 200, `"wechat_qr":"test-png"`)
 	s.account.lock()
 	check(true, body, 403, "")
 }

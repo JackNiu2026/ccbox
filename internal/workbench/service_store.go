@@ -20,16 +20,18 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var reply struct {
-		Categories   []license.Category         `json:"categories"`
-		Products     []license.Product          `json:"products"`
-		Orders       []license.Order            `json:"orders"`
-		Expires      int64                      `json:"account_expires"`
-		MockPayments bool                       `json:"mock_payments,omitempty"`
-		SyncPending  bool                       `json:"sync_pending,omitempty"`
-		Events       []license.EntitlementEvent `json:"events,omitempty"`
-		Recommended  string                     `json:"recommended,omitempty"`
-		Paused       bool                       `json:"paused,omitempty"`
-		ServerTime   int64                      `json:"server_time,omitempty"`
+		Categories     []license.Category         `json:"categories"`
+		Products       []license.Product          `json:"products"`
+		Orders         []license.Order            `json:"orders"`
+		Expires        int64                      `json:"account_expires"`
+		WechatPayments bool                       `json:"wechat_payments,omitempty"`
+		WechatQR       string                     `json:"wechat_qr,omitempty"`
+		MockPayments   bool                       `json:"mock_payments,omitempty"`
+		SyncPending    bool                       `json:"sync_pending,omitempty"`
+		Events         []license.EntitlementEvent `json:"events,omitempty"`
+		Recommended    string                     `json:"recommended,omitempty"`
+		Paused         bool                       `json:"paused,omitempty"`
+		ServerTime     int64                      `json:"server_time,omitempty"`
 	}
 	if r.Method == http.MethodGet {
 		if err := onlineCall(r.Context(), "/v1/account/catalog", "", map[string]string{}, &reply); err != nil {
@@ -54,7 +56,7 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := map[string]string{"action": in.Action, "target": in.Target, "revision": strconv.Itoa(in.Revision), "username": in.Username}
-	if in.Action == "pay" {
+	if in.Action == "pay" || (in.Action == "create" && in.Channel == "wechat") {
 		body["channel"] = in.Channel
 	}
 	if err := s.signedInCall(r.Context(), "/v1/account/orders", body, &reply); err != nil {
@@ -67,7 +69,7 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	}
 	// The order result is final even if the independent grant download fails.
 	// Re-open the store to recover from a lost response without paying again.
-	if (in.Action == "pay" || in.Action == "list") &&
+	if (in.Action == "pay" || in.Action == "list" || in.Action == "cancel") &&
 		slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
 			return o.Product.Kind == license.LicenseProduct && o.Payment != nil && (o.Status == "paid" || o.Status == "refunded" || o.Status == "review")
 		}) {

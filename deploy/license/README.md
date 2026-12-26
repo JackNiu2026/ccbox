@@ -78,7 +78,7 @@ Environment=CCBOX_LICENSE_ADMIN_ORIGINS=https://ccbox.org
 
 - 已登录的管理员可用 `GET /admin/license/api/products` 查看完整目录。向同一路径 POST 商品信息、`revision`、`price_fen`（整数分）和 `enabled`（布尔值）。编辑冲突返回 409，刷新后再保存。分类保存用 `POST /admin/license/api/categories`，订单查询用 `GET /admin/license/api/orders`，供货查询用 `POST /admin/license/api/supplier`。
 - 桌面端用 `POST /v1/account/catalog` 获取在售商品。下单只提交商品 ID 和版本，服务端重新核对并保存当时的价格。商品变更返回 409，需重新确认。
-- `POST /v1/account/orders` 使用设备绑定会话。正式服务允许查询、取消历史待支付订单，创建和付款返回 501。激活码兑换保持可用。仅回环沙箱允许创建、模拟付款、申请和审核模拟退款，沙箱密钥与正式授权不通用。
+- `POST /v1/account/orders` 使用设备绑定会话。正式服务默认允许查单、取消未发起支付的历史待支付订单，创建和付款默认返回 501。可单独配置[微信 Native 支付](wechat-native.md)，仅开放 7 天和 30 天授权。激活码兑换保持可用。仅回环沙箱允许模拟付款、申请和审核模拟退款，沙箱密钥与正式授权不通用。
 - 部署默认构建的 `ccbox-license`。仅本地脚本 `scripts/test-payment.ps1` 使用 `ccbox_payment_sandbox` 标签，测试可执行文件和临时数据不可部署。遇到运行模式不符时，检查状态目录与备份来源，保留现有文件，不要删除标记、重建账本或使用测试库恢复正式服务。
 - 待支付订单 30 分钟后过期。停服备份整个状态目录，包括授权账本及 `shop/` 中的商品配置和 `orders.sqlite`。首次启动自动导入旧订单文件。管理后台可新增分类、自营及固定规格代销商品。第三方密钥通过 `CCBOX_SUPPLY_KEY_FILE` 指向服务器私有文件，商户 ID 由 `CCBOX_SUPPLY_APP_ID` 配置。详见[商城配置与上线检查](../../docs/store-1.3.2.md)。
 

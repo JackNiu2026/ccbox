@@ -102,7 +102,16 @@ func (s *Store) PayLicense(token, device, account, target, channel string, now t
 // Persist the payment before delivery. Retrying after either durable write
 // uses the same order id, even after the user-visible history is truncated.
 func (s *Store) deliverLocked(account string, o Order, now time.Time) error {
-	if !s.sandbox || o.Payment == nil || o.Payment.ID != "mock_"+o.ID || o.Payment.Amount != o.Product.Price || o.Payment.Channel != payment.Mock || o.Payment.Currency != "CNY" {
+	if o.Payment == nil || o.Payment.Amount != o.Product.Price || o.Payment.Currency != "CNY" {
+		return ErrShopData
+	}
+	label := "模拟支付"
+	if !s.sandbox {
+		if s.native == nil || !licenseSKU(o.Product) || o.Payment.Channel != payment.WeChat || o.Payment.ID == "" || o.Payment.PaidAt < o.Created || o.Payment.PaidAt >= o.Expires {
+			return ErrShopData
+		}
+		label = "微信支付"
+	} else if o.Payment.ID != "mock_"+o.ID || o.Payment.Channel != payment.Mock {
 		return ErrShopData
 	}
 	if licenseSKU(o.Product) {
@@ -118,7 +127,7 @@ func (s *Store) deliverLocked(account string, o Order, now time.Time) error {
 				return false, ErrAccountOff
 			}
 			previous := u.Expires
-			u.extend(now, int64(o.Product.Days)*86400, SourceShop, o.ID, "模拟支付")
+			u.extend(now, int64(o.Product.Days)*86400, SourceShop, o.ID, label)
 			o.Payment.GrantedUntil = u.Expires
 			if state.Purchases == nil {
 				state.Purchases = map[string]purchaseRecord{}

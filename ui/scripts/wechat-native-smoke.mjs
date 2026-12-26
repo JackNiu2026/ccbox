@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import { createWorkbench } from "./workbench-fixture.mjs";
+
+// Browser fixture only. No live QR, real credentials, gateway requests or grants.
+const now = () => Math.floor(Date.now() / 1000);
+const plan = { id: "ccbox-7d", days: 7, category: "licenses", kind: "license", price_fen: 3900, revision: 1 };
+const actions = [];
+let order, scanned = false, expired = false;
+const { browser, page, errors } = await createWorkbench({
+  waitForReady: false,
+  beforeNavigate: async (page, state) => {
+    state.status.local_vm_storage = true;
+    await page.route("**/api/desktop-license", r => r.fulfill({ json: { state: "inactive", account: "wx-buyer" } }));
+    await page.route("**/api/account/store", r => {
+      const data = { wechat_payments: true, server_time: now() };
+      if (r.request().method() === "GET") return r.fulfill({ json: { ...data, products: [plan], categories: [{ id: "licenses", name: "授权" }] } });
+      const req = r.request().postDataJSON();
+      actions.push(req);
+      if (req.action === "create") order = { id: "native-order", product: plan, status: "pending", created: now(), expires: now()+1800 };
+      if (expired && order) order.status = "expired";
+      if (req.action === "pay") data.wechat_qr = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4////fwAJ+wP+2BIm2wAAAABJRU5ErkJggg==";
+      if (req.action === "list" && scanned) {
+        order.status = "paid";
+        order.payment = { channel: "wechat", id: "wx-fixture" };
+        data.account_expires = now()+7*86400;
+      }
+      return r.fulfill({ json: { ...data, categories: null, products: null, orders: order ? [order] : [] } });
+    });
+  },
+});
+try {
+  page.setDefaultTimeout(8500);
+  const button = name => page.getByRole("button", { name, exact: true });
+  await button("服务中心").click();
+  await button("兑换激活码").waitFor();
+  await button("立即开通").click();
+  await button("生成微信付款码").waitFor();
+  assert.equal(await page.getByText(/模拟支付/).count(), 0);
+  assert.equal(actions.filter(a => a.action === "pay").length, 0);
+  await button("生成微信付款码").click();
+  await page.getByAltText("微信付款二维码").waitFor();
+  await page.waitForFunction(() => document.querySelector(".shop-wechat img")?.naturalWidth > 0);
+  assert.equal(await page.getByText("授权已生效").count(), 0);
+  expired = true;
+  await button("刷新支付状态").click();
+  await page.getByRole("article").getByText("已过期", { exact: true }).waitFor();
+  assert.equal(await page.locator(".shop-wechat img").count(), 0);
+  expired = false;
+  await button("服务商城").click();
+  await button("立即开通").click();
+  await button("生成微信付款码").click();
+  await page.getByAltText("微信付款二维码").waitFor();
+  scanned = true;
+  await page.getByText("授权已生效", { exact: true }).waitFor();
+  assert.equal(await page.locator(".shop-wechat img").count(), 0);
+  assert.deepEqual(actions.filter(a => a.channel).map(a => [a.action, a.channel]), [["create","wechat"],["pay","wechat"],["create","wechat"],["pay","wechat"]]);
+  assert.equal(actions.some(a => "amount_fen" in a), false);
+  assert.deepEqual(errors, []);
+  console.log("PASS native QR checkout, activation code coexistence and automatic refresh");
+} finally { await browser.close(); }

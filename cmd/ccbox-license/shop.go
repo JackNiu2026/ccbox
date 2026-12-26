@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/skip2/go-qrcode"
 	"github.com/sylvinus/agent-vm/internal/license"
 	"github.com/sylvinus/agent-vm/internal/supply"
 )
@@ -54,7 +56,7 @@ func (a *adminServer) storeOrders(r *http.Request, _ string) (any, error) {
 		return nil, err
 	}
 	stats, err := a.store.CommerceStats(a.now())
-	return map[string]any{"orders": rows, "total": total, "stats": stats, "mock_payments": a.store.MockPayments()}, err
+	return map[string]any{"orders": rows, "total": total, "stats": stats, "wechat_payments": a.store.NativeEnabled(), "mock_payments": a.store.MockPayments()}, err
 }
 
 func (a *adminServer) refundMock(r *http.Request, _ string) (any, error) {
@@ -145,7 +147,7 @@ func available(ctx context.Context, client supplierAPI, b license.Binding) error
 func (a *adminServer) products(r *http.Request, _ string) (any, error) {
 	if r.Method == "GET" {
 		c, err := a.store.Catalog()
-		return map[string]any{"products": c.Products, "categories": c.Categories, "bindings": c.Bindings, "configured": a.supplier != nil, "recommended": c.Recommended, "paused": c.Paused, "mock_payments": a.store.MockPayments()}, err
+		return map[string]any{"products": c.Products, "categories": c.Categories, "bindings": c.Bindings, "configured": a.supplier != nil, "recommended": c.Recommended, "paused": c.Paused, "wechat_payments": a.store.NativeEnabled(), "mock_payments": a.store.MockPayments()}, err
 	}
 	var in struct {
 		license.Product
@@ -187,7 +189,7 @@ func (a *accountAPI) catalog(r *http.Request, _ accountRequest, _ string) (any, 
 		return !c.Listed(p) || p.Kind == license.PartnerProduct && a.supplier == nil
 	})
 	groups := slices.DeleteFunc(c.Categories, func(k license.Category) bool { return !k.Enabled })
-	return map[string]any{"products": items, "categories": groups, "recommended": c.Recommended, "paused": c.Paused, "mock_payments": a.store.MockPayments(), "server_time": a.now().Unix()}, nil
+	return map[string]any{"products": items, "categories": groups, "recommended": c.Recommended, "paused": c.Paused, "wechat_payments": a.store.NativeEnabled() && a.wechatBuyer == "all", "mock_payments": a.store.MockPayments(), "server_time": a.now().Unix()}, nil
 }
 
 func (a *adminServer) storefront(r *http.Request, _ string) (any, error) {
@@ -217,9 +219,11 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 	if account.Username != in.Username {
 		return nil, reject(http.StatusConflict, "account_changed", "当前账户已切换，请刷新后重试")
 	}
+	// Restrict new checkouts, never block cancellation, callbacks or recovery of existing payments.
+	wechat := a.store.NativeEnabled() && (a.wechatBuyer == "all" || a.wechatBuyer != "" && a.wechatBuyer == account.ID)
 	revision, _ := strconv.Atoi(in.Revision)
 	if in.Action == "create" {
-		if !a.store.MockPayments() {
+		if !a.store.MockPayments() && (!wechat || in.Channel != "wechat") {
 			return nil, reject(501, "payment_unavailable", license.ErrPaymentUnavailable.Error())
 		}
 		c, err := a.store.Catalog()
@@ -230,6 +234,9 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 		if idx < 0 {
 			return nil, reject(409, "product_changed", license.ErrShopChanged.Error())
 		}
+		if !a.store.MockPayments() && c.Products[idx].Kind != license.LicenseProduct {
+			return nil, reject(501, "payment_unavailable", license.ErrPaymentUnavailable.Error())
+		}
 		if c.Products[idx].Kind == license.PartnerProduct {
 			if !a.limiter.allow("quote:"+account.ID, 12, time.Minute, now) {
 				return nil, tooMany()
@@ -239,13 +246,30 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			}
 		}
 	}
+	var qr string
 	action := in.Action
+	if action == "cancel" && a.store.NativeEnabled() {
+		err = a.store.CancelNative(r.Context(), account.ID, in.Target, now)
+		action = "list"
+	}
 	if action == "refund" {
 		err = a.store.RequestRefund(token, in.Device, account.ID, in.Target, a.now())
 		action = "list"
 	}
 	if action == "pay" {
-		err = a.store.PayLicense(token, in.Device, account.ID, in.Target, in.Channel, a.now())
+		if in.Channel == "wechat" && wechat {
+			var code string
+			code, err = a.store.NativeQR(r.Context(), account.ID, in.Target, now)
+			if err == nil {
+				var png []byte
+				png, err = qrcode.Encode(code, qrcode.Medium, 256)
+				if err == nil {
+					qr = base64.StdEncoding.EncodeToString(png)
+				}
+			}
+		} else {
+			err = a.store.PayLicense(token, in.Device, account.ID, in.Target, in.Channel, a.now())
+		}
 		action = "list"
 	}
 	var items []license.Order
@@ -255,6 +279,10 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 	switch {
 	case errors.Is(err, license.ErrShopChanged):
 		return nil, reject(http.StatusConflict, "product_changed", err.Error())
+	case errors.Is(err, license.ErrNativeExpiring):
+		return nil, reject(http.StatusBadRequest, "order_expiring", err.Error())
+	case errors.Is(err, license.ErrNativeBusy):
+		return nil, reject(http.StatusServiceUnavailable, "payment_pending", err.Error())
 	case errors.Is(err, license.ErrShopRequest):
 		return nil, reject(http.StatusBadRequest, "invalid_order", err.Error())
 	case errors.Is(err, license.ErrPaymentUnavailable):
@@ -269,5 +297,5 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			items[i].RefundPreview = items[i].RefundEstimate(expires, at)
 		}
 	}
-	return map[string]any{"orders": items, "account_expires": expires, "mock_payments": a.store.MockPayments(), "events": events, "server_time": a.now().Unix()}, err
+	return map[string]any{"orders": items, "wechat_qr": qr, "account_expires": expires, "wechat_payments": wechat, "mock_payments": a.store.MockPayments(), "events": events, "server_time": a.now().Unix()}, err
 }

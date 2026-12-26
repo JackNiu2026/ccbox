@@ -1,5 +1,5 @@
 // Package payment describes the trusted boundary between checkout and a
-// payment provider. No network provider is registered in this release.
+// payment provider.
 package payment
 
 import (
@@ -13,14 +13,23 @@ const (
 	Alipay = "alipay"
 )
 
-// Gateway is reserved for server-side adapters. Never perform provider I/O
+// Native is implemented only by server-side adapters. Never perform provider I/O
 // inside a catalog or entitlement transaction. A verified notification only
 // identifies an order to query, it does not itself authorize fulfillment.
-type Gateway interface {
+type Native interface {
+	Identity() (merchant, appID string)
 	Create(context.Context, Intent) (Checkout, error)
-	VerifyNotification(headers http.Header, rawBody []byte) (orderID, eventID string, err error)
 	Query(ctx context.Context, orderID string) (Settlement, error)
 	Close(ctx context.Context, orderID string) error
+}
+
+type Gateway interface {
+	Native
+	VerifyNotification(headers http.Header, rawBody []byte) (orderID, eventID string, err error)
+}
+
+// Refunds require a separate approval and reconciliation flow.
+type Refunder interface {
 	Refund(ctx context.Context, transactionID, refundID string, amountFen int) error
 }
 
@@ -31,6 +40,7 @@ type Checkout struct {
 
 // Intent is taken exclusively from the persisted order and merchant config.
 type Intent struct {
+	Description                        string
 	Channel, Merchant, Order, Currency string
 	AmountFen                          int
 	Expires                            int64
@@ -38,6 +48,7 @@ type Intent struct {
 
 // Settlement comes from a verified provider query or the isolated simulator.
 type Settlement struct {
+	AppID, State                                    string
 	Channel, Merchant, Order, Currency, Transaction string
 	AmountFen                                       int
 	PaidAt                                          int64
