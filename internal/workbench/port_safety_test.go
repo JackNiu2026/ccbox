@@ -65,6 +65,36 @@ func TestPortArchivePartialCopy(t *testing.T) {
 	}
 }
 
+func TestPortArchiveDoesNotExposePartialOrOverwriteNewTarget(t *testing.T) {
+	dir := t.TempDir()
+	src, dst := filepath.Join(dir, "guest-profile.json"), filepath.Join(dir, "archived")
+	if err := os.WriteFile(src, []byte("original"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	err := copyArchiveFile(src, dst, func(out io.Writer, in io.Reader) (int64, error) {
+		if _, err := os.Stat(dst); !os.IsNotExist(err) {
+			t.Error("incomplete copy visible at final path")
+		}
+		f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return 0, err
+		}
+		if _, err = f.WriteString("other"); err != nil {
+			t.Fatal(err)
+		}
+		if err = f.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return io.Copy(out, in)
+	})
+	a, _ := os.ReadFile(src)
+	b, _ := os.ReadFile(dst)
+	entries, _ := os.ReadDir(dir)
+	if err == nil || string(a) != "original" || string(b) != "other" || len(entries) != 2 {
+		t.Fatal(err, string(a), string(b), len(entries))
+	}
+}
+
 func TestPortDesktopFileBinding(t *testing.T) {
 	s := new(Server)
 	const chooser = "61c716bb-5e8f-4a32-b872-cfa099a695ef"

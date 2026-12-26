@@ -4,15 +4,17 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"runtime"
 	"syscall"
 
+	"github.com/sylvinus/agent-vm/internal/coldmove"
 	"github.com/sylvinus/agent-vm/internal/host"
 )
 
 // Only a regular configuration file may cross volumes. The disk itself must
 // stay on its original volume. Never truncate another recovery candidate.
-func moveArchive(src, dst string) error { return moveArchiveWith(src, dst, os.Rename) }
+func moveArchive(src, dst string) error { return moveArchiveWith(src, dst, coldmove.Publish) }
 
 func moveArchiveWith(src, dst string, rename func(string, string) error) error {
 	if _, err := os.Lstat(dst); err == nil {
@@ -43,10 +45,12 @@ func copyArchiveFile(src, dst string, copyData func(io.Writer, io.Reader) (int64
 	if fi, e := in.Stat(); e != nil || !os.SameFile(info, fi) {
 		return errors.New("归档源文件已变化")
 	}
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	// Never expose a partial configuration under a live or archived name.
+	out, err := os.CreateTemp(filepath.Dir(dst), ".ccbox-archive-*")
 	if err != nil {
 		return err
 	}
+	owned := out.Name()
 	created, err := out.Stat()
 	if err != nil {
 		out.Close()
@@ -56,12 +60,12 @@ func copyArchiveFile(src, dst string, copyData func(io.Writer, io.Reader) (int64
 	defer func() {
 		if !done {
 			out.Close()
-			if current, e := os.Lstat(dst); e == nil && os.SameFile(created, current) {
-				_ = os.Remove(dst)
+			if current, e := os.Lstat(owned); e == nil && os.SameFile(created, current) {
+				_ = os.Remove(owned)
 			}
 		}
 	}()
-	if err = host.ProtectFile(dst); err != nil {
+	if err = host.ProtectFile(owned); err != nil {
 		return err
 	}
 	n, err := copyData(out, in)
@@ -83,6 +87,10 @@ func copyArchiveFile(src, dst string, copyData func(io.Writer, io.Reader) (int64
 	if fi, e := os.Lstat(src); e != nil || !os.SameFile(info, fi) || fi.Size() != n || !fi.ModTime().Equal(info.ModTime()) {
 		return errors.New("归档源文件已变化")
 	}
+	if err = coldmove.Publish(owned, dst); err != nil {
+		return err
+	}
+	owned = dst
 	if fi, e := os.Lstat(dst); e != nil || !os.SameFile(created, fi) || fi.Size() != n {
 		return errors.New("归档目标文件已变化")
 	}

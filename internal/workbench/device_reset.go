@@ -959,7 +959,9 @@ func (s *Server) executeLimaRebuild(ctx context.Context, nextProfile *guestprofi
 	} else {
 		manifest.State = "ready"
 		manifest.Bytes = s.measureDirBytes(archiveDir)
-		_ = writePrivate(filepath.Join(archiveDir, "manifest.json"), manifest)
+		if err := writePrivate(filepath.Join(archiveDir, "manifest.json"), manifest); err != nil {
+			return fmt.Errorf("新环境已启动，旧环境已保留，但归档状态保存失败：%w", err)
+		}
 	}
 
 	afterSummary := buildDeviceSummary(nextProfile, newIdentity, newRuntime, nextProfile.Hostname, "")
@@ -1058,7 +1060,9 @@ func (s *Server) executeContainerRebuild(ctx context.Context, nextProfile *guest
 		finalArchiveID = ""
 	} else {
 		manifest.State = "ready"
-		_ = writePrivate(filepath.Join(archiveDir, "manifest.json"), manifest)
+		if err := writePrivate(filepath.Join(archiveDir, "manifest.json"), manifest); err != nil {
+			return fmt.Errorf("新环境已启动，旧环境已保留，但归档状态保存失败：%w", err)
+		}
 	}
 
 	afterSummary := buildDeviceSummary(nextProfile, nextIdentity, "container", nextProfile.Hostname, prefixOf(nextIdentity.MachineID(), 8))
@@ -1137,7 +1141,19 @@ func (s *Server) deviceResetRestoreHandler(w http.ResponseWriter, r *http.Reques
 func (s *Server) restoreDeviceArchive(archiveID string) error {
 	ctx := s.operationContext()
 	archiveDir := filepath.Join(s.deviceResetArchivesRoot(), archiveID)
-	data, err := os.ReadFile(filepath.Join(archiveDir, "manifest.json"))
+	if !deviceResetIDPattern.MatchString(archiveID) {
+		return errors.New("旧环境归档编号无效")
+	}
+	for _, dir := range []string{s.deviceResetArchivesRoot(), archiveDir} {
+		if st, e := os.Lstat(dir); e != nil || !st.IsDir() {
+			return errors.New("归档目录已变化，已停止恢复")
+		}
+	}
+	manifestPath := filepath.Join(archiveDir, "manifest.json")
+	if st, e := os.Lstat(manifestPath); e != nil || !st.Mode().IsRegular() {
+		return errors.New("旧环境归档清单无效")
+	}
+	data, err := os.ReadFile(manifestPath)
 	if err != nil {
 		return errors.New("未找到指定的旧环境归档")
 	}
@@ -1146,6 +1162,9 @@ func (s *Server) restoreDeviceArchive(archiveID string) error {
 		return errors.New("旧环境归档元数据无效，已停止恢复以保护现有数据")
 	}
 
+	if err := checkArchiveContents(archiveDir, manifest); err != nil {
+		return err
+	}
 	s.setMessage("正在停止当前环境以回滚旧环境归档…")
 	if err := s.hookStopEnv(); err != nil {
 		return fmt.Errorf("停止当前环境失败：%w", err)
@@ -1213,43 +1232,53 @@ func (s *Server) restoreDeviceArchive(archiveID string) error {
 	}
 	// Persist the intent first so an interrupted swap leaves a self-describing
 	// staging directory instead of unexplained files.
-	_ = writePrivate(filepath.Join(swapDir, "manifest.json"), swap)
+	swapPath := filepath.Join(swapDir, "manifest.json")
+	if err := writePrivate(swapPath, swap); err != nil {
+		_ = os.Remove(swapDir)
+		return fmt.Errorf("暂存归档清单失败：%w", err)
+	}
 
 	// undo puts every moved piece back. Nothing is deleted: the only removals
 	// are of the (empty) swap directory after all pieces returned.
 	var restoredFromArchive []pair
-	undo := func() {
+	undo := func(cause error) error {
+		ok := true
 		for i := len(restoredFromArchive) - 1; i >= 0; i-- {
 			p := restoredFromArchive[i]
-			_ = moveArchive(p.dst, p.src)
+			if moveArchive(p.dst, p.src) != nil {
+				ok = false
+			}
 		}
-		ok := true
 		for _, p := range curPairs {
 			if *p.moved && moveArchive(p.dst, p.src) != nil {
 				ok = false
 			}
 		}
-		if ok {
-			_ = os.Remove(filepath.Join(swapDir, "manifest.json"))
-			_ = os.Remove(swapDir)
+		if !ok {
+			return fmt.Errorf("恢复未完成，已保留暂存归档，请勿重建环境：%w", cause)
 		}
+		if err := finishRestoredArchive(swapDir); err != nil {
+			return errors.Join(cause, err)
+		}
+		return fmt.Errorf("恢复失败，已还原当前环境：%w", cause)
 	}
 
 	for _, p := range curPairs {
 		moved, err := moveIfExists(p.src, p.dst)
 		if err != nil {
-			undo()
-			return fmt.Errorf("暂存当前环境失败，未做任何改动：%w", err)
+			return undo(err)
 		}
 		*p.moved = moved
+	}
+	if err := writePrivate(swapPath, swap); err != nil {
+		return undo(err)
 	}
 	for _, p := range archPairs {
 		if !*p.moved {
 			continue
 		}
 		if err := moveArchive(p.src, p.dst); err != nil {
-			undo()
-			return fmt.Errorf("恢复旧环境失败，已还原当前环境：%w", err)
+			return undo(err)
 		}
 		restoredFromArchive = append(restoredFromArchive, p)
 	}
@@ -1258,12 +1287,15 @@ func (s *Server) restoreDeviceArchive(archiveID string) error {
 	if swap.HasInstance || swap.HasBaseTemplate || swap.HasGuestProfile {
 		swap.State = "ready"
 		swap.Bytes = s.measureDirBytes(swapDir)
-		_ = writePrivate(filepath.Join(swapDir, "manifest.json"), swap)
-	} else {
-		_ = os.Remove(filepath.Join(swapDir, "manifest.json"))
-		_ = os.Remove(swapDir)
+		if err := writePrivate(swapPath, swap); err != nil {
+			return undo(err)
+		}
+	} else if err := finishRestoredArchive(swapDir); err != nil {
+		return undo(err)
 	}
-	_ = os.RemoveAll(archiveDir)
+	if err := finishRestoredArchive(archiveDir); err != nil {
+		return err
+	}
 	s.setMessage("正在启动恢复后的旧环境…")
 	return s.hookStartEnv(false)
 }
@@ -1332,7 +1364,7 @@ func (s *Server) restoreContainerArchive(ctx context.Context, env containerArchi
 	}
 	// Retain the staging guard until both the active profile and the archive
 	// index match the container engine's names.
-	if err := os.RemoveAll(archiveDir); err != nil {
+	if err := finishRestoredArchive(archiveDir); err != nil {
 		return errors.Join(containerenv.ErrArchiveRecoveryIncomplete, err)
 	}
 	if preserved {
