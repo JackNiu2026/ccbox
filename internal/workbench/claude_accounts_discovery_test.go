@@ -126,6 +126,36 @@ func TestClaudeDefaultManagedDuplicateAndFallback(t *testing.T) {
 	}
 }
 
+func TestClaudeLoginTimeoutPreservesPendingDirectory(t *testing.T) {
+	s := testServer(t)
+	s.claudeAccounts.probe = func(_ context.Context, id string) (claudeGuestSnapshot, error) {
+		if id == "default" {
+			return claudeGuestSnapshot{}, nil
+		}
+		return claudeGuestSnapshot{}, context.DeadlineExceeded
+	}
+	login, err := s.selectClaudeAccount("", true, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = s.confirmClaudeLogin(t.Context(), login.ID)
+	if err == nil || !strings.Contains(err.Error(), "超时") {
+		t.Fatal(err)
+	}
+	list, err := s.loadClaudeAccounts()
+	if err != nil || list.PendingLogin != login.ID || len(list.Accounts) != 0 {
+		t.Fatal(list, err)
+	}
+	// Once the guest responds again, reuse the reservation instead of replacing it.
+	s.claudeAccounts.probe = func(context.Context, string) (claudeGuestSnapshot, error) {
+		return claudeGuestSnapshot{}, nil
+	}
+	retry, err := s.selectClaudeAccount("", true, "")
+	if err != nil || retry != login {
+		t.Fatal(retry, err)
+	}
+}
+
 func TestClaudeOneStepLoginSurvivesLockAndRestart(t *testing.T) {
 	s := testServer(t)
 	var current claudeGuestSnapshot

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Activity } from "lucide-react";
 import { useWindowVisibility } from "./window-visibility";
 import { api } from "./api";
@@ -7,8 +7,13 @@ export function NetworkLatency({ enabled, revision, selected }) {
   const visible = useWindowVisibility();
   const [sample, setSample] = useState(null),
     [retry, setRetry] = useState(0);
+  const deadline = useRef(null);
   useEffect(() => {
-    if (!enabled || !visible) return;
+    if (!enabled) {
+      deadline.current = null;
+      return;
+    }
+    if (!visible) return;
     let cancelled = false,
       timer;
     const measure = async () => {
@@ -49,10 +54,17 @@ export function NetworkLatency({ enabled, revision, selected }) {
             detail: "无法测量当前节点延迟，点击重试",
           });
       } finally {
-        if (!cancelled) timer = setTimeout(measure, 30000);
+        if (!cancelled) {
+          deadline.current = { revision, selected, retry, at: Date.now() + 30000 };
+          timer = setTimeout(measure, 30000);
+        }
       }
     };
-    measure();
+    const next = deadline.current;
+    const wait = next && next.revision === revision && next.selected === selected && next.retry === retry
+      ? Math.min(30000, next.at - Date.now()) : 0;
+    if (wait > 0) timer = setTimeout(measure, wait);
+    else void measure();
     return () => {
       cancelled = true;
       clearTimeout(timer);

@@ -20,6 +20,40 @@ channel = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(channel)
 
 
+class HistoryBoundsTests(unittest.TestCase):
+    def test_exact_utf8_budget_keeps_newest_turn(self):
+        original = [{"prompt": "你好" * n, "text": '"\\\n'} for n in range(1, 6)]
+        for budget in [1] + [len(json.dumps(original[i:], ensure_ascii=False).encode()) + delta
+                            for i in range(len(original)) for delta in (-1, 0, 1)]:
+            expected = original[:]
+            while len(expected) > 1 and len(json.dumps(expected, ensure_ascii=False).encode()) > budget:
+                expected.pop(0)
+            actual = original[:]
+            self.assertEqual(channel.trim_history(actual, budget), expected != original)
+            self.assertEqual(actual, expected)
+
+    def test_oversized_record_breaks_pairing_and_blocks_purge(self):
+        with tempfile.TemporaryDirectory() as root, patch.object(channel, "HISTORY_ROW_LIMIT", 180):
+            path = Path(root) / "history.jsonl"
+            def row(key, kind, text):
+                return json.dumps({"uuid": key, "type": kind, "message": {"content": text}}) + "\n"
+            path.write_bytes((row("1", "user", "first") + row("2", "user", "x" * 150000) +
+                              row("3", "assistant", "unrelated") + row("4", "user", "last") +
+                              row("5", "assistant", "answer")).encode())
+            turns, _, _, _, truncated = channel.transcript(path)
+            self.assertTrue(truncated)
+            self.assertEqual([(t["prompt"], t["text"]) for t in turns], [("first", ""), ("last", "answer")])
+            with self.assertRaises(ValueError):
+                channel.history_summary(path)
+            self.assertTrue(path.is_file())
+
+    def test_utf8_eof_is_tolerated_only_for_display(self):
+        self.assertEqual(channel.read_history_line(io.BytesIO(b"abc\xe5"), display=True), "")
+        for data, display in [(b"abc\xe5", False), (b"\xff\n", True)]:
+            with self.assertRaises(UnicodeDecodeError):
+                channel.read_history_line(io.BytesIO(data), display=display)
+
+
 class ChannelTests(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

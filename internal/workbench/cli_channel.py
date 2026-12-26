@@ -58,6 +58,7 @@ ROOT = Path(_controller_context["CAGE_CLI_STATE_ROOT"]) if os.name == "nt" else 
 PROMPT_LIMIT = 32 << 10
 REPLY_LIMIT = 128 << 10
 HISTORY_LIMIT = 448 << 10
+HISTORY_ROW_LIMIT = 4 << 20
 COMMAND_RECORD_OPEN = re.compile(r"<(command-name|command-message|command-args|local-command-stdout|local-command-stderr|local-command-caveat)>")
 
 
@@ -210,11 +211,31 @@ def update_tools(turn, role, content):
         turn["tools"] = tools
 
 
-def read_history_line(stream, limit=-1, *, display):
+def trim_history(turns, limit):
+    # JSON list brackets and default ", " separators count toward the wire size.
+    used = 2
+    for index in range(len(turns) - 1, -1, -1):
+        used += len(json.dumps(turns[index], ensure_ascii=False).encode())
+        if used > limit:
+            drop = min(index + 1, len(turns) - 1)
+            del turns[:drop]
+            return drop > 0
+        used += 2
+    return False
+
+
+def read_history_line(stream, *, display):
     # A writer can pause mid-character at EOF. Skipping a broken line in
     # the middle could attach a later reply to the wrong user message.
     try:
-        return stream.readline(limit)
+        line = stream.readline(HISTORY_ROW_LIMIT + 1)
+        if len(line) > HISTORY_ROW_LIMIT:
+            if not display:
+                raise ValueError("会话记录过大，无法安全确认所属项目")
+            while line and not line.endswith(b"\n"):
+                line = stream.readline(64 << 10)
+            return None
+        return line.decode("utf-8")
     except UnicodeDecodeError as error:
         if display and error.reason == "unexpected end of data" and error.end == len(error.object):
             return ""
@@ -232,10 +253,13 @@ def history_row(line):
 def transcript(path):
     turns, seen, workspace, manual_title, auto_title = [], set(), "", "", ""
     if not path or not path.is_file() or path.is_symlink():
-        return turns, workspace, "", seen
-    with path.open(encoding="utf-8") as stream:
-        while line := read_history_line(stream, display=True):
-            if len(line) > 4 * 1024 * 1024:
+        return turns, workspace, "", seen, False
+    turn, shortened = None, False
+    with path.open("rb") as stream:
+        while (line := read_history_line(stream, display=True)) != "":
+            if line is None:
+                # An unreadable row may have started another conversation turn.
+                turn, shortened = None, True
                 continue
             row = history_row(line)
             if not row:
@@ -250,8 +274,8 @@ def transcript(path):
                 continue
             seen.add(key)
             message = row.get("message") or {}
-            if turns:
-                update_tools(turns[-1], row.get("type"), message.get("content"))
+            if turn is not None:
+                update_tools(turn, row.get("type"), message.get("content"))
             text = text_content(message)
             if not text:
                 continue
@@ -265,12 +289,14 @@ def transcript(path):
                 elif row.get("isCompactSummary") or (row.get("isMeta") and not text.lstrip().startswith("<task-notification>")):
                     continue
                 turns.append({"id": key, "prompt": clip_text(text, PROMPT_LIMIT), "prompt_truncated": len(text.encode()) > PROMPT_LIMIT, "text": "", "status": "completed"})
-                turns = turns[-256:]
-            elif row.get("type") == "assistant" and turns:
                 turn = turns[-1]
+                if len(turns) > 256:
+                    del turns[0]
+                    shortened = True
+            elif row.get("type") == "assistant" and turn is not None:
                 value = turn["text"] + ("\n\n" if turn["text"] else "") + text
                 turn["text"], turn["truncated"] = clip_text(value, REPLY_LIMIT), len(value.encode()) > REPLY_LIMIT
-    return turns, workspace, manual_title or auto_title, seen
+    return turns, workspace, manual_title or auto_title, seen, shortened
 
 
 def connection_for(session_id, config):
@@ -290,7 +316,7 @@ def view(config, session_id, path=None):
         frozen = Path(state["resume_transcript"])
         if frozen.parent.parent == ROOT.parent / "cli-account-switches" and frozen.name == "history.jsonl":
             path = frozen
-    turns, workspace, title, received = transcript(path)
+    turns, workspace, title, received, shortened = transcript(path)
     has_history = bool(turns)
     if connection and any(sent["id"] in received for sent in state.get("sent", [])):
         with state_file(connection) as latest:
@@ -323,10 +349,7 @@ def view(config, session_id, path=None):
         if running and approvals:
             turns[-1]["status"] = "running"
             turns[-1]["approval"] = {key: value for key, value in approvals[0].items() if key != "relay_id"}
-    shortened = any(turn.get("prompt_truncated") for turn in turns)
-    while len(turns) > 1 and len(json.dumps(turns, ensure_ascii=False).encode()) > HISTORY_LIMIT:
-        turns.pop(0)
-        shortened = True
+    shortened = trim_history(turns, HISTORY_LIMIT) or shortened or any(turn.get("prompt_truncated") for turn in turns)
     modified = max(path.stat().st_mtime if path else 0, float(state.get("updated_at", 0)))
     notice = state.get("native_ccs_notice", "")
     if state.get("blocked"):
@@ -342,9 +365,11 @@ def view(config, session_id, path=None):
 
 def history_summary(path, *, display=False):
     workspace, title = "", ""
-    with path.open(encoding="utf-8") as stream:
+    with path.open("rb") as stream:
         for _ in range(256):
-            line = read_history_line(stream, 4 << 20, display=display)
+            line = read_history_line(stream, display=display)
+            if line is None:
+                continue
             if not line:
                 break
             row = history_row(line)

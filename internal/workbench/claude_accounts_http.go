@@ -406,6 +406,13 @@ func (s *Server) runClaudeRefresh(parent context.Context, id, guestID string, ca
 		err = errClaudeAccessLost
 		return
 	}
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(probeErr, context.DeadlineExceeded) {
+		err = errors.New("读取 Claude 账号状态超时，请稍后重试")
+		if finished {
+			err = errors.New("确认 Claude 登录超时，登录进度已保留，请稍后重试")
+		}
+		return
+	}
 	if probeErr != nil {
 		err = errors.New("无法读取账号状态，请确认环境已启动并检查 Claude Code")
 		return
