@@ -30,16 +30,18 @@ func TestClassifyWindowsVirtualization(t *testing.T) {
 		{"feature missing", with(func(f *WindowsVirtualizationFacts) { f.PlatformInstalled, f.FeatureEnabled = false, boolPtr(false) }), VirtFeatureOff, true, false},
 		{"feature reported off", with(func(f *WindowsVirtualizationFacts) { f.FeatureEnabled = boolPtr(false) }), VirtFeatureOff, true, false},
 		{"feature off beats unrelated pending update", with(func(f *WindowsVirtualizationFacts) { f.FeatureEnabled, f.RebootPending = boolPtr(false), true }), VirtFeatureOff, true, false},
-		{"enabled, waiting for restart", with(func(f *WindowsVirtualizationFacts) {
+		{"unrelated update without feature facts", with(func(f *WindowsVirtualizationFacts) {
 			f.PlatformInstalled, f.FeatureEnabled, f.RebootPending = false, nil, true
-		}), VirtRebootPending, false, false},
+		}), VirtQueryFailed, false, false},
 		{"firmware off", with(func(f *WindowsVirtualizationFacts) { f.FirmwareEnabled = boolPtr(false) }), VirtFirmwareOff, false, true},
-		{"firmware and feature off", with(func(f *WindowsVirtualizationFacts) { f.FirmwareEnabled, f.PlatformInstalled = boolPtr(false), false }), VirtFirmwareOff, true, true},
+		{"firmware and feature off", with(func(f *WindowsVirtualizationFacts) {
+			f.FirmwareEnabled, f.FeatureEnabled = boolPtr(false), boolPtr(false)
+		}), VirtFirmwareOff, true, true},
 		{"firmware flag ignored while a hypervisor runs", with(func(f *WindowsVirtualizationFacts) {
 			f.FirmwareEnabled, f.HypervisorPresent, f.QueryStatus = boolPtr(false), boolPtr(true), 0x80370301
-		}), VirtQueryFailed, true, false},
+		}), VirtQueryFailed, false, false},
 		{"launch disabled or VT-x taken", physical, VirtHypervisorOff, true, false},
-		{"query rejected", with(func(f *WindowsVirtualizationFacts) { f.QueryStatus = 0x80370301 }), VirtQueryFailed, true, false},
+		{"query rejected", with(func(f *WindowsVirtualizationFacts) { f.QueryStatus = 0x80370301 }), VirtQueryFailed, false, false},
 		{"Hyper-V guest", with(func(f *WindowsVirtualizationFacts) {
 			f.Manufacturer, f.Model, f.FirmwareEnabled = "Microsoft Corporation", "Virtual Machine", boolPtr(false)
 		}), VirtNestedVM, false, false},
@@ -47,7 +49,7 @@ func TestClassifyWindowsVirtualization(t *testing.T) {
 		{"Surface is not a VM", with(func(f *WindowsVirtualizationFacts) {
 			f.Manufacturer, f.Model = "Microsoft Corporation", "Surface Laptop 5"
 		}), VirtHypervisorOff, true, false},
-		{"facts unavailable", WindowsVirtualizationFacts{PlatformInstalled: true}, VirtHypervisorOff, true, false},
+		{"facts unavailable", WindowsVirtualizationFacts{PlatformInstalled: true}, VirtQueryFailed, false, false},
 	} {
 		r := ClassifyWindowsVirtualization(tc.facts)
 		if r.State != tc.state || r.Ready != (tc.state == VirtReady) || r.CanEnable != tc.canEnable || r.FirmwareRestart != tc.firmware {
@@ -135,5 +137,48 @@ func TestEncodePowerShell(t *testing.T) {
 	}
 	if string(utf16.Decode(units)) != script {
 		t.Fatal("round trip changed the script")
+	}
+}
+
+func TestConservativeVirtualization(t *testing.T) {
+	for _, f := range []WindowsVirtualizationFacts{{}, {PlatformInstalled: true, QueryStatus: 0x80370301}, {FeatureEnabled: boolPtr(true)}, {RebootPending: true}} {
+		r := ClassifyWindowsVirtualization(f)
+		if r.State != VirtQueryFailed || r.CanEnable || r.NeedsRestart {
+			t.Errorf("unknown facts offered a system change: %+v", r)
+		}
+	}
+	r := ClassifyWindowsVirtualization(WindowsVirtualizationFacts{Manufacturer: "VMware", FeatureEnabled: boolPtr(false)})
+	if !r.CanEnable || strings.Contains(r.Summary, "宿主没有") || !strings.Contains(r.Summary, "平台") {
+		t.Errorf("unproven nested failure: %+v", r)
+	}
+}
+
+func TestPlatformProbeResults(t *testing.T) {
+	for _, platform := range []string{"WHPX", "KVM", "HVF"} {
+		report := platformProbeReport(platform, "probe failed")
+		if report.Ready || report.CanEnable || report.NeedsRestart || !strings.Contains(report.Summary, platform) || report.Detail != "probe failed" {
+			t.Fatalf("%+v", report)
+		}
+		if !platformProbeReport(platform, "").Ready {
+			t.Fatal("positive probe refused")
+		}
+	}
+}
+func TestHardwareFacts(t *testing.T) {
+	f := WindowsVirtualizationFacts{PlatformInstalled: true, FeatureEnabled: boolPtr(true), FirmwareEnabled: boolPtr(true), HypervisorPresent: boolPtr(false), SLAT: boolPtr(false)}
+	if r := ClassifyWindowsVirtualization(f); r.CanEnable || !strings.Contains(r.Summary, "SLAT") {
+		t.Fatalf("unavailable SLAT: %+v", r)
+	}
+	f.QueryValue = 1
+	if !ClassifyWindowsVirtualization(f).Ready {
+		t.Fatal("masked CPU flags overruled working platform")
+	}
+	f.QueryValue = 0
+	f.FirmwareEnabled = boolPtr(false)
+	f.BoardVendor = "Micro-Star International"
+	f.CPUVendor = "AuthenticAMD"
+	r := ClassifyWindowsVirtualization(f)
+	if r.Firmware == nil || r.Firmware.Vendor != "微星" || !strings.Contains(r.Firmware.Option, "SVM") {
+		t.Fatalf("no motherboard guide: %+v", r)
 	}
 }

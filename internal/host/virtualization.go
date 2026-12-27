@@ -37,10 +37,11 @@ type FirmwareGuide struct {
 // VirtualizationReport is what the installer shows before downloading a
 // Linux guest image.
 type VirtualizationReport struct {
-	State   string   `json:"state"`
-	Ready   bool     `json:"ready"`
-	Summary string   `json:"summary"`
-	Steps   []string `json:"steps,omitempty"`
+	Warnings []string `json:"warnings,omitempty"`
+	State    string   `json:"state"`
+	Ready    bool     `json:"ready"`
+	Summary  string   `json:"summary"`
+	Steps    []string `json:"steps,omitempty"`
 	// CanEnable offers the one-click fix: enable Windows Hypervisor Platform
 	// and restore the hypervisor launch setting, with administrator consent.
 	CanEnable bool `json:"can_enable,omitempty"`
@@ -59,13 +60,31 @@ func CheckVirtualization(ctx context.Context) VirtualizationReport {
 		return windowsVirtualization(ctx)
 	case "linux":
 		_, statErr := os.Stat("/dev/kvm")
-		return ClassifyLinuxVirtualization(LinuxVirtualizationFacts{
+		report := ClassifyLinuxVirtualization(LinuxVirtualizationFacts{
 			KVMExists: statErr == nil, KVMUsable: statErr == nil && canReadWrite("/dev/kvm"),
 			InKVMGroup: inGroup("kvm"), WSL: WSLVersion(),
 		})
+		if !report.Ready {
+			return report
+		}
+		return probeNativePlatform(ctx)
+	case "darwin":
+		return probeNativePlatform(ctx)
 	default:
 		return readyReport()
 	}
+}
+
+// A positive capability flag alone does not prove that a VM can be created.
+func platformProbeReport(backend, detail string) VirtualizationReport {
+	if detail == "" {
+		return readyReport()
+	}
+	steps := []string{"请检查可用内存及系统策略，关闭不需要的虚拟机后重新检测。", "若在云电脑或虚拟机内运行，请管理员核实嵌套虚拟化。仍失败时请导出诊断包并附上错误代码。"}
+	if backend == "HVF" {
+		steps = []string{"请检查此 Mac 的硬件与系统虚拟化支持。虚拟机内运行时，请核实外层系统是否支持嵌套虚拟化。", "若仍失败，请导出诊断包。"}
+	}
+	return VirtualizationReport{State: "probe-failed", Summary: backend + " 虚拟化能力检查未通过。", Detail: detail, Steps: steps}
 }
 
 func readyReport() VirtualizationReport {
@@ -75,7 +94,11 @@ func readyReport() VirtualizationReport {
 // WindowsVirtualizationFacts are gathered without administrator rights.
 // Pointer fields are nil when Windows did not answer that query.
 type WindowsVirtualizationFacts struct {
-	PlatformInstalled bool    // WinHvPlatform.dll is loadable
+	PlatformInstalled bool // WinHvPlatform.dll is loadable
+	BoardVendor       string
+	SLAT              *bool
+	Monitor           *bool
+	QueryDetail       string
 	QueryStatus       uintptr // HRESULT of WHvGetCapability(HypervisorPresent)
 	QueryValue        uint64
 	FeatureEnabled    *bool // Win32_OptionalFeature HypervisorPlatform
@@ -100,20 +123,26 @@ func ClassifyWindowsVirtualization(f WindowsVirtualizationFacts) VirtualizationR
 			return readyReport()
 		}
 	}
-	featureOff := !f.PlatformInstalled || (f.FeatureEnabled != nil && !*f.FeatureEnabled)
+	featureOff := f.FeatureEnabled != nil && !*f.FeatureEnabled
+	nested := isVirtualMachine(f.Manufacturer, f.Model)
 	guide := firmwareGuide(f.Manufacturer, f.CPUVendor, f.Windows11)
+	if guide.Vendor == "" && f.BoardVendor != "" {
+		guide = firmwareGuide(f.BoardVendor, f.CPUVendor, f.Windows11)
+	}
 	switch {
-	case isVirtualMachine(f.Manufacturer, f.Model):
+	case nested && featureOff:
+		return VirtualizationReport{State: VirtNestedVM, CanEnable: true, Summary: "检测到虚拟机或云电脑，当前 Windows 虚拟机监控程序平台未启用。", Steps: []string{"先请管理员确认外层主机允许嵌套虚拟化。", "确认后，在当前 Windows 中点击「一键启用」，保存工作并按提示重启。"}}
+	case nested:
 		return VirtualizationReport{State: VirtNestedVM,
-			Summary: "这台电脑本身是虚拟机或云电脑，宿主没有为它开放嵌套虚拟化。",
+			Summary: "检测到虚拟机或云电脑，请确认当前系统及外层主机的虚拟化设置。",
 			Steps: []string{
-				"在宿主或云平台为这台虚拟机开启嵌套虚拟化（Hyper-V：Set-VMProcessor -ExposeVirtualizationExtensions $true；VMware：勾选“虚拟化 Intel VT-x/EPT 或 AMD-V/RVI”）。",
+				"请管理员检查外层主机是否已开放嵌套虚拟化（Hyper-V：Set-VMProcessor -ExposeVirtualizationExtensions $true；VMware：勾选“虚拟化 Intel VT-x/EPT 或 AMD-V/RVI”）。",
 				"无法修改宿主设置时，请在实体电脑上安装 CCBox，或使用云端部署（通过 SSH 连接 Linux 服务器）。",
 			},
-			CanEnable: featureOff}
+			CanEnable: false}
 	// Windows reports the firmware switch as off whenever a hypervisor is
 	// already running, so it is only meaningful without one.
-	case f.FirmwareEnabled != nil && !*f.FirmwareEnabled && (f.HypervisorPresent == nil || !*f.HypervisorPresent):
+	case f.FirmwareEnabled != nil && !*f.FirmwareEnabled && f.HypervisorPresent != nil && !*f.HypervisorPresent:
 		steps := []string{
 			"重启电脑并进入 BIOS/UEFI 设置：" + guide.Keys + "。",
 			"找到「" + guide.Option + "」，改为 Enabled（启用），保存并退出（通常按 F10）。",
@@ -122,16 +151,13 @@ func ClassifyWindowsVirtualization(f WindowsVirtualizationFacts) VirtualizationR
 			steps[1] = "在「" + guide.Location + "」中找到「" + guide.Option + "」，改为 Enabled（启用），保存并退出（通常按 F10）。"
 		}
 		if featureOff {
-			steps = append(steps, "回到 Windows 后，点击「一键启用」开启 Windows 虚拟机监控程序平台，并按提示再重启一次。")
+			steps = append(steps, "回到 Windows 后重新检测。若 Windows 虚拟机监控程序平台仍未启用，请点击「一键启用」并按提示操作。")
 		}
 		return VirtualizationReport{State: VirtFirmwareOff,
 			Summary: "这台电脑的 CPU 虚拟化在 BIOS/UEFI 中处于关闭状态，需要先在固件设置中开启。",
 			Steps:   steps, Firmware: &guide, FirmwareRestart: true, CanEnable: featureOff}
-	case f.RebootPending && !(f.FeatureEnabled != nil && !*f.FeatureEnabled):
-		return VirtualizationReport{State: VirtRebootPending,
-			Summary:      "Windows 有尚未生效的功能或更新变更，重启后虚拟化才能启用。",
-			Steps:        []string{"保存其他程序中的工作，点击「立即重启」或手动重启电脑。", "重启后回到 CCBox 继续安装。"},
-			NeedsRestart: true}
+	case f.HypervisorPresent != nil && !*f.HypervisorPresent && f.FirmwareEnabled != nil && *f.FirmwareEnabled && ((f.SLAT != nil && !*f.SLAT) || (f.Monitor != nil && !*f.Monitor)):
+		return VirtualizationReport{State: "cpu-check", Summary: "系统未报告完整的 CPU 虚拟化能力（VT-x/AMD-V 或 SLAT）。", Steps: []string{"请按处理器型号核对虚拟化及二级地址转换支持情况。", "若为云电脑或受管理设备，请管理员检查虚拟化扩展是否开放，再重新检测。"}}
 	case featureOff:
 		return VirtualizationReport{State: VirtFeatureOff,
 			Summary: "Windows 虚拟机监控程序平台（Windows Hypervisor Platform）尚未启用。",
@@ -141,20 +167,24 @@ func ClassifyWindowsVirtualization(f WindowsVirtualizationFacts) VirtualizationR
 				"也可以手动启用：控制面板 → 程序 → 启用或关闭 Windows 功能 → 勾选「Windows 虚拟机监控程序平台」→ 确定并重启。",
 			},
 			CanEnable: true}
-	case queryErr != nil && !errorsIsNotRunning(queryErr):
-		return VirtualizationReport{State: VirtQueryFailed,
-			Summary: "CCBox 无法读取 Windows 的虚拟化状态。",
-			Steps: []string{
-				"点击「一键启用」确认相关设置，然后重启电脑后重试。",
-				"仍然失败时，在设置 → 日志与诊断中导出诊断包，并附上下方的错误代码。",
-			},
-			CanEnable: true, Detail: queryErr.Error()}
+	case !f.PlatformInstalled || !errorsIsNotRunning(queryErr) || f.FeatureEnabled == nil || f.FirmwareEnabled == nil || f.HypervisorPresent == nil || *f.HypervisorPresent:
+		detail := f.QueryDetail
+		if queryErr != nil && !errorsIsNotRunning(queryErr) {
+			detail = queryErr.Error()
+		}
+		steps := []string{"点击「重新检测」。若仍失败，请检查 Windows 功能中「Windows 虚拟机监控程序平台」的状态。", "受管理电脑请联系管理员检查系统策略，或导出诊断包并附上错误代码。"}
+		if f.RebootPending {
+			steps = append(steps, "系统还有待处理的更新，暂无法确认是否与虚拟化有关。")
+		}
+		return VirtualizationReport{State: VirtQueryFailed, Summary: "当前无法确认 Windows 虚拟化状态。", Steps: steps, Detail: detail}
+	case f.RebootPending:
+		return VirtualizationReport{State: VirtRebootPending, Summary: "平台已启用但尚未运行，Windows 有待生效的更改。", NeedsRestart: true, Steps: []string{"保存工作并重启一次，回到 CCBox 重新检测。", "如果重启后仍未恢复，请检查系统启动配置或联系管理员，避免反复重启。"}}
 	default:
 		return VirtualizationReport{State: VirtHypervisorOff,
 			Summary: "Windows 虚拟机监控程序平台已启用，但虚拟化没有随系统启动。",
 			Steps: []string{
 				"点击「一键启用」恢复系统启动时加载虚拟化（部分安卓模拟器、旧版 VirtualBox 或 VMware 会关闭这一设置），然后重启电脑。",
-				"重启后仍然如此时，检查安全软件是否占用了硬件虚拟化，例如 360 的「核晶防护」，关闭后再重启。",
+				"若仍失败，请联系管理员检查系统策略、虚拟化冲突和启动配置，并导出诊断包。",
 				"如果以上都不是，可能是 BIOS/UEFI 中的 CPU 虚拟化未开启：" + guide.Keys + "，找到「" + guide.Option + "」并启用。",
 			},
 			CanEnable: true, Firmware: &guide}
@@ -269,7 +299,7 @@ func ClassifyLinuxVirtualization(f LinuxVirtualizationFacts) VirtualizationRepor
 			Steps:   []string{"在 Windows 中运行：wsl --set-version <发行版名称> 2，把发行版升级到 WSL2。"}}
 	case f.WSL == 2:
 		return VirtualizationReport{State: VirtWSL,
-			Summary: "当前运行在 WSL2 中，但 Windows 没有向它开放嵌套虚拟化（KVM）。",
+			Summary: "当前运行在 WSL2 中，未检测到 KVM 设备，请核实 Windows 嵌套虚拟化设置。",
 			Steps:   []string{"在 Windows 中运行 wsl --update 更新 WSL，并确认 Windows 主机已开启虚拟化。", "也可以直接安装 Windows 版 CCBox。"}}
 	default:
 		guide := firmwareGuide("", "", false)

@@ -14,9 +14,19 @@ export function virtualizationBlock(error) {
   return error.message?.replace(legacyHint, "").trim() || "请检查这台电脑的虚拟化设置。";
 }
 
+// A job may fail after the request was accepted. Older hosts only send text.
+export function hostJobFailure(job) {
+  if (!job?.error || job.running || job.canceled || !["start", "restart", "guest-install", "setup"].includes(job.kind)) return "";
+  if (job.recovery) return ["virtualization", "memory", "disk"].includes(job.recovery) ? job.recovery : "";
+  return /(?:WHPX|HVF):\s*(?:failed|error|cannot|could not)|failed to initialize (?:kvm|whpx|hvf)|\/dev\/kvm: permission denied|Windows 虚拟化尚未就绪/i.test(job.error) ? "virtualization" : "";
+}
+
 // Actions in display order. Only the ones the report offers are returned.
 export function virtualizationActions(report) {
   if (!report || report.ready) return [];
+  if (report.state === "firmware-off" && report.firmware_restart) {
+    return [{ action: "firmware", label: "重启并进入 BIOS 设置", primary: true }];
+  }
   const actions = [];
   if (report.can_enable) actions.push({ action: "enable", label: "一键启用", primary: true });
   if (report.needs_restart) actions.push({ action: "restart", label: "立即重启", primary: !report.can_enable });

@@ -27,7 +27,7 @@ func TestRunCagePreservesOriginalVMError(t *testing.T) {
 		t.Fatal(err)
 	}
 	job := awaitJobIdle(t, &s.jobs)
-	if !strings.Contains(job.Error, "80370302") || strings.Contains(job.Error, "private-test-token") || !strings.Contains(job.Log, "Failed to start base VM") {
+	if job.Recovery != "virtualization" || !strings.Contains(job.Error, "80370302") || strings.Contains(job.Error, "private-test-token") || !strings.Contains(job.Log, "Failed to start base VM") {
 		t.Fatalf("lost or exposed the original error: %+v", job)
 	}
 }
@@ -107,5 +107,26 @@ func assertBaseBootFailure(t *testing.T, output string) {
 	if job.SetupProgress == nil || job.SetupProgress.Operation != "boot" ||
 		!strings.Contains(job.Error, "虚拟机后台在环境就绪前退出") || strings.Contains(job.Error, "未返回可识别的原因") {
 		t.Fatalf("base VM startup failure was not distinguished: %+v", job)
+	}
+}
+
+func TestHostStartRecovery(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"WHPX: Failed to enable nested virtualization", "virtualization"},
+		{"failed to initialize kvm: Permission denied", "virtualization"},
+		{"HVF: failed to create VM", "virtualization"},
+		{"QEMU could not use the Windows hypervisor", "virtualization"},
+		{"cannot set up guest memory 'pc.ram': Cannot allocate memory", "memory"},
+		{"WHPX: failed to allocate memory", "memory"},
+		{"No space left on device", "disk"},
+		{"curl: (28) Operation timed out", ""},
+		{"proxy name whpx-server", ""},
+		{"WHPX: setting APIC emulation mode in the hypervisor\ncurl: (28) timed out", ""},
+		{"WHPX: accelerated mode enabled", ""},
+		{"KVM_CREATE_VM failed: Device or resource busy", "virtualization"},
+	} {
+		if got := hostStartRecovery(tc.input); got != tc.want {
+			t.Errorf("%q got %q", tc.input, got)
+		}
 	}
 }

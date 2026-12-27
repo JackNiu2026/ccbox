@@ -284,7 +284,7 @@ func (s *Server) beginGuestInstallMode(w http.ResponseWriter, r *http.Request, i
 	}
 	// Check before any image download; Windows 11 has its own Hyper-V check.
 	if hostimage.IsLinux(install.System) {
-		if report, blocked := virtualizationBlocked(r.Context()); blocked {
+		if report, blocked := s.virtualizationBlocked(r.Context()); blocked {
 			writeVirtualizationBlocked(w, report)
 			return
 		}

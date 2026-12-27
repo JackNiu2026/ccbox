@@ -91,9 +91,12 @@ try {
   assert.equal(await retry.count(), 0);
   await page.getByRole("button", { name: "返回工作台", exact: true }).first().click();
   await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).click();
+  // The fixture starts ready. Explicitly simulate a delayed assessment as well.
+  await page.getByRole("heading",{name:"CCBox 环境已就绪",exact:true}).waitFor();
+  state.status.safety.report = { ...state.status.safety.report, checks: [] };
   await page.getByRole("heading",{name:"等待检测确认",exact:true}).waitFor();
   const checks = assessment({}).rows.map(({id})=>({id,critical:true,state:"passed"}));
-  state.status.safety.report = {id:"current",checks};
+  state.status.safety.report = { ...state.status.safety.report, checks };
   await page.getByRole("heading",{name:"CCBox 环境已就绪",exact:true}).waitFor();
   await page.locator(".cc-assessment").getByText(/11 \/ 11 通过/).waitFor();
   assert.equal(state.requests.filter(request => request.path === "/start").length, 1);

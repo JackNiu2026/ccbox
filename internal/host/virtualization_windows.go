@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -20,10 +21,11 @@ const virtualizationFactsScript = `
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
 $system = Get-CimInstance Win32_ComputerSystem
+$board = Get-CimInstance Win32_BaseBoard | Select-Object -First 1
 $cpu = Get-CimInstance Win32_Processor | Select-Object -First 1
 $feature = Get-CimInstance Win32_OptionalFeature -Filter "Name='HypervisorPlatform'"
 $featureEnabled = $null
-if ($feature) { $featureEnabled = ($feature.InstallState -eq 1) }
+if ($feature -and $feature.InstallState -in 1,2) { $featureEnabled = ($feature.InstallState -eq 1) }
 $pending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending') -or
     (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired')
 [pscustomobject]@{
@@ -33,11 +35,17 @@ $pending = (Test-Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component
     rebootPending = [bool]$pending
     manufacturer = [string]$system.Manufacturer
     model = [string]$system.Model
+    boardVendor = [string]$board.Manufacturer
+    slat = $cpu.SecondLevelAddressTranslationExtensions
+    monitor = $cpu.VMMonitorModeExtensions
     cpuVendor = [string]$cpu.Manufacturer
 } | ConvertTo-Json -Compress
 `
 
 type windowsFactsJSON struct {
+	BoardVendor       string `json:"boardVendor"`
+	SLAT              *bool  `json:"slat"`
+	Monitor           *bool  `json:"monitor"`
 	FeatureEnabled    *bool  `json:"featureEnabled"`
 	HypervisorPresent *bool  `json:"hypervisorPresent"`
 	FirmwareEnabled   *bool  `json:"firmwareEnabled"`
@@ -55,17 +63,27 @@ func windowsVirtualization(ctx context.Context) VirtualizationReport {
 		var written uint32
 		facts.QueryStatus, _, _ = proc.Call(0, uintptr(unsafe.Pointer(&facts.QueryValue)), unsafe.Sizeof(facts.QueryValue), uintptr(unsafe.Pointer(&written)))
 		if whvHypervisorPresent(facts.QueryStatus, facts.QueryValue) == nil {
-			return readyReport()
+			return probeNativePlatform(ctx)
 		}
+	}
+	if !facts.PlatformInstalled {
+		facts.QueryDetail = "无法加载 Windows 虚拟化接口。"
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	if out, err := hiddenPowerShell(queryCtx, virtualizationFactsScript).Output(); err == nil {
 		var parsed windowsFactsJSON
 		if json.Unmarshal(out, &parsed) == nil {
+			facts.BoardVendor, facts.SLAT, facts.Monitor = parsed.BoardVendor, parsed.SLAT, parsed.Monitor
 			facts.FeatureEnabled, facts.HypervisorPresent, facts.FirmwareEnabled = parsed.FeatureEnabled, parsed.HypervisorPresent, parsed.FirmwareEnabled
 			facts.RebootPending, facts.Manufacturer, facts.Model, facts.CPUVendor = parsed.RebootPending, parsed.Manufacturer, parsed.Model, parsed.CPUVendor
+		} else {
+			facts.QueryDetail = "无法解析系统检测结果。"
 		}
+	} else if queryCtx.Err() != nil {
+		facts.QueryDetail = "系统检测超时或已取消。"
+	} else {
+		facts.QueryDetail = "无法读取 Windows 系统信息，请检查 PowerShell 和 CIM 访问权限。"
 	}
 	return ClassifyWindowsVirtualization(facts)
 }
@@ -176,4 +194,44 @@ func runElevated(ctx context.Context, script string) error {
 	default:
 		return errors.New("无法启动 Windows 系统工具：" + strings.TrimSpace(err.Error()))
 	}
+}
+
+// Only create an empty partition. No vCPU runs and no memory or disk is attached.
+func probeNativePlatform(ctx context.Context) VirtualizationReport {
+	return platformProbeReport("WHPX", probeWHPPartition(ctx))
+}
+
+func probeWHPPartition(ctx context.Context) (detail string) {
+	if ctx.Err() != nil {
+		return "检测已取消，请重新检测。"
+	}
+	dll := windows.NewLazySystemDLL("WinHvPlatform.dll")
+	create, set := dll.NewProc("WHvCreatePartition"), dll.NewProc("WHvSetPartitionProperty")
+	setup, remove := dll.NewProc("WHvSetupPartition"), dll.NewProc("WHvDeletePartition")
+	for _, proc := range []*windows.LazyProc{create, set, setup, remove} {
+		if proc.Find() != nil {
+			return "无法加载 " + proc.Name + "，请检查 Windows 虚拟机监控程序平台组件。"
+		}
+	}
+	describe := func(proc *windows.LazyProc, hr uintptr) string {
+		return fmt.Sprintf("%s HRESULT 0x%08X", proc.Name, uint32(hr))
+	}
+	var handle uintptr
+	if hr, _, _ := create.Call(uintptr(unsafe.Pointer(&handle))); int32(hr) < 0 {
+		return describe(create, hr)
+	}
+	defer func() {
+		if hr, _, _ := remove.Call(handle); int32(hr) < 0 && detail == "" {
+			detail = describe(remove, hr)
+		}
+	}()
+	const processorCountProperty = 0x1fff // WHvPartitionPropertyCodeProcessorCount
+	count := uint32(1)
+	if hr, _, _ := set.Call(handle, processorCountProperty, uintptr(unsafe.Pointer(&count)), unsafe.Sizeof(count)); int32(hr) < 0 {
+		return describe(set, hr)
+	}
+	if hr, _, _ := setup.Call(handle); int32(hr) < 0 {
+		return describe(setup, hr)
+	}
+	return ""
 }

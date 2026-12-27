@@ -27,6 +27,12 @@ func executionFailure(action string, err error, output string) error {
 		return usererror.New(action, "虚拟机管理进程尚未就绪，启动状态待确认", "请稍候，再次启动时 CCBox 会检查已有进程。若持续无响应，请查看操作详情。", err)
 	}
 	lower := strings.ToLower(output)
+	switch hostStartRecovery(lower) {
+	case "memory":
+		return usererror.New(action, "虚拟机内存分配失败", "请关闭占用内存较大的程序，检查可用内存及系统提交额度后重试。", err)
+	case "virtualization":
+		return usererror.New(action, "虚拟化后端初始化失败，请检查 WHPX、KVM 或 HVF 的可用状态", "重新检测本机虚拟化，并在操作详情中查看错误代码。", err)
+	}
 	if strings.Contains(lower, "lima needs 'qemu-") && strings.Contains(lower, "on path (not found).") && strings.Contains(lower, "install with:") {
 		next := "请安装与本机架构匹配的 QEMU 和 qemu-img 后重试。"
 		if cmd := host.LinuxQEMUInstallHint(); cmd != "" {
@@ -181,4 +187,32 @@ func (b *failureOutput) writer(dst io.Writer) io.Writer {
 		return b
 	}
 	return io.MultiWriter(dst, b)
+}
+
+// Classify only known host diagnostics, never arbitrary log lines or URLs.
+func hostStartRecovery(message string) string {
+	lower := strings.ToLower(message)
+	matches := func(patterns ...string) bool {
+		for _, pattern := range patterns {
+			if strings.Contains(lower, pattern) {
+				return true
+			}
+		}
+		return false
+	}
+	switch {
+	case matches("no space left on device", "not enough space on the disk", "磁盘空间不足", "存储空间不足"):
+		return "disk"
+	case matches("cannot allocate memory", "failed to allocate memory", "cannot set up guest memory", "paging file is too small", "页面文件太小", "虚拟机内存分配失败"):
+		return "memory"
+	case matches(
+		"whpx: failed", "whpx: error", "whpx: cannot", "whpx: could not", "failed to initialize whpx", "could not initialize whpx",
+		"failed to initialize kvm", "could not access kvm", "kvm_create_vm failed", "/dev/kvm: permission denied", "kvm: permission denied",
+		"hvf: failed", "failed to initialize hvf", "hv_vm_create failed", "虚拟化后端初始化失败", "could not use the windows hypervisor",
+		"windows 虚拟化尚未就绪", "无法查询 windows 虚拟化状态", "请启用 windows hypervisor platform",
+		"wsl1 无法运行虚拟机", "wsl2 未开放嵌套虚拟化", "当前用户没有 kvm 读写权限", "未找到 kvm 设备",
+	):
+		return "virtualization"
+	}
+	return ""
 }
