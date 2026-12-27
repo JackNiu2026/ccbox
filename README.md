@@ -6,8 +6,6 @@
 
 [专有商业授权](LICENSE)
 
-**[项目主页](https://ccbox.org/) · [下载应用](https://ccbox.org/installers/) · [使用文档](./docs/guide/index.md) · [常见问题](./docs/guide/troubleshooting.md)**
-
 [简体中文](README.md) · [繁體中文](README.zh-TW.md) · [English](README.en.md)
 
 </div>
