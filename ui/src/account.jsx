@@ -1,4 +1,5 @@
 import { translate as tr } from "./message-catalog.mjs";
+import { StartupStage } from "./startup-stage.jsx";
 import { InterfaceLanguageControl } from "./interface-language-control";
 import React, {
   createContext,
@@ -258,10 +259,11 @@ export function AccountGate({ children }) {
     deviceAction("unlock", "automatic").catch((e) => setError(e.message)).finally(() => setBusy(false));
   }, [account?.unlocked, account?.devices?.automatic, account?.require_authentication, deviceSupport]);
   if (account?.unlocked) return children;
+  if (!account && !error && !connectionError) {
+    return <StartupStage message={isRemoteClient() ? "正在读取云端账户…" : "正在读取本机账户…"} />;
+  }
   if ((quickStart || (account?.trusted_local && localDesktop() && !account.require_authentication)) && !error && !connectionError) {
-    return <main className="account-gate"><div className="account-brand" role="status">
-      <img src={logo} alt="" />{tr("正在打开本机工作区…")}
-    </div></main>;
+    return <StartupStage message="正在打开本机工作区…" />;
   }
   const creating = account && !account.exists;
   const online = Boolean(creating && account.online_enabled);

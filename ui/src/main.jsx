@@ -77,44 +77,8 @@ import { connectionView, startObservation, trayStatus } from "./control-center.m
 import { ControlCenter } from "./control-center.jsx";
 import { useExitInfo } from "./exit-info.jsx";
 import { useSSHNavigation } from "./remote-hosts";
-import { DiagnosticSettings } from "./diagnostics.jsx";
+import { StartupStage } from "./startup-stage.jsx";
 import "./control-center.css";
-
-function StartupConnection({ fatal, retrying }) {
-  const [slow, setSlow] = useState(false);
-  const [diagnostics, setDiagnostics] = useState(false);
-  const [reconnecting, setReconnecting] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 8000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const reconnect = async () => {
-    if (reconnecting) return;
-    setReconnecting(true);
-    try {
-      if (nativeAvailable()) await native("reconnect");
-      else location.reload();
-    } catch {
-      location.reload();
-    } finally {
-      setReconnecting(false);
-    }
-  };
-  const problem = fatal || retrying || slow;
-  return <div className="boot-screen">
-    <img className="brand-mark" src={logo} alt="" />
-    <h1>{problem ? tr("连接 CCBox 工作台") : "CCBox"}</h1>
-    {problem ? <>
-      <p role="status">{fatal || (retrying ? tr("暂时无法连接 CCBox，正在自动重试。") : tr("连接时间较长，请检查 CCBox 是否正在运行。"))}</p>
-      <button className="primary" onClick={reconnect} disabled={reconnecting}>{tr("重新连接")}</button>
-      <details className="cc-diagnostic-help" onToggle={event => setDiagnostics(event.currentTarget.open)}>
-        <summary>{tr("日志与诊断")}</summary>
-        {diagnostics && <DiagnosticSettings />}
-      </details>
-    </> : <p role="status"><LoaderCircle size={16} className="spin" />{tr("正在连接工作区…")}</p>}
-  </div>;
-}
 
 function App({ firstLaunch }) {
   const { account } = useAccount();
@@ -1695,7 +1659,7 @@ function App({ firstLaunch }) {
   );
   if (fatal || !status || !settings)
     return <>
-      <StartupConnection fatal={fatal} retrying={Boolean(connectionError)} />
+      <StartupStage fatal={fatal} retrying={Boolean(connectionError)} />
       {dialogs}
     </>;
   const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };

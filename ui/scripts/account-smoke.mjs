@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createWorkbench, lockFixtureAccount, openAccountSettings } from './workbench-fixture.mjs';
-const output = fileURLToPath(new URL('../../.oil-ui/local-account/shots/', import.meta.url));
+const output = fileURLToPath(new URL('../../_output/local-account/shots/', import.meta.url));
 await fs.mkdir(output, { recursive: true });
 let launchAcks = 0;
 const {browser,page,state,errors} = await createWorkbench({nativeRequest: async ({action}) => {
