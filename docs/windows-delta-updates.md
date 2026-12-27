@@ -20,4 +20,20 @@
 
 通过 `go test ./internal/appupdate/... ./cmd/ccbox-delta ./cmd/ccbox-license` 与 `node --test www/scripts/stage-downloads.test.mjs scripts/prepare-release-assets.test.mjs` 验证协议和暂存。仅在一次性 Windows 运行器上执行实际安装器、系统盘回退和跨卷测试。应分别记录相邻正式版和全新安装的下载量、缓存与暂存峰值、故障回退、签名拒绝、启动确认及磁盘路径和身份对照。手动预览包只能用于离线数据试验。
 
+### 相邻归档的离线字节验证
+
+2026-12-28 使用 CCBox 官网两个 Windows 手动预览包，按 `507f980` 的 `www/src/data/release.json` 固定 SHA-256。只读取文件字节，未运行安装器。以 `CCBOX_DELTA_FIXTURE_DIR` 指向独立工作树 `_output` 下存放这两个文件的目录，在隔离环境执行 `go test -v -count=1 ./internal/appupdate/delta -run "^TestArchivedCCBoxBytes$"` 可复测。
+
+| 项目 | 实测 |
+| --- | ---: |
+| 1.2.6 基包 | 493,062,539 字节 |
+| 1.2.7 完整目标 | 493,102,880 字节 |
+| 差分 | 202,046,431 字节 |
+| 相对完整下载节省 | 59.03% |
+| 本机三次重建与写盘 | 3.007、2.985、3.345 秒 |
+| 重新读取目标并核对 SHA-256 | 3 次通过 |
+| 基包、差分和完整输出同时存在的逻辑字节合计 | 1,188,211,850 字节 |
+
+上述合计只计算三份文件，不包括文件系统开销、应用回滚副本和安装期间的解压空间。该样本只验证数据格式和重建，无法预测其他相邻版本或签名版本的节省比例，也不改变手动预览包的安装限制。
+
 参考 [Cage lite 差分思路](https://github.com/gege-tlph/Claude-Cage/tree/a2410145b66190dae2da225223a2874c53948905/internal/appupdate/patch) 与 [回退策略](https://github.com/gege-tlph/Claude-Cage/blob/a2410145b66190dae2da225223a2874c53948905/internal/appupdate/patch_update.go)。CCBox 自行实现整包的块复用和校验，保留原有安装器。
