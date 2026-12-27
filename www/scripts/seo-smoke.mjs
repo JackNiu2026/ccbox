@@ -46,6 +46,15 @@ try{
   await page.goto(origin+'/installers/');
   await page.locator('[data-machine="macOS Intel"][data-edition="lite"] a.button').click();
   assert.deepEqual(await events(),[['download_click',{platform_name:'macOS Intel',edition:'lite'}]]);
+  await page.goto(origin+'/');
+  await page.locator('#menu').click();
+  await page.locator('.primary-links [data-purchase]').click();
+  await page.waitForURL(origin+'/pricing/');
+  assert.equal((await events()).filter(e=>e[0]==='purchase_guide_view').length,1);
+  assert.equal(await page.locator('main [data-plan]:visible').count(),3);
+  assert.equal(await page.locator('main button,main form').count(),0);
+  await page.locator('main a[href="/support/#buy"]').click();
+  await page.locator('#estimate').waitFor();
   assert.deepEqual(errors,[]);
-  console.log('PASS: explore navigation, 11 checks, 7 analytics events and query-free page location. External requests blocked.');
+  console.log('PASS: explore navigation, 11 checks, pricing, redemption help, analytics events and query-free page location. External requests blocked.');
 }finally{await browser.close()}

@@ -38,7 +38,8 @@ const searchTitle = guideTitles[page.slug] || page.title;
     <Fragment slot="links">
       <a class="nav-secondary" href={related?.href ?? base+"learn/"} title={related?.title}>{related ? "相关教程":"技术教程"}</a>
       <a class="nav-secondary" href={base}>官网首页</a>
-      <a href={guideURL('index')} aria-current="page">使用文档</a>
+      <a href={base+'pricing/'} data-purchase>价格</a>
+      <a class="nav-guide" href={guideURL('index')} aria-current="page">使用文档</a>
       <a class="nav-download" href={base + 'installers/'}>下载应用 <span aria-hidden="true">↓</span></a>
     </Fragment>
   </SiteHeader>

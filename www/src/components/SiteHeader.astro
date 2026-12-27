@@ -1,9 +1,19 @@
 ---
+import {priceLabel} from '../lib/purchase';
+import type {CCBoxLocale} from '../i18n/languages';
+import {pathFor} from '../lib/home';
 import '@fontsource-variable/inter';
 import '../styles/site-header.css';
-interface Props { homeHref?: string; homeLabel?: string }
+interface Props { locale?: CCBoxLocale; homeHref?: string; homeLabel?: string }
 const base = import.meta.env.BASE_URL;
-const { homeHref = base, homeLabel = 'CCBox' } = Astro.props;
+const {locale='zh'} = Astro.props;
+const root = pathFor(locale);
+const labels = {
+  zh:['产品优势','环境检测','多账号管理','使用文档','更新日志','下载应用'],
+  'zh-TW':['產品優勢','環境檢測','多帳號管理','使用文件','更新日誌','下載應用'],
+  en:['Overview','Checks','Accounts','User guide','Releases','Download'],
+}[locale];
+const { homeHref = root, homeLabel = 'CCBox' } = Astro.props;
 ---
 <header class="site-header">
   <div class="home-nav wrap">
@@ -13,10 +23,13 @@ const { homeHref = base, homeLabel = 'CCBox' } = Astro.props;
     </a>
     <nav class="home-nav-links">
       <slot name="links">
-        <a class="nav-secondary" href={base+"features/"}>产品功能</a>
-        <a class="nav-secondary" href={base+"learn/"}>技术教程</a>
-        <a href={base + 'docs/'}>使用文档</a>
-        <a class="nav-download" href={base + 'installers/'}>下载应用 <span aria-hidden="true">↓</span></a>
+        <a class="nav-secondary" href={root+'#isolation'}>{labels[0]}</a>
+        <a class="nav-secondary" href={root+'#how'}>{labels[1]}</a>
+        <a class="nav-secondary" href={root+'#features'}>{labels[2]}</a>
+        <a href={root+'pricing/'} data-purchase aria-current={Astro.url.pathname===root+'pricing/'?'page':undefined}>{priceLabel[locale]}</a>
+        <a class="nav-guide" href={base+'docs/'}>{labels[3]}</a>
+        <a class="nav-secondary" href={base+'releases/'}>{labels[4]}</a>
+        <a class="nav-download" href={base+'installers/'}>{labels[5]} <span aria-hidden="true">↓</span></a>
       </slot>
     </nav>
     <slot />
