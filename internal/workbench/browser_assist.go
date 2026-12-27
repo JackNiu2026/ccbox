@@ -182,6 +182,15 @@ func (s *Server) assistFileAllowed(workspace, op string) bool {
 	return f != nil && f.Project && !f.Internal && (f.Mode == shareWrite || op == "upload" && f.Mode == shareRead)
 }
 
+// Reading the page may outlive the write grant. Check again immediately
+// before returning any page text to the guest for exclusive creation.
+func (s *Server) assistSaveResult(workspace string, result assistResult) (assistResult, bool) {
+	if !s.assistFileAllowed(workspace, "save") {
+		return assistResult{Text: "Project write permission changed. Request fresh approval."}, true
+	}
+	return result, false
+}
+
 func (s *Server) assistPage(ctx context.Context, g *assistGrant, task assistTask) (assistResult, error) {
 	var result assistResult
 	if !s.assistNetwork(ctx, g) {
@@ -371,6 +380,12 @@ func (s *Server) browserAssist(w http.ResponseWriter, r *http.Request) {
 		g.cancel()
 		fail()
 		return
+	}
+	if !failed && task.Op == "save" {
+		g.terminal.mu.Lock()
+		workspace := g.terminal.workspace
+		g.terminal.mu.Unlock()
+		result, failed = s.assistSaveResult(workspace, result)
 	}
 	if _, err = s.assistExchange(ctx, g, "finish", in.Request, result, failed); err != nil {
 		fail()

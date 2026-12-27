@@ -124,6 +124,10 @@ func TestBrowserAssistRespectsSharedFolderChanges(t *testing.T) {
 	}
 	changeGrant(t, s, fileChange{Action: "mode", Path: dir, Mode: shareRead})
 	check(true, false)
+	result, failed := s.assistSaveResult(dir, assistResult{Text: "sensitive page content"})
+	if !failed || strings.Contains(result.Text, "sensitive") {
+		t.Fatal("save completed after share write permission revoked")
+	}
 	changeGrant(t, s, fileChange{Action: "pause"})
 	check(false, false)
 	changeGrant(t, s, fileChange{Action: "resume"})

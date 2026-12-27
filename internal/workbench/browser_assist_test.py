@@ -75,6 +75,63 @@ class BrowserTest(unittest.TestCase):
         self.assertTrue(self.result()["isError"])
         self.assertEqual((self.root/"demo.txt").read_text(),"example")
 
+    def test_approval_revalidates_file_before_claim(self):
+        path = self.root / "demo.txt"
+        for change in ("edit", "replace", "delete", "link"):
+            with self.subTest(change=change):
+                path.write_bytes(b"first")
+                info = path.stat()
+                self.call("upload", file=path.name, ref="1-ABC")
+                req = self.tools.exchange({"step":"poll"})["request"]
+                if change == "edit":
+                    path.write_bytes(b"other")
+                    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+                elif change == "replace":
+                    prior = self.root / "prior"
+                    path.rename(prior)
+                    path.write_bytes(prior.read_bytes())
+                    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+                elif change == "link":
+                    os.link(path, self.root / "alias")
+                else:
+                    path.unlink()
+                self.assertFalse(self.tools.exchange({"step":"claim","request":req}))
+                self.assertTrue(self.result()["isError"])
+                self.assertIsNone(self.tools.pending)
+                self.assertFalse(self.tools.exchange({"step":"claim","request":req}))
+
+    def test_save_rechecks_absence_and_cancel_after_claim(self):
+        path = self.root / "demo.txt"
+        for stage in ("claim", "finish", "cancel"):
+            with self.subTest(stage=stage):
+                self.call("save", file=path.name)
+                req = self.tools.exchange({"step":"poll"})["request"]
+                if stage == "claim":
+                    path.write_text("theirs")
+                claim = self.tools.exchange({"step":"claim","request":req})
+                self.assertEqual(bool(claim), stage != "claim")
+                if stage == "cancel":
+                    self.tools.cancel(1)
+                if stage == "finish":
+                    path.write_text("theirs")
+                self.tools.exchange({"step":"finish","request":req,"text":"mine"})
+                self.assertTrue(self.result()["isError"])
+                if stage == "cancel":
+                    self.assertFalse(path.exists())
+                else:
+                    self.assertEqual(path.read_text(), "theirs")
+                    path.unlink()
+
+    def test_old_timer_cannot_cancel_reused_rpc_id(self):
+        self.call("snapshot")
+        timer = self.tools.timer
+        self.tools.cancel(1)
+        self.assertTrue(self.result()["isError"])
+        self.call("snapshot")
+        timer.function(*timer.args)
+        self.assertTrue(self.tools.exchange({"step":"poll"}))
+        self.tools.cancel(1)
+
     def test_project_replacement_and_links(self):
         folder = self.root / "project"
         folder.mkdir()
@@ -130,6 +187,15 @@ class BrowserTest(unittest.TestCase):
                 self.assertFalse(exchange("claim",request=request)["task"])
                 self.assertTrue(exchange("finish",request=request,text="sample")["task"]["done"])
                 self.assertEqual(reply()["content"][0]["text"],"sample")
+                self.assertFalse(exchange("finish",request=request,text="stale")["ok"])
+                mcp("tools/call",3,{"name":"browser_save","arguments":{"file":"new.txt"}})
+                request = exchange("poll")["task"]["request"]
+                self.assertEqual(exchange("claim",request=request)["task"]["op"],"save")
+                path = self.root / "new.txt"
+                path.write_text("concurrent")
+                self.assertFalse(exchange("finish",request=request,text="mine")["ok"])
+                self.assertTrue(reply()["isError"])
+                self.assertEqual(path.read_text(),"concurrent")
             finally:
                 child.stdin.close()
                 try:

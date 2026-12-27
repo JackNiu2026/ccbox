@@ -1038,6 +1038,26 @@ class BrowserTools:
             raise OSError("Not a standalone project file")
         return fd
 
+    def file_snapshot(self, op, file):
+        import base64
+        path = self.workspace / file
+        if op == "save":
+            if (not file.lower().endswith(".txt") or path.exists() or path.is_symlink()
+                    or not os.path.samestat(self.original, self.workspace.stat())
+                    or self.workspace.resolve(strict=True) != self.workspace):
+                raise ValueError()
+            return None, None
+        if path.is_symlink() or not path.is_file() or path.resolve().parent != self.workspace:
+            raise ValueError()
+        with open(path, "rb", opener=self.open_project) as stream:
+            before = os.fstat(stream.fileno())
+            data = stream.read(40961)
+            after = os.fstat(stream.fileno())
+        if (not 0 < len(data) <= 40960 or len(data) != after.st_size or
+                before.st_mtime_ns != after.st_mtime_ns or after.st_nlink != 1):
+            raise ValueError()
+        return (after.st_dev, after.st_ino, after.st_mtime_ns), base64.b64encode(data).decode("ascii")
+
     def catalog(self):
         return [{"name": "browser_" + name, "description": desc, "inputSchema": {
             "type": "object", "additionalProperties": False, "required": list(keys),
@@ -1049,7 +1069,6 @@ class BrowserTools:
         self.emit({"id":ident, "result":{"isError":error, "content":[data]}})
 
     def call(self, ident, params):
-        import base64
         with self.lock:
             if self.pending:
                 return self.reply(ident, "Wait for the previous browser operation.", True)
@@ -1071,30 +1090,21 @@ class BrowserTools:
                     if (not re.fullmatch(r"[\w -][\w .-]{0,99}\.(txt|md|csv|pdf|png|jpg|jpeg)", file, re.I)
                             or re.match(r"^(con|aux|prn|nul|com\d|lpt\d) *\.", file, re.I)):
                         raise ValueError()
-                    path = self.workspace / file
-                    if op == "save":
-                        if not file.lower().endswith(".txt") or path.exists() or path.is_symlink():
-                            raise ValueError()
-                    else:
-                        if path.is_symlink() or not path.is_file() or path.resolve().parent != self.workspace:
-                            raise ValueError()
-                        with open(path, "rb", opener=self.open_project) as stream:
-                            data = stream.read(40961)
-                        if not 0 < len(data) <= 40960:
-                            raise ValueError()
-                        task["data"] = base64.b64encode(data).decode("ascii")
+                    self.file_state, data = self.file_snapshot(op, file)
+                    if data is not None:
+                        task["data"] = data
                 self.pending = task
                 self.ident = ident
                 self.claimed = False
-                self.timer = threading.Timer(80, self.cancel, [ident])
+                self.timer = threading.Timer(80, self.cancel, [ident, task["request"]])
                 self.timer.daemon = True
                 self.timer.start()
-            except (KeyError, OSError, TypeError, AttributeError, ValueError):
+            except (KeyError, OSError, TypeError, AttributeError, ValueError, RuntimeError):
                 self.reply(ident, "Unsupported arguments or unavailable project file.", True)
 
-    def cancel(self, ident):
+    def cancel(self, ident, request=None):
         with self.lock:
-            if self.pending and self.ident == ident:
+            if self.pending and self.ident == ident and (request is None or request == self.pending["request"]):
                 self.pending = None
                 self.timer.cancel()
                 self.reply(ident, "Browser request cancelled or timed out. Authorize the tab in CCBox.", True)
@@ -1107,6 +1117,17 @@ class BrowserTools:
             if not task or message.get("request") != task["request"]:
                 return {}
             if step == "claim" and not self.claimed:
+                if "file" in task:
+                    # Never substitute newly read bytes for the approved snapshot.
+                    try:
+                        identity, data = self.file_snapshot(task["op"], task["file"])
+                        if identity != self.file_state or data != task.get("data"):
+                            raise ValueError()
+                    except (OSError, ValueError, RuntimeError):
+                        self.pending = None
+                        self.timer.cancel()
+                        self.reply(self.ident, "Project file changed. Request fresh approval.", True)
+                        return {}
                 self.claimed = True
                 return task
             if step != "finish" or not self.claimed:
@@ -1123,7 +1144,7 @@ class BrowserTools:
                 except OSError:
                     text, error = "Cannot create project file", True
             self.reply(self.ident, text, error, message.get("image"))
-            return {"done":True}
+            return {"done":not error or bool(message.get("failed"))}
 
 
 def serve(connection, browser_enabled=False):
@@ -1152,7 +1173,8 @@ def serve(connection, browser_enabled=False):
                         or state.get("channel_pid") != os.getpid()):
                     raise ValueError("Browser session changed")
                 reply = tools.exchange(request)
-                return {"ok":True,"task":reply}
+                completed = request["step"] != "finish" or bool(reply.get("done"))
+                return {"ok":completed,"task":reply}
             with state_file(connection) as state:
                 if request["cli_id"] != state.get("cli_id") or state.get("closed"):
                     raise ValueError("终端已切换会话，请重新读取列表")
