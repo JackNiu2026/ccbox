@@ -1,5 +1,6 @@
 ---
 import '../styles/ccbox.css';
+import {downloadVersion} from '../lib/search';
 import SearchHead from '../components/SearchHead.astro';
 import GoogleAnalytics from '../components/GoogleAnalytics.astro';
 import SiteFooter from '../components/SiteFooter.astro';
@@ -13,14 +14,23 @@ import SiteIcons from '../components/SiteIcons.astro';
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <GoogleAnalytics />
-  <SearchHead title="CCBox 订单支持与退款说明" description="了解 CCBox 软件服务订单的处理方式、退款计算与申请前需要准备的信息。"/>
+  <SearchHead title="CCBox 激活、续费与订单支持" description="了解 CCBox 试用计时、激活码兑换、续费与订单查询方式，查看售后流程和服务费试算。"/>
   <meta name="theme-color" content="#0f1316" />
   <SiteIcons />
 </head>
 <body>
   <SiteHeader />
   <main class="wrap service">
-    <h1>订单与退款</h1>
+    <h1 id="buy">激活与订单支持</h1>
+    <p>CCBox {downloadVersion} · 符合条件的设备可先试用 6 小时。首次启动环境并通过联网检查后连续计时，下载和安装不占用试用时间。</p>
+    <section>
+      <h2>已有激活码</h2>
+      <a href={import.meta.env.BASE_URL+'pricing/'} data-purchase>查看 CCBox 服务价格</a>
+      <p>在 CCBox 中登录自己的账户，打开「设置 → 授权」兑换。有效期内续费会累加天数，过期后从兑换时开始计算。</p>
+      <a href={import.meta.env.BASE_URL+'docs/purchase/'}>开通与续费常见问题</a>
+      <a href={import.meta.env.BASE_URL+'installers/'}>下载 CCBox {downloadVersion}</a>
+    </section>
+    <h2>订单与售后</h2>
     <p>Claude 账号被封时，我们按未使用天数退还 CCBox 服务费。退款不包括 Claude 订阅费和第三方代理费。</p>
     <section><h2>查询订单与续费</h2>
       <p>请在原购买渠道查看订单记录、实付金额和服务期限。续费后，在 CCBox 设置的「授权」中兑换激活码。换机请用原 CCBox 账户登录并在账户设置中管理设备。</p>
@@ -80,4 +90,5 @@ import SiteIcons from '../components/SiteIcons.astro';
 .service output,.service button {grid-column:1/-1}
 .service output {font-size:20px;font-weight:600}
 .service button {background:var(--ink);border:none;color:white;cursor:pointer;padding:14px;border-radius:12px;font-size:16px}
+#buy{scroll-margin-top:100px}
 </style>

@@ -1,5 +1,6 @@
 ---
 import '../styles/ccbox.css';
+import {plans} from '../lib/purchase';
 import SearchHead from '../components/SearchHead.astro';
 import GoogleAnalytics from '../components/GoogleAnalytics.astro';
 import SiteFooter from '../components/SiteFooter.astro';
@@ -35,6 +36,7 @@ const current = platforms.flatMap(platform => (['lite','full'] as const).flatMap
   <main class="wrap service">
     <h1>桌面客户端下载</h1>
     <p>升级前请保存工作、停止环境并退出 CCBox。保留原安装位置、存储目录和虚拟磁盘。</p>
+    <p class="purchase">{plans.map(row=><span>{row.days} 天 ¥{row.yuan}</span>)}<a href={base+'pricing/'} data-purchase>价格</a></p>
     {current.length > 0 && <section>
       <h2>{editions?.version} · 桌面版{releaseDate && <time datetime={releaseDate}>{releaseDate}</time>}</h2>
       {current.some(({mode}) => mode === 'full') && <p>轻量版首次安装时联网下载系统镜像。完整版已内置 Debian 13、浏览器和编辑器，账号登录和在线服务仍需联网。两种版本都可沿用已有环境。</p>}
@@ -76,6 +78,8 @@ const current = platforms.flatMap(platform => (['lite','full'] as const).flatMap
 </body>
 </html>
 <style>
+.purchase{display:flex;align-items:center;gap:8px 20px;flex-wrap:wrap;font-weight:600}
+.purchase a{color:var(--accent)}
 .service {max-width:850px;margin:clamp(45px,8vw,92px) auto;line-height:1.7}
 .service h1 {font-size:clamp(34px,5vw,54px);letter-spacing:-.035em;line-height:1.15;margin-bottom:28px}
 .service section {background:var(--surface);border:1px solid #deded7;border-radius:18px;margin:18px 0;padding:clamp(18px,4vw,36px)}

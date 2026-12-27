@@ -1,4 +1,5 @@
 ---
+import {priceLabel} from '../lib/purchase';
 import FooterContacts from './FooterContacts.astro';
 import SearchHead from './SearchHead.astro';
 import {homeSearch} from '../lib/search';
@@ -25,16 +26,16 @@ const { locale } = Astro.props;
 const ctx = homeContext(locale);
 const { base, copy: c, ui } = ctx;
 const sectionNames = {
-  zh: ['产品优势', '环境检测', '多账号管理', '项目存放'],
-  'zh-TW': ['產品優勢', '環境檢測', '多帳號管理', '專案存放'],
-  en: ['Overview', 'Checks', 'Accounts', 'Projects'],
+  zh: ['产品优势', '环境检测', '多账号管理', '使用文档'],
+  'zh-TW': ['產品優勢', '環境檢測', '多帳號管理', '使用文件'],
+  en: ['Overview', 'Checks', 'Accounts', 'User guide'],
 }[locale];
 const navItems = [
   ['#isolation', sectionNames[0], 'box'],
   ['#how', sectionNames[1], 'shield'],
   ['#features', sectionNames[2], 'users'],
-  ['#projects', sectionNames[3], 'folder'],
-  [docHref('index'), ui.nav[1], 'book'],
+  [pathFor(locale) + 'pricing/', priceLabel[locale], 'tag'],
+  [docHref('index'), sectionNames[3], 'book'],
   [base + 'releases/', ctx.show.historyLink, 'clock'],
 ] as const;
 const [pageTitle, description] = homeSearch[locale];
@@ -66,7 +67,7 @@ const site = Astro.site;
       <div id="navigation">
         <nav class="primary-links" aria-label={ui.menu}>
           {navItems.map(([href, label, icon]) => (
-            <a href={href}><Icon name={icon}/>{label}</a>
+            <a href={href} data-purchase={icon === 'tag' || undefined}><Icon name={icon}/>{label}</a>
           ))}
         </nav>
         <Explore locale={locale}/>
@@ -75,7 +76,7 @@ const site = Astro.site;
         </button>
         <LanguagePicker locale={locale} label={c.languageLabel} />
       </div>
-      <a class="button nav-cta" href={base + "installers/"} data-download-open aria-haspopup="dialog"><Icon name="download"/>{ui.download}</a>
+      <a class="button nav-cta" href={base + "installers/"} data-download-open aria-haspopup="dialog"><Icon name="download"/>{c.downloadLabel}</a>
       <button id="menu" aria-label={ui.menu} aria-controls="navigation" aria-expanded="false"><Icon name="menu" /></button>
     </div>
   </header>

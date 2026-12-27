@@ -245,7 +245,7 @@ for (const code of codes) {
   assert.doesNotMatch(html, /#insurance|days-used|退款|退钱|退錢|refund|无需注册|無需註冊/i);
   const primary = html.match(/<nav class="primary-links"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
   assert.deepEqual([...primary.matchAll(/<a href="([^"]+)"/g)].map(match => match[1]),
-    ['#isolation', '#how', '#features', '#projects', '/docs/', '/releases/'], code + ': primary navigation');
+    ['#isolation', '#how', '#features', (code==='zh'?'/':'/'+code+'/')+'pricing/', '/docs/', '/releases/'], code + ': primary navigation');
   const hero = html.match(/<section class="hero wrap"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(hero?.includes('href="#isolation"'));
   assert.doesNotMatch(hero.replace(/<[^>]+>/g, ''), /[，,]|环境就绪后|環境就緒後/);

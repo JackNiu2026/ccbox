@@ -10,7 +10,7 @@ const [label,...links] = {
 const paths = ['features','learn','compare','installers','about','support'];
 ---
 <details class="explore">
-  <summary>{label}</summary>
+  <summary aria-label={label}><span>{label}</span></summary>
   <nav aria-label={label}>
     {links.map((text,i)=><a href={base+paths[i]+'/'} hreflang="zh-CN">{text}</a>)}
   </nav>
@@ -24,6 +24,11 @@ summary::after { content:''; width:6px; height:6px; border:solid currentColor; b
 .explore nav { position:absolute; inset:100% 0 auto auto; z-index:3; display:grid!important; width:178px; padding:8px; border:1px solid var(--line); border-radius:14px; background:var(--paper); box-shadow:0 12px 40px #0001 }
 .explore a { display:block; padding:11px 12px; border-radius:9px; font-size:14px }
 .explore a:hover {background:color-mix(in srgb,currentColor 6%,transparent)}
+@media(min-width:1001px){
+  summary { justify-content:center; width:32px; }
+  summary span { display:none; }
+  summary::after { width:4px; height:4px; background:currentColor; box-shadow:-7px 0,7px 0; border:0; border-radius:50%; transform:none; }
+}
 @media(max-width:1000px){
   .explore nav { position:static; grid-template-columns:1fr 1fr; width:100%; border:0; padding:0; box-shadow:none }
 }

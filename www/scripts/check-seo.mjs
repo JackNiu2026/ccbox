@@ -86,6 +86,28 @@ for(const [key,name] of [['PUBLIC_GOOGLE_SITE_VERIFICATION','google-site-verific
   const tag=pages.get('/').match(new RegExp('<meta name="'+name+'" content="([^"]+)"'))?.[1];
   assert.equal(tag,process.env[key]?.trim() || undefined,key);
 }
+const support=pages.get('/support/');
+assert.ok(support.includes('id="buy"') && support.includes('href="/pricing/"'));
+for (const [route,html] of pages) {
+  assert.ok(!/40369953|data-contact=|ccbox:contact-copied|contact_copy|QQ 客服/.test(html),route+' obsolete purchase channel');
+}
+for (const root of ['/','/en/','/zh-TW/']) {
+  const path=root+'pricing/';
+  const html=pages.get(path);
+  assert.ok(pages.get(root).includes('href="'+path+'" data-purchase'),root+' price navigation');
+  for(const [lang,prefix] of Object.entries(languages)) {
+    assert.ok(html.includes('hreflang="'+lang+'" href="'+origin+prefix+'pricing/"'),path+' '+lang);
+  }
+  const body=html.split('<main')[1].split('</main>')[0];
+  assert.deepEqual([...body.matchAll(/data-plan="(\d+)"/g)].map(m=>m[1]),['7','30','90']);
+  for(const [days,price] of [[7,39],[30,99],[90,199]]){
+    const plan=body.split('data-plan="'+days+'"')[1].split('</li>')[0].replace(/<[^>]+>/g,'');
+    assert.ok(plan.includes('¥'+price) && plan.includes((price/days).toFixed(2)),path+' '+days+' days');
+    if(root==='/')assert.ok(pages.get('/installers/').includes('¥'+price),'download price '+price);
+  }
+  assert.ok(!/<form|<button|checkout|下单|下單|data-contact|data-store-plans/.test(body),path+' display only');
+}
+assert.ok(pages.get('/docs/purchase/').includes('/pricing/'));
 const index=JSON.parse(read('docs/search.json'));
 verifyLinuxGuide(catalog,pages.get('/installers/'),pages.get('/docs/installation/'),
   index.find(item=>item.url==='/docs/installation/').text);
