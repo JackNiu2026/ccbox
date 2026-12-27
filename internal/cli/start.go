@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/sylvinus/agent-vm/internal/cage"
+	"github.com/sylvinus/agent-vm/internal/diagnostics"
 	"github.com/sylvinus/agent-vm/internal/env"
 	"github.com/sylvinus/agent-vm/internal/guard"
 	"github.com/sylvinus/agent-vm/internal/host"
@@ -660,7 +661,11 @@ func isDirNoYAML(d string) bool {
 }
 
 // boot starts the stopped VM, its config checked first.
-func (s *start) boot() error {
+func (s *start) boot() (result error) {
+	timing := diagnostics.NewStartupTiming("vm", "preflight")
+	if s.opts.ccboxBoot {
+		defer func() { timing.Finish(result) }()
+	}
 	if err := s.beforeBoot(); err != nil {
 		return err
 	}
@@ -677,6 +682,7 @@ func (s *start) boot() error {
 	fmt.Fprintf(s.io.Stdout, "Starting VM '%s'...\n", s.name)
 	b, _ := s.backend()
 	var log bytes.Buffer
+	timing.Next("boot")
 	if err := s.startVM(s.ctx, b, s.name, &log); err != nil {
 		ha := paths.Host(filepath.Join(LimaHome(s.state), s.name, "ha.stderr.log"))
 		if errors.Is(err, vm.ErrStartPending) {
@@ -694,7 +700,11 @@ func (s *start) boot() error {
 // afterBoot brings the running VM's shares in line with the mode asked, by
 // a write probe on the project (which pushes the env too), then installs
 // the terminal's terminfo, runs the runtime scripts and binds single files.
-func (s *start) afterBoot(isNew, wasRunning, wantWritable bool) error {
+func (s *start) afterBoot(isNew, wasRunning, wantWritable bool) (result error) {
+	timing := diagnostics.NewStartupTiming("shares", "prepare")
+	if s.opts.ccboxBoot {
+		defer func() { timing.Finish(result) }()
+	}
 	o := s.opts
 	guest := paths.Guest(s.dir)
 	var guestEnv, guestRuntime, projectRuntime, payload string
@@ -721,7 +731,9 @@ func (s *start) afterBoot(isNew, wasRunning, wantWritable bool) error {
 		payload = strings.TrimRight(env.Payload(s.state.Path("env"), s.dir), "\n")
 	}
 	want := fmt.Sprint(wantWritable)
+	timing.Next("mount_probe")
 	probe, err := s.verifyShare(payload, guestEnv, guestRuntime, want)
+	timing.Next("verify")
 	if err != nil {
 		return err
 	}

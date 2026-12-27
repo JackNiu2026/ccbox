@@ -17,6 +17,7 @@ def wait(config_path='/etc/claude-cage/browser-control.json', endpoints=None, ti
     deadline = started + timeout
     stage = 'display'
     next_report = started + 10
+    first_ready = {}
     while time.monotonic() < deadline:
         try:
             for address, browser in endpoints:
@@ -31,6 +32,8 @@ def wait(config_path='/etc/claude-cage/browser-control.json', endpoints=None, ti
                         data = json.loads(response.read(1024))
                         if not isinstance(data, dict) or data.get('ready') is not True:
                             raise ValueError('Browser is starting')
+                    first_ready.setdefault(stage, int((time.monotonic() - started) * 1000))
+            print('CCBox readiness ' + ' '.join(f'{key}_ms={value}' for key, value in first_ready.items()), flush=True)
             return
         except (OSError, ValueError, urllib.error.URLError):
             now = time.monotonic()
