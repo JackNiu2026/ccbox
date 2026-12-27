@@ -24,7 +24,7 @@ func (a *adminServer) mount(public *http.ServeMux, host string) (http.Handler, e
 	admin := http.NewServeMux()
 	a.register(admin)
 	pages := http.NewServeMux()
-	for _, path := range strings.Fields("/{$} /login /dashboard /users /codes /licenses /orders /products /analytics /audit /settings /batches /reminders /search /updates") {
+	for _, path := range strings.Fields("/{$} /login /dashboard /users /codes /licenses /orders /products /analytics /audit /settings /batches /reminders /search /updates /permissions /security") {
 		pages.HandleFunc("GET "+path, a.page)
 	}
 	// Keep internal paths intact for authorization and business reporting.

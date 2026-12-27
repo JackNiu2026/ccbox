@@ -33,6 +33,14 @@ type dailyBusiness struct {
 	Redeemed   int    `json:"redeemed"`
 }
 type saleView struct {
+	Source      string `json:"source,omitempty"`
+	State       string `json:"state,omitempty"`
+	Product     string `json:"product,omitempty"`
+	Price       int    `json:"price,omitempty"`
+	Transaction string `json:"transaction,omitempty"`
+	Created     int64  `json:"created,omitempty"`
+	Mock        bool   `json:"mock,omitempty"`
+	Duplicate   bool   `json:"duplicate,omitempty"`
 	sale
 	Batch    string `json:"batch"`
 	Username string `json:"username"`
@@ -55,19 +63,23 @@ func joinSales(book businessBook, snapshot license.Snapshot, users []license.Use
 			o.Account = c.Account
 		}
 		mismatch := c.Account != "" && c.Account != o.Account
-		out = append(out, saleView{o, c.Batch, names[o.Account], mismatch})
+		out = append(out, saleView{sale: o, Batch: c.Batch, Username: names[o.Account], Mismatch: mismatch})
 	}
 	slices.SortStableFunc(out, func(x, y saleView) int { return cmp.Compare(y.Paid, x.Paid) })
 	return out
 }
 
 func dayOf(sec int64) string { return time.Unix(sec, 0).In(businessZone).Format(time.DateOnly) }
-func businessStats(now time.Time, book businessBook, snap license.Snapshot, users []license.UserInfo, facts license.AdminActivity, sales []saleView) map[string]any {
+func businessStats(now time.Time, book businessBook, snap license.Snapshot, users []license.UserInfo, facts license.AdminActivity, sales []saleView, windows ...reportWindow) map[string]any {
 	now = now.In(businessZone)
-	days := make([]dailyBusiness, 30)
+	window := reportWindow{now.AddDate(0, 0, -29), 30}
+	if len(windows) > 0 {
+		window = windows[0]
+	}
+	days := make([]dailyBusiness, window.days)
 	byDay := map[string]*dailyBusiness{}
 	for i := range days {
-		days[i].Date = now.AddDate(0, 0, i-29).Format(time.DateOnly)
+		days[i].Date = window.start.AddDate(0, 0, i).Format(time.DateOnly)
 		byDay[days[i].Date] = &days[i]
 	}
 	month := now.Format("2006-01")
@@ -78,6 +90,11 @@ func businessStats(now time.Time, book businessBook, snap license.Snapshot, user
 		channels[name] = &salesTotal{}
 	}
 	assigned := map[string]bool{}
+	for _, v := range book.Sales {
+		if v.Code != "" {
+			assigned[v.Code] = true
+		}
+	}
 	paid := map[string]int64{}
 	recurring := map[string]bool{}
 	for _, v := range sales {
@@ -213,6 +230,9 @@ func (a *adminServer) businessReport(r *http.Request, _ string) (any, error) {
 	page, size := pageParams(r)
 	switch strings.TrimPrefix(r.URL.Path, adminPrefix+"api/") {
 	case "sales":
+		if q.Get("scope") == "all" || q.Get("scope") == "refunds" {
+			return a.unified(r, book, sales, users)
+		}
 		rows := slices.DeleteFunc(sales, func(v saleView) bool {
 			return q.Get("channel") != "" && v.Channel != q.Get("channel") || q.Get("kind") != "" && v.Kind != q.Get("kind") || q.Get("status") == "refunded" && v.Refund == 0 || q.Get("status") == "paid" && v.Refund > 0 || !contains(strings.Join([]string{v.ID, v.Username, v.Account, v.Code, v.Batch}, " "), text)
 		})
@@ -249,6 +269,9 @@ func (a *adminServer) businessReport(r *http.Request, _ string) (any, error) {
 		})
 		return paginate(rows, page, size), nil
 	case "search":
+		if formattedCode.MatchString(strings.ReplaceAll(text, "-", "")) {
+			return nil, badRequest("完整激活码请使用专用查询")
+		}
 		if len([]rune(text)) < 2 || len(text) > 128 {
 			return nil, badRequest("请至少输入两个字符")
 		}
@@ -262,6 +285,20 @@ func (a *adminServer) businessReport(r *http.Request, _ string) (any, error) {
 		add := func(kind, label, id, account string) {
 			if contains(label+" "+id+" "+account, text) {
 				hits = append(hits, hit{kind, label, id, account})
+			}
+		}
+		if allowed(actorRole(r), "GET", "orders") {
+			records, err := a.store.AdminReceipts(false)
+			if err != nil {
+				return nil, err
+			}
+			for _, rec := range records {
+				label := rec.ID + " · " + rec.Name
+				if rec.Payment != nil && contains(rec.Payment.ID, text) {
+					hits = append(hits, hit{"client", label, rec.ID, rec.Account})
+				} else {
+					add("client", label, rec.ID, rec.Account)
+				}
 			}
 		}
 		for _, o := range sales {
@@ -297,7 +334,24 @@ func (a *adminServer) businessReport(r *http.Request, _ string) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		data := businessStats(now, book, snap, users, facts, sales)
+		window, err := windowFor(r, now)
+		if err != nil {
+			return nil, err
+		}
+		receipts, err := a.store.AdminReceipts(true)
+		if err != nil {
+			return nil, err
+		}
+		_, confirmed := consolidate(sales, receipts, users)
+		data := businessStats(now, book, snap, users, facts, confirmed, window)
+		stats, err := a.store.CommerceStats(now)
+		if err != nil {
+			return nil, err
+		}
+		data["unmatched"] = stats.Unmatched
+		data["review"] = stats.Review
+		// Inventory is assigned by the original external register, even on duplicate receipts.
+		data["catalog_enabled"] = a.store.NativeEnabled()
 		entries, auditErr := a.audit.read(5000)
 		failures := 0
 		for _, e := range entries {
@@ -312,7 +366,7 @@ func (a *adminServer) businessReport(r *http.Request, _ string) (any, error) {
 	}
 }
 
-func (a *adminServer) customerSummary(u license.UserInfo) (map[string]any, error) {
+func (a *adminServer) customerSummary(u license.UserInfo, canViewStore bool) (map[string]any, error) {
 	a.businessMu.Lock()
 	book, err := a.loadBook()
 	a.businessMu.Unlock()
@@ -328,7 +382,23 @@ func (a *adminServer) customerSummary(u license.UserInfo) (map[string]any, error
 		return nil, err
 	}
 	var total salesTotal
-	for _, v := range joinSales(book, snap, nil) {
+	var codes []license.CodeInfo
+	for _, c := range snap.Codes {
+		if c.Account == u.ID && c.Kind == license.KindCode {
+			codes = append(codes, c)
+		}
+	}
+	slices.SortFunc(codes, func(a, b license.CodeInfo) int { return cmp.Compare(b.Redeemed, a.Redeemed) })
+	var receipts []license.AdminReceipt
+	if canViewStore {
+		receipts, err = a.store.AdminReceipts(false)
+		if err != nil {
+			return nil, err
+		}
+	}
+	rows, real := consolidate(joinSales(book, snap, nil), receipts, nil)
+	rows = slices.DeleteFunc(rows, func(v saleView) bool { return v.Account != u.ID })
+	for _, v := range real {
 		if v.Account == u.ID && !v.Mismatch {
 			total.add(v.sale)
 			total.Refunds += v.Refund
@@ -345,5 +415,5 @@ func (a *adminServer) customerSummary(u license.UserInfo) (map[string]any, error
 	if f.Expires != u.Expires {
 		f = followUp{}
 	}
-	return map[string]any{"version": book.Versions[u.ID], "totals": total, "trial": trial, "follow": f}, nil
+	return map[string]any{"orders": rows[:min(len(rows), 10)], "codes": codes[:min(len(codes), 10)], "version": book.Versions[u.ID], "totals": total, "trial": trial, "follow": f}, nil
 }

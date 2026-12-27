@@ -28,7 +28,7 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
   }
 
   function chart(title,days,key,format=String){
-    if(!days.some(d=>d[key]>0))return panel(title,note('近 30 天暂无记录'));
+    if(!days.some(d=>d[key]>0))return panel(title,note('所选日期内暂无记录'));
     const max=Math.max(1,...days.map(d=>d[key]));
     return panel(title,h('div',{class:'biz-chart'},days.map(d=>{
       const label=d.date+' · '+format(d[key]);
@@ -47,7 +47,7 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
     return h('dl',{class:'kv'},
       h('dt',{},'试用开始'),h('dd',{},info.trial?fmtTime(info.trial):'无关联记录'),
       h('dt',{},'客户确认版本'),h('dd',{},info.version||'未登记'),
-      h('dt',{},'外部订单'),h('dd',{},info.totals.orders+' 笔 · 含续费 '+info.totals.renewals+' 笔'),
+      h('dt',{},'已确认订单'),h('dd',{},info.totals.orders+' 笔 · 含续费 '+info.totals.renewals+' 笔'),
       h('dt',{},'累计净收款'),h('dd',{},money(info.totals.gross-info.totals.refunds)),
       h('dt',{},'本期到期跟进'),h('dd',{},info.follow.at?fmtTime(info.follow.at)+' · '+info.follow.actor:'无记录'));
   }
@@ -55,32 +55,32 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
     const low=Object.entries(data.inventory).filter(([,v])=>v<=data.threshold);
     return buttons(status('授权账本读取正常'),status(data.audit_ok?'日志可读':'日志异常',!data.audit_ok),
       ...(data.login_failures?[status('近 24 小时登录失败 '+data.login_failures+' 次',data.login_failures>=5)]:[]),
-      status(data.sandbox?'模拟支付环境 · 不计入实收':'外部订单手工核账'),
+      status(data.sandbox?'模拟支付环境 · 不计入实收':data.catalog_enabled?'微信及外部订单':'外部订单手工核账'),
       ...low.map(([k,v])=>status(k+' 天卡库存 '+v+' 枚',true)),
       status('7 天内待跟进 '+(data.expiring-data.followed)+' 人',data.expiring>data.followed));
   }
-  function top(data){
-    const today=data.days.at(-1),m=data.month;
-    return stats(stat('今日实收',money(today.gross),today.orders+' 笔销售 · 续费 '+today.renewals+' 笔'),
-      stat('本月实收',money(m.gross),'退款 '+money(m.refunds)),
-      stat('本月净收款',money(m.gross-m.refunds),'新购 '+(m.orders-m.renewals)+' 笔 · 续费 '+m.renewals+' 笔'),
-      stat('今日注册 / 试用',today.registered+' / '+today.trials,'今日兑换 '+today.redeemed+' 枚'));
-  }
-  async function dashboard(view,_params,alive){
-    const data=await api('business');
+  async function dashboard(view,params,alive,dateFilter){
+    const data=await api('business'+query({from:params.get('from'),to:params.get('to')}));
+    const sum=key=>data.days.reduce((n,d)=>n+d[key],0);
     if(!alive())return;
     const days=data.days, channels=Object.entries(data.channels), batches=Object.entries(data.batches);
     const groupTable=items=>table(['来源','订单','续费','实收','已退','净收款'],items.map(([k,v])=>row(k,v.orders,v.renewals,money(v.gross),money(v.refunds),money(v.gross-v.refunds))));
-    view.append(pageHead('经营分析','北京时间 · 仅统计已核对并登记的外部订单，发码和模拟支付均不计收入。',
+    view.append(pageHead('经营分析','北京时间 · 统计已登记的外部订单和已核实的微信支付，同号去重。发码、试用和模拟支付不计入收入。',
       action('刷新',()=>route()),canEdit()&&action('销售订单',()=>navigate('sales'),true)),
-      signals(data),top(data),
+      dateFilter(params),
+      stats(stat("期间实收",money(sum('gross')),sum('orders')+" 笔订单"),
+        stat("期间退款",money(sum('refunds')),"按退款时间"),
+        stat("期间净收入",money(sum('gross')-sum('refunds')),"未扣渠道费用"),
+        stat("注册 / 试用",sum('registered')+" / "+sum('trials'),"兑换 "+sum('redeemed')+" 枚")),
+      h('div',{class:'grid-2'},chart('新增账户',days,'registered'),chart('启动试用',days,'trials'),
+        chart('实收金额',days,'gross',money),chart('续费订单',days,'renewals')),
+      h('h2',{class:'section-title'},'实时状态与累计指标'),
+      signals(data),
       stats(stat('有效付费账户',data.active_paid,'已关联有净付款记录的账户'),
         stat('试用转付费',percent(data.converted,data.trials),data.converted+' / '+data.trials+' 次试用 · 已关联 '+data.linked),
         stat('续费账户占比',percent(data.renewed,data.buyers),data.renewed+' / '+data.buyers+' 个有净付款的账户'),
         stat('近 1 / 7 / 30 天活跃',data.activity.join(' / '),'按最近登录或设备联系去重')),
-      h('div',{class:'grid-2'},chart('30 天 · 新增账户',days,'registered'),chart('30 天 · 启动试用',days,'trials'),
-        chart('30 天 · 实收金额',days,'gross',money),chart('30 天 · 续费订单',days,'renewals'),
-        distribution('渠道订单分布',Object.fromEntries(channels.map(([k,v])=>[k,v.orders])),'暂无渠道'),
+      h('div',{class:'grid-2'},distribution('渠道订单分布',Object.fromEntries(channels.map(([k,v])=>[k,v.orders])),'暂无渠道'),
         distribution('绑定设备平台',data.platforms,'暂无绑定设备'),
         distribution('客户确认版本 · 每账户最近一次',data.versions,'暂无记录。可从销售订单按已核对的账户登记。'),
         panel('卡库存 · 预警线 '+data.threshold+' 枚',Object.entries(data.inventory).map(([k,n])=>h('p',{},k+' 天卡　',status(n+' 枚未售未兑换',n<=data.threshold))))),
@@ -124,10 +124,7 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
   function filterForm(id,values,controls){
     return h('form',{class:'toolbar biz-actions',onsubmit:e=>{
       e.preventDefault();
-      if (controls.q && /^[a-f0-9-]+$/i.test(controls.q.value.trim()) && controls.q.value.includes('-') && controls.q.value.trim().replaceAll('-','').length===32) {
-        toast('请使用卡尾号或记录编号，勿输入激活码原文','error');return;
-      }
-      navigate(id,Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value.trim()])));
+      navigate(id,{...values,...Object.fromEntries(Object.entries(controls).map(([k,v])=>[k,v.value.trim()]))});
     }},Object.values(controls),h('button',{class:'btn',type:'submit'},'查询'),action('重置',()=>navigate(id,values)));
   }
   async function orders(view,params,alive){
@@ -138,10 +135,9 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
       (o.kind==='renew'?'续费':'新购')+' · '+o.days+' 天',money(o.fee),o.refund?'已退 '+money(o.refund):'已收款',
       buttons(o.account&&action('用户',()=>userDialog(o.account,route)),o.account&&canEdit()&&action('版本',()=>version(o.account)),
         !o.refund&&role()==='owner'&&action('登记退款',()=>refund(o)))));
-    view.append(pageHead('销售订单','外部订单仅供对账，商城订单在商品管理中单独展示。',
-      canEdit()&&action('渠道管理',()=>channelEditor(data)),canEdit()&&action('库存预警',()=>limitEditor(data)),
+    view.append(pageHead('外部订单','仅登记已核对的外部渠道收款和退款。登记不会自动扣款或延长授权。',
       canEdit()&&action('登记订单',()=>recordSale(data.channels),true)),
-      filterForm('sales',{},{
+      filterForm('sales',{tab:'external'},{
         q:input('q','订单、账户、卡标识或批次',{value:filters.q}),
         channel:select('渠道',[['','全部渠道'],...Object.keys(data.channels).map(k=>[k,k])],filters.channel),
         kind:select('类型',[['','全部类型'],['new','新购'],['renew','续费']],filters.kind),
@@ -167,14 +163,14 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
     if(!filters.q){control.focus();return}
     const data=await api('search'+query(filters));
     if(!alive())return;
-    const names={sales:'销售订单',users:'用户',devices:'设备',codes:'激活码',batches:'批次'};
+    const names={client:'客户端订单',sales:'销售订单',users:'用户',devices:'设备',codes:'激活码',batches:'批次'};
     const rows=data.items.map(x=>row(names[x.type],x.label,x.id,buttons(
-      action('查看',()=>x.type==='users'?userDialog(x.id,route):navigate(x.type,{q:x.id})),
+      action('查看',()=>x.type==='users'?userDialog(x.id,route):x.type==='client'?navigate('sales',{tab:'client',q:x.id}):navigate(x.type,{q:x.id})),
       x.account&&x.type!=='users'&&action('关联账户',()=>userDialog(x.account,route)))));
     view.append(panel('匹配记录',rows.length?table(['类型','内容','编号','操作'],rows):note('没有匹配结果。'),pager(data,page=>navigate('search',{...filters,page}))));
   }
   async function fromCode(code){
     try{const {channels}=await api('sales?size=1');recordSale(channels,code)}catch(e){toast(e.message,'error')}
   }
-  return {dashboard,customer,orders,reminders,search,fromCode,version,top,signals,filterForm,input,canEdit};
+  return {chart,percent,distribution,limitEditor,channelEditor,recordSale,dashboard,customer,orders,reminders,search,fromCode,version,signals,filterForm,input,canEdit};
 }

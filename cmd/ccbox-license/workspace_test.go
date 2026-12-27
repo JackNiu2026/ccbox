@@ -1,0 +1,214 @@
+package main
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/sylvinus/agent-vm/internal/license"
+)
+
+func TestWorkspaceOrders(t *testing.T) {
+	now := time.Now()
+	rows := []license.AdminReceipt{
+		{ID: "w1", Days: 7, Account: "client", Created: now.Unix(), Status: "paid", Payment: &license.Payment{ID: "txn-a", Channel: "wechat", Amount: 3900, Currency: "CNY", PaidAt: now.Unix()}},
+		{ID: "w2", Days: 30, Account: "client", Status: "refunded", Payment: &license.Payment{ID: "txn-b", Channel: "wechat", Amount: 9900, Currency: "CNY", PaidAt: now.Unix() + 1, RefundedAt: now.Unix() + 3, RefundFen: 1900}},
+		{ID: "m1", Account: "demo", Status: "paid", Payment: &license.Payment{ID: "m11", Channel: "mock", Amount: 9900, PaidAt: now.Unix()}},
+		{ID: "p1", Status: "pending"},
+	}
+	external := []saleView{{sale: sale{ID: "M1", Fee: 9900}}, {sale: sale{ID: "m11", Fee: 9900}}, {sale: sale{ID: "TXN-A", Fee: 3900}}, {sale: sale{ID: "W2", Fee: 9900}}, {sale: sale{ID: "other", Fee: 100}}}
+	all, real := consolidate(external, rows, nil)
+	if len(all) != 5 || len(real) != 3 {
+		t.Fatal(len(all), len(real))
+	}
+	var sum salesTotal
+	for _, v := range real {
+		sum.add(v.sale)
+		sum.Refunds += v.Refund
+	}
+	if sum.Gross != 13900 || sum.Refunds != 1900 || sum.Renewals != 1 {
+		t.Fatal(sum)
+	}
+	if !all[0].Duplicate {
+		t.Fatal("duplicate flag missing")
+	}
+}
+func TestWorkspaceWindow(t *testing.T) {
+	c, _, _ := newTestAdmin(t)
+	c.cookie = c.do("POST", "api/login", testOrigin, goodLogin).Result().Cookies()[0]
+	for _, p := range []string{"business?from=2025-02-29&to=2025-03-03", "business?from=2021-01-01&to=2025-01-01", "business?from=2025-01-02&to=2025-01-01", "search?q=" + strings.Repeat("fe", 16), "codes?q=" + strings.Repeat("00", 16), "search?q=" + strings.Repeat("abcd-", 7) + "abcd"} {
+		if got := c.do("GET", "api/"+p, "", nil); got.Code != 400 {
+			t.Errorf("%s: %d", p, got.Code)
+		}
+	}
+	for _, p := range []string{"business?from=2025-01-01&to=2025-01-03", "sales?scope=all", "sales?scope=refunds", "users?status=trial", "users?status=expiring"} {
+		w := c.do("GET", "api/"+p, "", nil)
+		if w.Code != 200 {
+			t.Fatal(p, w.Code)
+		}
+		if strings.HasPrefix(p, "business") {
+			d := decode[struct{ Days []dailyBusiness }](t, w)
+			if len(d.Days) != 3 || d.Days[2].Date != "2025-01-03" {
+				t.Fatal("window")
+			}
+		}
+	}
+}
+
+func seedWorkspace(t *testing.T) (*adminClient, *adminServer, string, string) {
+	c, store, a := newSandboxAdmin(t)
+	owner := securityLogin(t, c, "operator", goodLogin["password"])
+	now := time.Now()
+	device := strings.Repeat("a", 64)
+	if _, err := store.DeviceTrialGrant(device, true, now.Add(-time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	_, buyer, err := store.Register("workspace-buyer", "password1", device, license.DeviceMeta{Platform: "windows"}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orders, err := store.ShopOrders(buyer.ID, "create", "ccbox-7d", 1, now)
+	if err != nil || len(orders) != 1 {
+		t.Fatal(err)
+	}
+	sales := map[string]any{"id": "QQ-Demo-001", "account": buyer.ID, "channel": "QQ", "days": 7, "fee": 3900, "paid": now.Unix(), "kind": "new"}
+	if w := owner.do("POST", "api/sales", testOrigin, sales); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := owner.do("POST", "api/codes", testOrigin, map[string]any{"count": 3, "duration_days": 30, "note": "测试批次"}); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if w := owner.do("POST", "api/operators", testOrigin, map[string]string{"action": "create", "user": "helper", "password": "test-operator-temp", "role": "support"}); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	return owner, a, buyer.ID, orders[0].ID
+}
+
+func TestWorkspaceScopes(t *testing.T) {
+	owner, a, id, order := seedWorkspace(t)
+	support := securityLogin(t, owner, "helper", "test-operator-temp")
+	for _, path := range []string{"sales?scope=all", "users/detail?id=" + id, "search?q=" + order} {
+		for i, c := range []*adminClient{owner, support} {
+			w := c.do("GET", "api/"+path, "", nil)
+			if w.Code != 200 || strings.Contains(w.Body.String(), order) != (i == 0) {
+				t.Fatalf("incorrect visibility %s role %d status %d", path, i, w.Code)
+			}
+		}
+	}
+	for _, path := range []string{"users?status=trial", "users?q=aaaaaaaaaaaaaaaaa", "sales?scope=all&source=external"} {
+		w := owner.do("GET", "api/"+path, "", nil)
+		if w.Code != 200 || decode[struct{ Total int }](t, w).Total != 1 {
+			t.Fatal(path)
+		}
+	}
+	if w := owner.do("GET", "api/search?q=AAAAAAAA-AAAAAAAA-AAAAAAAA-AAAAAAAA", "", nil); w.Code != 400 {
+		t.Fatal(w.Code)
+	}
+	device := strings.Repeat("a", 64)
+	now := time.Now()
+	token, _, err := a.store.Login("workspace-buyer", "password1", device, license.DeviceMeta{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.store.PayLicense(token, device, id, order, "mock", now); err != nil {
+		t.Fatal(err)
+	}
+	for i, c := range []*adminClient{owner, support} {
+		w := c.do("GET", "api/users/detail?id="+id, "", nil)
+		if w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+		user := decode[struct{ User license.UserInfo }](t, w).User
+		if len(user.Events) == 0 || user.Events[0].Source != license.SourceShop {
+			t.Fatal("missing shop event")
+		}
+		event := user.Events[0]
+		if i == 0 && event.Ref != order || i == 1 && (event.Ref != "" || event.Note != "" || strings.Contains(w.Body.String(), order)) {
+			t.Fatal("unexpected transaction access", i)
+		}
+	}
+	if w := support.do("GET", "api/orders", "", nil); w.Code != 403 {
+		t.Fatal(w.Code)
+	}
+}
+
+func TestWorkspaceSearchPagination(t *testing.T) {
+	owner, a, id, order := seedWorkspace(t)
+	now := time.Now()
+	for i := 0; i < 50; i++ {
+		if _, err := a.store.ShopOrders(id, "cancel", order, 0, now); err != nil {
+			t.Fatal(err)
+		}
+		orders, err := a.store.ShopOrders(id, "create", "ccbox-7d", 1, now.Add(time.Duration(i+1)*time.Second))
+		if err != nil || len(orders) == 0 {
+			t.Fatal(err)
+		}
+		order = orders[0].ID
+		now = now.Add(time.Duration(i+1) * time.Second)
+	}
+	a.now = func() time.Time { return now.Add(24 * time.Hour) }
+	owner = securityLogin(t, owner, "operator", goodLogin["password"])
+	seen := map[string]bool{}
+	for _, page := range []string{"1", "2"} {
+		w := owner.do("GET", "api/search?q="+id[:20]+"&size=50&page="+page, "", nil)
+		if w.Code != 200 {
+			t.Fatal(w.Code, w.Body)
+		}
+		for _, hit := range decode[struct{ Items []struct{ Type, ID string } }](t, w).Items {
+			if hit.Type == "client" {
+				seen[hit.ID] = true
+			}
+		}
+	}
+	if len(seen) != 51 {
+		t.Fatal(len(seen))
+	}
+	records, err := a.store.AdminReceipts(false)
+	if err != nil || len(records) != 51 || records[0].Status != "pending" {
+		t.Fatal("search changed order state", err)
+	}
+}
+
+func TestWorkspaceMockReceipt(t *testing.T) {
+	_, s, _ := newSandboxAdmin(t)
+	device := strings.Repeat("c", 64)
+	now := time.Now()
+	token, u, err := s.Register("mock-buyer", "password1", device, license.DeviceMeta{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	orders, err := s.ShopOrders(u.ID, "create", "ccbox-7d", 1, now)
+	if err != nil || len(orders) != 1 {
+		t.Fatal(err)
+	}
+	if before, err := s.AdminReceipts(true); err != nil || len(before) != 0 {
+		t.Fatal(err, before)
+	}
+	if err := s.PayLicense(token, device, u.ID, orders[0].ID, "mock", now); err != nil {
+		t.Fatal(err)
+	}
+	receipts, err := s.AdminReceipts(true)
+	if err != nil || len(receipts) != 1 || receipts[0].Days != 7 || receipts[0].Account != u.ID {
+		t.Fatal(err, receipts)
+	}
+	all, real := consolidate(nil, receipts, nil)
+	if len(real) != 0 || len(all) != 1 || !all[0].Mock {
+		t.Fatal(all, real)
+	}
+}
+
+func TestWorkspaceRenewalsIgnoreOtherProducts(t *testing.T) {
+	var rows []license.AdminReceipt
+	for i, days := range []int{0, 7, 0, 30} {
+		id := string(rune('a' + i))
+		rows = append(rows, license.AdminReceipt{ID: id, Account: "buyer", Days: days, Payment: &license.Payment{Channel: "wechat", ID: "txn-" + id, Amount: 100, Currency: "CNY", PaidAt: 100 + int64(i)}})
+	}
+	_, real := consolidate(nil, rows, nil)
+	var sum salesTotal
+	for _, r := range real {
+		sum.add(r.sale)
+	}
+	if sum.Renewals != 1 || sum.Gross != 400 || real[0].Kind != "renew" {
+		t.Fatalf("wrong revenue or renewal count: %+v", sum)
+	}
+}
