@@ -1,3 +1,7 @@
+export function worktreeChoice(kind, shift) {
+  return kind === "claude" && shift === true ? { worktree: "" } : {};
+}
+
 export function terminalAccountSelection(accounts, preferred = "", policy = "ask", handoff) {
   const readyAccounts = accounts?.filter(account => account.status === "ready") || [];
   const available = readyAccounts.filter(account => account.enabled);

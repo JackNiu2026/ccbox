@@ -25,11 +25,12 @@ var (
 )
 
 type terminalRequest struct {
-	BrowserAssist   bool   `json:"browser_assist,omitempty"`
-	Workspace       string `json:"workspace"`
-	Kind            string `json:"kind"`
-	ClaudeAccountID string `json:"claude_account_id"`
-	AutoHandoff     *bool  `json:"auto_handoff,omitempty"`
+	Worktree        *string `json:"worktree,omitempty"`
+	BrowserAssist   bool    `json:"browser_assist,omitempty"`
+	Workspace       string  `json:"workspace"`
+	Kind            string  `json:"kind"`
+	ClaudeAccountID string  `json:"claude_account_id"`
+	AutoHandoff     *bool   `json:"auto_handoff,omitempty"`
 	sharedID        string
 	requestContext  context.Context
 }
@@ -259,6 +260,17 @@ func (s *Server) createTerminal(input terminalRequest) (*terminalSession, error)
 
 // Caller holds the environment operation lock through PTY publication.
 func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, error) {
+	if input.Worktree != nil {
+		s.mu.Lock()
+		launcher := claudeTerminalCommand(s.preferences)
+		s.mu.Unlock()
+		if err := input.normalizeWorktree(launcher); err != nil {
+			return nil, err
+		}
+		if s.windowsGuest != nil || s.macosGuest != nil {
+			return nil, errors.New("独立工作树需要 Linux 客机。")
+		}
+	}
 	if input.AutoHandoff != nil {
 		if input.Kind != "claude" || input.sharedID != "" {
 			return nil, errors.New("只有新建的 Claude 终端可选择自动接续")
@@ -415,7 +427,18 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 	}
 	var conversation *mobileRecord
 	if input.Kind == "claude" && sharedCLILauncher(command) {
-		script, conversation, err = s.prepareTerminalConversation(workspace, selection, input.sharedID, input.AutoHandoff, input.BrowserAssist)
+		name := ""
+		if input.Worktree != nil {
+			name = *input.Worktree
+			if err := s.checkWorktree(s.lifetimeContext(), workspace, name, "", true); err != nil {
+				return nil, err
+			}
+		} else if sharedRecord != nil && sharedRecord.Worktree != "" {
+			if err := s.checkWorktree(s.lifetimeContext(), workspace, sharedRecord.Worktree, sharedRecord.GuestWorkspace, false); err != nil {
+				return nil, err
+			}
+		}
+		script, conversation, err = s.prepareConversationInTree(workspace, selection, input.sharedID, input.AutoHandoff, name, input.BrowserAssist)
 		if err != nil {
 			return nil, err
 		}
@@ -435,6 +458,7 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 	if err == nil && conversation != nil {
 		session.mu.Lock()
 		session.sharedID = conversation.ID
+		session.worktree = conversation.Worktree
 		session.connectionID = conversation.Connection
 		if input.BrowserAssist {
 			session.assistCLI = conversation.CLIID

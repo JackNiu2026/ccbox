@@ -30,6 +30,7 @@ import { restoreInterfaceLanguage, useInterfaceLanguage } from "./interface-lang
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { useCLISessions, sessionsChanged } from "./cli-sessions";
 import { TerminalMenu } from "./terminal-menu";
+import { worktreeChoice } from "./terminal-menu-state.mjs";
 import { useTerminalNotifications } from "./terminal-notifications";
 import { InitializationGate } from "./initialization";
 import { MacOSLogin } from "./macos-login";
@@ -611,10 +612,11 @@ function App({ firstLaunch }) {
       previous?.anchor === anchor ? null : { path, anchor },
     );
   };
-  const createTerminal = async (path, kind, accountId, autoHandoff) => {
+  const createTerminal = async (path, kind, accountId, autoHandoff, independent) => {
     setTerminalChoice(null);
     const result = await api("/terminals", {
       workspace: path, kind,
+      ...worktreeChoice(kind, independent),
       ...(kind === "claude" && assistSupported && browserAssist && { browser_assist:true }),
       ...(accountId && { claude_account_id: accountId }),
       ...(typeof autoHandoff === "boolean" && { auto_handoff: autoHandoff }),
@@ -695,7 +697,7 @@ function App({ firstLaunch }) {
       profiles={!isRemoteClient() && system !== "windows-remote" &&
         (settings?.claude_terminal_command?.trim() || "claude") === "claude" ? claudeProfiles : null}
       onClose={() => setTerminalChoice(null)}
-      onSelect={(kind, accountId, autoHandoff) => createTerminal(terminalChoice.path, kind, accountId, autoHandoff).catch((e) => notify(e.message))} />
+      onSelect={(kind, accountId, autoHandoff, independent) => createTerminal(terminalChoice.path, kind, accountId, autoHandoff, independent).catch((e) => notify(e.message))} />
   );
   const openEditor = async (path = workspace) => {
     if (!browserAvailable || !editorAvailable) {

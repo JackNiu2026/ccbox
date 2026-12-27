@@ -249,6 +249,7 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 			return fail(errors.New("原会话连接尚未就绪，请先打开原会话"))
 		}
 		query := map[string]any{"cli_id": sw.Source.CLIID, "config": sw.Source.Config, "connection": sw.Connection, "workspace": record.GuestWorkspace, "target_cli_id": sw.TargetID, "switch_id": sw.ID}
+		s.bindWorktree(record, query)
 		if err := s.windowsConversationInput(record, query); err != nil {
 			return fail(err)
 		}

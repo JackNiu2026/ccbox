@@ -7,6 +7,7 @@ import { terminalAccountSelection } from "./terminal-menu-state.mjs";
 
 export function TerminalMenu({ choice, busy, profiles, onClose, onSelect }) {
   const menu = useRef(null);
+  const independent = useRef(false);
   const [configuring, setConfiguring] = useState(false);
   const [preferred, setPreferred] = useState("");
   const [handoff, setHandoff] = useState();
@@ -78,7 +79,8 @@ export function TerminalMenu({ choice, busy, profiles, onClose, onSelect }) {
         event.preventDefault();
         if (busy || loading || profiles.error) return;
         if (account === "login") onSelect("claude-login");
-        else onSelect("claude", account === "auto" ? undefined : account, autoHandoff);
+        else onSelect("claude", account === "auto" ? undefined : account, autoHandoff, independent.current);
+        independent.current = false;
       }}>
       <label htmlFor="terminal-account-choice">{label}</label>
       <InlineSelect inline id="terminal-account-choice" aria-label={label}
@@ -98,7 +100,7 @@ export function TerminalMenu({ choice, busy, profiles, onClose, onSelect }) {
       {!loading && profiles.error && <small role="alert">{tr("暂时无法刷新 Claude 账号。")}</small>}
       {profiles.error
         ? <button type="button" disabled={busy || loading} onClick={configure}>{tr("重试")}</button>
-        : <button type="submit" disabled={busy || loading}>{tr("创建 Claude 终端")}</button>}
+        : <button type="submit" disabled={busy || loading} onClick={event => { independent.current = event.shiftKey; }}>{tr("创建 Claude 终端")}</button>}
     </form>;
   }
 
@@ -107,7 +109,7 @@ export function TerminalMenu({ choice, busy, profiles, onClose, onSelect }) {
       <button role="menuitem" disabled={busy} onClick={() => onSelect("shell")}>
         <TerminalSquare size={16} />普通终端
       </button>
-      <button role="menuitem" disabled={busy} onClick={() => onSelect("claude")}>
+      <button role="menuitem" disabled={busy} onClick={event => onSelect("claude", undefined, undefined, event.shiftKey)}>
         <AgentIcon />Claude 终端
       </button>
       {profiles && <button role="menuitem" disabled={busy} onClick={configure}>

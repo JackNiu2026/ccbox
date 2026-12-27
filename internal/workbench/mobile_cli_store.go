@@ -24,6 +24,7 @@ const (
 )
 
 type mobileSummary struct {
+	Worktree      string    `json:"worktree,omitempty"`
 	AccountID     string    `json:"account_id,omitempty"`
 	AccountLabel  string    `json:"account_label,omitempty"`
 	Generation    string    `json:"generation"`

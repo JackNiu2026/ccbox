@@ -816,7 +816,62 @@ def purge_session(request):
     return {"ok": True}
 
 
+def worktree_status(request):
+    # Names are literal CLI arguments. Reject aliases, stale or redirected trees
+    # before opening history or stopping a process for an account handoff.
+    try:
+        name = request["worktree"]
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name) or name.isdigit()
+                or re.fullmatch(r"(?i)con|prn|aux|nul|com[0-9]|lpt[0-9]", name)):
+            return "invalid"
+        base = Path(request["worktree_base"])
+        repo = base / ".git"
+        tree = base / ".claude" / "worktrees" / name
+        if not base.is_absolute() or not repo.is_dir() or repo.resolve() != repo or tree.resolve() != tree:
+            return "invalid"
+        if request.get("new_worktree"):
+            if request.get("resume") or request.get("resume_transcript") or not os.access(repo, os.W_OK):
+                return "invalid"
+            if tree.parent.exists() and any(p.name.casefold() == name.casefold() for p in tree.parent.iterdir()):
+                return "busy"
+            if subprocess.run(["git", "-C", str(base), "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode:
+                return "invalid"
+        else:
+            cwd = Path(request["workspace"])
+            if cwd.resolve(strict=True) != cwd or not cwd.is_dir() or tree != cwd and tree not in cwd.parents:
+                return "missing"
+            # A copied .git file alone cannot rebind an archived conversation.
+            def pointer(p):
+                if p.is_symlink() or not p.is_file() or p.stat().st_size > 8192:
+                    raise ValueError()
+                return p.read_text().rstrip("\r\n")
+            marker = tree / ".git"
+            raw = pointer(marker)
+            if not raw.startswith("gitdir: "):
+                return "missing"
+            admin = (tree / raw[8:]).resolve(strict=True)
+            if admin.parent != repo / "worktrees" or (admin / pointer(admin / "gitdir")).resolve(strict=True) != marker:
+                return "missing"
+            if (admin / pointer(admin / "commondir")).resolve(strict=True) != repo:
+                return "missing"
+        return "ok"
+    except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
+        return "invalid"
+
+
+def worktree_launch_args(request):
+    if not request.get("worktree"):
+        return []
+    first = request.get("new_worktree")
+    expected = request["worktree_base"] if first else request["workspace"]
+    if Path.cwd() != Path(expected) or worktree_status(request) != "ok":
+        raise ValueError("独立工作树不可用，已保留原会话")
+    return ["--worktree", request["worktree"]] if first else []
+
+
 def launch(request):
+    tree_args = worktree_launch_args(request)
     _runtime = client_runtime()
     if os.name == "nt" and request.get("ccs_profile"):
         return _platform["launch_ccs_parent"](request, globals())
@@ -867,7 +922,7 @@ def launch(request):
         if live(state.get("pid")) and not state.get("closed"):
             raise ValueError("目标会话已有进程，未重复启动")
         state.update(cli_id=session_id, config=str(config_directory("default")),
-                     workspace=str(Path.cwd()), pid=os.getpid(), closed=False, updated_at=time.time(), approvals=[], busy=False,
+                     workspace=request["workspace"] if tree_args else str(Path.cwd()), pid=os.getpid(), closed=False, updated_at=time.time(), approvals=[], busy=False,
                      channel_pid=None, pending_send=None, display=None, stopped=False,
                      requests=previous.get("requests", {}), sent=previous.get("sent", []))
         receipt = handoff_receipt(config_directory("default"), session_id)
@@ -893,6 +948,7 @@ def launch(request):
         state["policy_unavailable"] = policy_available is False
     args = [*request["prefix"], "--settings", _runtime["path"](folder / "settings.json"), "--mcp-config", _runtime["path"](folder / "mcp.json"),
             "--dangerously-load-development-channels", "server:" + connection]
+    args += tree_args
     for directory in request.get("additional_directories", []):
         if not isinstance(directory, str) or not Path(directory).is_absolute() or not Path(directory).is_dir():
             raise ValueError("项目文件夹未连接，请重新打开项目")
@@ -1242,7 +1298,11 @@ def main():
         request = json.load(sys.stdin) if argument == "-" else json.loads(argument)
         if mode == "launch":
             return launch(request)
-        if mode == "discover":
+        if mode == "worktree":
+            result = {"status": worktree_status(request)}
+        elif mode in ("handoff", "account-switch") and request.get("worktree") and worktree_status(request) != "ok":
+            result = {"error": "独立工作树不可用，原会话未停止。请恢复原目录后重试。"}
+        elif mode == "discover":
             result = discover(request)
         elif mode == "view":
             config = Path(request["config"]) if request.get("config") else config_directory(request.get("account") or "default")

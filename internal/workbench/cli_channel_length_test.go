@@ -12,7 +12,7 @@ func TestCLIChannelCommandFitsWindows(t *testing.T) {
 	// Include the login shell and SSH arguments used by Windows hosts running
 	// a Linux guest. The fixture also allows for long, quoted project paths.
 	workspace := "/projects/" + strings.Repeat("测试 project with ' quotes/", 64)
-	body := cliChannelCommand("launch", `{"id":"`+uuid.NewString()+`","prefix":["claude"],"browser_assist":true}`) + "; exec bash -i"
+	body := cliChannelCommand("launch", `{"id":"`+uuid.NewString()+`","prefix":["claude"],"browser_assist":true,"worktree":"long-name","worktree_base":"`+workspace+`","workspace":"`+workspace+`.claude/worktrees/long-name"}`) + "; exec bash -i"
 	script := "cd " + shellescape.Quote(workspace) + " && exec env TERM=xterm-256color COLORTERM=truecolor CAGE_WORKBENCH=1 bash -lic " + shellescape.Quote(body)
 	server := &Server{profile: t.TempDir()}
 	cmd := server.sshCommand(t.Context(), "-tt", server.sshTarget(), "--", script)
