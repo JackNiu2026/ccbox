@@ -36,6 +36,7 @@ function append(parent, children) {
 
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = {
+  settings: ["M3 6h6m4 0h8M3 12h11m4 0h3M3 18h2m4 0h12","M9 4h4v4H9zM14 10h4v4h-4zM5 16h4v4H5z"],
   overview: ["M3 13h8V3H3z", "M13 21h8V11h-8z", "M3 21h8v-6H3z", "M13 3v6h8V3z"],
   codes: ["M15 7a2 2 0 0 1 2 2", "M21 9a6 6 0 0 1-7.7 5.7L11 17H9v2H7v2H3v-3.6l5.3-5.3A6 6 0 1 1 21 9z"],
   batches: ["M21 8 12 3 3 8l9 5 9-5z", "m3 13 9 5 9-5", "m3 17.5 9 5 9-5"],
@@ -241,7 +242,11 @@ const LOGIN_RULES = [
   ["AUDIT", "登录与每次写操作写入操作日志"],
 ];
 
-function renderLogin(message = "") {
+function renderLogin(message = "", forgetPage = false) {
+  ++renderToken;
+  shellMain = null;
+  showLoginPath(forgetPage);
+  document.title = "登录 · CCBox 管理中心";
   closeDialogs();
   const error = h("p", { class: "form-error", id: "password-error", role: "alert" }, message);
   const account = h("input", { id: "username", type: "text", autocomplete: "username", autocapitalize: "none", spellcheck: "false", required: true, maxlength: 64, "aria-describedby": "password-error" });
@@ -288,21 +293,20 @@ function renderLogin(message = "") {
       button.textContent = "登录";
     }
   } },
-    h("div", {}, h("h2", { id: "login-title" }, "登录"), h("p", { class: "login-sub" }, "使用服务器配置的管理员账号和密码。")),
+    h("div", {}, h("h2", { id: "login-title" }, "登录管理中心"), h("p", { class: "login-sub" }, "请使用管理员账号登录。")),
     h("div", { class: "login-fields" },
       h("div", { class: "field" }, h("label", { for: "username" }, "账号"), accountField),
       h("div", { class: "field" }, h("label", { for: "password" }, "密码"), field, error)),
     button,
-    h("p", { class: "login-foot" }, "管理路由仅在设置 ", h("code", {}, "CCBOX_LICENSE_ADMIN_PASSWORD_FILE"),
-      " 后开启。建议在代理入口限制管理员来源或使用管理 VPN。"),
+    h("p", { class: "login-foot" }, "仅限获授权的工作人员访问。"),
   );
-  const brand = h("section", { class: "login-brand", "aria-label": "CCBox 授权服务" },
-    h("div", { class: "login-mark" }, h("img", { src: "assets/icon.svg", alt: "" }), h("strong", {}, "CCBox"), h("span", { class: "login-tag" }, "LICENSE CONSOLE")),
+  const brand = h("section", { class: "login-brand", "aria-label": "CCBox 管理中心" },
+    h("div", { class: "login-mark" }, h("img", { src: "assets/icon.svg", alt: "" }), h("strong", {}, "CCBox"), h("span", { class: "login-tag" }, "ADMIN")),
     h("div", { class: "login-pitch" },
-      h("h1", {}, "授权管理", h("em", {}, "后台")),
-      h("p", {}, "发放激活码、查询兑换、为设备续期和换机。服务端只保存激活码哈希，签名私钥不离开服务器。"),
+      h("h1", {}, "管理", h("em", {}, "中心")),
+      h("p", {}, "管理用户与授权，跟进销售订单，查看经营数据。"),
       h("ul", { class: "login-rules" }, LOGIN_RULES.map(([tag, text]) => h("li", {}, h("span", {}, tag), text)))),
-    h("p", { class: "login-path" }, "ccbox-license · /admin/license/"));
+    h("p", { class: "login-path" }, "CCBox Admin"));
   app.replaceChildren(h("main", { class: "login" }, brand, h("div", { class: "login-side" }, form)));
   account.focus();
 }
@@ -318,29 +322,83 @@ const rolePages={
 };
 const availableRoutes=()=>ROUTES.filter(item=>isOwner()||rolePages[session?.role]?.includes(item.id));
 const ROUTES = [
-  { id: "overview", label: "概览", icon: "overview", render: renderOverview },
-  { id: "business", label: "经营分析", icon: "overview", render: business.dashboard },
-  { id: "sales", label: "销售订单", icon: "audit", render: business.orders },
+  { id: "overview", path: "dashboard", label: "经营概览", icon: "overview", render: renderOverview },
+  { id: "business", path: "analytics", label: "经营分析", icon: "overview", render: business.dashboard },
+  { id: "sales", path: "orders", label: "销售订单", icon: "audit", render: business.orders },
   { id: "reminders", label: "到期跟进", icon: "renew", render: business.reminders },
   { id: "search", label: "全局查询", icon: "search", render: business.search },
-  { id: "users", label: "用户", icon: "users", render: renderUsers },
+  { id: "users", label: "用户管理", icon: "users", render: renderUsers },
   { id: "products", label: "商品管理", icon: "batches", render: renderProducts },
-  { id: "codes", label: "激活码", icon: "codes", render: renderCodes },
+  { id: "codes", label: "激活码管理", icon: "codes", render: renderCodes },
   { id: "batches", label: "批次", icon: "batches", render: renderBatches },
-  { id: "devices", label: "设备", icon: "devices", render: renderDevices },
+  { id: "devices", path: "licenses", label: "授权管理", icon: "devices", render: renderDevices },
   { id: "updates", label: "版本推送", icon: "download", render: renderUpdates },
   { id: "audit", label: "操作日志", icon: "audit", render: renderAudit },
+  { id: "settings", label: "系统设置", icon: "settings", render: renderSettings },
 ];
 
+// Dedicated hosts serve one-level paths. Self-hosted installs can still
+// mount the same bundle below /admin/license/ and keep fragment navigation.
+const legacy = location.pathname.startsWith("/admin/license/");
+function pagePath(page) {
+  return legacy ? "#/" + page.id : "/" + (page.path || page.id);
+}
+
+function destination(pages) {
+  // Old bookmarks arrive as /#/overview or /#/codes?batch=... after the redirect.
+  const fragment = location.hash.match(/^#\/([a-z]+)(\?[^#]*)?$/);
+  const target = fragment ? pages.find(p => p.id === fragment[1])
+    : pages.find(p => pagePath(p) === location.pathname);
+  if (!target) return null;
+  return { id: target.id, search: fragment ? fragment[2] || "" : location.search };
+}
+
+function showLoginPath(clear) {
+  if (legacy) return;
+  const next = clear ? null : destination(ROUTES) || history.state?.next;
+  history.replaceState({next}, "", "/login");
+}
+
 function currentRoute() {
-  const [path, search = ""] = location.hash.replace(/^#\/?/, "").split("?");
-  const pages=availableRoutes();
-  const route = pages.find(item => item.id === path) || pages[0];
-  return { route, params: new URLSearchParams(search) };
+  const pages = availableRoutes();
+  const requested = location.pathname === "/login" && !location.hash
+    ? history.state?.next : destination(pages);
+  const matched = pages.find(p => p.id === requested?.id);
+  const page = matched || pages[0];
+  const params = new URLSearchParams(matched ? requested.search : "");
+  const target = pagePath(page) + (params.size ? "?" + params : "");
+  if (!legacy && target !== location.pathname + location.search + location.hash) {
+    history.replaceState(null, "", target);
+  }
+  return {route: page, params};
 }
 
 function navigate(id, params = {}) {
-  location.hash = `#/${id}${query(params)}`;
+  const page = availableRoutes().find(item => item.id === id);
+  if (!page) return;
+  const target = pagePath(page) + query(params);
+  if (legacy) {
+    location.hash = target;
+    return;
+  }
+  if (target !== location.pathname + location.search) history.pushState(null, "", target);
+  route();
+}
+
+// Keep native new-tab, copy-link, and modified-click behaviour.
+document.addEventListener("click", event => {
+  if (legacy || !session || event.defaultPrevented || event.button !== 0 ||
+      event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  const link = event.target.closest("a[href]");
+  if (!link || link.target || link.hasAttribute("download") || link.origin !== location.origin) return;
+  const page = availableRoutes().find(p => pagePath(p) === link.pathname);
+  if (!page) return;
+  event.preventDefault();
+  navigate(page.id, Object.fromEntries(new URLSearchParams(link.search)));
+});
+
+function linkTo(id) {
+  return pagePath(ROUTES.find(p => p.id === id));
 }
 
 let shellMain = null;
@@ -348,11 +406,11 @@ let renderToken = 0;
 
 function renderShell() {
   const nav = h("nav", { class: "nav", "aria-label": "管理导航" },
-    availableRoutes().map(route => h("a", { "aria-label":route.label, title:route.label, href: `#/${route.id}`, dataset: { route: route.id } }, icon(route.icon), h("span", {}, route.label))));
+    availableRoutes().map(route => h("a", { "aria-label":route.label, title:route.label, href: pagePath(route), dataset: { route: route.id } }, icon(route.icon), h("span", {}, route.label))));
   const idleLabel = session?.idle ? `闲置 ${session.idle / 60} 分钟后退出` : "";
   const sidebar = h("aside", { class: "sidebar" },
-    h("a", { class: "brand", href: "#/overview" }, h("img", { src: "assets/icon.svg", alt: "" }),
-      h("div", {}, h("strong", {}, "CCBox"), h("small", {}, "授权管理后台"))),
+    h("a", { class: "brand", href: pagePath(availableRoutes()[0]) }, h("img", { src: "assets/icon.svg", alt: "" }),
+      h("div", {}, h("strong", {}, "CCBox"), h("small", {}, "管理中心"))),
     nav,
     h("div", { class: "side-foot" },
       h("span", { class: "side-user" }, h("i", { "aria-hidden": "true" }, (session?.user || "?").slice(0, 1).toUpperCase()), h("span", {}, h("strong", {}, session?.user || "", " · ",roleNames[session?.role]), h("span", { class: "session-text" }, idleLabel))),
@@ -370,7 +428,7 @@ async function route() {
     if (link.dataset.route === current.id) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   }
-  document.title = `${current.label} · CCBox 授权管理`;
+  document.title = `${current.label} · CCBox 管理中心`;
   const token = ++renderToken;
   const view = h("div", { class: "view" });
   shellMain.replaceChildren(view);
@@ -389,12 +447,12 @@ async function logout() {
     /* the session may already be gone */
   }
   session = null;
-  renderLogin("已退出登录。");
+  renderLogin("已退出登录。", true);
 }
 
 function pageHead(title, description, ...actions) {
   return h("header", { class: "page-head" },
-    h("div", {}, h("p", { class: "eyebrow" }, "CCBox 授权管理"), h("h1", {}, title), description && h("p", {}, description)),
+    h("div", {}, h("p", { class: "eyebrow" }, "CCBox 管理中心"), h("h1", {}, title), description && h("p", {}, description)),
     actions.length ? h("div", { class: "head-actions" }, actions) : null);
 }
 
@@ -827,7 +885,7 @@ async function renderOverview(view, _params, alive) {
   const rate = codes.issued ? Math.round(((codes.redeemed || 0) / codes.issued) * 100) : 0;
   const reload = () => route();
   view.replaceChildren(
-    pageHead("概览", `数据更新于 ${fmtTime(data.generated)}`,
+    pageHead("经营概览", `数据更新于 ${fmtTime(data.generated)}`,
       isOwner() && h("button", { class: "btn", type: "button", onclick: () => trialDialog(data.trial_minutes, reload) },
         `试用时长 · ${data.trial_minutes} 分钟`),
       h("button", { class: "btn", type: "button", onclick: reload }, icon("refresh"), "刷新"),
@@ -849,14 +907,14 @@ async function renderOverview(view, _params, alive) {
           h("div", { class: "legend" }, h("span", { style: "--c:var(--line-2)" }, h("i"), `生成 ${fmtNumber(issued30)}`), h("span", { style: "--c:var(--brand)" }, h("i"), `兑换 ${fmtNumber(redeemed30)}`))),
         h("div", { class: "card-body" }, barChart(series))),
       h("section", { class: "card" },
-        h("div", { class: "card-head" }, h("h2", {}, "即将到期"), h("a", { href: "#/devices?status=active" }, "全部设备")),
+        h("div", { class: "card-head" }, h("h2", {}, "即将到期"), h("a", { href: linkTo("devices") + "?status=active" }, "全部设备")),
         h("div", { class: "card-body" }, (data.expiring || []).length ? h("ul", { class: "list" }, data.expiring.map(device =>
           h("li", {}, h("div", {}, h("div", { class: "primary-text" }, deviceCell(device.device)), h("div", { class: "secondary-text" }, `${fmtTime(device.expires)} · ${remaining(device.expires)}`)),
             isOwner() && h("button", { class: "btn small", type: "button", onclick: () => renewDialog(device.device, reload) }, "续期"))))
           : h("p", { class: "empty-mini" }, "7 天内没有到期的设备")))),
     h("div", { class: "grid-2" },
       h("section", { class: "card" },
-        h("div", { class: "card-head" }, h("h2", {}, "最近批次"), h("a", { href: "#/batches" }, "全部批次")),
+        h("div", { class: "card-head" }, h("h2", {}, "最近批次"), h("a", { href: linkTo("batches") }, "全部批次")),
         (data.batches || []).length ? batchTable(data.batches, reload, true) : h("div", { class: "card-body" }, h("p", { class: "empty-mini" }, "还没有通过后台生成的批次"))),
       h("section", { class: "card" },
         h("div", { class: "card-head" }, h("h2", {}, "快捷操作")),
@@ -864,7 +922,7 @@ async function renderOverview(view, _params, alive) {
           h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "查询激活码"), h("div", { class: "secondary-text" }, "核对用户反馈的码是否已被兑换")), h("button", { class: "btn small", type: "button", onclick: () => lookupDialog(reload) }, "查询")),
           isOwner() && h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "设备续期"), h("div", { class: "secondary-text" }, "为指定设备选择续期时长")), h("button", { class: "btn small", type: "button", onclick: () => renewDialog("", reload) }, "续期")),
           isOwner() && h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "换机"), h("div", { class: "secondary-text" }, "保留剩余期限迁移到新设备")), h("button", { class: "btn small", type: "button", onclick: () => transferDialog("", reload) }, "换机")),
-          isOwner() && h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "操作日志"), h("div", { class: "secondary-text" }, "登录、发码、停用与换机记录")), h("a", { class: "btn small", href: "#/audit" }, "查看")))))),
+          isOwner() && h("li", {}, h("div", {}, h("div", { class: "primary-text" }, "操作日志"), h("div", { class: "secondary-text" }, "登录、发码、停用与换机记录")), h("a", { class: "btn small", href: linkTo("audit") }, "查看")))))),
   );
 }
 
@@ -895,7 +953,7 @@ async function renderCodes(view, params, alive) {
     h("td", { class: "mono" }, code.hint ? `…${code.hint}` : h("span", { class: "muted" }, "旧记录")),
     h("td", {}, h("span", { class: "tag" }, codeLabel(code))),
     h("td", {}, badge(CODE_STATUS[code.status] || [code.status, ""])),
-    h("td", {}, code.batch ? h("a", { href: `#/codes${query({ batch: code.batch })}` }, code.batch) : h("span", { class: "muted" }, "—")),
+    h("td", {}, code.batch ? h("a", { href: linkTo("codes") + query({ batch: code.batch }) }, code.batch) : h("span", { class: "muted" }, "—")),
     h("td", { title: fmtTime(code.issued) }, fmtShort(code.issued)),
     h("td", { title: fmtTime(code.redeemed) }, fmtShort(code.redeemed)),
     h("td", {}, deviceCell(code.device)),
@@ -906,7 +964,7 @@ async function renderCodes(view, params, alive) {
       isOwner() && code.status === "unused" && h("button", { class: "btn danger small", type: "button", onclick: async () => { if (await revoke(code)) reload(); } }, "停用"))));
   const filtered = Object.values(filters).some(Boolean);
   view.replaceChildren(
-    pageHead("激活码", "每个码记录类型、批次、兑换设备与到期时间；原码不在服务器保存。",
+    pageHead("激活码管理", "每个码记录类型、批次、兑换设备与到期时间；原码不在服务器保存。",
       h("button", { class: "btn", type: "button", onclick: () => lookupDialog(reload) }, icon("search"), "查询完整激活码"),
       business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "生成激活码")),
     h("div", { class: "toolbar" },
@@ -930,7 +988,7 @@ function batchTable(batches, reload, compact = false) {
   const rows = batches.map(batch => {
     const total = batch.count || batch.unused + batch.redeemed + batch.revoked || 1;
     return h("tr", {},
-      h("td", {}, h("a", { class: "mono", href: `#/codes${query({ batch: batch.id })}` }, batch.id),
+      h("td", {}, h("a", { class: "mono", href: linkTo("codes") + query({ batch: batch.id }) }, batch.id),
         h("div", { class: "secondary-text" }, `${batch.duration_days ?? config.duration_days} 天激活码`)),
       h("td", { class: "wrap" }, batch.note || h("span", { class: "muted" }, "—")),
       !compact && h("td", { title: fmtTime(batch.created) }, fmtShort(batch.created)),
@@ -942,7 +1000,7 @@ function batchTable(batches, reload, compact = false) {
         h("span", { class: "muted" }, `${batch.redeemed}/${batch.count}`))),
       !compact && h("td", {}, fmtNumber(batch.unused)),
       !compact && h("td", { class: "actions" },
-        h("a", { class: "btn ghost small", href: `#/codes${query({ batch: batch.id })}` }, "查看"),
+        h("a", { class: "btn ghost small", href: linkTo("codes") + query({ batch: batch.id }) }, "查看"),
         isOwner() && batch.unused > 0 && h("button", { class: "btn danger small", type: "button", onclick: async () => {
           const ok = await confirmAction({ title: "停用整批未使用的激活码？", text: `批次 ${batch.id} 中 ${batch.unused} 枚未使用的激活码将无法兑换，已兑换的不受影响。`, confirm: "停用未使用的码" });
           if (!ok) return;
@@ -1001,13 +1059,13 @@ async function renderDevices(view, params, alive) {
       h("td", {}, fmtDate(device.first_seen)),
       h("td", {}, fmtDate(device.last_seen)),
       h("td", { class: "actions" },
-        h("a", { class: "btn ghost small", href: `#/codes${query({ q: device.device })}` }, "记录"),
+        h("a", { class: "btn ghost small", href: linkTo("codes") + query({ q: device.device }) }, "记录"),
         device.status !== "transferred" && isOwner() && h("button", { class: "btn small", type: "button", onclick: () => renewDialog(device.device, reload) }, "续期"),
         device.status === "active" && isOwner() && h("button", { class: "btn small", type: "button", onclick: () => transferDialog(device.device, reload) }, "换机")));
   });
   const filtered = Object.values(filters).some(Boolean);
   view.replaceChildren(
-    pageHead("设备", "设备编号来自客户端「设置 → 授权」，是产品范围内的哈希，不含原始系统标识。",
+    pageHead("授权管理", "设备编号来自客户端「设置 → 授权」，是产品范围内的哈希，不含原始系统标识。",
       isOwner() && h("button", { class: "btn", type: "button", onclick: () => renewDialog("", reload) }, icon("renew"), "续期"),
       isOwner() && h("button", { class: "btn primary", type: "button", onclick: () => transferDialog("", reload) }, icon("transfer"), "换机")),
     h("div", { class: "toolbar" },
@@ -1052,7 +1110,7 @@ async function renderUsers(view, params, alive) {
     h("td", { class: "actions" }, h("button", { class: "btn ghost small", type: "button", onclick: () => userDialog(user.id, reload) }, "详情"))));
   const filtered = Object.values(filters).some(Boolean);
   view.replaceChildren(
-    pageHead("用户", "线上账户与授权期限。密码只以哈希保存，后台无法查看或直接设置用户密码。"),
+    pageHead("用户管理", "线上账户与授权期限。密码只以哈希保存，后台无法查看或直接设置用户密码。"),
     h("section", { class: "stats", "aria-label": "用户统计" },
       stat("注册用户", totals.total, `近 30 天新增 ${fmtNumber(totals.new30)}`, "var(--brand)"),
       stat("授权有效", totals.active, `7 天内到期 ${fmtNumber(totals.expiring)}`, "var(--ok)"),
@@ -1500,6 +1558,23 @@ async function renderUpdates(view, _params, alive) {
     h("div", { class: "update-panels" }, currentCard, candidateCard));
 }
 
+async function renderSettings(view, _params, alive) {
+  const data = await api("overview");
+  if (!alive()) return;
+  view.replaceChildren(
+    pageHead("系统设置", "调整新设备试用时长，查看当前会话。"),
+    h("section", {class:"card"},
+      h("div", {class:"card-head"}, h("h2", {}, "新设备试用"),
+        h("button", {type:"button",class:"btn",onclick:()=>trialDialog(data.trial_minutes, route)}, "调整试用时长")),
+      h("div", {class:"card-body"}, h("strong", {}, data.trial_minutes + " 分钟"),
+        h("p", {class:"muted"}, "仅影响之后首次启动成功的设备，已有试用的到期时间保持不变。"))),
+    h("section", {class:"card"},
+      h("div", {class:"card-head"}, h("h2", {}, "管理会话")),
+      h("div", {class:"card-body"}, "当前账号 ", session.user,
+        h("p", {class:"muted"}, "连续闲置 " + session.idle / 60 + " 分钟后需重新登录。"),
+        h("a", {class:"btn",href:linkTo("audit")}, "查看操作日志"))));
+}
+
 async function renderAudit(view, params, alive) {
   const action = params.get("action") || "";
   const page = Number(params.get("page")) || 1;
@@ -1549,5 +1624,8 @@ async function boot() {
   }
 }
 
-window.addEventListener("hashchange", route);
+window.addEventListener(legacy ? "hashchange" : "popstate", () => {
+  if (session) route();
+  else showLoginPath(false);
+});
 boot();

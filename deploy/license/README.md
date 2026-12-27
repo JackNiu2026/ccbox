@@ -149,3 +149,17 @@ ccbox-license transfer /var/lib/ccbox-license/state /var/lib/ccbox-license/signi
 本机验收构建额外设置 `CCBOX_LICENSE_LOCAL_TEST=1`，将客户端兑换地址设为 `http://127.0.0.1:8791/v1/redeem`。生产构建应清除这个变量，并使用生产公钥和默认 HTTPS 端点。
 
 发布前用测试码验证首次激活、同设备重试、提前续期、断网启动、到期拒绝下一次启动和现有项目保留。使用各平台的实际安装包验收。
+
+## 独立管理域名
+
+生产环境在已设置 `CCBOX_LICENSE_ADMIN_PASSWORD_FILE` 的授权服务中配置
+`CCBOX_LICENSE_ADMIN_HOST=admin.ccbox.org`。值仅为小写主机名。该模式只允许
+`https://admin.ccbox.org` 发起管理写请求，覆盖原有 `CCBOX_LICENSE_ADMIN_ORIGINS`。
+管理域名单独反向代理到授权服务，保留 Host，使用 HTTPS 默认端口，不改写路径。
+官网主机继续转发原来的客户端接口。切换前先验证管理域名证书、登录页面与未登录接口的权限响应。
+
+- 访问根路径，未登录时显示 `/login`，登录后默认进入 `/dashboard` 或该角色允许的首个页面。
+- 经营分析、销售订单和授权管理分别使用 `/analytics`、`/orders` 和 `/licenses`。
+- 其余页面使用 `/users`、`/codes`、`/products`、`/audit`、`/settings`、`/batches`、`/reminders`、`/search`、`/updates`。
+- 旧书签只对 GET 和 HEAD 的 `/admin/license` 和 `/admin/license/` 临时重定向到新域名根路径，保留浏览器片段。旧 API 不重定向。原有登录会话不跨域，需重新登录。
+- 管理 API 统一使用新域名下的 `/api/`。未设置独立域名时，沿用本文前述的 `/admin/license/` 与片段导航，适用于本地测试或原路径部署。

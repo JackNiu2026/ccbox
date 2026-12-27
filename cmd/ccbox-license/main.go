@@ -123,6 +123,7 @@ func run(args []string) error {
 		updates := newUpdateChannel(args[1])
 		updates.register(mux)
 		mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "ok\n") })
+		var handler http.Handler = mux
 		if path := os.Getenv("CCBOX_LICENSE_ADMIN_PASSWORD_FILE"); path != "" {
 			if err := host.CheckPrivateFile(path); err != nil {
 				return err
@@ -152,13 +153,16 @@ func run(args []string) error {
 			}
 			admin.updates = updates
 			admin.supplier = accounts.supplier
-			admin.register(mux)
+			handler, err = admin.mount(mux, os.Getenv("CCBOX_LICENSE_ADMIN_HOST"))
+			if err != nil {
+				return err
+			}
 		}
 		address := "127.0.0.1:8791"
 		if os.Getenv("CCBOX_LICENSE_CONTAINER") == "1" {
 			address = ":8791"
 		}
-		server := &http.Server{Addr: address, Handler: mux,
+		server := &http.Server{Addr: address, Handler: handler,
 			ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 			WriteTimeout: 10 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8 << 10}
 		return server.ListenAndServe()
