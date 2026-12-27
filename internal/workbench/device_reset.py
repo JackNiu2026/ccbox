@@ -306,6 +306,8 @@ class DeviceResetter:
             "cage-display",
             "cage-display-governor",
             "cage-webvnc",
+            "cage-editor.socket",
+            "cage-editor-forward.service",
             "cage-editor",
             "cage-audio",
         ]

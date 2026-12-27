@@ -30,8 +30,7 @@ export IBUS_ADDRESS="unix:path=$bus_socket"
 export GTK_IM_MODULE=ibus QT_IM_MODULE=ibus XMODIFIERS=@im=ibus
 bus_pid='' bridge_pid='' app_pid='' session_pid=''
 cleanup() {
-  if [ -n "$app_pid" ]; then
-    kill -TERM "$app_pid" 2>/dev/null || true
+  if [ -n "$app_pid" ] && kill -TERM "$app_pid" 2>/dev/null; then
     # Let Node close Chromium and flush its profile before closing the buses.
     wait "$app_pid" 2>/dev/null || true
   fi

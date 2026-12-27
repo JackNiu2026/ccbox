@@ -49,7 +49,17 @@ done
 test -f .config/claude-cage/claude-pending
 test -x .local/bin/mise
 test -s /etc/claude-cage/components.json
-for unit in cage-browser cage-editor cage-webvnc; do systemctl is-active "$unit"; done
+for unit in cage-browser cage-editor.socket cage-webvnc; do systemctl is-active "$unit"; done
+if systemctl is-active --quiet cage-editor.service; then echo "Unexpected idle editor"; exit 1; fi
+# The first two connections should both succeed through one listener.
+pids=()
+for request in 1 2; do
+  curl --noproxy '*' --max-time 24 -fsS http://127.0.0.1:18080/healthz >/dev/null &
+  pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+systemctl is-active cage-editor.service cage-editor-forward.service
+test "$(systemctl show cage-editor.service -p NRestarts --value)" = 0
 echo CCBOX_OFFLINE_SERVICES_OK
 GUEST
 case "$arch" in

@@ -388,7 +388,7 @@ func (c Config) StartScript() string {
     if [[ "$ccbox_health_attempt" == 3 ]]; then exit 1; fi
   done
 else
-  ` + probe + `
+  ` + probe + ` --cold
 fi`
 	body := c.EnvironmentScript() + "\n" + strings.Replace(componentStartScript(), "\n"+probe+"\n", "\n"+initialProbe+"\n", 1)
 	return c.GuestProfile.Linux(markGuestStart(body))
@@ -406,7 +406,13 @@ if ! grep -Fxq "TZ=$CAGE_TZ" "$region_file" ||
 ` + region + `
 fi
 sudo systemctl reset-failed cage-display cage-window-manager cage-browser cage-webvnc cage-editor 2>/dev/null || true
-sudo systemctl start cage-display cage-window-manager cage-browser cage-webvnc cage-editor
+if [ -f /etc/systemd/system/cage-editor.socket ]; then
+  sudo systemctl reset-failed cage-editor.socket cage-editor-forward.service 2>/dev/null || true
+  sudo systemctl start cage-editor.socket
+  sudo systemctl start cage-display cage-window-manager cage-browser cage-webvnc
+else
+  sudo systemctl start cage-display cage-window-manager cage-browser cage-webvnc cage-editor
+fi
 sudo python3 /usr/local/lib/cage-wait-services.py
 `
 }
@@ -414,7 +420,7 @@ sudo python3 /usr/local/lib/cage-wait-services.py
 func (c Config) SetupScript() string { return c.GuestProfile.Linux(GuestSetup) }
 
 func componentStartScript() string {
-	return APTBootstrapScript + "\n" + claudeAccountScript() + browserServices() + "\nsudo tee /etc/claude-cage/editor-theme.json >/dev/null <<'CAGE_EDITOR_THEME'\n" + editorTheme + "\nCAGE_EDITOR_THEME\nif systemctl is-active --quiet cage-editor.service; then sudo systemctl stop cage-editor.service; fi\n" + guestStart
+	return APTBootstrapScript + "\n" + claudeAccountScript() + browserServices() + "\nsudo tee /etc/claude-cage/editor-theme.json >/dev/null <<'CAGE_EDITOR_THEME'\n" + editorTheme + "\nCAGE_EDITOR_THEME\nif systemctl is-active --quiet cage-editor.socket; then sudo systemctl stop cage-editor.socket; fi\nif systemctl is-active --quiet cage-editor.service; then sudo systemctl stop cage-editor.service; fi\n" + guestStart
 }
 
 func markGuestStart(body string) string {

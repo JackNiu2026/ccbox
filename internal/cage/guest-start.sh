@@ -5,7 +5,7 @@ if ! cage_is_ubuntu && [[ ! -x /usr/bin/chromium ]]; then
   echo 'Missing chromium; run cage setup first.' >&2
   exit 1
 fi
-for app in code-server Xtigervnc openbox websockify; do
+for app in code-server Xtigervnc openbox websockify curl /usr/lib/systemd/systemd-socket-proxyd; do
   command -v "$app" >/dev/null || { echo "Missing $app; run cage setup first." >&2; exit 1; }
 done
 # English text keeps its requested fonts. For missing Han glyphs, prefer the
@@ -146,7 +146,6 @@ except Exception:
 PYCODE
 sudo systemctl reset-failed cage-display cage-window-manager cage-browser cage-webvnc 2>/dev/null || true
 sudo systemctl reset-failed cage-display-governor 2>/dev/null || true
-sudo systemctl restart cage-display cage-window-manager cage-browser cage-webvnc
 # Seed only appearance settings for a new editor profile. Existing preferences stay intact.
 python3 - <<'PYEDITOR'
 import shutil
@@ -156,11 +155,15 @@ if not p.exists():
     p.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile('/etc/claude-cage/editor-theme.json', p)
 PYEDITOR
-# Systemd owns the editor independently of the SSH session and restarts crashes.
-(umask 077; printf '%s' "$PWD" > "$HOME/.config/claude-cage/editor-workspace")
-if ! systemctl is-active --quiet cage-editor.service; then
-  sudo /usr/local/bin/cage-editor-migrate
-  sudo systemctl start cage-editor.service
-fi
+# Publish the workspace before accepting a restored browser connection.
+(umask 077
+ workspace_file="$HOME/.config/claude-cage/editor-workspace"
+ stage=$(mktemp "$workspace_file.XXXXXX")
+ printf '%s' "$PWD" > "$stage"
+ mv -f "$stage" "$workspace_file")
+sudo /usr/local/bin/cage-editor-migrate
+sudo systemctl reset-failed cage-editor.service cage-editor-forward.service cage-editor.socket 2>/dev/null || true
+sudo systemctl start cage-editor.socket
+sudo systemctl restart cage-display cage-window-manager cage-browser cage-webvnc
 sudo python3 /usr/local/lib/cage-wait-services.py
 printf 'CCBox services ready. Timezone=%s Locale=%s Browser=%s\n' "$CAGE_TZ" "$CAGE_LOCALE" "$CAGE_LANGUAGE"

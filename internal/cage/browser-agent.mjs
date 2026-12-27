@@ -593,7 +593,7 @@ async function editor(workspace = config.workspace, reload = false) {
     redirect: "manual",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ password: config.editorPassword }),
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(22000),
   });
   const cookies = response.headers.getSetCookie().map((raw) => {
     const first = raw.split(";")[0],
