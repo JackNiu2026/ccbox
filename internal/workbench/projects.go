@@ -262,6 +262,7 @@ func startProjectTransport(cmd *exec.Cmd, path string, readOnly bool) (*projectS
 		_ = share.transport.Close()
 		return nil, err
 	}
+	keepShareResponsive(cmd.Process)
 	go func() {
 		defer close(share.done)
 		share.serveProject(path, false)
