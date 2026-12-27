@@ -17,6 +17,7 @@ const { browser, page, errors } = await createWorkbench({
       const req = r.request().postDataJSON();
       actions.push(req);
       if (req.action === "create") order = { id: "native-order", product: plan, status: "pending", created: now(), expires: now()+1800 };
+      if (order && req.action === "pay") order.native_started = true;
       if (expired && order) order.status = "expired";
       if (req.action === "pay") data.wechat_qr = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4////fwAJ+wP+2BIm2wAAAABJRU5ErkJggg==";
       if (req.action === "list" && scanned) {
@@ -50,8 +51,18 @@ try {
   await button("立即开通").click();
   await button("生成微信付款码").click();
   await page.getByAltText("微信付款二维码").waitFor();
+  order.status = "checking";
+  await button("刷新支付状态").click();
+  await page.getByText("正在核对支付结果，请勿重复付款。", { exact: true }).waitFor();
+  assert.equal(await page.locator(".shop-wechat img").count(), 0);
+  await button("返回订单").click();
+  await button("服务商城").click();
+  await button("查看订单").waitFor();
+  assert.equal(await button("立即开通").count(), 0);
+  await button("查看订单").click();
+  await page.getByRole("article").getByText("支付核对中", {exact:true}).waitFor();
   scanned = true;
-  await page.getByText("授权已生效", { exact: true }).waitFor();
+  await page.getByRole("article").getByText("已支付", { exact: true }).waitFor();
   assert.equal(await page.locator(".shop-wechat img").count(), 0);
   assert.deepEqual(actions.filter(a => a.channel).map(a => [a.action, a.channel]), [["create","wechat"],["pay","wechat"],["create","wechat"],["pay","wechat"]]);
   assert.equal(actions.some(a => "amount_fen" in a), false);

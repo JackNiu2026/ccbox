@@ -53,3 +53,14 @@ test("summary excludes probe content, email, exit and identifiers",()=>{
   assert.ok(!JSON.stringify(state).includes("secret"));
   assert.equal(maskedAccount("a@example.org",true),"a***@***");
 });
+
+test("accounts with the same expiry each get their own renewal reminder", () => {
+  const marks = new Map();
+  const host = {localStorage:{getItem:key=>marks.get(key),setItem:(key,value)=>marks.set(key,value)}};
+  const now = new Date(2026,11,20,11).getTime();
+  const check = account => claimRenewalReminder({state:"active", account, account_expires:now/1000+86400},now,host);
+  assert.equal(check("first@example.org"),true);
+  assert.equal(check("second@example.org"),true);
+  assert.equal(check("first@example.org"),false);
+  assert.ok([...marks.keys()].every(key=>!key.includes("@")));
+});

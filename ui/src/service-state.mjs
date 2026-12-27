@@ -21,7 +21,10 @@ const seen = new Map();
 export function claimRenewalReminder(license, now = Date.now(), storage = globalThis) {
   const days = renewalThreshold(license, now);
   if (!days) return false;
-  const key = "ccbox:term:" + termExpiry(license);
+  // Scope deduplication to the signed-in account without writing its name.
+  let scope = 0;
+  for (const char of license.account || "") scope = (Math.imul(scope, 31) + char.codePointAt(0)) >>> 0;
+  const key = "ccbox:term:" + (scope ? scope.toString(36) + ":" : "") + termExpiry(license);
   const today = new Date(now).toDateString();
   let last = seen.get(key);
   try { last = storage.localStorage.getItem(key) || last; } catch { /* session only */ }

@@ -27,6 +27,7 @@ const title = (product) => product.name || tr("{0} 天授权", product.days);
 const date = (seconds) => new Date(seconds * 1000).toLocaleDateString();
 const endpoint = "/account/store";
 const labels = {
+  checking: "支付核对中",
   paid: "已支付",
   review: "退款审核中",
   refunded: "已退款",
@@ -143,8 +144,8 @@ function Checkout({ wechat, qr, order, username, busy, expiry, pendingSync, onBa
           </div>
         ) : wechat ? (
           <div className="shop-wechat">
-            <h3>{tr("微信扫码支付")}<small>{remaining ? countdown : tr("已过期")}</small></h3>
-            {order.status === "processing" || !remaining ? (
+            <h3>{tr("微信扫码支付")}<small>{remaining ? countdown : tr("支付核对中")}</small></h3>
+            {["checking", "processing"].includes(order.status) || !remaining ? (
               <p role="status">{tr("正在核对支付结果，请勿重复付款。")}</p>
             ) : qr ? (
               <>
@@ -198,7 +199,7 @@ function Checkout({ wechat, qr, order, username, busy, expiry, pendingSync, onBa
 
 function Orders({ wechat, orders, busy, cancel, now, mock, checkout, refund, expiry }) {
   const [filter, setFilter] = useState("");
-  const items = orders.filter((o) => !filter || o.status === filter);
+  const items = orders.filter((o) => !filter || o.status === filter || (filter === "pending" && ["checking", "processing"].includes(o.status)));
   return (
     <>
       <div className="shop-cats">
@@ -387,10 +388,14 @@ export function ServiceCenter({ onLicense, onConfirm }) {
   const mock = state?.mock_payments && !state.paused;
   const wechat = Boolean(state?.wechat_payments && !state.paused && !mock);
   const payable = mock || (wechat && plan?.kind === "license");
-  const history = orders.map((o) => (o.status === "pending" && o.expires && o.expires <= now ? { ...o, status: "expired" } : o));
+  const history = orders.map((o) => (o.status === "pending" && o.expires && o.expires <= now ? { ...o, status: o.native_started || state.qr?.id === o.id ? "checking" : "expired" } : o));
   const pending = history.filter((o) => o.status === "pending");
-  const paying = (wechat && state.qr?.id === checkoutId ? orders : history).find((o) => o.id === checkoutId && (o.status === "pending" || (wechat && o.status === "processing") || (o.status === "paid" && o.payment)));
-  const pollID = wechat && paying && paying.status !== "paid" && (state.qr?.id === paying.id || paying.status === "processing") ? paying.id : "";
+  const paying = (wechat && state.qr?.id === checkoutId ? orders : history).find((o) => o.id === checkoutId && (o.status === "pending" || (wechat && ["processing", "checking"].includes(o.status)) || (o.status === "paid" && o.payment)));
+  const tracking = (o) => ["checking", "processing"].includes(o.status) ||
+    (o.status === "pending" && (o.native_started || state.qr?.id === o.id));
+  const pollID = state?.wechat_payments && !mock
+    ? (paying && tracking(paying) ? paying.id : history.find(tracking)?.id || "")
+    : "";
   useEffect(() => {
     if (!pollID || busy || !username) return;
     const controller = new AbortController();
@@ -412,7 +417,11 @@ export function ServiceCenter({ onLicense, onConfirm }) {
         setNow(Date.now() / 1000);
         setError("");
         if (item?.status === "paid" && !result.sync_pending) window.dispatchEvent(new Event("ccbox-activated"));
-        if (!item || !["pending", "processing"].includes(item.status)) return;
+        if (!item || !["pending", "checking", "processing"].includes(item.status)) return;
+        if (item.status === "checking") {
+          timer = setTimeout(check, 30000);
+          return;
+        }
       } catch (e) {
         if (controller.signal.aborted) return;
         if (e.status === 409) {
@@ -429,6 +438,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
     timer = setTimeout(check, 3000);
     return () => { controller.abort(); clearTimeout(timer); };
   }, [pollID, username, busy]);
+  const checking = history.some((o) => o.product.id === plan?.id && ["checking", "processing"].includes(o.status));
   const existing = pending.find((o) => o.product.id === plan?.id);
   const active = expiry > now;
   function showTab(next) {
@@ -696,6 +706,8 @@ export function ServiceCenter({ onLicense, onConfirm }) {
                                 ? "在线支付暂未开放。请联系 QQ 客服 40369953 购买激活码，在购买账户中兑换。"
                                 : "此商品暂未开放在线购买。",
                             )
+                          : checking
+                            ? tr("正在核对支付结果，请勿重复付款。")
                           : existing
                             ? tr("该套餐已有 {0} 的待支付订单。取消后可重新下单。", money(existing.product.price_fen))
                             : tr(wechat ? "微信扫码付款，授权将自动发放到当前账户。" : "仅用于测试，不会扣款。授权仅在本次测试环境有效。")}
@@ -710,7 +722,9 @@ export function ServiceCenter({ onLicense, onConfirm }) {
                       )
                     ) : (
                       unavailable ||
-                      (existing ? (
+                      (checking ? (
+                        <button onClick={() => showTab("orders")}>{tr("查看订单")}</button>
+                      ) : existing ? (
                         <button
                           className="primary"
                           onClick={() => {
