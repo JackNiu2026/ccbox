@@ -76,6 +76,46 @@ test("invalid requests never start a saved browser",async t=>{
   }
   assert.deepEqual(runs,[]);
 });
+test("concurrent helper and terminal login coalesce before target creation", async t => {
+  const {windows, runs} = await fixture(t);
+  const gate = Promise.withResolvers();
+  let contexts = 0;
+  const browser = new LoginBrowser(async method => {
+    if (method === "Target.createBrowserContext") {
+      const key = String(++contexts);
+      await gate.promise;
+      return {browserContextId:key};
+    }
+    if (method === "Target.createTarget") return {targetId:"tab"};
+  }, {accounts:windows});
+  windows.reserve(flow,profile);
+  const open = (address=url) => browser.open(flow,address,async () => "session");
+  const first = open();
+  const second = open();
+  const changed = open(url+"2");
+  gate.resolve();
+  const outcomes = await Promise.allSettled([first,second,changed]);
+  assert.equal(contexts,1);
+  assert.deepEqual(outcomes.map(o=>o.status),["fulfilled","fulfilled","rejected"]);
+  assert.equal(runs.length,1);
+  assert.equal(windows.forTab("tab").flow,flow);
+  await browser.finish(flow);
+});
+
+test("close waits for the retiring profile before allowing another reservation", async t => {
+  const {windows,runs} = await fixture(t);
+  windows.reserve(flow,profile);
+  await windows.open(flow,"A",url);
+  const gate = Promise.withResolvers();
+  const close = runs[0].pipe.close;
+  runs[0].pipe.close = async () => {await gate.promise; await close();};
+  const retiring = windows.finish(flow);
+  try { assert.throws(()=>windows.reserve(next,profile)); }
+  finally { gate.resolve(); await retiring; }
+  windows.reserve(next,profile);
+  await windows.finish(next);
+});
+
 test("the saved sign-in never publishes a URL or reuses another challenge", async t => {
   const {windows,runs} = await fixture(t);
   const disposed = [];

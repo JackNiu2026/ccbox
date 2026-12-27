@@ -31,22 +31,32 @@ export class LoginBrowser {
     if (saved) {
       const existing = this.accounts.flows.get(login);
       const challenge = createHash("sha256").update(url.href).digest("hex");
+      if (existing.challenge && existing.challenge !== challenge) throw new Error("授权任务已变化");
+      if (existing.opening) return existing.opening;
       if (existing.id) {
-        if (existing.challenge !== challenge) throw new Error("授权任务已变化");
         await this.accounts.activate(existing.id);
         return {id:existing.id};
       }
       existing.challenge = challenge;
-    } else await this.finish(login);
+      existing.opening = this.openContext(login, url, activate, existing);
+      try { return await existing.opening; }
+      finally { delete existing.opening; }
+    }
+    await this.finish(login);
+    return this.openContext(login, url, activate);
+  }
+
+  async openContext(login, url, activate, saved) {
     const { browserContextId } = await this.cdp("Target.createBrowserContext", { disposeOnDetach: true }, undefined, 12000);
     const expiry = setTimeout(() => this.close(browserContextId).catch(() => {}), 15 * 60_000);
     expiry.unref();
     this.contexts.set(browserContextId, { login, expiry });
     try {
+      if (saved && this.accounts.flows.get(login) !== saved) throw new Error("授权任务已结束");
       const { targetId } = await this.cdp("Target.createTarget", { browserContextId, url: "about:blank", newWindow: true }, undefined, 12000);
       const sessionId = await activate({ targetId, browserContextId, type: "page", url: saved ? url.origin : url.href });
       if (saved) {
-        await this.accounts.open(login, targetId, address);
+        await this.accounts.open(login, targetId, url.href);
         return {id:targetId};
       }
       const navigation = this.cdp("Page.navigate", { url: url.href }, sessionId, 30000);

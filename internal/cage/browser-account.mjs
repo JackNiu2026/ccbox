@@ -10,13 +10,14 @@ export class AccountWindows {
     this.spawn = spawn;
     this.onExit = onExit;
     this.flows = new Map();
+    this.retiring = new Map();
   }
 
   reserve(flow, profile, number) {
     if (typeof flow !== "string" || !/^[a-f0-9]{32}$/.test(flow) ||
         typeof profile !== "string" || !/^[a-f0-9]{24}$/.test(profile) ||
-        this.flows.has(flow) || this.flows.size >= 4 ||
-        [...this.flows.values()].some(item => item.profile === profile)) {
+        this.flows.has(flow) || this.retiring.has(flow) || this.flows.size + this.retiring.size >= 4 ||
+        [...this.flows.values(), ...this.retiring.values()].some(item => item.profile === profile)) {
       throw new Error("账号浏览器正在使用或登录任务无效");
     }
     const timer = setTimeout(() => {
@@ -89,13 +90,18 @@ export class AccountWindows {
 
   async finish(flow) {
     const item = this.flows.get(flow);
-    if (!item) return;
+    if (!item) return this.retiring.get(flow)?.closed;
     clearTimeout(item.timer);
     this.flows.delete(flow);
-    if (item.pipe) await item.pipe.close();
+    if (!item.pipe) return;
+    // Chromium may still be flushing its profile and holding the singleton
+    // lock. Retire the flow immediately but keep the directory reserved.
+    const closed = Promise.resolve().then(() => item.pipe.close());
+    this.retiring.set(flow, {profile:item.profile, closed});
+    try { await closed; } finally { this.retiring.delete(flow); }
   }
 
   async shutdown() {
-    await Promise.allSettled([...this.flows.keys()].map(flow => this.finish(flow)));
+    await Promise.allSettled([...this.flows.keys(), ...this.retiring.keys()].map(flow => this.finish(flow)));
   }
 }
