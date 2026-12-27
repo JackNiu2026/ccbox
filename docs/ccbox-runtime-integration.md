@@ -52,4 +52,25 @@
 
 另可设置 `CCBOX_TEST_ACCOUNT_CHROMIUM` 为独立 Chrome 二进制的位置，执行 `node --test internal/cage/browser-account-live.test.mjs`。测试只在 `tmp/q` 创建临时资料，将授权页导航替换为空白页，使用虚构域名标记对照两份资料的持久性。测试不会使用已安装 CCBox 的用户配置。
 
-正式发布需另验真实 Linux 客机首次安装、原地维护、双请求唤醒编辑器和实际 Claude 登录。Windows 安装、系统盘回退与跨卷恢复仅在可丢弃运行器执行。分别核验 macOS、Linux、Windows 的原生应用、签名与升级恢复，保留升级前后的配置和磁盘身份比对。
+## 离线 Debian 客机验收
+
+`TestDebianRuntimeE2E` 使用随包 QEMU 的软件虚拟化、只读 NoCloud 测试盘和临时写入快照。网络只提供受限虚拟网卡，没有主机转发或共享目录。准备 `third_party/lima/templates/_images/debian-13.yaml` 锁定的 amd64 genericcloud 镜像及 `internal/cage/tool-versions.env` 对应的 amd64 code-server Debian 包。测试会核对两份输入的摘要。下面的路径假设已生成 Windows 开发构建，并将两份输入按示例命名放在隔离目录。
+
+```powershell
+./scripts/dev-local.ps1 -Test {
+  $env:CCBOX_QA_QEMU = (Resolve-Path _output/test-windows/app/resources/runtime/qemu).Path
+  $env:CCBOX_QA_DEBIAN = (Resolve-Path _output/qa-debian/debian.qcow2).Path
+  $env:CCBOX_QA_EDITOR = (Resolve-Path _output/qa-debian/editor.deb).Path
+  go test -tags=e2e -timeout 18m -run "^TestDebianRuntimeE2E$" -count=1 -v ./internal/cage
+}
+```
+
+测试在临时系统内中断自行创建的测试包并确认 dpkg 恢复，复测 APT 锁等待、配置恢复、登录环境和编辑器双请求首次唤醒、重启及登录。客机载荷 `testdata/debian-runtime.sh` 只供上述测试通过 NoCloud 执行，不能在宿主系统直接运行。此用例抽取生产脚本中的相应部分，不承担整个工作台首次安装或发布升级验收。
+
+另有独立的 Claude Code 工作树实测。仅在装有 Git、Python 和官方 CLI 的可丢弃 Linux 测试客机中运行，限制外部联网。将 `internal/workbench/cli_channel.py` 和 `internal/workbench/cli_worktree_live_test.py` 放在同一目录，以普通测试用户在该目录执行下列命令。脚本使用隔离配置和本地模拟的 Messages API，不需要真实账号。
+
+```bash
+CCBOX_TEST_WORKTREE_CLAUDE="$(command -v claude)" python3 -B -m unittest -v cli_worktree_live_test
+```
+
+正式发布仍需验证完整 Linux 工作台首次安装、原地维护和实际 Claude 登录。Windows 安装、系统盘回退与跨卷恢复仅在可丢弃运行器执行。分别核验 macOS、Linux、Windows 的原生应用、签名与升级恢复，保留升级前后的配置和磁盘身份比对。
