@@ -1,17 +1,18 @@
 // Group by the job to be done. Each tab keeps its own route and server permissions.
 export function workspaceUI({h, icon, api, query, toast, navigate, linkTo, session, availableRoutes, openDialog, userDialog,
-  business, issueDialog, lookupDialog, route, pageHead, stat, table, pager, fmtTime, download, toCSV, stamp, fetchAll, busy}) {
+  business, lookupDialog, route, pageHead, chips, stat, table, pager, fmtTime, download, toCSV, stamp, fetchAll, busy}) {
   const action = (text,onclick,kind="")=>h("button",{class:"btn "+kind,type:"button",onclick},text);
   const can = id => availableRoutes().some(p=>p.id===id);
   const owner = ()=>session()?.role==="owner";
   const money = n=>"¥"+(n/100).toLocaleString("zh-CN",{minimumFractionDigits:2,maximumFractionDigits:2});
   const note = text=>h("p",{class:"biz-note"},text);
   const tabs = [
-    ["home","工作台","overview",[["overview","经营概览"],["business","数据分析"]]],
+    ["home","工作台","overview",[["overview","工作台"]]],
     ["people","用户管理","users",[["users","用户列表"],["reminders","到期跟进"],["devices","设备授权"]]],
     ["cards","激活码管理","codes",[["codes","激活码列表"],["batches","批次管理"],["codes","库存预警","inventory"]]],
     ["orders","订单管理","audit",[["sales","全部订单"],["sales","客户端订单","client"],["sales","外部订单","external"],["sales","退款记录","refunds"],["sales","渠道管理","channels"]]],
     ["goods","商品管理","batches",[["products","商品列表"],["products","商品分类","categories"],["products","供应商商品","supplier"],["products","商城设置","storefront"]]],
+    ["analytics","数据分析","analytics",[["business","数据分析"]]],
     ["system","系统管理","settings",[["settings","基础设置"],["updates","版本管理"],["permissions","权限管理"],["audit","操作日志"],["security","安全设置"]]]
   ];
   function groups(){
@@ -73,37 +74,21 @@ export function workspaceUI({h, icon, api, query, toast, navigate, linkTo, sessi
     input.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();results.querySelector("button")?.click()}});
     update();input.focus();
   }
-  function tasks(data, pending){
-    const entries=[];
-    if(pending>0)entries.push(["到期待跟进",pending+" 位用户","reminders",{pending:1}]);
-    if(data){
-      for(const [days,n] of Object.entries(data.inventory)){
-        if(n<=data.threshold)entries.push([days+" 天卡库存偏低","剩余 "+n+" 枚","codes",{tab:"inventory"}]);
-      }
-      if(data.unmatched)entries.push(["客户端订单待核对",data.unmatched+" 笔","sales",{tab:"client",status:"unmatched"}]);
-      if(data.review)entries.push(["退款待审核",data.review+" 笔","sales",{tab:"refunds"}]);
-      if(owner()&&data.login_failures)entries.push(["近 24 小时登录失败",data.login_failures+" 次","audit",{action:"login"}]);
-      if(owner()&&!data.audit_ok)entries.push(["操作日志读取异常","查看","audit",{}]);
+  function tasks(data) {
+    const entries = [];
+    if (data.pending) entries.push(["到期待跟进", data.pending+" 位用户", "reminders", {pending:1}]);
+    for (const [days,n] of Object.entries(data.inventory || {})) {
+      if (n <= data.threshold) entries.push([days+" 天卡库存偏低", "剩余 "+n+" 枚", "codes", {tab:"inventory"}]);
     }
-    return entries.length?h("div",{class:"task-list"},entries.map(([name,value,id,params])=>
-      h("a",{href:linkTo(id)+query(params),onclick:()=>document.querySelector("dialog[open]")?.close()},
-        h("strong",{},name),h("span",{},value,"  ›")))):note("暂无待处理事项");
-  }
-  async function notifications(){
-    const body=h("div",{},note("正在读取…"));
-    openDialog({title:"待办提醒",body});
-    try{
-      const data=business.canEdit()?await api("business"):null;
-      const count=data?data.expiring-data.followed:(await api("reminders?pending=1&size=1")).total;
-      body.replaceChildren(tasks(data,count));
-    }catch(e){body.replaceChildren(note(e.message))}
-  }
-  function topbar(){
-    if(!can("search"))return null;
-    return h("div",{class:"workspace-tools"},
-      h("button",{type:"button",class:"quick-search",onclick:search,"aria-label":"全局搜索"},icon("search"),h("span",{},"搜索用户、订单、设备或卡尾号"),h("kbd",{},"Ctrl K")),
-      h("button",{type:"button",class:"btn ghost",onclick:notifications,"aria-label":"待办提醒"},icon("bell"),h("span",{},"待办")),
-      business.canEdit()?action("生成激活码",()=>issueDialog(route),"primary"):action("查询激活码",()=>lookupDialog(route),"primary"));
+    if (data.unmatched) entries.push(["客户端订单待核对", data.unmatched+" 笔", "sales", {tab:"client",status:"unmatched"}]);
+    if (data.review) entries.push(["退款待审核", data.review+" 笔", "sales", {tab:"refunds",status:"review"}]);
+    if (owner() && data.login_failures) entries.push(["近 24 小时登录失败", data.login_failures+" 次", "audit", {action:"recent-failures"}]);
+    if (owner() && data.audit_ok === false) entries.push(["操作日志读取异常", "查看", "audit", {}]);
+    if (!entries.length && !data.tasks_incomplete) return note("暂无待处理事项");
+    return h("div", {class:"task-list"},
+      entries.map(([name,value,id,params]) => h("a", {href:linkTo(id)+query(params)},
+        h("strong",{},name), h("span",{},value,"  ›"))),
+      data.tasks_incomplete && note("部分待办暂时无法读取，请刷新重试。"));
   }
   document.addEventListener("keydown",e=>{
     if(session()&&can("search")&&(e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){
@@ -113,36 +98,112 @@ export function workspaceUI({h, icon, api, query, toast, navigate, linkTo, sessi
   function card(title,...children){
     return h("section",{class:"card biz-panel"},h("h2",{},title),...children);
   }
-  async function home(view,params,alive){
-    const edit=business.canEdit();
-    const [base,report,pending]=await Promise.all([api("overview"),edit?api("business").catch(()=>null):null,
-      edit?null:api("reminders?pending=1&size=1")]);
-    if(!alive())return;
-    const today=report?.days.at(-1),prev=report?.days.at(-2);
-    const change=(a,b)=>b?"较昨日 "+(a>b?"+":"")+((a-b)*100/b).toFixed(1)+"%":"昨日暂无基数";
-    const todo=report?report.expiring-report.followed:pending?.total;
-    const links=h("div",{class:"biz-actions"},
-      action("查询用户",search),action("查询激活码",()=>lookupDialog(route)),
-      edit&&action("登记订单",()=>business.fromCode({})),
-      can("products")&&action("新增商品",()=>navigate("products",{create:1})));
-    view.append(pageHead("工作台","数据更新于 "+fmtTime(base.generated)+" · 按北京时间统计",action("刷新",route)),
-      report?h("div",{class:"stats focus-stats"},
-        stat("今日实收",money(today.gross),change(today.gross,prev.gross),"var(--brand)"),
-        stat("本月净收入",money(report.month.gross-report.month.refunds),"本月退款 "+money(report.month.refunds),"var(--ok)"),
-        stat("有效付费用户",report.active_paid,"累计付费账户 "+report.buyers,"var(--info)"),
-        stat("今日新增用户",today.registered,change(today.registered,prev.registered),"var(--brand)")):
-        h("div",{class:"stats"},stat("注册用户",base.users.total),stat("有效设备",base.devices.active),
-          stat("激活码已兑换",base.codes.redeemed),stat("7 天内到期用户",base.users.expiring)),
-      h("div",{class:"grid-2 workspace-pair"},card("待办事项",edit&&!report?note("经营数据读取失败，请刷新重试。"):tasks(report,todo)),
-        card("快捷操作",links,note("发放激活码不会产生收入。已收款的外部订单需要单独登记。"))));
-    if(report){
-      view.append(h("div",{class:"grid-2"},business.chart("近 30 天 · 实收",report.days,"gross",money),
-        business.chart("近 30 天 · 注册",report.days,"registered")),
-        h("div",{class:"grid-2"},card("转化与续费",h("div",{class:"stats"},
-          stat("试用转付费率",business.percent(report.converted,report.trials),report.converted+" / "+report.trials+" 次试用"),
-          stat("续费账户占比",business.percent(report.renewed,report.buyers),report.renewed+" / "+report.buyers+" 位买家"))),
-        business.distribution("累计渠道订单",Object.fromEntries(Object.entries(report.channels).map(([k,v])=>[k,v.orders])),"暂无记录")));
+  // Smooth each interval without overshooting its daily endpoints.
+  function dailyChart(title, dates, values, revenue = false) {
+    const last = values.length - 1;
+    const format = v => revenue ? money(v) : v.toLocaleString("zh-CN")+" 人";
+    const sum = values.reduce((a,b) => a+b, 0);
+    const units = revenue ? 100 : 1;
+    const rough = Math.max(1, Math.max(...values) / (4 * units));
+    const power = 10 ** Math.floor(Math.log10(rough));
+    const step = Math.ceil(rough / power) * power;
+    const y = i => 100 - values[i] / (4 * step * units) * 100;
+    const x = i => 100 * i / last;
+    const svg = (tag, attrs, ...children) => {
+      const el = document.createElementNS("http://www.w3.org/2000/svg", tag);
+      for (const [key, value] of Object.entries(attrs)) el.setAttribute(key, value);
+      el.append(...children);
+      return el;
+    };
+    const fillID = revenue ? "sales-fill" : "activation-fill";
+    let d = "M0 "+y(0);
+    for (let i=1; i<=last; i++) {
+      const mid = (x(i-1) + x(i)) / 2;
+      d += " C"+mid+" "+y(i-1)+" "+mid+" "+y(i)+" "+x(i)+" "+y(i);
     }
+    const guide = svg("line", {y1:0,y2:100,stroke:"currentColor","stroke-dasharray":"3 4","vector-effect":"non-scaling-stroke"});
+    const graph = svg("svg", {viewBox:"0 0 100 100",preserveAspectRatio:"none","aria-hidden":"true"},
+      svg("defs",{},svg("linearGradient",{id:fillID,x1:0,x2:0,y1:0,y2:1},
+        svg("stop",{offset:"0%","stop-color":"currentColor","stop-opacity":.21}),
+        svg("stop",{offset:"100%","stop-color":"currentColor","stop-opacity":.015}))),
+      svg("path",{d:d+" L100 100 H0 Z",fill:"url(#"+fillID+")"}),
+      svg("path",{d,fill:"none",stroke:"currentColor","stroke-width":2.5,"vector-effect":"non-scaling-stroke"}),guide);
+    const marker = h("i",{class:"trend-marker"});
+    const readout = h("div",{class:"trend-readout"});
+    const axes = Array.from({length:5},(_,i) => h("div",{class:"trend-gridline",style:"top:"+i*25+"%"},
+      h("span",{}, ((4-i)*step).toLocaleString("zh-CN"))));
+    const plot = h("div",{class:"trend-plot",role:"slider",tabindex:0,"aria-label":title+"，用左右方向键逐日查看",
+      "aria-valuemin":0,"aria-valuemax":last},axes,graph,marker);
+    let index = last;
+    function show(i) {
+      index = Math.max(0,Math.min(last,i));
+      guide.setAttribute("x1",x(index));
+      guide.setAttribute("x2",x(index));
+      marker.style.left = x(index)+"%";
+      marker.style.top = y(index)+"%";
+      const date = dates[index].slice(5).replace("-","/");
+      const value = format(values[index]);
+      readout.replaceChildren(h("span",{},date),h("strong",{},value));
+      plot.setAttribute("aria-valuenow",index);
+      plot.setAttribute("aria-valuetext",dates[index]+" "+value);
+    }
+    const inspect = event => {
+      const box = plot.getBoundingClientRect();
+      show(Math.round(last * (event.clientX-box.left) / box.width));
+    };
+    plot.addEventListener("pointerdown", inspect);
+    plot.addEventListener("pointermove", inspect);
+    plot.addEventListener("pointerleave", e => { if(e.pointerType === "mouse" && !plot.matches(":focus-visible")) show(last); });
+    plot.addEventListener("keydown", e => {
+      const moves = {ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:last};
+      if (!Object.hasOwn(moves,e.key)) return;
+      e.preventDefault();
+      show(moves[e.key]);
+    });
+    show(last);
+    const ticks = Array.from({length:7},(_,i)=>{
+      const n = Math.round(last*i/6);
+      return h("span",{style:"left:"+x(n)+"%"},dates[n].slice(5).replace("-","/"));
+    });
+    return h("section",{class:"card trend-card"+(revenue?" trend-sales":"")},
+      h("header",{},h("div",{},h("h2",{},title),h("small",{},"近 "+dates.length+" 天合计 "+format(sum))), readout),
+      h("div",{class:"trend-body"},plot, h("div",{class:"trend-ticks","aria-hidden":"true"},ticks)));
+  }
+
+  async function home(view, params, alive) {
+    const data = await api("overview?view=workbench");
+    if (!alive()) return;
+    const period = params.get("period")==="7" ? 7 : 30;
+    const sales = data.revenue;
+    const canSeeSales = can("business");
+    const shortcuts = h("div", {class:"work-shortcuts"},
+      action([icon("users"),"查询用户"], search),
+      action([icon("codes"),"查询激活码"], () => lookupDialog(route)),
+      business.canEdit() && action([icon("audit"),"登记订单"], () => business.fromCode({})),
+      can("products") && action([icon("plus"),"新增商品"], () => navigate("products", {create:1})));
+    const metrics = h("div", {class:"stats focus-stats"},
+      stat("注册用户", data.total, "", "var(--info)"),
+      stat("有效授权用户", data.active, "", "var(--ok)"),
+      stat("今日新增用户", data.today, "", "var(--brand)"),
+      stat("7 天内到期", data.expiring, "", "var(--warn)"),
+      canSeeSales && sales && [
+        stat("今日销售额",money(sales.daily.at(-1)),"","var(--brand)"),
+        stat("今日成交订单",sales.today_orders,"","var(--info)"),
+        stat("本月销售额",money(sales.month_gross),"","var(--brand)"),
+        stat("本月成交订单",sales.month_orders,"","var(--info)")]);
+    const points = data.trend?.slice(-period);
+    const dates = points?.map(p=>p.date);
+    const missing = text=>h("p",{class:"card trend-missing"},text);
+    const trends = h("div",{class:"work-summary"},metrics,
+      points?.length ? dailyChart("每日新增激活",dates,points.map(p=>p.activated)) : missing("激活数据暂不可用，请刷新重试。"),
+      canSeeSales && (sales && dates?.length ? dailyChart("每日销售额",dates,sales.daily.slice(-period),true) : missing("销售数据暂不可用，请刷新重试。")));
+    const scope = chips([[7,"近 7 天"],[30,"近 30 天"]],period,
+      n=>navigate("overview",{period:n}),"趋势图时间范围");
+    view.append(
+      pageHead("工作台", "数据更新于 " + fmtTime(data.generated) + " · 按北京时间统计",scope,action("刷新", route)),
+      h("div", {class:"work-layout"}, trends,
+        h("aside",{class:"work-rail","aria-label":"日常事务"},
+          card("待办事项", tasks(data)), card("快捷操作", shortcuts))));
   }
   function dateFilter(params){
     const date=n=>new Date(Date.now()+28800000-n*86400000).toISOString().slice(0,10);
@@ -162,10 +223,9 @@ export function workspaceUI({h, icon, api, query, toast, navigate, linkTo, sessi
     const info=await api("business");
     if(!alive())return;
     view.append(pageHead("库存预警","仅统计未售出、未兑换的激活码。",action("设置预警线",()=>business.limitEditor(info))),
-      card("当前库存",table(["授权时长","可用库存","预警线","状态","操作"],Object.entries(info.inventory).map(([days,n])=>
+      card("当前库存",table(["授权时长","可用库存","预警线","状态"],Object.entries(info.inventory).map(([days,n])=>
         h("tr",{},h("td",{},days+" 天"),h("td",{},n),h("td",{},info.threshold),
-        h("td",{},h("span",{class:"biz-status"+(n<=info.threshold?" warn":"")},n<=info.threshold?"库存偏低":"充足")),
-        h("td",{},action("补充库存",()=>issueDialog(route,Number(days)),"small")))))));
+        h("td",{},h("span",{class:"biz-status"+(n<=info.threshold?" warn":"")},n<=info.threshold?"库存偏低":"充足")))))));
   }
   const orderStates={paid:"已收款",refunded:"有退款",pending:"待支付",cancelled:"已取消",expired:"已过期",review:"退款审核中",
     checking:"核对中",refunding:"退款中",processing:"交付中",exception:"待人工复核"};
@@ -218,5 +278,5 @@ export function workspaceUI({h, icon, api, query, toast, navigate, linkTo, sessi
           h("td",{},action("详情",()=>orderDetails(o),"small"))))):h("p",{class:"empty-mini"},"暂无匹配订单"),
         pager(data,page=>navigate("sales",{...filters,tab,page}))));
   }
-  return {side,subnav,topbar,home,dateFilter,inventory,orders,orderDetails};
+  return {side,subnav,home,dateFilter,inventory,orders,orderDetails};
 }

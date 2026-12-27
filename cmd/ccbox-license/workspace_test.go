@@ -192,6 +192,9 @@ func TestWorkspaceMockReceipt(t *testing.T) {
 		t.Fatal(err, receipts)
 	}
 	all, real := consolidate(nil, receipts, nil)
+	if activated, err := s.AdminFirstActivations(); err != nil || len(activated) != 0 {
+		t.Fatal("mock payment counted as activation", err)
+	}
 	if len(real) != 0 || len(all) != 1 || !all[0].Mock {
 		t.Fatal(all, real)
 	}
@@ -210,5 +213,157 @@ func TestWorkspaceRenewalsIgnoreOtherProducts(t *testing.T) {
 	}
 	if sum.Renewals != 1 || sum.Gross != 400 || real[0].Kind != "renew" {
 		t.Fatalf("wrong revenue or renewal count: %+v", sum)
+	}
+}
+
+// The workbench must never return the detailed report, even for the owner.
+func TestWorkbenchSummary(t *testing.T) {
+	owner, _, _, _ := seedWorkspace(t)
+	support := securityLogin(t, owner, "helper", "test-operator-temp")
+	for _, role := range []string{"operations", "viewer"} {
+		if w := owner.do("POST", "api/operators", testOrigin, map[string]string{"action": "create", "user": role, "password": "test-operator-temp", "role": role}); w.Code != 200 {
+			t.Fatal(w.Code)
+		}
+	}
+	for role, c := range map[string]*adminClient{
+		"owner": owner, "support": support,
+		"operations": securityLogin(t, owner, "operations", "test-operator-temp"),
+		"viewer":     securityLogin(t, owner, "viewer", "test-operator-temp"),
+	} {
+		w := c.do("GET", "api/overview?view=workbench", "", nil)
+		if role == "viewer" {
+			if w.Code != 403 {
+				t.Errorf("viewer overview status %d", w.Code)
+			}
+		} else {
+			if w.Code != 200 {
+				t.Fatal(role, w.Code)
+			}
+			data := decode[map[string]any](t, w)
+			if data["total"] != float64(1) || data["today"] != float64(1) || data["pending"] == nil {
+				t.Errorf("missing workbench counters for %s", role)
+			}
+			if role == "support" {
+				if _, ok := data["revenue"]; ok {
+					t.Error("financial details exposed to support")
+				}
+			} else {
+				totals, ok := data["revenue"].(map[string]any)
+				if !ok || totals["month_gross"] != float64(3900) || totals["today_orders"] != float64(1) {
+					t.Error("wrong sales totals", role)
+				}
+			}
+			for _, field := range []string{"channels", "month", "days", "sales", "series", "converted", "buyers", "batches", "renewed", "gross"} {
+				if _, found := data[field]; found {
+					t.Errorf("unexpected %s in workbench", field)
+				}
+			}
+			if (data["inventory"] != nil) != (role != "support") || (data["unmatched"] != nil) != (role != "support") || (data["audit_ok"] != nil) != (role == "owner") {
+				t.Errorf("wrong task scope %s", role)
+			}
+		}
+		report := c.do("GET", "api/business", "", nil)
+		if role == "support" {
+			if report.Code != 403 {
+				t.Errorf("support analytics status %d", report.Code)
+			}
+		} else {
+			if report.Code != 200 {
+				t.Fatal(report.Code)
+			}
+			data := decode[struct {
+				Today     dailyBusiness
+				Month     salesTotal
+				Inventory map[int]int
+			}](t, report)
+			if data.Today.Gross != 3900 || data.Month.Gross != 3900 || data.Inventory[30] != 3 {
+				t.Errorf("wrong analytics %s: %+v", role, data)
+			}
+		}
+	}
+}
+
+func TestWorkbenchAnalyticsCustomWindow(t *testing.T) {
+	now := time.Date(2026, 12, 1, 0, 1, 0, 0, businessZone)
+	previous := now.Add(-2 * time.Minute)
+	history := reportWindow{start: now.AddDate(0, 0, -10), days: 1}
+	sales := []saleView{{sale: sale{Paid: previous.Unix(), Fee: 3900}}, {sale: sale{Paid: now.Unix(), Fee: 9900}}}
+	data := businessStats(now, businessBook{}, license.Snapshot{}, []license.UserInfo{{Created: previous.Unix()}}, license.AdminActivity{}, sales, history)
+	days := data["days"].([]dailyBusiness)
+	today, ok := data["today"].(*dailyBusiness)
+	yesterday, prevOK := data["yesterday"].(*dailyBusiness)
+	if len(days) != 1 || days[0].Gross != 0 || !ok || !prevOK || today.Gross != 9900 || yesterday.Gross != 3900 || yesterday.Registered != 1 {
+		t.Error("date filter changed current metrics")
+	}
+}
+
+func TestWorkbenchDailyActivations(t *testing.T) {
+	c, s, _ := newSandboxAdmin(t)
+	owner := securityLogin(t, c, "operator", goodLogin["password"])
+	now := time.Now()
+	device := strings.Repeat("b", 64)
+	token, _, err := s.Register("active-test", "password1", device, license.DeviceMeta{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		code, err := s.IssueForDays(7)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = s.RedeemToAccount(token, device, code, now); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w := owner.do("GET", "api/overview?view=workbench", "", nil)
+	data := decode[struct {
+		Trend []struct {
+			Date      string
+			Activated int
+		}
+	}](t, w)
+	if len(data.Trend) != 30 || data.Trend[29].Activated != 1 || data.Trend[29].Date != dayOf(now.Unix()) {
+		t.Fatalf("expected a single new account: %+v", data)
+	}
+}
+
+func TestWorkbenchSalesBoundary(t *testing.T) {
+	now := time.Date(2026, 12, 31, 0, 30, 0, 0, businessZone).UTC()
+	recent := []saleView{
+		{sale: sale{Paid: now.Unix(), Fee: 3900, Refund: 100}},
+		{sale: sale{Paid: now.Add(-time.Hour).Unix(), Fee: 9900}},
+		{sale: sale{Paid: now.AddDate(0, 0, -30).Unix(), Fee: 3900}},
+		{sale: sale{Paid: now.AddDate(0, 0, -31).Unix(), Fee: 9900}},
+	}
+	summary := workbenchRevenue(now, recent)
+	if summary.MonthGross != 17700 || summary.MonthOrders != 3 || summary.TodayOrders != 1 || summary.Daily[29] != 3900 || summary.Daily[28] != 9900 || summary.Daily[0] != 0 {
+		t.Fatal(summary)
+	}
+}
+
+func TestWorkbenchLoginFailures(t *testing.T) {
+	owner, a, _, _ := seedWorkspace(t)
+	now := time.Now()
+	a.now = func() time.Time { return now }
+	for _, age := range []time.Duration{-time.Minute, time.Hour, 24 * time.Hour, 24*time.Hour + time.Second} {
+		a.audit.record(now.Add(-age), "login.failed", "", "")
+	}
+	a.audit.record(now, "login.success", "", "")
+	w := owner.do("GET", "api/overview?view=workbench", "", nil)
+	if count := decode[map[string]any](t, w)["login_failures"]; count != float64(2) {
+		t.Errorf("wrong login alert count: %v", count)
+	}
+	log := owner.do("GET", "api/audit?action=recent-failures", "", nil)
+	rows := decode[struct {
+		Total int
+		Items []auditEntry
+	}](t, log)
+	if rows.Total != 2 || len(rows.Items) != 2 {
+		t.Fatalf("login alert leads to %d entries", rows.Total)
+	}
+	for _, entry := range rows.Items {
+		if entry.Action != "login.failed" || entry.Time > now.Unix() || entry.Time < now.Add(-24*time.Hour).Unix() {
+			t.Error("unexpected login entry")
+		}
 	}
 }

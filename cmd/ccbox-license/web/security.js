@@ -2,9 +2,9 @@
 export function securityUI({h, api, toast, table, pager, stat, pageHead, openDialog, fmtTime, route, session}) {
   const roles = {
     owner: ["管理员", "管理全部业务、登录安全和后台账号"],
-    viewer: ["只读", "查看经营分析"],
+    viewer: ["只读", "查看数据分析"],
     support: ["客服", "查询用户、授权与订单，记录到期跟进"],
-    operations: ["运营", "处理客服事项，管理商品、发码、登记订单和查看经营分析"],
+    operations: ["运营", "处理客服事项，管理商品、发码、登记订单和查看数据分析"],
     publisher: ["发布", "查看、发布和暂停桌面版本更新"],
   };
   const events = {
