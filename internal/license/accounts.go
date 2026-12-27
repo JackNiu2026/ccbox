@@ -37,6 +37,7 @@ const (
 	// it in the background, so disabling an account or removing a device
 	// takes effect within this time even for a device that stays offline.
 	AccountGrantTerm = 7 * 24 * time.Hour
+	ShopGrantTerm    = 24 * time.Hour
 	sessionLifetime  = 90 * 24 * time.Hour
 	resetLifetime    = 24 * time.Hour
 	maxEvents        = 200
@@ -553,13 +554,30 @@ func (s *Store) ServiceEvents(token, device string, now time.Time) ([]Entitlemen
 func (s *Store) AccountGrant(token, device string, now time.Time) (string, AccountInfo, error) {
 	var signed string
 	var info AccountInfo
-	err := s.withSession(token, device, now, func(_ *ledger, id string, user *userRecord) (bool, error) {
+	err := s.withSession(token, device, now, func(state *ledger, id string, user *userRecord) (bool, error) {
 		info = s.accountInfo(id, *user, device, now)
 		if user.Expires <= now.Unix() {
 			return false, ErrNoEntitlement
 		}
 		expires := min(user.Expires, now.Add(AccountGrantTerm).Unix())
-		signed = Grant{Version: 1, Device: device, Expires: expires, Account: id}.sign(s.key)
+		// Use durable receipts, not the truncated event history. Don't shorten
+		// offline access already covered by a code or another non-shop grant.
+		guaranteed := user.Expires
+		shop := false
+		for _, p := range state.Purchases {
+			if p.Account != id || p.Receipt.RefundedAt != 0 || !licenseSKU(p.Product) {
+				continue
+			}
+			remaining := p.Receipt.GrantedUntil - max(now.Unix(), p.PreviousExpiry)
+			if remaining > 0 {
+				shop = true
+				guaranteed -= remaining
+			}
+		}
+		if shop {
+			expires = min(expires, max(guaranteed, now.Add(ShopGrantTerm).Unix()))
+		}
+		signed = Grant{Version: 1, Device: device, Expires: expires, Account: id, Shop: shop}.sign(s.key)
 		return false, nil
 	})
 	return signed, info, err

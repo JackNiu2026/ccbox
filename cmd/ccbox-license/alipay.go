@@ -228,10 +228,22 @@ func (g *aliGateway) call(ctx context.Context, method string, biz map[string]any
 			out[k] = string(b)
 		}
 	}
-	if out["code"] != "10000" && !(method == "alipay.trade.query" && out["code"] == "40004" && out["sub_code"] == "ACQ.TRADE_NOT_EXIST") {
+	if out["app_id"] != "" && out["app_id"] != g.app || out["seller_id"] != "" && out["seller_id"] != g.merchant {
 		return nil, errAli
 	}
-	if out["app_id"] != "" && out["app_id"] != g.app || out["seller_id"] != "" && out["seller_id"] != g.merchant {
+	if out["code"] != "10000" && !(method == "alipay.trade.query" && out["code"] == "40004" && out["sub_code"] == "ACQ.TRADE_NOT_EXIST") {
+		if method == "alipay.trade.refund" && (out["trade_no"] == "" || out["trade_no"] == biz["trade_no"]) && (out["out_request_no"] == "" || out["out_request_no"] == biz["out_request_no"]) {
+			switch out["sub_code"] {
+			case "ACQ.SELLER_BALANCE_NOT_ENOUGH":
+				return nil, payment.RefundBalance
+			case "ACQ.ACCESS_FORBIDDEN", "isv.insufficient-isv-permissions", "isv.insufficient-user-permissions":
+				return nil, payment.RefundPermission
+			case "ACQ.REFUND_AMT_NOT_EQUAL_TOTAL", "ACQ.REASON_TRADE_REFUND_FEE_ERR", "ACQ.REFUND_FEE_ERROR", "ACQ.DISCORDANT_REPEAT_REQUEST":
+				return nil, payment.RefundLimit
+			case "ACQ.TRADE_STATUS_ERROR", "ACQ.TRADE_NOT_EXIST", "ACQ.REASON_TRADE_STATUS_INVALID", "ACQ.TRADE_HAS_CLOSE", "ACQ.TRADE_HAS_FINISHED", "ACQ.TRADE_NOT_ALLOW_REFUND", "ACQ.REASON_TRADE_BEEN_FREEZEN":
+				return nil, payment.RefundTradeState
+			}
+		}
 		return nil, errAli
 	}
 	return out, nil
@@ -283,7 +295,10 @@ func (g *aliGateway) Refund(ctx context.Context, txn, number string, fen int) er
 		return errAli
 	}
 	r, e := g.call(ctx, "alipay.trade.refund", map[string]any{"trade_no": txn, "out_request_no": number, "refund_amount": yuan(fen), "refund_reason": "CCBox 软件授权全额退款"})
-	if e != nil || r["trade_no"] != txn {
+	if e != nil {
+		return e
+	}
+	if r["trade_no"] != txn {
 		return errAli
 	}
 	return nil

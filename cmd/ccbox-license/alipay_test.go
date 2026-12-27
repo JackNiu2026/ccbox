@@ -55,7 +55,7 @@ func TestAlipayPage(t *testing.T) {
 	}
 	var id string
 	const txn = "20261227000000000000001"
-	var paid, corrupt, refunded atomic.Bool
+	var paid, corrupt, refunded, insufficient atomic.Bool
 	var refundCalls atomic.Int32
 	g.client = &http.Client{Transport: releaseTransport(func(req *http.Request) (*http.Response, error) {
 		if req.URL.String() != aliEndpoint || req.Method != "POST" || req.ParseForm() != nil {
@@ -78,6 +78,10 @@ func TestAlipayPage(t *testing.T) {
 				t.Error("wrong refund")
 			}
 			refundCalls.Add(1)
+			if insufficient.Load() {
+				r = map[string]any{"code": "40004", "sub_code": "ACQ.SELLER_BALANCE_NOT_ENOUGH", "out_trade_no": id, "refund_fee": "0.00", "sub_msg": "untrusted details"}
+				break
+			}
 			return nil, io.ErrUnexpectedEOF
 		case "alipay.trade.fastpay.refund.query":
 			if refunded.Load() {
@@ -201,8 +205,25 @@ func TestAlipayPage(t *testing.T) {
 	if err = s.RefundAlipay(ctx, user.ID, id, 1, now); err == nil || refundCalls.Load() != 0 {
 		t.Fatal("wrong refund amount")
 	}
-	if err = s.RefundAlipay(ctx, user.ID, id, 3900, now); err == nil {
-		t.Fatal("unverified refund")
+	insufficient.Store(true)
+	corrupt.Store(true)
+	if e := g.Refund(ctx, txn, "CCB"+id, 3900); e != errAli {
+		t.Fatal("unverified failure treated as a provider response", e)
+	}
+	corrupt.Store(false)
+	admin := &adminServer{store: s, audit: &auditLog{dir: t.TempDir()}, now: api.now}
+	raw, _ := json.Marshal(map[string]any{"action": "alipay_refund", "account": user.ID, "order": id, "amount": 3900})
+	request := httptest.NewRequest("POST", "/orders/verify", bytes.NewReader(raw))
+	if _, e := admin.verifyNative(request, ""); e != badRequest(payment.RefundBalance.Error()) || !strings.Contains(e.Error(), "余额不足") || strings.Contains(e.Error(), "untrusted details") {
+		t.Fatal("wrong admin refund error", e)
+	}
+	rows, total, err := s.AdminOrders(id, "", 0, now)
+	if err != nil || total != 1 || rows[0].ReconcileIssue != "refund_balance" || rows[0].Status != "paid" || rows[0].Payment.RefundedAt != 0 {
+		t.Fatal("failure not preserved", err)
+	}
+	insufficient.Store(false)
+	if err = s.RefundAlipay(ctx, user.ID, id, 3900, now); err != payment.RefundPending {
+		t.Fatal("unverified refund", err)
 	}
 	if call("list", "", "", 200).Expires != out.Expires {
 		t.Fatal("early reversal")
@@ -211,7 +232,7 @@ func TestAlipayPage(t *testing.T) {
 	if err = lane.AuditNative(ctx, now.Add(2*time.Minute)); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.RefundAlipay(ctx, user.ID, id, 3900, now); err != nil || refundCalls.Load() != 1 {
+	if err = s.RefundAlipay(ctx, user.ID, id, 3900, now); err != nil || refundCalls.Load() != 3 {
 		t.Fatal("duplicate refund", err)
 	}
 	final := call("list", "", "", 200)

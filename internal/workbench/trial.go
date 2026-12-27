@@ -107,7 +107,7 @@ func (s *Server) fetchTrial(ctx context.Context, action string) error {
 		err = onlineCall(ctx, "/v1/account/device-trial", "", map[string]string{"device": device, "target": action}, &reply)
 	} else {
 		subject = record.User
-		err = s.signedInCall(ctx, "/v1/account/trial", map[string]string{"target": action}, &reply)
+		err = s.signedInCallLocked(ctx, "/v1/account/trial", map[string]string{"target": action}, &reply)
 	}
 	if err != nil {
 		return err
@@ -193,7 +193,18 @@ func (s *Server) trialBlocked(path, method string) bool {
 	v := s.trialView()
 	if v.State == "" {
 		if _, err := os.Stat(s.trialPath()); os.IsNotExist(err) {
-			return false
+			// Refunding a paid account must not reopen new workloads simply
+			// because checkout cleared the trial file. Never interrupt saves.
+			record, err := s.readGrantRecord()
+			if err != nil {
+				paid, _ := s.licenseStatus()
+				return paid.State != "active"
+			}
+			if record == nil || (!record.Revoked && record.Grant == "" && record.Expires == 0) {
+				return false
+			}
+			paid, err := s.licenseStatus()
+			return err != nil || paid.State != "active"
 		}
 	}
 	if v.State == "trial" || (v.State == "eligible" && path == "/api/safety/check") {

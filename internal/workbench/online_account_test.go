@@ -45,7 +45,7 @@ func fakeAccountService(t *testing.T, store *license.Store) *http.Client {
 			}
 			orders, orderErr := store.ShopOrders(account.ID, input["action"], input["target"], 1, now)
 			err = orderErr
-			reply = map[string]any{"orders": orders}
+			reply = map[string]any{"orders": orders, "account_expires": account.Expires}
 		case "/v1/auth/register":
 			var info license.AccountInfo
 			token, info, err = store.RegisterWithContact(input["username"], input["password"], input["device"], license.DeviceMeta{Name: input["device_name"]}, input["contact"], now)

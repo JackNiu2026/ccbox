@@ -23,7 +23,7 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		Categories     []license.Category         `json:"categories"`
 		Products       []license.Product          `json:"products"`
 		Orders         []license.Order            `json:"orders"`
-		Expires        int64                      `json:"account_expires"`
+		Expires        *int64                     `json:"account_expires"`
 		AlipayPayments bool                       `json:"alipay_payments,omitempty"`
 		AlipayURL      string                     `json:"alipay_url,omitempty"`
 		WechatPayments bool                       `json:"wechat_payments,omitempty"`
@@ -62,7 +62,9 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	if in.Action == "pay" || (in.Action == "create" && (in.Channel == "wechat" || in.Channel == "alipay")) {
 		body["channel"] = in.Channel
 	}
-	if err := s.signedInCall(r.Context(), "/v1/account/orders", body, &reply); err != nil {
+	onlineMu.Lock()
+	if err := s.signedInCallLocked(r.Context(), "/v1/account/orders", body, &reply); err != nil {
+		onlineMu.Unlock()
 		if onlineCode(err) == "product_changed" || onlineCode(err) == "account_changed" {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -70,6 +72,27 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		requestError(w, err)
 		return
 	}
+	// The order result is final even if the independent grant download fails.
+	// Re-open the store to recover from a lost response without paying again.
+	if (in.Action == "pay" || in.Action == "list" || in.Action == "cancel") &&
+		slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
+			return o.Product.Kind == license.LicenseProduct && o.Payment != nil && (o.Status == "paid" || o.Status == "refunded" || o.Status == "review")
+		}) {
+		cached, err := s.loadOnlineRecord()
+		if reply.Expires == nil || *reply.Expires < 0 || err != nil || cached == nil || cached.Username != in.Username {
+			reply.SyncPending = true
+		} else if err = s.reduceAccountTerm(cached.User, *reply.Expires); err != nil {
+			reply.SyncPending = true
+		} else if *reply.Expires > time.Now().Unix() {
+			device, e := license.DeviceID()
+			grant, verifyErr := verifyLicense(cached.Grant, device)
+			if cached.Expires != *reply.Expires || e != nil || verifyErr != nil || grant.Account != cached.User || !grant.Active(time.Now()) {
+				v, e := s.refreshGrantLocked(r.Context())
+				reply.SyncPending = e != nil || v.AccountExpires != *reply.Expires
+			}
+		}
+	}
+	onlineMu.Unlock()
 	if reply.AlipayURL != "" {
 		// Never return signed checkout URLs to the WebView or launch on a list response.
 		target := reply.AlipayURL
@@ -78,30 +101,9 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 			!slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
 				return o.ID == in.Target && o.PayChannel == "alipay" && o.Status == "pending" && o.Product.Kind == license.LicenseProduct
 			}) ||
-			!validPagePay(target, in.Target) || launchPagePay(target) != nil {
-			requestError(w, errors.New("无法打开支付宝收银台，请在原订单重试"))
+			launchPagePay(target, in.Target) != nil {
+			requestError(w, errors.New("未能确认支付宝收银台已打开，请检查默认浏览器。若已付款请刷新状态，未付款请在原订单重试"))
 			return
-		}
-	}
-	// The order result is final even if the independent grant download fails.
-	// Re-open the store to recover from a lost response without paying again.
-	if (in.Action == "pay" || in.Action == "list" || in.Action == "cancel") &&
-		slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
-			return o.Product.Kind == license.LicenseProduct && o.Payment != nil && (o.Status == "paid" || o.Status == "refunded" || o.Status == "review")
-		}) {
-		cached, _ := s.loadOnlineRecord()
-		local, _ := s.licenseStatus()
-		if reply.Expires <= time.Now().Unix() {
-			// An expired account has no new grant to fetch. Preserve independent
-			// offline licenses and only update the displayed account term.
-			if cached != nil && cached.Username == in.Username {
-				onlineMu.Lock()
-				s.rememberAccountTerm(onlineAccount{ID: cached.User, Expires: reply.Expires})
-				onlineMu.Unlock()
-			}
-		} else if cached == nil || cached.Expires != reply.Expires || local.State != "active" {
-			view, err := s.refreshOnlineGrant(r.Context())
-			reply.SyncPending = err != nil || view.AccountExpires != reply.Expires
 		}
 	}
 	jsonReply(w, reply)

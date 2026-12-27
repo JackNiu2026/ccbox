@@ -13,6 +13,7 @@ import (
 
 	"github.com/skip2/go-qrcode"
 	"github.com/sylvinus/agent-vm/internal/license"
+	"github.com/sylvinus/agent-vm/internal/payment"
 	"github.com/sylvinus/agent-vm/internal/supply"
 )
 
@@ -83,6 +84,11 @@ func (a *adminServer) verifyNative(r *http.Request, _ string) (any, error) {
 		return nil, badRequest("未知核对操作")
 	}
 	if err != nil {
+		var reason payment.RefundFailure
+		if errors.As(err, &reason) {
+			a.audit.recordBy(actor(r), a.now(), "products.verify", in.Order+" "+string(reason), clientAddress(r))
+			return nil, badRequest(reason.Error())
+		}
 		return nil, badRequest("核对未完成，请检查原订单、商户退款单号、退款状态、金额及授权变动记录")
 	}
 	a.audit.recordBy(actor(r), a.now(), "products.verify", in.Order+" "+in.Action, clientAddress(r))

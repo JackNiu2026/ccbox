@@ -43,6 +43,7 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
+	grantChecked               time.Time // guarded by onlineMu
 	virtualizationMu           sync.Mutex
 	virtualizationRestartUntil time.Time
 	virtualizationRestartSent  time.Time

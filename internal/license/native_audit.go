@@ -76,7 +76,7 @@ func (s Provider) AuditNative(ctx context.Context, now time.Time) error {
 		}
 		// A concurrent refund, a prior discrepancy, or a manual wake must not be lost.
 		_, err = s.commerce.Exec(`UPDATE native_audits SET due=min(?,CASE WHEN due=? THEN ? ELSE due END),checked=?,
- issue=CASE WHEN refund_no IS NOT NULL THEN 'refund_check' WHEN ?='query_failed' AND issue<>'' THEN issue ELSE ? END
+ issue=CASE WHEN refund_no IS NOT NULL THEN issue WHEN ?='query_failed' AND issue<>'' THEN issue ELSE ? END
  WHERE order_id=? AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status='paid')`, due, now.Unix()+3600, due, now.Unix(), issue, issue, id, id)
 		if err != nil {
 			return err
@@ -195,7 +195,7 @@ func (s *Store) RefundAlipay(ctx context.Context, account, id string, amount int
 	merchant, app := p.gateway.Identity()
 	number := "CCB" + id
 	var txn string
-	var recorded bool
+	var recorded, retry, confirmed bool
 	err := s.withCatalog(func(_ string, _ *Catalog) error {
 		o, e := s.order(account, id)
 		if e != nil {
@@ -212,6 +212,9 @@ func (s *Store) RefundAlipay(ctx context.Context, account, id string, amount int
 			return ErrShopRequest
 		}
 		txn = o.Payment.ID
+		if e = s.commerce.QueryRow("SELECT refund_no IS NOT NULL, refund_id IS NOT NULL FROM native_audits WHERE order_id=?", id).Scan(&retry, &confirmed); e != nil {
+			return e
+		}
 		r, e := s.commerce.Exec(`UPDATE native_audits SET issue='refund_check',refund_no=?,due=?
  WHERE order_id=? AND (refund_no IS NULL OR refund_no=?) AND EXISTS(SELECT 1 FROM native_attempts WHERE order_id=? AND merchant=? AND app=? AND channel='alipay')`, number, now.Unix()+60, id, number, id, merchant, app)
 		if e != nil {
@@ -226,6 +229,29 @@ func (s *Store) RefundAlipay(ctx context.Context, account, id string, amount int
 		return err
 	}
 	// A timeout can hide success. Never change the number for a retry.
-	_ = api.Refund(ctx, txn, number, amount)
-	return p.RecordNativeRefund(ctx, account, id, number, time.Now())
+	if retry {
+		// A confirmed transfer with a local entitlement conflict must not
+		// trigger another transfer. Only a missing/unknown receipt is retried.
+		if err := p.RecordNativeRefund(ctx, account, id, number, time.Now()); confirmed || !errors.Is(err, ErrNativeBusy) {
+			return err
+		}
+	}
+	sendErr := api.Refund(ctx, txn, number, amount)
+	// A verified receipt wins even if the submission response was lost.
+	err = p.RecordNativeRefund(ctx, account, id, number, time.Now())
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, ErrNativeBusy) {
+		return err
+	}
+	var reason payment.RefundFailure
+	if !errors.As(sendErr, &reason) {
+		return payment.RefundPending
+	}
+	_, e := s.commerce.Exec(`UPDATE native_audits SET issue=? WHERE order_id=? AND refund_no=? AND refund_id IS NULL AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status='paid')`, string(reason), id, number, id)
+	if e != nil {
+		return e
+	}
+	return reason
 }

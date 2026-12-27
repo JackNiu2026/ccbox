@@ -2,9 +2,8 @@ package workbench
 
 import (
 	"encoding/json"
+	"errors"
 	"net/url"
-	"os/exec"
-	"runtime"
 	"strings"
 )
 
@@ -31,19 +30,9 @@ func validPagePay(target, id string) bool {
 	return v.Get("method") == "alipay.trade.page.pay" && v.Get("sign_type") == "RSA2" && v.Get("sign") != "" && v.Get("notify_url") == "https://ccbox.org/v1/account/payments/alipay/notify" &&
 		json.Unmarshal([]byte(v.Get("biz_content")), &b) == nil && b.ID == id && id != "" && b.Code == "FAST_INSTANT_TRADE_PAY"
 }
-func launchPagePay(target string) error {
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "windows":
-		cmd = exec.Command("rundll32.exe", "url.dll,FileProtocolHandler", target)
-	case "darwin":
-		cmd = exec.Command("/usr/bin/open", target)
-	default:
-		cmd = exec.Command("xdg-open", target)
+func launchPagePay(target, id string) error {
+	if !validPagePay(target, id) {
+		return errors.New("支付宝收银台地址无效")
 	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	go func() { _ = cmd.Wait() }()
-	return nil
+	return openPagePay(target)
 }

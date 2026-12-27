@@ -1287,11 +1287,16 @@ async function renderOrders(view,params,alive){
     }))) return;
     try {
       await api("orders/verify", { account: o.account, order: o.id, action, number, amount: send ? o.payment.amount_fen : undefined });
-      toast(send ? "已核实支付宝退款并同步授权" : action === "refund" ? "已登记全额退款" : "已安排重新查单，请稍后刷新");
+      toast(send ? "已核实支付宝退款并扣回账号剩余时长，设备联网后同步" : action === "refund" ? "已登记全额退款" : "已安排重新查单，请稍后刷新");
       if (alive()) route();
-    } catch (error) { if (error.status !== 401) toast(error.message, "error"); }
+    } catch (error) {
+      if (error.status !== 401) {
+        toast(error.message, "error");
+        if (send && alive()) route();
+      }
+    }
   };
-  const issueLabels = {query_failed:"对账查询失败",receipt_mismatch:"支付凭证不符",refund_check:"请核对商户退款记录",query_unresolved:"查单超时，请复核",close_unresolved:"关单超时，请复核"};
+  const issueLabels = {refund_balance:"商户可退款余额不足，补足后重试",refund_permission:"退款权限不足，请核对签约",refund_amount:"退款金额异常，请核对历史退款",refund_trade_state:"交易状态或退款期限异常",query_failed:"对账查询失败",receipt_mismatch:"支付凭证不符",refund_check:"请核对商户退款记录",query_unresolved:"查单超时，请复核",close_unresolved:"关单超时，请复核"};
   const orderStates = { unmatched:["待核对","warn"], checking: ["支付核对中","warn"], discrepancy: ["对账异常","bad"], pending: ["待支付", "warn"], processing:["交付中","info"],paid: ["已支付", "ok"],review:["退款审核中","warn"],refunding:["退款中","info"],refunded: ["已退款", "info"],exception:["待人工复核","bad"], cancelled: ["已取消", ""], expired: ["已过期", ""] };
   view.append(h("form", { class: "toolbar", onsubmit: e => { e.preventDefault(); navigate("sales", { tab, status, q: search.value.trim() }); } },
     h("div", { class: "search" }, icon("search"), search), submitButton("查找"),
@@ -1307,7 +1312,7 @@ async function renderOrders(view,params,alive){
         isOwner() && (wechat_payments || alipay_payments) && (o.status === "checking" || (o.status === "paid" && ["alipay","wechat"].includes(o.payment?.channel))) &&
           button("重新查单", () => verify(o,"recheck"), "small"),
         isOwner() && alipay_payments && o.status === "paid" && o.payment?.channel === "alipay" &&
-          button(o.reconcile_issue === "refund_check" ? "重试退款核对" : "支付宝全额退款", () => verify(o,"alipay_refund"), "small"),
+          button(o.reconcile_issue?.startsWith("refund_") ? "重试退款核对" : "支付宝全额退款", () => verify(o,"alipay_refund"), "small"),
         isOwner() && wechat_payments && o.status === "paid" && o.payment?.channel === "wechat" &&
           button("核销退款", () => verify(o,"refund"), "small"),
         isOwner() && mock_payments && o.status === "review" && o.payment?.channel === "mock" &&

@@ -13,6 +13,33 @@ const (
 	Alipay = "alipay"
 )
 
+// RefundFailure contains only allowlisted reasons from a verified provider
+// response. Never send arbitrary gateway messages to an operator or client.
+type RefundFailure string
+
+const (
+	RefundBalance    RefundFailure = "refund_balance"
+	RefundPermission RefundFailure = "refund_permission"
+	RefundLimit      RefundFailure = "refund_amount"
+	RefundTradeState RefundFailure = "refund_trade_state"
+	RefundPending    RefundFailure = "refund_check"
+)
+
+func (e RefundFailure) Error() string {
+	switch e {
+	case RefundBalance:
+		return "支付宝商户可退款余额不足，请补足余额后在原订单重试"
+	case RefundPermission:
+		return "支付宝退款权限不足，请核对应用签约和接口权限"
+	case RefundLimit:
+		return "退款金额异常，请核对可退金额和历史退款记录"
+	case RefundTradeState:
+		return "支付宝交易状态不允许退款，请核对原交易状态和退款期限"
+	default:
+		return "退款尚未核实，请先重新查单，不要在其他渠道重复退款"
+	}
+}
+
 // Native is implemented only by server-side adapters. Never perform provider I/O
 // inside a catalog or entitlement transaction. A verified notification only
 // identifies an order to query, it does not itself authorize fulfillment.
