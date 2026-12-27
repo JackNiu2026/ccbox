@@ -1,3 +1,5 @@
+> 历史记录，仅供追溯。当前操作请参阅[构建与产物管理](../operations/ci-and-artifacts.md)。
+
 # CCBox 0.1.8 发布交接说明
 
 给接手执行发布的工程师或 AI 助手（如 Codex）。按顺序完成第 1–6 步，每步都有验收标准，达不到不要进入下一步。
@@ -263,7 +265,7 @@ rsync -av ./ccbox-website-0.1.8/ root@189.24.67.205:<网站根目录>/
 |---|---|
 | 授权服务、后台与在线账户 | `deploy/license/README.md`、`cmd/ccbox-license/`、`internal/license/` |
 | 服务器安装脚本 | `deploy/license/install-ccbox-license.sh` |
-| 发布流程总览、预览版说明 | `docs/launch-readiness.md` |
+| 发布流程总览、预览版说明 | `docs/archive/launch-readiness.md` |
 | 用户侧账户说明 | `docs/guide/accounts.md`、`docs/guide/installation.md` |
 | 构建工作流 | `.github/workflows/release-platforms.yml`、`windows-build.yml`、`macos-build.yml`、`linux-build.yml`、`website-release.yml` |
 

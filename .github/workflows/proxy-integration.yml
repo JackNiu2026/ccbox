@@ -1,8 +1,5 @@
 name: Isolated desktop proxy integration
 on:
-  push:
-    branches: ['codex/release/tray-*']
-    paths: ['ui/**', '.github/workflows/proxy-integration.yml']
   workflow_dispatch:
 permissions:
   contents: read

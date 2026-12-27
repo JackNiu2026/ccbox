@@ -99,7 +99,9 @@ jobs:
           CAGE_BUILD_REF: ${{ inputs.ref }}
           CAGE_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
         run: ./scripts/ci-windows-build.ps1
+      # Exercise both runners, retain one successful test package plus diagnostics.
       - uses: actions/upload-artifact@v4
+        if: matrix.os == 'windows-2025'
         with:
           name: ${{ inputs.artifact_name }}-${{ matrix.os }}
           path: _output/releases/*/windows/*

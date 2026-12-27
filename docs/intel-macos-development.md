@@ -46,7 +46,7 @@ bash scripts/build-app.sh --intel-macos-test
 
 ## GitHub Actions 产物
 
-三平台检查在 `macos-15-intel` 上独立运行 Intel 构建，产物名为 `ccbox-macos-amd64-test`，与 `ccbox-macos-arm64-test` 并列。Intel 任务使用标准的 `scripts/build-app.sh` 构建完整 `CCBox.app`，包含 QEMU/HVF、macOS 安装工具、Linux 启动固件和相应源代码材料；本地独立测试包只是额外的应用标识与配置隔离选项。
+手动运行[桌面测试包工作流](operations/ci-and-artifacts.md)，选择 `macos` 或 `all` 并勾选 `macos_intel`，即可在 `macos-15-intel` 上独立运行 Intel 构建。产物名为 `ccbox-macos-amd64-<模式>-test`，Apple Silicon 对应 `arm64`。模式为 `update`、`lite` 或 `full`。Intel 任务使用标准的 `scripts/build-app.sh` 构建完整 `CCBox.app`，包含 QEMU/HVF、macOS 安装工具、Linux 启动固件和相应源代码材料；本地独立测试包只是额外的应用标识与配置隔离选项。
 
 上传前执行 Go、工作台、原生维护、更新和账户检查，核对主程序与运行时的 x86_64 架构，并解压回验签名及可执行权限。GitHub 托管 runner 不启动嵌套客机；空盘系统安装和客机桌面验收仍需 Intel Mac 实机记录。
 

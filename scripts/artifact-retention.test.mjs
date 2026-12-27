@@ -21,8 +21,6 @@ const policy = {
   'cage-core-review': [7],
   'search-submission': [7],
   'ccbox-base-images': [90],
-  'ccbox-pack-0200': [14],
-  'ccbox-pack-121-macos': [14],
   '../actions/desktop-media/action': [1],
 };
 
@@ -82,4 +80,20 @@ test('the manual audit cannot write to Actions or create more artifacts', () => 
   const workflow = readFileSync('.github/workflows/artifact-retention.yml', 'utf8');
   assert.match(workflow, /actions: read/);
   assert.doesNotMatch(workflow, /: write|upload-artifact|--method|secrets\./);
+});
+
+test('audit distinguishes release, media and preview files and links expiring releases', () => {
+  const now = Date.parse('2026-12-15T00:00:00Z');
+  const rows = ['ccbox-website', 'ccbox-website-release', 'release-linux-full',
+    'release-macos-sources', 'ccbox-windows-amd64-lite-test-windows-2025', 'local-media-arm64',
+    'unknown | injected label', 'ccbox-debian13-arm64'].map((name, id) => ({
+      id, name, workflow_run: {id: id + 1}, size_in_bytes: 2 ** 30, expires_at: '2026-12-16T23:00:00Z',
+    }));
+  const report = summary(inventory(rows, [], now));
+  for (const label of ['网站预览', '网站发行文件', '桌面测试与诊断', '本次运行的镜像副本', '基础镜像', '其他（逐项复核）']) {
+    assert.ok(report.includes('| ' + label + ' | 1 | 1.00 | 1 | 2026-12-17 07:00 |'));
+  }
+  assert.ok(report.includes('发行、候选、源码与报告 | 2 | 2.00 | 2 |'));
+  assert.doesNotMatch(report, /injected|runs\/(1|5|6|7)\)/);
+  for (const run of [2, 3, 4, 8]) assert.ok(report.includes('/runs/' + run + ')'));
 });

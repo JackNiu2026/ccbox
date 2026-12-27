@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Successful three-platform build containing the macOS test app
+        description: Manual ci.yml run with a successful macOS arm64 test job
         required: true
         type: string
 permissions:
@@ -22,11 +22,16 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/jobs" \
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
+          gh api "$run" --jq 'select(.path == ".github/workflows/ci.yml" and .event == "workflow_dispatch" and .head_repository.id == .repository.id) | .status' | grep -Fx completed
+          artifact=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false) | .name' |
+            grep -Ex 'ccbox-macos-arm64-(update|lite|full)-test')
+          [[ "$artifact" =~ ^ccbox-macos-arm64-(update|lite|full)-test$ ]]
+          gh api "$run/jobs?per_page=100" \
             --jq '.jobs[] | select(.name == "macos / checks") | .conclusion' | grep -Fx success
           mkdir -p "$RUNNER_TEMP/ccbox-app"
           gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" \
-            --name ccbox-macos-arm64-test --dir "$RUNNER_TEMP/ccbox-app"
+            --name "$artifact" --dir "$RUNNER_TEMP/ccbox-app"
           (cd "$RUNNER_TEMP/ccbox-app" && shasum -a 256 -c SHA256SUMS)
       - name: Create and validate the test disk image
         run: |
