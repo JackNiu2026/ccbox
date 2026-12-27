@@ -39,6 +39,8 @@ func runPaymentSandbox(parent string) error {
 		return err
 	}
 	admin := newAdminServer(store, adminDir, "sandbox", password, []string{origin})
+	admin.promotions = registerPromotions(mux, adminDir)
+	defer admin.promotions.close()
 	admin.supplier = accounts.supplier
 	admin.register(mux)
 	if err = json.NewEncoder(os.Stdout).Encode(map[string]string{"url": origin, "key": base64.RawURLEncoding.EncodeToString(key), "password": password}); err != nil {

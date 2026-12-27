@@ -134,6 +134,8 @@ func run(args []string) error {
 				defer stop()
 			}
 		}
+		promos := registerPromotions(mux, args[1])
+		defer promos.close()
 		accounts := registerAccountAPI(mux, store)
 		var aliActive *aliGateway
 		if enabled := os.Getenv("CCBOX_ALIPAY_ENABLED"); enabled == "1" {
@@ -182,6 +184,7 @@ func run(args []string) error {
 				return err
 			}
 			admin := newAdminServer(store, args[1], username, password, origins)
+			admin.promotions = promos
 			if err := admin.loadOperators(os.Getenv("CCBOX_LICENSE_OPERATORS_FILE")); err != nil {
 				return err
 			}

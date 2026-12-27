@@ -11,13 +11,13 @@ export function workspaceUI({h, icon, api, query, toast, navigate, linkTo, sessi
     ["people","用户管理","users",[["users","用户列表"],["reminders","到期跟进"],["devices","设备授权"]]],
     ["cards","激活码管理","codes",[["codes","激活码列表"],["batches","批次管理"],["codes","库存预警","inventory"]]],
     ["orders","订单管理","audit",[["sales","全部订单"],["sales","客户端订单","client"],["sales","外部订单","external"],["sales","退款记录","refunds"],["sales","渠道管理","channels"]]],
-    ["goods","商品管理","batches",[["products","商品列表"],["products","商品分类","categories"],["products","供应商商品","supplier"],["products","商城设置","storefront"]]],
+    ["goods","商品管理","batches",[["products","商品列表"],["products","商品分类","categories"],["products","供应商商品","supplier"],["products","推广管理","promotions"],["products","商城设置","storefront"]]],
     ["analytics","数据分析","analytics",[["business","数据分析"]]],
     ["system","系统管理","settings",[["settings","基础设置"],["updates","版本管理"],["permissions","权限管理"],["audit","操作日志"],["security","安全设置"]]]
   ];
   function groups(){
     return tabs.map(([id,label,glyph,items])=>({id,label,glyph,items:items.filter(([route,,tab])=>
-      can(route) && (!["client","channels","inventory"].includes(tab)||business.canEdit()))})).filter(g=>g.items.length);
+      can(route) && (tab!=="promotions"||owner()) && (!["client","channels","inventory"].includes(tab)||business.canEdit()))})).filter(g=>g.items.length);
   }
   function side(){
     return h("nav",{class:"nav","aria-label":"管理导航"},groups().map(g=>

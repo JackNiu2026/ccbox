@@ -146,6 +146,9 @@ const AUDIT_ACTION = {
   "products.category": "管理分类",
   "products.refund": "模拟退款",
   "products.settings": "商城设置",
+  "promotions.settings": "推广开关与域名",
+  "promotions.save": "保存推广卡",
+  "promotions.delete": "删除推广卡",
   "codes.issue": "生成激活码",
   "codes.revoke": "停用激活码",
   "batches.revoke": "停用批次",
@@ -1322,6 +1325,11 @@ async function renderOrders(view,params,alive){
 }
 
 async function renderProducts(view, params, alive) {
+  if (params.get("tab") === "promotions" && isOwner()) {
+    const { renderPromotions } = await import("./promotions.js");
+    if (alive()) return renderPromotions(view, alive, {h, api, toast, route, pageHead, table, badge, openDialog, confirmAction, fmtTime});
+    return;
+  }
   const { products, categories = [], bindings = {}, configured, recommended, paused, wechat_payments, alipay_payments, mock_payments: sandbox } = await api("products");
   if (!alive()) return;
   const tab = params.get("tab") || "products";

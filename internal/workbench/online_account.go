@@ -17,6 +17,7 @@ import (
 	"github.com/sylvinus/agent-vm/internal/guestos"
 	"github.com/sylvinus/agent-vm/internal/host"
 	"github.com/sylvinus/agent-vm/internal/license"
+	"github.com/sylvinus/agent-vm/internal/promotion"
 )
 
 // Online CCBox accounts. The account service runs next to the license
@@ -105,7 +106,7 @@ func onlineCall(ctx context.Context, path, token string, body map[string]string,
 	}
 	defer response.Body.Close()
 	limit := int64(64 << 10)
-	if path == "/v1/account/catalog" || path == "/v1/account/orders" {
+	if path == "/v1/account/catalog" || path == "/v1/account/orders" || path == promotion.Endpoint {
 		limit = 1 << 20
 	}
 	payload, err := io.ReadAll(io.LimitReader(response.Body, limit))

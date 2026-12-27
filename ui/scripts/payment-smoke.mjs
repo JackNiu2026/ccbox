@@ -38,6 +38,7 @@ try {
     beforeNavigate: async (page, state) => {
       state.status.local_vm_storage = true;
       await page.route("**/api/account/store", bridge);
+      await page.route("**/api/account/promotions", bridge);
       await page.route("**/api/desktop-license", bridge);
     },
   });
@@ -141,6 +142,9 @@ try {
     assert.equal(response.status(), 200, await response.text());
     return response.json();
   };
+  const { checkPromotions } = await import("./promotions-smoke.mjs");
+  await checkPromotions({ admin, page, button, shot, origin });
+  assert.equal(expiry, firstExpiry + 7 * 86400);
   const category = await publish("categories", { name: "数字服务", enabled: true });
   await publish("products", {
     name: "模拟数字服务",

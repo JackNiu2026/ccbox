@@ -20,6 +20,8 @@ import { OnlineAccountSettings } from "./account";
 import { translate as tr } from "./message-catalog.mjs";
 import art from "./store-art.svg";
 import "./service-center.css";
+import { Promotions } from "./promotions";
+import { showRecommendations } from "./promotion-state.mjs";
 
 const money = (fen) => "¥" + (fen / 100).toFixed(2).replace(/\.00$/, "");
 const source = (p) => tr(p.kind === "partner" ? "合作供货" : "CCBox 自营");
@@ -765,6 +767,9 @@ export function ServiceCenter({ onLicense, onConfirm }) {
                       ))
                     )}
                   </section>
+                  {showRecommendations({ current, search, paused: state.paused, pending, checking, busy }) && (
+                    <Promotions onConfirm={onConfirm} />
+                  )}
                 </div>
               )}
             </>
