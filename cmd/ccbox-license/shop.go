@@ -59,6 +59,30 @@ func (a *adminServer) storeOrders(r *http.Request, _ string) (any, error) {
 	return map[string]any{"orders": rows, "total": total, "stats": stats, "wechat_payments": a.store.NativeEnabled(), "mock_payments": a.store.MockPayments()}, err
 }
 
+func (a *adminServer) verifyNative(r *http.Request, _ string) (any, error) {
+	var in struct{ Account, Order, Action, Number string }
+	if err := decodeBody(r, &in); err != nil {
+		return nil, err
+	}
+	if !a.store.NativeEnabled() || !nativeOrderID.MatchString(in.Order) {
+		return nil, badRequest("微信订单不可用")
+	}
+	var err error
+	switch in.Action {
+	case "recheck":
+		err = a.store.RecheckNative(in.Account, in.Order, a.now())
+	case "refund":
+		err = a.store.RecordNativeRefund(r.Context(), in.Account, in.Order, in.Number, a.now())
+	default:
+		return nil, badRequest("未知核对操作")
+	}
+	if err != nil {
+		return nil, badRequest("核对未完成，请检查原订单、商户退款单号、退款状态、金额及授权变动记录")
+	}
+	a.audit.recordBy(actor(r), a.now(), "products.verify", in.Order+" "+in.Action, clientAddress(r))
+	return map[string]bool{"ok": true}, nil
+}
+
 func (a *adminServer) refundMock(r *http.Request, _ string) (any, error) {
 	var in struct {
 		Account  string `json:"account"`

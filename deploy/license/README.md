@@ -110,7 +110,7 @@ Environment=CCBOX_LICENSE_ADMIN_ORIGINS=https://ccbox.org
 | `/v1/account/devices/remove`、`/v1/account/password` | 移除其他设备；修改密码 |
 
 ```caddyfile
-@license path /v1/redeem /v1/auth/* /v1/account /v1/account/*
+@license path /v1/redeem /v1/auth/* /v1/account /v1/account/* /v1/payments/wechat/notify
 handle @license {
     reverse_proxy 127.0.0.1:8791
 }

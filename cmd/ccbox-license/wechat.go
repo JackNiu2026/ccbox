@@ -24,6 +24,7 @@ import (
 	"github.com/wechatpay-apiv3/wechatpay-go/core/option"
 	"github.com/wechatpay-apiv3/wechatpay-go/services/payments"
 	"github.com/wechatpay-apiv3/wechatpay-go/services/payments/native"
+	"github.com/wechatpay-apiv3/wechatpay-go/services/refunddomestic"
 	"github.com/wechatpay-apiv3/wechatpay-go/utils"
 )
 
@@ -119,6 +120,9 @@ func (w *wxGateway) Create(ctx context.Context, i payment.Intent) (payment.Check
 	}
 	expiry := time.Unix(i.Expires, 0).In(time.FixedZone("CST", 8*3600))
 	resp, _, err := w.api.Prepay(ctx, native.PrepayRequest{Appid: &w.app, Mchid: &w.merchant, Description: &i.Description, OutTradeNo: &i.Order, NotifyUrl: &w.callback, TimeExpire: &expiry, Amount: &native.Amount{Total: core.Int64(int64(i.AmountFen)), Currency: &i.Currency}})
+	if err != nil {
+		logWXError("prepay", err)
+	}
 	if err != nil || resp == nil || resp.CodeUrl == nil || len(*resp.CodeUrl) > 512 || !strings.HasPrefix(*resp.CodeUrl, "weixin://wxpay/bizpayurl?pr=") {
 		return payment.Checkout{}, errWXResponse
 	}
@@ -130,19 +134,25 @@ func (w *wxGateway) Query(ctx context.Context, id string) (payment.Settlement, e
 		return payment.Settlement{}, errWXResponse
 	}
 	tx, _, err := w.api.QueryOrderByOutTradeNo(ctx, native.QueryOrderByOutTradeNoRequest{Mchid: &w.merchant, OutTradeNo: &id})
+	if err != nil {
+		logWXError("query", err)
+	}
 	if err != nil || tx == nil || tx.Mchid == nil || tx.Appid == nil || tx.OutTradeNo == nil || tx.TradeState == nil {
 		return payment.Settlement{}, errWXResponse
 	}
 	result := payment.Settlement{Channel: payment.WeChat, Merchant: *tx.Mchid, AppID: *tx.Appid, Order: *tx.OutTradeNo, State: *tx.TradeState}
-	if result.State == "SUCCESS" {
-		if tx.TradeType == nil || *tx.TradeType != "NATIVE" || tx.Amount == nil || tx.Amount.Total == nil || tx.Amount.Currency == nil || tx.SuccessTime == nil || tx.TransactionId == nil || *tx.TransactionId == "" || strings.HasPrefix(*tx.TransactionId, "mock_") {
+	if result.State == "SUCCESS" || result.State == "REFUND" {
+		if tx.TradeType == nil || *tx.TradeType != "NATIVE" || tx.Amount == nil || tx.Amount.Total == nil || tx.Amount.Currency == nil || (result.State == "SUCCESS" && tx.SuccessTime == nil) || tx.TransactionId == nil || *tx.TransactionId == "" || strings.HasPrefix(*tx.TransactionId, "mock_") {
 			return payment.Settlement{}, errWXResponse
 		}
-		paid, err := time.Parse(time.RFC3339, *tx.SuccessTime)
-		if err != nil {
-			return payment.Settlement{}, errWXResponse
+		if result.State == "SUCCESS" {
+			paid, err := time.Parse(time.RFC3339, *tx.SuccessTime)
+			if err != nil {
+				return payment.Settlement{}, errWXResponse
+			}
+			result.PaidAt, result.Success = paid.Unix(), true
 		}
-		result.PaidAt, result.Success, result.Transaction = paid.Unix(), true, *tx.TransactionId
+		result.Transaction = *tx.TransactionId
 		result.AmountFen, result.Currency = int(*tx.Amount.Total), *tx.Amount.Currency
 	}
 	return result, nil
@@ -154,9 +164,39 @@ func (w *wxGateway) Close(ctx context.Context, id string) error {
 	}
 	_, err := w.api.CloseOrder(ctx, native.CloseOrderRequest{Mchid: &w.merchant, OutTradeNo: &id})
 	if err != nil {
+		logWXError("close", err)
 		return errWXResponse
 	}
 	return nil
+}
+
+var safeWXField = regexp.MustCompile("^[A-Za-z0-9_-]{1,80}$")
+
+func logWXError(op string, err error) {
+	var api *core.APIError
+	if !errors.As(err, &api) {
+		log.Printf("wechat %s transport or verification failure", op)
+		return
+	}
+	safe := func(v string) string {
+		if safeWXField.MatchString(v) {
+			return v
+		}
+		return "-"
+	}
+	log.Printf("wechat %s http=%d code=%s request_id=%s", op, api.StatusCode, safe(api.Code), safe(api.Header.Get("Request-ID")))
+}
+
+func (w *wxGateway) LookupRefund(ctx context.Context, number string) (payment.RefundReceipt, error) {
+	service := refunddomestic.RefundsApiService{Client: w.api.Client}
+	r, _, err := service.QueryByOutRefundNo(ctx, refunddomestic.QueryByOutRefundNoRequest{OutRefundNo: &number})
+	if err != nil {
+		logWXError("refund_query", err)
+	}
+	if err != nil || r == nil || r.OutTradeNo == nil || r.TransactionId == nil || r.RefundId == nil || r.OutRefundNo == nil || r.Status == nil || r.SuccessTime == nil || r.Amount == nil || r.Amount.Total == nil || r.Amount.Refund == nil || r.Amount.Currency == nil {
+		return payment.RefundReceipt{}, errWXResponse
+	}
+	return payment.RefundReceipt{Order: *r.OutTradeNo, Transaction: *r.TransactionId, Number: *r.OutRefundNo, ID: *r.RefundId, Status: string(*r.Status), Completed: r.SuccessTime.Unix(), Total: *r.Amount.Total, Amount: *r.Amount.Refund, Currency: *r.Amount.Currency}, nil
 }
 
 func (w *wxGateway) VerifyNotification(headers http.Header, raw []byte) (string, string, error) {
@@ -223,5 +263,21 @@ func serveNative(mux *http.ServeMux, s *license.Store, g payment.Gateway) (func(
 			}
 		}
 	}()
-	return func() { cancel(); <-done }, nil
+	audited := make(chan struct{})
+	go func() {
+		defer close(audited)
+		ticker := time.NewTicker(30 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case now := <-ticker.C:
+				if err := s.AuditNative(ctx, now); err != nil && ctx.Err() == nil {
+					log.Print("微信已支付订单对账发现异常，请在订单管理核对")
+				}
+			}
+		}
+	}()
+	return func() { cancel(); <-done; <-audited }, nil
 }

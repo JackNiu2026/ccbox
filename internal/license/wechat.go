@@ -169,20 +169,21 @@ func (s *Store) ReconcileNative(ctx context.Context, now time.Time) error {
 	if s.native == nil {
 		return ErrPaymentUnavailable
 	}
+	var delayed error
 	for range 16 {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		var id string
-		var expiry int64
+		var expiry, lease int64
 		var status string
 		// Lease a due row; if the process crashes it becomes due again automatically.
 		err := s.commerce.QueryRow(`UPDATE native_attempts SET checks=checks+1,
  next_check=?+CASE WHEN checks<3 THEN 10 WHEN checks<10 THEN 30 ELSE 120 END
  WHERE order_id=(SELECT order_id FROM native_attempts WHERE closed=0 AND next_check<=? AND busy_until<=? ORDER BY next_check LIMIT 1)
- RETURNING order_id`, now.Unix(), now.Unix(), now.Unix()).Scan(&id)
+ RETURNING order_id,next_check`, now.Unix(), now.Unix(), now.Unix()).Scan(&id, &lease)
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil
+			return delayed
 		}
 		if err != nil {
 			return err
@@ -198,26 +199,87 @@ func (s *Store) ReconcileNative(ctx context.Context, now time.Time) error {
 			}
 			continue
 		}
-		result, err := s.native.Query(ctx, id)
-		if err != nil {
-			if now.Unix() > expiry+86400 {
-				// Bound retries for abandoned/ambiguous prepay calls. No grant.
-				if err = s.applyNative(id, payment.Settlement{State: "QUERY_UNRESOLVED"}, now); err != nil {
-					return err
-				}
-				continue
-			}
-			return ErrNativeBusy
-		}
+		result, queryErr := s.native.Query(ctx, id)
 		m, a := s.native.Identity()
-		if result.State == "NOTPAY" && result.Order == id && result.Merchant == m && result.AppID == a && now.Unix() >= expiry {
-			if err = s.native.Close(ctx, id); err != nil {
-				return ErrNativeBusy
+		reason := "query_unresolved"
+		switch {
+		case queryErr != nil:
+		case result.Order != id || result.Merchant != m || result.AppID != a || result.Channel != payment.WeChat,
+			result.State == "SUCCESS", result.State == "CLOSED", result.State == "REFUND", result.State == "PAYERROR":
+			if err = s.applyNative(id, result, now); err != nil {
+				return err
 			}
-			continue // confirm with the next signed query
+			continue
+		case now.Unix() < expiry:
+			continue
+		case result.State == "NOTPAY":
+			reason = "close_unresolved"
+			if s.native.Close(ctx, id) == nil {
+				// A successful close request still needs independent confirmation.
+				if now.Unix() <= expiry+86400 {
+					continue
+				}
+				if confirmed, e := s.native.Query(ctx, id); e == nil && (confirmed.State == "CLOSED" || confirmed.State == "SUCCESS") {
+					if err = s.applyNative(id, confirmed, now); err != nil {
+						return err
+					}
+					continue
+				}
+			}
 		}
-		if err = s.applyNative(id, result, now); err != nil {
+		delayed = ErrNativeBusy
+		if now.Unix() > expiry+86400 {
+			if err = s.parkNative(id, reason, lease, now); err != nil {
+				return err
+			}
+		}
+	}
+	return delayed
+}
+
+// Leave ambiguous attempts open and bound to the original merchant. The
+// lease comparison preserves a notification received during the last query.
+func (s *Store) parkNative(id, reason string, lease int64, now time.Time) error {
+	return s.withCatalog(func(_ string, _ *Catalog) error {
+		tx, err := s.commerce.Begin()
+		if err != nil {
 			return err
+		}
+		defer tx.Rollback()
+		res, err := tx.Exec("UPDATE native_attempts SET qr='',review_detail=?,next_check=253402300799 WHERE order_id=? AND closed=0 AND next_check=? AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status IN ('pending','expired','checking'))", reason, id, lease, id)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil
+		}
+		if _, err = tx.Exec("UPDATE orders SET status='checking' WHERE id=?", id); err != nil {
+			return err
+		}
+		if _, err = tx.Exec("INSERT OR IGNORE INTO events(order_id,kind,ts) VALUES(?,?,?)", id, reason, now.Unix()); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+}
+
+// Schedule an authenticated operator recheck. Never reopen a hard mismatch.
+func (s *Store) RecheckNative(account, id string, now time.Time) error {
+	if s.native == nil {
+		return ErrPaymentUnavailable
+	}
+	m, a := s.native.Identity()
+	r, err := s.commerce.Exec("UPDATE native_attempts SET next_check=min(next_check,?) WHERE order_id=? AND closed=0 AND merchant=? AND app=? AND EXISTS(SELECT 1 FROM orders WHERE id=? AND account=? AND status='checking')", now.Unix(), id, m, a, id, account)
+	if err != nil {
+		return err
+	}
+	if n, _ := r.RowsAffected(); n != 1 {
+		r, err = s.commerce.Exec("UPDATE native_audits SET due=? WHERE order_id=? AND EXISTS(SELECT 1 FROM orders JOIN native_attempts ON order_id=id WHERE id=? AND account=? AND merchant=? AND status='paid')", now.Unix(), id, id, account, m)
+		if err != nil {
+			return err
+		}
+		if count, _ := r.RowsAffected(); count != 1 {
+			return ErrShopRequest
 		}
 	}
 	return nil
@@ -240,11 +302,8 @@ func (s *Store) applyNative(id string, result payment.Settlement, now time.Time)
 			return ErrShopData
 		}
 		switch o.Status {
-		case "pending", "expired":
-			if result.State == "QUERY_UNRESOLVED" {
-				o.Status = "exception"
-				err = s.transition(o, "query_unresolved", now)
-			} else if result.Order != id || result.Merchant != m || result.AppID != a || result.Channel != payment.WeChat {
+		case "pending", "expired", "checking":
+			if result.Order != id || result.Merchant != m || result.AppID != a || result.Channel != payment.WeChat {
 				o.Status = "exception"
 				err = s.transition(o, "identity_mismatch", now)
 			} else if result.State == "SUCCESS" {

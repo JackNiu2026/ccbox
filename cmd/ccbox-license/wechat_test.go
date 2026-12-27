@@ -100,6 +100,8 @@ func TestNativeSignedCheckout(t *testing.T) {
 		} else if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/close") {
 			status = 204
 			body = ""
+		} else if r.Method == "GET" && r.URL.Path == "/v3/refund/domestic/refunds/test_refund" {
+			body = fmt.Sprintf(`{"refund_id":"wx_refund","out_refund_no":"test_refund","out_trade_no":%q,"transaction_id":"420000000000000001","status":"SUCCESS","success_time":%q,"amount":{"refund":3900,"total":3900,"currency":"CNY"}}`, id, now.Format(time.RFC3339))
 		} else if r.Method != "GET" || !strings.HasSuffix(r.URL.Path, "/"+id) || r.URL.Query().Get("mchid") != mch {
 			t.Error("unexpected transaction")
 			return nil, errWXResponse
@@ -222,6 +224,14 @@ func TestNativeSignedCheckout(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	if receipt, err := g.LookupRefund(context.Background(), "test_refund"); err != nil || receipt.Amount != 3900 || receipt.Order != id {
+		t.Fatal(receipt, err)
+	}
+	corrupt.Store(true)
+	if _, err := g.LookupRefund(context.Background(), "test_refund"); err == nil {
+		t.Fatal("accepted unsigned refund")
+	}
+	corrupt.Store(false)
 	if err = g.Close(context.Background(), id); err != nil {
 		t.Fatal(err)
 	}

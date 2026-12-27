@@ -1355,7 +1355,21 @@ async function renderProducts(view, params, alive) {
         if (error.status !== 401) toast(error.message, "error");
       }
     };
-    const orderStates = { pending: ["待支付", "warn"], processing:["交付中","info"],paid: ["已支付", "ok"],review:["退款审核中","warn"],refunding:["退款中","info"],refunded: ["已退款", "info"],exception:["待人工复核","bad"], cancelled: ["已取消", ""], expired: ["已过期", ""] };
+    const verify = async (o, action) => {
+      const number = action === "refund" ? window.prompt("请输入商户退款单号，仅核销微信商户平台已完成的全额退款")?.trim() : "";
+      if (action === "refund" && (!number || !await confirmAction({
+        title: "核对已完成的全额退款？",
+        text: "订单 " + o.id + "，¥" + price(o.product.price_fen) + "。核实后扣回此单未用时长，不会发起转账。已签发的离线授权按原期限失效。",
+        confirm: "核实并登记"
+      }))) return;
+      try {
+        await api("orders/verify", { account: o.account, order: o.id, action, number });
+        toast(action === "refund" ? "已登记全额退款" : "已安排重新查单，请稍后刷新");
+        if (alive()) route();
+      } catch (error) { if (error.status !== 401) toast(error.message, "error"); }
+    };
+    const issueLabels = {query_failed:"对账查询失败",receipt_mismatch:"支付凭证不符",refund_check:"请核对商户退款记录",query_unresolved:"查单超时，请复核",close_unresolved:"关单超时，请复核"};
+    const orderStates = { checking: ["支付核对中","warn"], discrepancy: ["对账异常","bad"], pending: ["待支付", "warn"], processing:["交付中","info"],paid: ["已支付", "ok"],review:["退款审核中","warn"],refunding:["退款中","info"],refunded: ["已退款", "info"],exception:["待人工复核","bad"], cancelled: ["已取消", ""], expired: ["已过期", ""] };
     view.append(h("form", { class: "toolbar", onsubmit: e => { e.preventDefault(); navigate("products", { tab, status, q: search.value.trim() }); } },
       h("div", { class: "search" }, icon("search"), search), submitButton("查找"),
       chips([["", "全部"], ...Object.entries(orderStates).map(([key, [label]]) => [key, label])], status, next => navigate("products", { tab, q, status: next }), "订单状态")),
@@ -1366,6 +1380,11 @@ async function renderProducts(view, params, alive) {
         cell(button(o.account.slice(0, 10) + "…", () => copyText(o.account, "已复制账户 ID"), "small")),
         cell(badge(orderStates[o.status] || [o.status, ""]),
           o.after_sale==="denied" && sub("退款未通过"),
+          o.reconcile_issue && sub(issueLabels[o.reconcile_issue] || "请人工复核"),
+          isOwner() && wechat_payments && (o.status === "checking" || (o.status === "paid" && o.payment?.channel === "wechat")) &&
+            button("重新查单", () => verify(o,"recheck"), "small"),
+          isOwner() && wechat_payments && o.status === "paid" && o.payment?.channel === "wechat" &&
+            button("核销退款", () => verify(o,"refund"), "small"),
           isOwner() && mock_payments && o.status === "review" && o.payment?.channel === "mock" &&
             [button("批准退款", () => refund(o,true), "small"),button("拒绝",()=>refund(o,false),"small")])))) :
         emptyState("search", "暂无订单", "请检查搜索条件或稍后刷新。"),

@@ -28,6 +28,16 @@ type Gateway interface {
 	VerifyNotification(headers http.Header, rawBody []byte) (orderID, eventID string, err error)
 }
 
+// RefundLookup can only verify existing refunds. It cannot initiate a transfer.
+type RefundLookup interface {
+	LookupRefund(context.Context, string) (RefundReceipt, error)
+}
+type RefundReceipt struct {
+	Order, Transaction, Number, ID, Currency, Status string
+	Total, Amount                                    int64
+	Completed                                        int64
+}
+
 // Refunds require a separate approval and reconciliation flow.
 type Refunder interface {
 	Refund(ctx context.Context, transactionID, refundID string, amountFen int) error

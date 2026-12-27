@@ -74,6 +74,19 @@ func (s *Store) OpenCommerce() error {
  checks INTEGER NOT NULL DEFAULT 0,closed INTEGER NOT NULL DEFAULT 0,
  event_id TEXT UNIQUE,review_detail TEXT);
  CREATE INDEX IF NOT EXISTS native_due ON native_attempts(next_check) WHERE closed=0;
+ -- Older workers closed timed-out inquiries. Recover only these, never a hard mismatch.
+ UPDATE native_attempts SET closed=0,review_detail='query_unresolved',next_check=0
+ WHERE closed=1 AND order_id IN (SELECT id FROM orders WHERE status='exception' AND txn IS NULL)
+ AND EXISTS(SELECT 1 FROM events e WHERE e.order_id=native_attempts.order_id AND e.kind='query_unresolved')
+ AND NOT EXISTS(SELECT 1 FROM events e WHERE e.order_id=native_attempts.order_id AND e.kind IN ('identity_mismatch','settlement_mismatch','manual_review','captured'));
+ UPDATE orders SET status='checking' WHERE status='exception' AND EXISTS(SELECT 1 FROM native_attempts WHERE order_id=orders.id AND closed=0 AND review_detail='query_unresolved');
+ UPDATE orders SET status='checking' WHERE status='expired' AND EXISTS(SELECT 1 FROM native_attempts WHERE order_id=orders.id AND closed=0);
+ CREATE TABLE IF NOT EXISTS native_audits(
+ order_id TEXT PRIMARY KEY REFERENCES orders(id), due INTEGER NOT NULL,
+ issue TEXT NOT NULL DEFAULT '',checked INTEGER NOT NULL DEFAULT 0,
+ refund_no TEXT UNIQUE,refund_id TEXT UNIQUE);
+ CREATE INDEX IF NOT EXISTS native_audit_due ON native_audits(due);
+ INSERT OR IGNORE INTO native_audits(order_id,due) SELECT id,0 FROM orders JOIN native_attempts ON id=order_id WHERE status='paid';
  CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY);
  `)
 		if err != nil {
@@ -186,6 +199,16 @@ func (s *Store) transition(o Order, event string, now time.Time) error {
 	if err != nil {
 		return err
 	}
+	if event == "refunded" && !s.sandbox {
+		if _, err = tx.Exec("UPDATE native_audits SET issue='',checked=? WHERE order_id=?", now.Unix(), o.ID); err != nil {
+			return err
+		}
+	}
+	if event == "delivered" && !s.sandbox {
+		if _, err = tx.Exec("INSERT INTO native_audits(order_id,due) VALUES(?,?)", o.ID, now.Unix()+86400); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
 
@@ -205,15 +228,15 @@ func (s *Store) order(account, id string) (Order, error) {
 }
 
 func (s *Store) queryOrders(where string, args []any, offset int) ([]AdminOrder, error) {
-	rows, err := s.commerce.Query("SELECT account,snapshot,status FROM orders WHERE "+where+" ORDER BY created DESC,rowid DESC LIMIT 50 OFFSET ?", append(args, offset)...)
+	rows, err := s.commerce.Query("SELECT account,snapshot,status,coalesce((SELECT issue FROM native_audits WHERE order_id=orders.id),(SELECT review_detail FROM native_attempts WHERE order_id=orders.id AND closed=0),'') FROM orders WHERE "+where+" ORDER BY created DESC,rowid DESC LIMIT 50 OFFSET ?", append(args, offset)...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	out := []AdminOrder{}
 	for rows.Next() {
-		var account, data, status string
-		if err = rows.Scan(&account, &data, &status); err != nil {
+		var account, data, status, issue string
+		if err = rows.Scan(&account, &data, &status, &issue); err != nil {
 			return nil, err
 		}
 		var o Order
@@ -221,6 +244,7 @@ func (s *Store) queryOrders(where string, args []any, offset int) ([]AdminOrder,
 			return nil, err
 		}
 		o.Status = status
+		o.ReconcileIssue = issue
 		out = append(out, AdminOrder{o, account})
 	}
 	return out, rows.Err()
@@ -245,6 +269,13 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 			p := c.Products[i]
 			if !s.sandbox && !licenseSKU(p) {
 				return ErrPaymentUnavailable
+			}
+			var unresolved bool
+			if err := s.commerce.QueryRow("SELECT EXISTS(SELECT 1 FROM orders JOIN native_attempts ON orders.id=order_id WHERE account=? AND sku=? AND status<>'pending' AND closed=0)", account, p.ID).Scan(&unresolved); err != nil {
+				return err
+			}
+			if unresolved {
+				return ErrNativeBusy
 			}
 			var prior string
 			err := s.commerce.QueryRow("SELECT snapshot FROM orders WHERE account=? AND sku=? AND status='pending'", account, p.ID).Scan(&prior)
@@ -297,7 +328,7 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 		default:
 			return ErrShopRequest
 		}
-		rows, err := s.commerce.Query("SELECT snapshot,status FROM orders WHERE account=? AND (status IN ('pending','review','processing','refunding') OR id IN (SELECT id FROM orders WHERE account=? ORDER BY created DESC,rowid DESC LIMIT 50)) ORDER BY created DESC,rowid DESC", account, account)
+		rows, err := s.commerce.Query("SELECT snapshot,status,EXISTS(SELECT 1 FROM native_attempts WHERE order_id=orders.id AND closed=0) FROM orders WHERE account=? AND (status IN ('checking','pending','review','processing','refunding') OR id IN (SELECT id FROM orders WHERE account=? ORDER BY created DESC,rowid DESC LIMIT 50)) ORDER BY created DESC,rowid DESC", account, account)
 		if err != nil {
 			return err
 		}
@@ -305,7 +336,7 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 		for rows.Next() {
 			var data, status string
 			var o Order
-			if err = rows.Scan(&data, &status); err != nil {
+			if err = rows.Scan(&data, &status, &o.NativeStarted); err != nil {
 				return err
 			}
 			if err = json.Unmarshal([]byte(data), &o); err != nil {
@@ -329,8 +360,12 @@ func (s *Store) databaseAdminOrders(query, status string, offset int, now time.T
 		where := "1=1"
 		var args []any
 		if status != "" {
-			where += " AND status=?"
-			args = append(args, status)
+			if status == "discrepancy" {
+				where += " AND id IN (SELECT order_id FROM native_audits WHERE issue<>'')"
+			} else {
+				where += " AND status=?"
+				args = append(args, status)
+			}
 		}
 		if query != "" {
 			where += " AND (instr(id,?) OR instr(account,?) OR instr(name,?) OR instr(txn,?))"
@@ -361,6 +396,6 @@ func (s *Store) CommerceStats(now time.Time) (CommerceReport, error) {
 	if s.commerce == nil {
 		return r, nil
 	}
-	err := s.commerce.QueryRow(`SELECT count(*),count(txn),coalesce(sum(CASE WHEN txn IS NOT NULL THEN amount END),0),coalesce(sum(refund),0),count(*) FILTER(WHERE status='review'),coalesce(sum(CASE WHEN txn IS NOT NULL THEN cost END),0),count(*) FILTER(WHERE status IN ('processing','refunding','exception')) FROM orders`).Scan(&r.Orders, &r.Paid, &r.Sales, &r.Refunds, &r.Review, &r.CostLimit, &r.Unmatched)
+	err := s.commerce.QueryRow(`SELECT count(*),count(txn),coalesce(sum(CASE WHEN txn IS NOT NULL THEN amount END),0),coalesce(sum(refund),0),count(*) FILTER(WHERE status='review'),coalesce(sum(CASE WHEN txn IS NOT NULL THEN cost END),0),count(*) FILTER(WHERE id IN (SELECT order_id FROM native_audits WHERE issue<>'') OR status IN ('checking','processing','refunding','exception')) FROM orders`).Scan(&r.Orders, &r.Paid, &r.Sales, &r.Refunds, &r.Review, &r.CostLimit, &r.Unmatched)
 	return r, err
 }

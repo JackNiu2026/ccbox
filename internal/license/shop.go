@@ -65,16 +65,18 @@ func defaultProducts() []Product {
 }
 
 type Order struct {
-	RefundPreview int      `json:"refund_preview_fen,omitempty"`
-	Fulfillment   string   `json:"fulfillment,omitempty"`
-	AfterSale     string   `json:"after_sale,omitempty"`
-	Delivery      string   `json:"delivery,omitempty"`
-	Payment       *Payment `json:"payment,omitempty"`
-	ID            string   `json:"id"`
-	Product       Product  `json:"product"`
-	Created       int64    `json:"created"`
-	Status        string   `json:"status"`
-	Expires       int64    `json:"expires"`
+	ReconcileIssue string   `json:"reconcile_issue,omitempty"`
+	NativeStarted  bool     `json:"native_started,omitempty"`
+	RefundPreview  int      `json:"refund_preview_fen,omitempty"`
+	Fulfillment    string   `json:"fulfillment,omitempty"`
+	AfterSale      string   `json:"after_sale,omitempty"`
+	Delivery       string   `json:"delivery,omitempty"`
+	Payment        *Payment `json:"payment,omitempty"`
+	ID             string   `json:"id"`
+	Product        Product  `json:"product"`
+	Created        int64    `json:"created"`
+	Status         string   `json:"status"`
+	Expires        int64    `json:"expires"`
 }
 
 var (

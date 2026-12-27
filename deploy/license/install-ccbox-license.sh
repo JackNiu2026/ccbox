@@ -159,17 +159,20 @@ else
 fi
 echo
 echo '==> Reverse proxy'
-paths='/v1/redeem /v1/auth/* /v1/account /v1/account/* /admin/license*'
+paths='/v1/redeem /v1/auth/* /v1/account /v1/account/* /v1/payments/wechat/notify /admin/license*'
 caddyfile=/etc/caddy/Caddyfile
 proxy_done=0
 if [[ -f $caddyfile ]] && command -v caddy >/dev/null && grep -q '/v1/redeem' "$caddyfile"; then
-  if grep -q '/v1/auth/' "$caddyfile"; then
+  extra=''
+  if ! grep -q '/v1/auth/' "$caddyfile"; then extra='/v1/auth/* /v1/account /v1/account/*'; fi
+  if ! grep -q '/v1/payments/wechat/notify' "$caddyfile"; then extra="$extra /v1/payments/wechat/notify"; fi
+  if [[ -z $extra ]]; then
     echo 'Caddy already forwards the account paths.'
     proxy_done=1
   else
     backup="$caddyfile.before-ccbox-accounts.$(date +%Y%m%d%H%M%S)"
     cp -p "$caddyfile" "$backup"
-    awk -v extra='/v1/auth/* /v1/account /v1/account/*' '
+    awk -v extra="$extra" '
       !done && /\/v1\/redeem/ {
         if ($0 ~ /^[[:space:]]*@[^[:space:]]+[[:space:]]+path[[:space:]]/) { print $0 " " extra; done = 1; next }
         match($0, /^[[:space:]]*/); indent = substr($0, 1, RLENGTH)
@@ -200,7 +203,7 @@ Caddy, inside the ccbox.org site block:
         reverse_proxy 127.0.0.1:8791
     }
 nginx, inside the ccbox.org server block:
-    location ~ ^/(v1/redeem|v1/auth/|v1/account(/|\$)|admin/license) {
+    location ~ ^/(v1/redeem|v1/auth/|v1/account(/|\$)|v1/payments/wechat/notify\$|admin/license) {
         proxy_pass http://127.0.0.1:8791;
         proxy_set_header Host \$host;
         proxy_set_header X-Forwarded-For \$remote_addr;

@@ -149,7 +149,7 @@ func (s *Store) deliverLocked(account string, o Order, now time.Time) error {
 }
 
 func (s *Store) resumeLocked(now time.Time) error {
-	if _, err := s.commerce.Exec("UPDATE orders SET status='expired' WHERE status='pending' AND expires<=?", now.Unix()); err != nil {
+	if _, err := s.commerce.Exec("UPDATE orders SET status=CASE WHEN EXISTS(SELECT 1 FROM native_attempts WHERE order_id=orders.id AND closed=0) THEN 'checking' ELSE 'expired' END WHERE status='pending' AND expires<=?", now.Unix()); err != nil {
 		return err
 	}
 	if !s.sandbox {
