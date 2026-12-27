@@ -1,6 +1,7 @@
 // Build reviewable files only. Publishing a package must not opt a platform
 // into in-place installation or advance the notification service by itself.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { installerCatalog } from "../src/lib/edition-routes.mjs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";
@@ -44,11 +45,23 @@ export function assemble(data) {
   }
   return {catalog,updates};
 }
-export function checkReadmes(data) {
+// README links describe the manual installer editions, independently of
+// the stable updater feed. Validate every advertised build and checksum.
+export function checkReadmes(data, editions = JSON.parse(readFileSync(new URL("www/src/data/editions.json",root),"utf8"))) {
+  const catalog = installerCatalog(data, editions);
+  const links = new Set();
+  for (const [platform, pair] of Object.entries(catalog.packages)) {
+    assert.ok(pair.lite || pair.full, "Missing installer for " + platform);
+    for (const [mode, file] of Object.entries(pair)) {
+      if (!file) continue;
+      links.add(url(catalog.version,file.path));
+      links.add(url(catalog.version,mode+"/SHA256SUMS"));
+    }
+  }
   for (const path of ["README.md","README.en.md","README.zh-TW.md"]) {
     const text = readFileSync(new URL(path,root),"utf8");
-    for (const name of [...Object.values(data.hosted),"SHA256SUMS","release-notes.txt"]) {
-      assert.ok(text.includes("("+url(data.version,name)+")"),path+" missing "+name);
+    for (const link of links) {
+      assert.ok(text.includes("("+link+")"),path+" missing "+link);
     }
   }
 }
@@ -63,5 +76,5 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     for (const [name, feed] of Object.entries(feeds))
       writeFileSync(join(dir,name+".json"),JSON.stringify(feed)+"\n",{flag:"wx"});
   }
-  console.log("Verified hosted packages, manual update channels and README links for",data.version);
+  console.log("Verified manual installer links and independent updater feed for",data.version);
 }

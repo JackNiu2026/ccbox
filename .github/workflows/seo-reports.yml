@@ -108,7 +108,8 @@ jobs:
           node scripts/seo/check-home.mjs _output/cloud-seo/before www/dist
           npm install --prefix "$RUNNER_TEMP/seo-qa" --no-audit --no-fund --ignore-scripts playwright@1.56.1
           export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/seo-qa/node_modules/playwright"
-          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          export CAGE_TEST_BROWSER_PATH
           python3 -m http.server 4822 --bind 127.0.0.1 --directory www/dist > "$RUNNER_TEMP/seo-http.log" 2>&1 &
           server=$!
           trap 'kill "$server" || true' EXIT

@@ -23,3 +23,15 @@ test("reject missing, duplicate or unsafe metadata before staging",()=>{
     assert.throws(()=>assemble(data));
   }
 });
+
+test("manual links follow the advertised editions even when the updater version differs", () => {
+  const editions = JSON.parse(readFileSync(new URL("../src/data/editions.json",import.meta.url),"utf8"));
+  checkReadmes({...source,version:"0.0.1"},editions);
+  for (const pair of Object.values(editions.packages)) {
+    for (const file of Object.values(pair)) {
+      if (file) file.path = file.path.replace(editions.version, "99.99.99");
+    }
+  }
+  editions.version = "99.99.99";
+  assert.throws(()=>checkReadmes(source,editions),/README.md missing/);
+});
