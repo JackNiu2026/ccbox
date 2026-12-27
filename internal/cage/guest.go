@@ -244,7 +244,7 @@ func initialDependencies() string {
 			lines[i] = "if [ -f /usr/local/share/ccbox/offline-v1 ]; then\n" +
 				"  for package in " + packages + "; do\n" +
 				"    dpkg-query -W -f='${Status}' \"$package\" | grep -qx 'install ok installed' || { echo \"Incomplete CCBox image: $package\" >&2; exit 1; }\n" +
-				"  done\nelse\n" + line + "\nfi"
+				"  done\nelse\nccbox_required_package install " + strings.Replace(line, "sudo env ", "sudo env LC_ALL=C ", 1) + "\nfi"
 		}
 	}
 	// xdg-mime needs the browser user's config directory before Chromium
@@ -290,11 +290,14 @@ var guestTools string
 //go:embed debian-mirrors.sh
 var DebianMirrorsScript string
 
+//go:embed apt-wait.sh
+var packageWait string
+
 //go:embed apt-bootstrap.sh
 var aptBootstrap string
 
 // APTBootstrapScript preserves the temporary maintenance proxy through sudo.
-var APTBootstrapScript = "set -e\nsudo env APT_CONFIG=\"${CAGE_APT_CONFIG:-/dev/null}\" sh -se <<'CAGE_APT_BOOTSTRAP'\n" + aptBootstrap + "\nCAGE_APT_BOOTSTRAP\n"
+var APTBootstrapScript = "set -e\nsudo env APT_CONFIG=\"${CAGE_APT_CONFIG:-/dev/null}\" sh -se <<'CAGE_APT_BOOTSTRAP'\n" + packageWait + "\n" + aptBootstrap + "\nCAGE_APT_BOOTSTRAP\n" + packageWait + "\n"
 
 // DebianPrepareScript runs before Lima's own dependency installation as well
 // as Cage setup. Its version check also covers previously created guests.
@@ -347,13 +350,17 @@ func RequiredToolVersions() map[string]string {
 }
 
 func ToolsUpdateScript() string {
-	return "set -euo pipefail\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + `
-sudo env DEBIAN_FRONTEND=noninteractive dpkg --configure -a </dev/null
+	return "set -euo pipefail\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + packageWait + `
+ccbox_wait_package sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive dpkg --configure -a </dev/null || {
+  status=$?
+  printf 'APT_FAILED exit=%s command=dpkg --configure -a\n' "$status" >&2
+  exit "$status"
+}
 ` + APTBootstrapScript + ToolInstallPrelude() + `
-sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get update </dev/null
+ccbox_required_package update sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get update </dev/null
 cage_install_chromium
-sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends python3-xlib </dev/null || echo 'python3-xlib is unavailable; displays keep their full refresh rate.' >&2
-sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends xsettingsd </dev/null || echo 'xsettingsd is unavailable; displays keep their configured density.' >&2
+ccbox_wait_package sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends python3-xlib </dev/null || echo 'python3-xlib is unavailable; displays keep their full refresh rate.' >&2
+ccbox_wait_package sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends xsettingsd </dev/null || echo 'xsettingsd is unavailable; displays keep their configured density.' >&2
 cage_install_tool mise
 cage_install_tool gh
 cage_install_tool code-server
@@ -473,12 +480,14 @@ func (m GuestManifest) Current() bool {
 	return !m.Updating && m.Protocol == required.Protocol && m.Revision == required.Revision
 }
 
-// The previous 1.3.0 helper and installer have the same wire protocol and
-// tool prerequisites. Keep explicit tool updates available without marking
-// its older guest scripts as current or installing them during attachment.
+// These published guests use compatible helpers and tool prerequisites.
+// Never install their replacements implicitly when attaching.
 func (m GuestManifest) CanUpdateTools() bool {
 	const shipped130 = "ceb8027396f595e159ad72f245fc5ba9e6b1017e97b6b819367dd29586d16baf"
-	return m.Current() || (!m.Updating && m.Protocol == 1 && m.AppVersion == "1.3.0" && m.Revision == shipped130)
+	const shipped140 = "6a488a73d64228a411dce3a6f75d9b05c7bf1a9c3afad1985ad9bd979569683d"
+	return m.Current() || (!m.Updating && m.Protocol == 1 &&
+		((m.AppVersion == "1.3.0" && m.Revision == shipped130) ||
+			(m.AppVersion == "1.4.0" && m.Revision == shipped140)))
 }
 
 // These 0.20.0 builds use the same control protocol. Their existing disks can

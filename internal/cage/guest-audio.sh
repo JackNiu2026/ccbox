@@ -1,8 +1,8 @@
 # Virtual output and an on-demand PCM source. Guest audio never opens the
 # host's hardware directly, and the PulseAudio protocol is Unix-socket only.
 if ! command -v pulseaudio >/dev/null || ! command -v parec >/dev/null; then
-  sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get -o DPkg::Lock::Timeout=60 update </dev/null
-  sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends pulseaudio pulseaudio-utils </dev/null
+  ccbox_required_package update sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get -o DPkg::Lock::Timeout=0 update </dev/null
+  ccbox_required_package install sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get -o DPkg::Lock::Timeout=0 install -y --no-install-recommends pulseaudio pulseaudio-utils </dev/null
 fi
 getent group cage-audio >/dev/null || sudo groupadd --system cage-audio
 sudo usermod -a -G cage-audio cage

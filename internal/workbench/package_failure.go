@@ -16,6 +16,8 @@ const (
 	aptNotFoundNeedle = "unable to locate package"
 )
 
+var aptWaitTime = regexp.MustCompile(`(?m)^APT_LOCK_WAIT seconds=([0-9]{1,3})$`)
+
 var aptMissingPackage = regexp.MustCompile(`(?i)unable to locate package ([a-z0-9][a-z0-9+.-]*)|package '?([a-z0-9][a-z0-9+.-]*)'? has no installation candidate`)
 
 // aptEvidence is what the setup script reported about a failed apt-get call.
@@ -61,7 +63,11 @@ func parseAPTFailure(log string) *aptEvidence {
 		}
 	}
 	for i := at - 1; i >= 0 && len(ev.tail) < aptTailLines; i-- {
-		if line := strings.TrimSpace(lines[i]); line != "" {
+		line := strings.TrimSpace(lines[i])
+		if strings.HasPrefix(line, aptFailureMarker) || strings.HasPrefix(line, "CAGE_APT_FAILED ") {
+			break
+		}
+		if line != "" {
 			ev.tail = append([]string{clip(line, aptTailLineBytes)}, ev.tail...)
 		}
 	}
@@ -92,6 +98,8 @@ func packageInstallFailure(action string, cause error, log string) error {
 		patterns     []string
 		reason, next string
 	}{
+		{[]string{"permission denied", "operation not permitted"}, "安装软件包的权限不足", "请检查环境权限并重试，不要删除软件包锁文件。"},
+		{[]string{"could not get lock ", "unable to acquire the dpkg frontend lock", "apt_lock_wait seconds=", "dpkg frontend lock was locked"}, "其他程序正在使用软件包管理器", "请等待其他安装完成后重试，不要删除锁文件或终止其他安装任务。"},
 		{[]string{"dpkg was interrupted"}, "上次中断的软件安装未能自动补完，环境的软件包管理器仍停在未完成状态", "请重试一次；仍失败时在设置中导出诊断包。不要手动删除 dpkg 的状态或锁文件。"},
 		{[]string{"temporary failure resolving", "could not resolve", "name or service not known"}, "APT 无法解析下载服务器域名", "请在网络与代理设置中检查所选节点和 DNS，再继续安装。"},
 		{[]string{"connection timed out", "timed out", "could not connect to", "unable to connect to", "connection failed", "connection refused"}, "APT 连接下载服务器失败或超时", "请检查所选代理是否可用，再继续安装。"},
@@ -108,6 +116,9 @@ func packageInstallFailure(action string, cause error, log string) error {
 		if matched {
 			break
 		}
+	}
+	if match := aptWaitTime.FindStringSubmatch(tail); match != nil && reason == "其他程序正在使用软件包管理器" {
+		reason += "，已等待 " + match[1] + " 秒"
 	}
 	pkgs := strings.Join(ev.packages, " ")
 	if m := aptMissingPackage.FindStringSubmatch(tail); m != nil {

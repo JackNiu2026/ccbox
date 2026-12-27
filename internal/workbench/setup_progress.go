@@ -7,6 +7,7 @@ import (
 )
 
 type SetupProgress struct {
+	LockSeconds    int     `json:"lock_seconds,omitempty"`
 	Phase          string  `json:"phase"`
 	Label          string  `json:"label"`
 	Received       *int64  `json:"received,omitempty"`
@@ -16,6 +17,38 @@ type SetupProgress struct {
 	PackageIndex   int     `json:"package_index,omitempty"`
 	PackageCount   int     `json:"package_count,omitempty"`
 	BytesPerSecond float64 `json:"bytes_per_second,omitempty"`
+}
+
+// Caller holds the job lock. Remember the last real step across repeated
+// wait reports, never input text from another package manager.
+func (e *jobExecution) progressLine(line string, current *SetupProgress) *SetupProgress {
+	line = strings.TrimSpace(line)
+	if p := parseSetupProgress(line); p != nil {
+		e.beforePackageWait = nil
+		return p
+	}
+	wait := strings.HasPrefix(line, "Waiting for cache lock: ")
+	seconds := current.LockSeconds
+	if value, ok := strings.CutPrefix(line, "CAGE_APT_WAIT "); ok {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < 0 || n > 300 {
+			return nil
+		}
+		wait, seconds = true, n
+	}
+	if wait {
+		if e.beforePackageWait == nil {
+			e.beforePackageWait = current
+		}
+		return &SetupProgress{Phase: current.Phase, System: current.System, Operation: "package-lock", Label: "正在等待软件包锁", LockSeconds: seconds}
+	}
+	if e.beforePackageWait != nil && (line == "CAGE_APT_RESUME" || strings.HasPrefix(line, "Reading package lists") || strings.HasPrefix(line, "Preparing to unpack ") || strings.HasPrefix(line, "Unpacking ") || strings.HasPrefix(line, "Setting up ")) {
+		restored := *e.beforePackageWait
+		restored.BytesPerSecond = 0
+		e.beforePackageWait = nil
+		return &restored
+	}
+	return nil
 }
 
 // Only fixed component names from the installer are displayed. Other output
@@ -155,6 +188,8 @@ func parseSetupProgress(line string) *SetupProgress {
 		return &SetupProgress{Phase: "image", Label: "正在启动 Linux 基础环境", Operation: "boot"}
 	case "CAGE_IMAGE_VERIFY":
 		return &SetupProgress{Phase: "image", Label: "正在校验 Debian 镜像"}
+	case "Resuming installation...", "Finishing an interrupted package installation...":
+		return &SetupProgress{Phase: "packages", Label: "正在继续上次安装"}
 	case "Installing packages inside VM...", "Installing base packages...":
 		return &SetupProgress{Phase: "packages", Label: "正在安装 Linux 基础软件包"}
 	case "Installing Python 3...":
@@ -197,6 +232,7 @@ func (e *jobExecution) setSetupProgress(p *SetupProgress) {
 	e.owner.mu.Lock()
 	defer e.owner.mu.Unlock()
 	if e.id != "" && e.id == e.owner.state.ID && e.owner.state.Running {
+		e.beforePackageWait = nil
 		e.owner.state.SetupProgress = p
 		e.progressUpdated = time.Now()
 	}

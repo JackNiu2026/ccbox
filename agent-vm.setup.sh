@@ -45,7 +45,11 @@ apt_get() {
     retries=1
     timeout=15
   fi
-  if sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries="$retries" -o Acquire::http::Timeout="$timeout" -o Acquire::https::Timeout="$timeout" "$@" </dev/null; then
+  local -a lock_guard=()
+  if [[ "${CLAUDE_CAGE:-}" == 1 ]] && declare -F ccbox_wait_package >/dev/null; then
+    lock_guard=(ccbox_wait_package)
+  fi
+  if "${lock_guard[@]}" sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries="$retries" -o Acquire::http::Timeout="$timeout" -o Acquire::https::Timeout="$timeout" "$@" </dev/null; then
     return 0
   else
     status=$?

@@ -50,7 +50,8 @@ esac
 			}
 			script := strings.ReplaceAll(APTBootstrapScript, ". /etc/os-release", ". \"$FIXTURE/os-release\"")
 			run := func() ([]byte, error) {
-				cmd := exec.Command("sh", "-c", script+"\nprintf continued >> \"$FIXTURE/continued\"\n")
+				cmd := exec.Command("sh", "-s")
+				cmd.Stdin = strings.NewReader(script + "\nprintf continued >> \"$FIXTURE/continued\"\n")
 				cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FIXTURE="+dir, "MODE="+mode, "TMPDIR="+dir)
 				return cmd.CombinedOutput()
 			}
@@ -131,7 +132,8 @@ esac
 			}
 			script := strings.ReplaceAll(APTBootstrapScript, ". /etc/os-release", ". \"$FIXTURE/os-release\"")
 			script = strings.ReplaceAll(script, "/etc/ssl/certs/ca-certificates.crt", "$FIXTURE/ca.crt")
-			cmd := exec.Command("sh", "-c", script+"\nprintf continued >> \"$FIXTURE/continued\"\n")
+			cmd := exec.Command("sh", "-s")
+			cmd.Stdin = strings.NewReader(script + "\nprintf continued >> \"$FIXTURE/continued\"\n")
 			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FIXTURE="+dir, "MODE="+tc.mode, "TMPDIR="+dir)
 			out, err := cmd.CombinedOutput()
 			updates, _ := os.ReadFile(filepath.Join(dir, "updates"))
@@ -178,7 +180,8 @@ esac
 			}
 			script := strings.ReplaceAll(APTBootstrapScript, ". /etc/os-release", ". \"$FIXTURE/os-release\"")
 			script = strings.ReplaceAll(script, "/var/lib/dpkg/updates", "$FIXTURE/updates")
-			cmd := exec.Command("sh", "-c", script+"\nprintf continued >> \"$FIXTURE/requests\"\n")
+			cmd := exec.Command("sh", "-s")
+			cmd.Stdin = strings.NewReader(script + "\nprintf continued >> \"$FIXTURE/requests\"\n")
 			cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "FIXTURE="+dir, "MODE="+mode, "TMPDIR="+dir)
 			out, err := cmd.CombinedOutput()
 			requests, _ := os.ReadFile(filepath.Join(dir, "requests"))
@@ -219,7 +222,10 @@ func TestAPTBootstrapOnlyRetriesInterruptedTransfers(t *testing.T) {
 	} {
 		t.Run(tc.mode, func(t *testing.T) {
 			script := `set -eu
+stage=.
+calls_in_shell=0
 apt_bootstrap_run() {
+  calls_in_shell=$((calls_in_shell + 1))
   echo attempt >> calls
   echo progress
   if [ "$MODE" = resume ] && [ "$(wc -l < calls)" -eq 2 ]; then return 0; fi
@@ -229,7 +235,7 @@ apt_bootstrap_run() {
   echo "E: Unable to fetch some archives" >&2
   return 100
 }
-` + APTBootstrapScript[start:end] + "\napt_bootstrap_get install\n"
+` + APTBootstrapScript[start:end] + "\napt_bootstrap_get install\ntest \"$calls_in_shell\" -eq 2\n"
 			cmd := exec.Command("sh", "-c", script)
 			cmd.Dir = t.TempDir()
 			cmd.Env = append(os.Environ(), "MODE="+tc.mode)

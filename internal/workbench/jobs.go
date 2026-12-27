@@ -89,7 +89,7 @@ func (m *jobManager) submit(operation sync.Locker, kind string, pauseVersion uin
 	}, func(line string) bool {
 		if m.state.ID == execution.id {
 			if m.state.SetupProgress != nil {
-				if p := parseSetupProgress(line); p != nil {
+				if p := execution.progressLine(line, m.state.SetupProgress); p != nil {
 					previous := m.state.SetupProgress
 					if p.System == "" {
 						p.System = previous.System
@@ -250,12 +250,13 @@ func (m *jobManager) close() {
 }
 
 type jobExecution struct {
-	owner           *jobManager
-	id              string
-	ctx             context.Context
-	pauseVersion    uint64
-	log             *diagnostics.Stream
-	progressUpdated time.Time
+	owner             *jobManager
+	id                string
+	ctx               context.Context
+	pauseVersion      uint64
+	log               *diagnostics.Stream
+	progressUpdated   time.Time
+	beforePackageWait *SetupProgress
 }
 
 func (e *jobExecution) message(message string) {
