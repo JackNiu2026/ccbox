@@ -38,8 +38,8 @@ function append(parent, children) {
 
 const SVG = "http://www.w3.org/2000/svg";
 const ICONS = {
-  bell: ["M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9","M10 21h4"],
   settings: ["M3 6h6m4 0h8M3 12h11m4 0h3M3 18h2m4 0h12","M9 4h4v4H9zM14 10h4v4h-4zM5 16h4v4H5z"],
+  analytics: ["M3 3v18h18", "M8 16v-5", "M13 16V6", "M18 16V9"],
   overview: ["M3 13h8V3H3z", "M13 21h8V11h-8z", "M3 21h8v-6H3z", "M13 3v6h8V3z"],
   codes: ["M15 7a2 2 0 0 1 2 2", "M21 9a6 6 0 0 1-7.7 5.7L11 17H9v2H7v2H3v-3.6l5.3-5.3A6 6 0 1 1 21 9z"],
   batches: ["M21 8 12 3 3 8l9 5 9-5z", "m3 13 9 5 9-5", "m3 17.5 9 5 9-5"],
@@ -321,7 +321,7 @@ function renderLogin(message = "", forgetPage = false) {
 
 const business=businessUI({h,api,query,navigate,route,toast,table,pager,stat,pageHead,openDialog,userDialog,fmtTime,role:()=>session?.role});
 const workspace=workspaceUI({h,icon,api,query,toast,navigate,linkTo,session:()=>session,availableRoutes:()=>availableRoutes(),openDialog,userDialog,
-  business,issueDialog,lookupDialog,route,pageHead,stat,table,pager,fmtTime,download,toCSV,stamp,fetchAll,busy});
+  business,lookupDialog,route,pageHead,chips,stat,table,pager,fmtTime,download,toCSV,stamp,fetchAll,busy});
 const security=securityUI({h,api,query,toast,table,pager,stat,pageHead,openDialog,fmtTime,route,session:()=>session});
 const roleNames={owner:"管理员",support:"客服",operations:"运营",publisher:"发布",viewer:"只读"};
 const rolePages={
@@ -331,8 +331,8 @@ const rolePages={
 };
 const availableRoutes=()=>ROUTES.filter(item=>isOwner()||rolePages[session?.role]?.includes(item.id));
 const ROUTES = [
-  { id: "overview", path: "dashboard", label: "经营概览", icon: "overview", render: workspace.home },
-  { id: "business", path: "analytics", label: "经营分析", icon: "overview", render: (view,params,alive)=>business.dashboard(view,params,alive,workspace.dateFilter) },
+  { id: "overview", path: "dashboard", label: "工作台", icon: "overview", render: workspace.home },
+  { id: "business", path: "analytics", label: "数据分析", icon: "analytics", render: (view,params,alive)=>business.dashboard(view,params,alive,workspace.dateFilter) },
   { id: "sales", path: "orders", label: "订单管理", icon: "audit", render: renderOrders },
   { id: "reminders", label: "到期跟进", icon: "renew", render: business.reminders },
   { id: "search", label: "全局查询", icon: "search", render: business.search },
@@ -446,7 +446,7 @@ function renderShell() {
       h("button", { type: "button", onclick: logout }, "退出登录")),
   );
   shellMain = h("main", { class: "main", id: "main", tabindex: "-1" });
-  app.replaceChildren(h("div", { class: "shell" }, sidebar, h("div",{class:"workspace"},workspace.topbar(),shellMain)));
+  app.replaceChildren(h("div", { class: "shell" }, sidebar, h("div", { class: "workspace" }, shellMain)));
   route();
 }
 
@@ -617,19 +617,20 @@ function durationSelect(id) {
       h("option", { value: days, selected: days === config.duration_days }, `${days} 天`)));
 }
 
-async function issueDialog(onDone,days) {
+async function issueDialog(onDone, alive) {
   let channels={};
   try {channels=(await api("sales?size=1")).channels} catch(e){if(e.status===401)return;toast("渠道读取失败，仍可生成未分配的批次","error")}
+  if (!alive() || document.querySelector("dialog[open]")) return;
   const channel=h("select",{id:"issue-channel"},h("option",{value:""},"暂不分配渠道"),Object.entries(channels).filter(([,enabled])=>enabled).map(([name])=>h("option",{value:name},name)));
   const count = h("input", { id: "issue-count", type: "number", min: 1, max: config.max_batch, step: 1, value: 1, required: true });
   const duration = durationSelect("issue-duration");
-  if(days)duration.value=String(days);
   for(const opt of duration.options)opt.textContent+=opt.value==="7"?" · ¥39":opt.value==="30"?" · ¥99":"";
   const note = h("input", { id: "issue-note", type: "text", maxlength: config.max_note, placeholder: "例如：渠道 A · 11 月活动" });
   const error = h("p", { class: "form-error", role: "alert", hidden: true });
   const submit = submitButton("生成激活码");
   const form = h("form", { novalidate: true, onsubmit: async event => {
     event.preventDefault();
+    if (submit.disabled) return;
     error.hidden = true;
     const value = Number(count.value);
     if (!Number.isInteger(value) || value < 1 || value > config.max_batch) {
@@ -905,12 +906,13 @@ async function renderCodes(view, params, alive) {
       isOwner() && code.status === "unused" && h("button", { class: "btn danger small", type: "button", onclick: async () => { if (await revoke(code)) reload(); } }, "停用"))));
   const filtered = Object.values(filters).some(Boolean);
   view.replaceChildren(
-    pageHead("激活码管理", "每个码记录类型、批次、兑换设备与到期时间；原码不在服务器保存。",
+    pageHead("激活码管理", "查看激活码的类型、批次、兑换设备与到期时间。原码仅在生成时显示。",
       h("button", { class: "btn", type: "button", onclick: () => lookupDialog(reload) }, icon("search"), "查询完整激活码"),
-      h("button", {class:"btn",type:"button",onclick:reload},"刷新")),
-    info && h("div",{class:"stats focus-stats"},
+      h("button", { class: "btn", type: "button", onclick: reload }, "刷新"),
+      business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload, alive) }, icon("plus"), "生成激活码")),
+    ...(info ? [h("div",{class:"stats focus-stats"},
       ...[7,30].map(d=>stat(d+" 天卡库存",info.inventory[d],"未售且未兑换",info.inventory[d]<=info.threshold?"var(--warn)":"var(--ok)")),
-      stat("今日兑换",info.days.at(-1).redeemed,"北京时间"),stat("累计兑换",data.redeemed,"所有激活码")),
+      stat("今日兑换",info.days.at(-1).redeemed,"北京时间"),stat("累计兑换",data.redeemed,"所有激活码"))] : []),
     h("div", { class: "toolbar" },
       searchBox(filters.q, "尾号、设备编号或批次", q => update({ q })),
       chips([["", "全部"], ["unused", "未使用"], ["redeemed", "已兑换"], ["pending", "待兑换"], ["revoked", "已停用"]], filters.status, status => update({ status }), "状态"),
@@ -922,7 +924,7 @@ async function renderCodes(view, params, alive) {
     h("section", { class: "card" },
       data.items.length ? [table(["尾号", "类型", "状态", "批次", "生成时间", "兑换时间", "设备", "到期", ""], rows), pager(data, next => navigate("codes", { ...filters, page: next }))]
         : filtered ? emptyState("search", "没有匹配的记录", "调整筛选条件后重试。", h("button", { class: "btn", type: "button", onclick: () => navigate("codes") }, "清除筛选"))
-          : emptyState("inbox", "还没有激活码", "生成第一批激活码后，会在这里看到兑换进度。", business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "生成激活码"))),
+          : emptyState("inbox", "还没有激活码", "生成第一批激活码后，会在这里看到兑换进度。")),
   );
 }
 
@@ -968,13 +970,12 @@ async function renderBatches(view, params, alive) {
   if (!alive() || pastEnd(data, "batches", { q })) return;
   const reload = () => route();
   view.replaceChildren(
-    pageHead("批次", "按发放渠道或活动管理激活码，可一键停用整批未使用的码。",
-      business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "新建批次")),
+    pageHead("批次", "按发放渠道或活动管理激活码，可一键停用整批未使用的码。"),
     h("div", { class: "toolbar" }, searchBox(q, "批次编号或备注", value => navigate("batches", { q: value }))),
     h("section", { class: "card" }, data.items.length
       ? [batchTable(data.items, reload), pager(data, next => navigate("batches", { q, page: next }))]
       : q ? emptyState("search", "没有匹配的批次", "换个关键词试试。")
-        : emptyState("batches", "还没有批次", "在后台生成的每一批激活码都会记录为一个批次；命令行生成的码不归入批次。", business.canEdit() && h("button", { class: "btn primary", type: "button", onclick: () => issueDialog(reload) }, icon("plus"), "新建批次"))),
+        : emptyState("batches", "还没有批次", "在激活码列表生成的每一批激活码都会记录在这里。命令行生成的码不归入批次。")),
   );
 }
 
@@ -1568,7 +1569,7 @@ async function renderAudit(view, params, alive) {
       to:business.input("to","结束日期",{type:"date",value:filters.to}),
       action:business.input("action","类型",{type:"hidden",value:action})
     }),
-    h("div", { class: "toolbar" }, chips([["", "全部"], ["login", "登录"], ["users", "用户"], ["products", "商品"], ["codes", "激活码"], ["batches", "批次"], ["devices", "设备"], ["updates", "版本推送"],["business","经营"],["trial","试用"],["operators","账号权限"],["security","安全"]], action, value => navigate("audit", { ...filters,page:1,action: value }), "操作类型")),
+    h("div", { class: "toolbar" }, chips([["", "全部"], ["login", "登录"], ["recent-failures", "近 24 小时登录失败"], ["users", "用户"], ["products", "商品"], ["codes", "激活码"], ["batches", "批次"], ["devices", "设备"], ["updates", "版本推送"],["business","经营"],["trial","试用"],["operators","账号权限"],["security","安全"]], action, value => navigate("audit", { ...filters,page:1,action: value }), "操作类型")),
     h("section", { class: "card" }, data.items.length
       ? [table(["时间","操作人", "操作", "详情", "来源地址"], rows), pager(data, next => navigate("audit", { ...filters, page: next }))]
       : emptyState("audit", "暂无记录", "管理员操作会记录在这里。")),

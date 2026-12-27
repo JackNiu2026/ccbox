@@ -144,3 +144,156 @@ func (a *adminServer) unified(r *http.Request, book businessBook, sales []saleVi
 	data["channels"] = book.Channels
 	return data, nil
 }
+
+// Derive stock from the original register. Even a duplicate or refunded
+// external order reserves its code and must not put it back into stock.
+func availableInventory(book businessBook, snap license.Snapshot) map[int]int {
+	assigned := make(map[string]bool)
+	for _, order := range book.Sales {
+		if order.Code != "" {
+			assigned[order.Code] = true
+		}
+	}
+	inventory := map[int]int{7: 0, 30: 0}
+	for _, c := range snap.Codes {
+		if c.Kind == license.KindCode && c.Status == license.StatusUnused && !assigned[c.ID] {
+			inventory[c.DurationDays]++
+		}
+	}
+	return inventory
+}
+
+func recentLoginFailure(e auditEntry, now time.Time) bool {
+	return e.Action == "login.failed" && e.Time >= now.Add(-24*time.Hour).Unix() && e.Time <= now.Unix()
+}
+
+func (a *adminServer) addLoginAlerts(data map[string]any, now time.Time) {
+	entries, err := a.audit.read(5000)
+	failures := 0
+	for _, e := range entries {
+		if recentLoginFailure(e, now) {
+			failures++
+		}
+	}
+	data["login_failures"] = failures
+	data["audit_ok"] = err == nil
+}
+
+const workbenchDays = 30
+
+type activationDay struct {
+	Date      string `json:"date"`
+	Activated int    `json:"activated"`
+}
+
+func workbenchActivations(now time.Time, stamps []int64) [workbenchDays]activationDay {
+	var days [workbenchDays]activationDay
+	today := now.In(businessZone)
+	counts := make(map[string]int)
+	for _, at := range stamps {
+		if at <= now.Unix() {
+			counts[dayOf(at)]++
+		}
+	}
+	for i := range days {
+		date := today.AddDate(0, 0, i+1-workbenchDays).Format(time.DateOnly)
+		days[i] = activationDay{date, counts[date]}
+	}
+	return days
+}
+
+type revenueSummary struct {
+	Daily       [workbenchDays]int64 `json:"daily"`
+	TodayOrders int                  `json:"today_orders"`
+	MonthGross  int64                `json:"month_gross"`
+	MonthOrders int                  `json:"month_orders"`
+}
+
+// This is gross sales in fen, using the same reconciled receipts as analytics.
+// A calendar month can have 31 days, independent of the 30-day plot.
+func workbenchRevenue(now time.Time, confirmed []saleView) revenueSummary {
+	var result revenueSummary
+	today := now.In(businessZone)
+	month := today.Format("2006-01")
+	index := make(map[string]int, workbenchDays)
+	for i := range result.Daily {
+		index[today.AddDate(0, 0, i+1-workbenchDays).Format(time.DateOnly)] = i
+	}
+	for _, o := range confirmed {
+		if o.Paid <= 0 || o.Paid > now.Unix() {
+			continue
+		}
+		day := dayOf(o.Paid)
+		if strings.HasPrefix(day, month) {
+			result.MonthGross += o.Fee
+			result.MonthOrders++
+		}
+		if i, ok := index[day]; ok {
+			result.Daily[i] += o.Fee
+			if i == workbenchDays-1 {
+				result.TodayOrders++
+			}
+		}
+	}
+	return result
+}
+
+// Only return aggregate counters and trends. The workbench never exposes
+// individual receipts, linked accounts or per-channel financials.
+func (a *adminServer) workbench(role string, now time.Time) (any, error) {
+	users, err := a.store.Users(now)
+	if err != nil {
+		return nil, err
+	}
+	totals := userTotals(users, now)
+	today := dayOf(now.Unix())
+	registered := 0
+	for _, u := range users {
+		if dayOf(u.Created) == today {
+			registered++
+		}
+	}
+	data := map[string]any{"total": len(users), "active": totals[license.UserActive], "today": registered, "expiring": totals["expiring"], "generated": now.Unix()}
+	if stamps, err := a.store.AdminFirstActivations(); err == nil {
+		data["trend"] = workbenchActivations(now, stamps)
+	}
+	a.businessMu.Lock()
+	book, bookErr := a.loadBook()
+	a.businessMu.Unlock()
+	if bookErr == nil {
+		pending := 0
+		for _, u := range users {
+			f := book.Follow[u.ID]
+			if u.Status == license.UserActive && u.Expires <= now.Add(7*24*time.Hour).Unix() && (f.Expires != u.Expires || f.At == 0) {
+				pending++
+			}
+		}
+		data["pending"] = pending
+	} else {
+		data["tasks_incomplete"] = true
+	}
+	if allowed(role, "GET", "orders") {
+		if bookErr == nil {
+			if snap, err := a.store.Snapshot(); err == nil {
+				data["inventory"] = availableInventory(book, snap)
+				data["threshold"] = book.Threshold
+				if receipts, err := a.store.AdminReceipts(true); err == nil {
+					_, confirmed := consolidate(joinSales(book, snap, nil), receipts, nil)
+					data["revenue"] = workbenchRevenue(now, confirmed)
+				}
+			} else {
+				data["tasks_incomplete"] = true
+			}
+		}
+		if stats, err := a.store.CommerceStats(now); err == nil {
+			data["unmatched"] = stats.Unmatched
+			data["review"] = stats.Review
+		} else {
+			data["tasks_incomplete"] = true
+		}
+	}
+	if allowed(role, "GET", "audit") {
+		a.addLoginAlerts(data, now)
+	}
+	return data, nil
+}

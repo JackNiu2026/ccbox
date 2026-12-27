@@ -457,6 +457,9 @@ func (a *adminServer) saveTrialSettings(r *http.Request, _ string) (any, error) 
 }
 
 func (a *adminServer) overview(r *http.Request, _ string) (any, error) {
+	if r.URL.Query().Get("view") == "workbench" {
+		return a.workbench(actorRole(r), a.now())
+	}
 	snapshot, err := a.store.Snapshot()
 	if err != nil {
 		return nil, err
@@ -900,7 +903,10 @@ func (a *adminServer) listAudit(r *http.Request, _ string) (any, error) {
 		day := time.Unix(e.Time, 0).In(businessZone).Format(time.DateOnly)
 		return day < from || to != "" && day > to || !contains(e.Actor, q.Get("actor")) || !contains(e.Detail+" "+e.Action, q.Get("q"))
 	})
-	if action := r.URL.Query().Get("action"); action != "" {
+	if action := q.Get("action"); action == "recent-failures" {
+		now := a.now()
+		entries = slices.DeleteFunc(entries, func(entry auditEntry) bool { return !recentLoginFailure(entry, now) })
+	} else if action != "" {
 		entries = slices.DeleteFunc(entries, func(entry auditEntry) bool { return !strings.HasPrefix(entry.Action, action) })
 	}
 	page, size := pageParams(r)

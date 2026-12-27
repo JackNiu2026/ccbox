@@ -65,8 +65,17 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
     if(!alive())return;
     const days=data.days, channels=Object.entries(data.channels), batches=Object.entries(data.batches);
     const groupTable=items=>table(['来源','订单','续费','实收','已退','净收款'],items.map(([k,v])=>row(k,v.orders,v.renewals,money(v.gross),money(v.refunds),money(v.gross-v.refunds))));
-    view.append(pageHead('经营分析','北京时间 · 统计已登记的外部订单和已核实的微信支付，同号去重。发码、试用和模拟支付不计入收入。',
+    const {today,yesterday,month}=data;
+    const compare=(value,prior)=> prior
+      ? '较昨日 '+(value>prior?'+':'')+((value-prior)*100/prior).toFixed(1)+'%'
+      : '昨日暂无基数';
+    view.append(pageHead('数据分析','北京时间 · 统计已登记的外部订单和已核实的微信支付，同号去重。发码、试用和模拟支付不计入收入。',
       action('刷新',()=>route()),canEdit()&&action('销售订单',()=>navigate('sales'),true)),
+      stats(stat('今日实收',money(today.gross),compare(today.gross,yesterday.gross),'var(--brand)'),
+        stat('本月净收入',money(month.gross-month.refunds),'本月退款 '+money(month.refunds),'var(--ok)'),
+        stat('今日新增用户',today.registered,compare(today.registered,yesterday.registered),'var(--info)'),
+        stat('今日兑换',today.redeemed,'今日启动试用 '+today.trials+' 次')),
+      h('h2',{class:'section-title'},'按日期分析'),
       dateFilter(params),
       stats(stat("期间实收",money(sum('gross')),sum('orders')+" 笔订单"),
         stat("期间退款",money(sum('refunds')),"按退款时间"),
@@ -76,7 +85,7 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
         chart('实收金额',days,'gross',money),chart('续费订单',days,'renewals')),
       h('h2',{class:'section-title'},'实时状态与累计指标'),
       signals(data),
-      stats(stat('有效付费账户',data.active_paid,'已关联有净付款记录的账户'),
+      stats(stat('有效付费账户',data.active_paid,'累计付费账户 '+data.buyers+' 个'),
         stat('试用转付费',percent(data.converted,data.trials),data.converted+' / '+data.trials+' 次试用 · 已关联 '+data.linked),
         stat('续费账户占比',percent(data.renewed,data.buyers),data.renewed+' / '+data.buyers+' 个有净付款的账户'),
         stat('近 1 / 7 / 30 天活跃',data.activity.join(' / '),'按最近登录或设备联系去重')),
@@ -118,7 +127,7 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
   }
   function limitEditor(data){
     const value=input('threshold','库存预警线',{required:true,type:'number',min:0,max:100000,value:String(data.threshold)});
-    edit('库存预警','7 天卡或 30 天卡余量小于等于阈值时，在经营分析中提示。',[field('剩余枚数',value)],'保存',()=>api('channels',{threshold:+value.value}));
+    edit('库存预警','7 天卡或 30 天卡余量小于等于阈值时，在工作台和数据分析中提示。',[field('剩余枚数',value)],'保存',()=>api('channels',{threshold:+value.value}));
   }
 
   function filterForm(id,values,controls){
@@ -172,5 +181,5 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
   async function fromCode(code){
     try{const {channels}=await api('sales?size=1');recordSale(channels,code)}catch(e){toast(e.message,'error')}
   }
-  return {chart,percent,distribution,limitEditor,channelEditor,recordSale,dashboard,customer,orders,reminders,search,fromCode,version,signals,filterForm,input,canEdit};
+  return {limitEditor,channelEditor,recordSale,dashboard,customer,orders,reminders,search,fromCode,version,signals,filterForm,input,canEdit};
 }
