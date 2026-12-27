@@ -43,6 +43,7 @@ CCBox adapts the local Windows SSHFS guest-link and execution metadata
 changes and tests from gege-tlph/Claude-Cage through commit 36f0031ae.
 Copyright (c) 2026 Claude Cage contributors. See LICENSE Appendix A,
 third_party/sshocker/LICENSE and patches/sshocker/0015-windows-guest-metadata.patch.
+The mount probe in patch 0016 adapts a827e3434 from the same repository.
 CCBox retains its project transport, owner checks and relocation handling.
 
 The NOTICE of Lima is reproduced in THIRD_PARTY_LICENSES, as section 4(d) of
