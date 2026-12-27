@@ -8,6 +8,7 @@ export const GET: APIRoute = ({site}) => {
   const base = import.meta.env.BASE_URL;
   const pages = [
     ...languages.map(l=>pathFor(l.code)),
+    ...languages.map(l=>pathFor(l.code)+'pricing/'),
     ...['installers','releases','about','support','privacy', ...Object.keys(sections)].map(p=>base+p+'/'),
     ...guidePages.map(page=>guideURL(page.slug)),
     ...articles.map(page=>page.href),

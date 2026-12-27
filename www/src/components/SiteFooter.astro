@@ -1,13 +1,22 @@
 ---
+import type {CCBoxLocale} from '../i18n/languages';
+import {pathFor} from '../lib/home';
 import FooterContacts from './FooterContacts.astro';
 interface Props {
+  locale?: CCBoxLocale;
   homeHref?: string;
   guideLabel?: string;
   privacyLabel?: string;
   note?: string;
 }
 const base = import.meta.env.BASE_URL;
-const { homeHref = base, guideLabel = '使用文档', privacyLabel = '统计与隐私', note } = Astro.props;
+const {locale='zh'}=Astro.props;
+const labels={
+  zh:['使用文档','统计与隐私','技术教程','关于 CCBox','订单支持'],
+  'zh-TW':['使用文件','統計與隱私','技術教學','關於 CCBox','訂單支援'],
+  en:['User guide','Privacy','Tutorials','About CCBox','Order support'],
+}[locale];
+const { homeHref = pathFor(locale), guideLabel = labels[0], privacyLabel = labels[1], note } = Astro.props;
 ---
 <footer class="site-footer dark-surface">
   <div class="wrap site-footer-inner">
@@ -18,11 +27,11 @@ const { homeHref = base, guideLabel = '使用文档', privacyLabel = '统计与�
     <div class="site-footer-links">
       <a href={base + 'docs/'}>{guideLabel}</a>
       <a href={base + 'privacy/'}>{privacyLabel}</a>
-      <a href={base+"learn/"}>技术教程</a>
-      <a href={base+"about/"}>关于 CCBox</a>
-      <a href={base+"support/"}>订单支持</a>
+      <a href={base+"learn/"}>{labels[2]}</a>
+      <a href={base+"about/"}>{labels[3]}</a>
+      <a href={base+"support/"}>{labels[4]}</a>
       <slot />
     </div>
-    <small>{note && <span>{note}</span>}<FooterContacts /></small>
+    <small>{note && <span>{note}</span>}<FooterContacts locale={locale} /></small>
   </div>
 </footer>

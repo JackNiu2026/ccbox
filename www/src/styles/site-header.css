@@ -182,6 +182,10 @@ body:not(.home) .site-header {
   }
 }
 
+@media (max-width: 400px) {
+  .home-nav-links .nav-guide { display: none; }
+}
+
 @media (max-width: 560px) {
   .home-nav {
     gap: 10px;

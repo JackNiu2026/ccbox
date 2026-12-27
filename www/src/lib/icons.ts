@@ -1,5 +1,6 @@
 // Stroke icons drawn on a 24×24 grid; each entry is a list of path data.
 export const icons = {
+  tag: ['M3 4v8l9 9 9-9-9-9H4a1 1 0 0 0-1 1Z','M9 8a1 1 0 1 1-2 0 1 1 0 1 1 2 0Z'],
   box: ['M12 2 2.8 7v10l9.2 5 9.2-5V7z','m3 7 9 5 9-5','M12 12v10','m7 5 9 5'],
   replay: ['M3 12a9 9 0 1 0 3-6.7L3 8','M3 3v5h5'],
   download: ['M12 3v12m-5-5 5 5 5-5','M4 16v4h16v-4'],

@@ -19,6 +19,7 @@ export function guideText(text: string) {
 export function guideHTML(html: string) {
   html = linuxGuide(html, catalog, true);
   // The same Markdown links work in the repository and under a custom website base.
+  html = html.replace('href="https://ccbox.org/pricing/"','href="'+import.meta.env.BASE_URL+'pricing/"');
   return html.replace(/(src|href)="\.\.\/\.\.\/www\/public\/([^\"]+)"/g, (_, attribute: string, asset: string) => `${attribute}="${import.meta.env.BASE_URL}${asset}"`)
     .replace(/href="([^"#]+)\.md(#[^"]*)?"/g, (original, name: string, hash = '') => {
     const page = guidePages.find(page => page.slug === name.replace(/^\.\//, ''));
