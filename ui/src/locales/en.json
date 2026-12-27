@@ -1,4 +1,12 @@
 {
+  "支付宝付款成功，授权已更新。": "Alipay payment received. Your license is updated.",
+  "支付宝电脑网站支付": "Alipay web checkout",
+  "请在浏览器完成支付，付款后将自动更新授权。请勿重复付款。": "Complete payment in your browser. Your license will update automatically. Do not pay twice.",
+  "确认账户和金额后，在系统浏览器打开支付宝收银台。": "Check your account and amount, then open Alipay in your default browser.",
+  "重新打开支付宝": "Reopen Alipay",
+  "前往支付宝付款": "Pay with Alipay",
+  "授权支持支付宝付款或激活码兑换。售后请联系 QQ 客服 40369953，仅提供订单号。": "Pay with Alipay or use an activation code. For support, contact QQ 40369953 with your order number only.",
+  "支付宝付款后，授权将自动发放到当前账户。": "Your current account will receive the license automatically after Alipay payment.",
   "支付核对中": "Verifying payment",
   "微信付款成功，授权已更新。": "WeChat payment received. Your license is updated.",
   "微信扫码支付": "Scan with WeChat",

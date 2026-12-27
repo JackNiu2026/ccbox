@@ -52,7 +52,7 @@ func (s *Store) AdminFirstActivations() ([]int64, error) {
 			}
 		}
 		for id, p := range state.Purchases {
-			if p.Receipt.Channel != "wechat" || p.Receipt.GrantedUntil <= 0 || !licenseSKU(p.Product) {
+			if (p.Receipt.Channel != "wechat" && p.Receipt.Channel != "alipay") || p.Receipt.GrantedUntil <= 0 || !licenseSKU(p.Product) {
 				continue
 			}
 			at := granted[id]

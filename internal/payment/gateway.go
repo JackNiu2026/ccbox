@@ -32,6 +32,9 @@ type Gateway interface {
 type RefundLookup interface {
 	LookupRefund(context.Context, string) (RefundReceipt, error)
 }
+type OrderRefundLookup interface {
+	OrderRefund(ctx context.Context, orderID, number string) (RefundReceipt, error)
+}
 type RefundReceipt struct {
 	Order, Transaction, Number, ID, Currency, Status string
 	Total, Amount                                    int64

@@ -81,7 +81,7 @@ try {
       return route.fulfill({ json: p });
     }
     const file = path === "/" ? "index.html" : path.slice(8);
-    if (!["index.html","admin.js","business.js","admin.css","inter.woff2","icon.svg"].includes(file)) return route.abort();
+    if (!["index.html","admin.js","business.js", "workspace.js", "security.js","admin.css","inter.woff2","icon.svg"].includes(file)) return route.abort();
     return route.fulfill({ path: fileURLToPath(new URL("../../cmd/ccbox-license/web/" + file, import.meta.url)) });
   });
   await admin.goto("http://admin.test/#/products");
@@ -104,13 +104,13 @@ try {
   await page.locator(".shop-order").getByText("已取消", { exact: true }).waitFor();
   await button("服务商城").click();
   const manage = name => admin.getByRole("button", { name, exact: true });
-  await manage("商品分类").click();
+  await admin.getByRole("link", { name: "商品分类", exact: true }).click();
   await manage("新增分类").click();
   await admin.locator("#shop-name").fill("数字服务");
   await admin.locator("#product-sale").selectOption("on");
   await manage("保存分类").click();
   await admin.getByText("数字服务", { exact: true }).waitFor();
-  await manage("在库商品").click();
+  await admin.getByRole("link", { name: "商品列表", exact: true }).click();
   await manage("新增自营商品").click();
   await admin.locator("#shop-name").fill("环境配置指导");
   await admin.locator("#shop-category").selectOption("tools");
@@ -118,7 +118,7 @@ try {
   await admin.locator("#product-sale").selectOption("on");
   await manage("保存商品").click();
   await admin.getByText("环境配置指导").waitFor();
-  await manage("API 供货").click();
+  await admin.getByRole("link", { name: "供应商商品", exact: true }).click();
   await manage("读取供货目录").click();
   await manage("选择规格").click();
   await manage("核对库存与报价").click();

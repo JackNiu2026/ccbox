@@ -66,6 +66,7 @@ func defaultProducts() []Product {
 
 type Order struct {
 	ReconcileIssue string   `json:"reconcile_issue,omitempty"`
+	PayChannel     string   `json:"pay_channel,omitempty"`
 	NativeStarted  bool     `json:"native_started,omitempty"`
 	RefundPreview  int      `json:"refund_preview_fen,omitempty"`
 	Fulfillment    string   `json:"fulfillment,omitempty"`

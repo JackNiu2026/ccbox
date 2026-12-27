@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"encoding/base64"
@@ -29,6 +30,26 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 1 && (args[0] == "check-alipay" || args[0] == "probe-alipay") {
+		g, err := loadAliConfig()
+		if err != nil {
+			return err
+		}
+		if args[0] == "probe-alipay" {
+			var nonce [12]byte
+			if _, err = rand.Read(nonce[:]); err != nil {
+				return err
+			}
+			result, e := g.Query(context.Background(), fmt.Sprintf("%x", nonce))
+			if e != nil || result.State != "MISSING" {
+				return errAli
+			}
+			fmt.Println("支付宝正式网关查单签名验证通过，未创建订单")
+		} else {
+			fmt.Println("支付宝本地配置检查通过")
+		}
+		return nil
+	}
 	if len(args) == 1 && args[0] == "check-wechat" {
 		if _, err := loadWXConfig(); err != nil {
 			return err
@@ -114,6 +135,19 @@ func run(args []string) error {
 			}
 		}
 		accounts := registerAccountAPI(mux, store)
+		var aliActive *aliGateway
+		if enabled := os.Getenv("CCBOX_ALIPAY_ENABLED"); enabled == "1" {
+			ali, e := loadAliConfig()
+			if e != nil {
+				log.Print(errAliConfig)
+			} else if stop, e := servePayments(mux, store, ali, "alipay", aliNotifyPath); e != nil {
+				log.Print("支付宝未启用，请检查待核对订单的商户及应用")
+			} else {
+				defer stop()
+				accounts.alipayBuyer = ali.buyer
+				aliActive = ali
+			}
+		}
 		if gateway != nil && store.NativeEnabled() {
 			accounts.wechatBuyer = gateway.buyer
 		}
@@ -151,6 +185,7 @@ func run(args []string) error {
 			if err := admin.loadOperators(os.Getenv("CCBOX_LICENSE_OPERATORS_FILE")); err != nil {
 				return err
 			}
+			admin.ali = aliActive
 			admin.updates = updates
 			admin.supplier = accounts.supplier
 			handler, err = admin.mount(mux, os.Getenv("CCBOX_LICENSE_ADMIN_HOST"))

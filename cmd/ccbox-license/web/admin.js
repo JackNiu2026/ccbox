@@ -1237,16 +1237,31 @@ async function renderOrders(view,params,alive){
 
   const q = params.get("q") || "", status = params.get("status") || "";
   const page = Math.max(1, Number(params.get("page")) || 1);
-  const { orders, total, mock_payments, wechat_payments, stats } = await api("orders" + query({ q, status, offset: (page - 1) * 50 }));
+  const { orders, total, mock_payments, wechat_payments, alipay_payments, stats } = await api("orders" + query({ q, status, offset: (page - 1) * 50 }));
   if (!alive()) return;
   const search = input("order-search", q, { type: "search", placeholder: "订单号、流水、账户 ID 或商品名", "aria-label": "查找订单" });
-  if(stats && wechat_payments) view.append(h("div",{class:"stats"},
-    stat("微信已收款","¥"+price(stats.sales_fen),stats.paid+" / "+stats.orders+" 笔订单"),
+  if(stats && (wechat_payments || alipay_payments)) view.append(h("div",{class:"stats"},
+    stat("实际收款","¥"+price(stats.sales_fen),stats.paid+" / "+stats.orders+" 笔订单"),
     stat("待核对",stats.unmatched,"含处理中与异常交易")));
   if(stats && mock_payments) view.append(h("div",{class:"stats"},
     stat("模拟成交","¥"+price(stats.sales_fen),stats.paid+" / "+stats.orders+" 笔订单"),
     stat("模拟净额","¥"+price(stats.sales_fen-stats.refund_fen),"已退 ¥"+price(stats.refund_fen)),
     stat("待审退款",stats.review,"仅限模拟订单"),stat("待核对",stats.unmatched,"含处理中与异常交易")));
+  if (isOwner() && alipay_payments) {
+    const date = input("alipay-day", new Date(Date.now() - 16 * 3600000).toISOString().slice(0, 10), { type: "date", "aria-label": "支付宝账单日（北京时间）" });
+    const result = h("div", { role: "status" });
+    const check = button("核对支付宝日账单", async () => {
+      check.disabled = true;
+      result.textContent = "正在核对…";
+      try {
+        const report = await api("orders/alipay-bill", {date:date.value});
+        result.textContent = "本地 " + report.local + " 笔，支付宝 " + report.provider + " 笔。" +
+          (report.differences.length ? "差异订单 " + report.differences.join("、") : "账单一致。");
+      } catch (error) {result.textContent = error.message;}
+      finally {check.disabled = false;}
+    });
+    view.append(h("div", {class:"toolbar"},date,check,result));
+  }
   const refund = async (o,approve) => {
     if (!await confirmAction({ title: approve?"批准模拟退款？":"拒绝退款申请？", text: "申请金额 ¥"+price(o.payment.refund_fen)+"。批准后将扣回该笔剩余权益。已签发的离线授权按原期限失效。", confirm: approve?"确认退款":"确认拒绝" })) return;
     try {
@@ -1258,6 +1273,12 @@ async function renderOrders(view,params,alive){
     }
   };
   const verify = async (o, action) => {
+    const send = action === "alipay_refund";
+    if (send && !await confirmAction({
+      title: "确认发起支付宝原路全额退款？",
+      text: "订单 " + o.id + "，将向买家退还 ¥" + price(o.payment.amount_fen) + "，成功后扣回本单未用时长。该操作不能撤销。若已提交，重试将沿用同一退款单号。",
+      confirm: "确认原路退款"
+    })) return;
     const number = action === "refund" ? window.prompt("请输入商户退款单号，仅核销微信商户平台已完成的全额退款")?.trim() : "";
     if (action === "refund" && (!number || !await confirmAction({
       title: "核对已完成的全额退款？",
@@ -1265,8 +1286,8 @@ async function renderOrders(view,params,alive){
       confirm: "核实并登记"
     }))) return;
     try {
-      await api("orders/verify", { account: o.account, order: o.id, action, number });
-      toast(action === "refund" ? "已登记全额退款" : "已安排重新查单，请稍后刷新");
+      await api("orders/verify", { account: o.account, order: o.id, action, number, amount: send ? o.payment.amount_fen : undefined });
+      toast(send ? "已核实支付宝退款并同步授权" : action === "refund" ? "已登记全额退款" : "已安排重新查单，请稍后刷新");
       if (alive()) route();
     } catch (error) { if (error.status !== 401) toast(error.message, "error"); }
   };
@@ -1277,14 +1298,16 @@ async function renderOrders(view,params,alive){
     chips([["", "全部"], ...Object.entries(orderStates).map(([key, [label]]) => [key, label])], status, next => navigate("sales", { tab, q, status: next }), "订单状态")),
     orders.length ? table(["订单号 / 创建时间", "商品", "下单金额", "账户 ID", "状态"], orders.map(o => h("tr", {},
       cell(o.id, sub(fmtTime(o.created)), o.payment && sub(o.payment.id)), cell(name(o.product)), cell("¥" + price(o.product.price_fen),
-        o.payment && sub((o.payment.channel === "mock" ? "模拟支付" : o.payment.channel === "wechat" ? "微信支付" : o.payment.channel) + " · " + fmtTime(o.payment.paid_at)),
+        o.payment && sub((o.payment.channel === "mock" ? "模拟支付" : o.payment.channel === "wechat" ? "微信支付" : o.payment.channel === "alipay" ? "支付宝" : o.payment.channel) + " · " + fmtTime(o.payment.paid_at)),
         o.payment?.refund_fen && sub("退款 ¥" + price(o.payment.refund_fen)),o.payment?.refunded_at && sub(fmtTime(o.payment.refunded_at))),
       cell(button(o.account.slice(0, 10) + "…", () => copyText(o.account, "已复制账户 ID"), "small")),
       cell(badge(orderStates[o.status] || [o.status, ""]),
         o.after_sale==="denied" && sub("退款未通过"),
         o.reconcile_issue && sub(issueLabels[o.reconcile_issue] || "请人工复核"),
-        isOwner() && wechat_payments && (o.status === "checking" || (o.status === "paid" && o.payment?.channel === "wechat")) &&
+        isOwner() && (wechat_payments || alipay_payments) && (o.status === "checking" || (o.status === "paid" && ["alipay","wechat"].includes(o.payment?.channel))) &&
           button("重新查单", () => verify(o,"recheck"), "small"),
+        isOwner() && alipay_payments && o.status === "paid" && o.payment?.channel === "alipay" &&
+          button(o.reconcile_issue === "refund_check" ? "重试退款核对" : "支付宝全额退款", () => verify(o,"alipay_refund"), "small"),
         isOwner() && wechat_payments && o.status === "paid" && o.payment?.channel === "wechat" &&
           button("核销退款", () => verify(o,"refund"), "small"),
         isOwner() && mock_payments && o.status === "review" && o.payment?.channel === "mock" &&
@@ -1294,7 +1317,7 @@ async function renderOrders(view,params,alive){
 }
 
 async function renderProducts(view, params, alive) {
-  const { products, categories = [], bindings = {}, configured, recommended, paused, wechat_payments, mock_payments: sandbox } = await api("products");
+  const { products, categories = [], bindings = {}, configured, recommended, paused, wechat_payments, alipay_payments, mock_payments: sandbox } = await api("products");
   if (!alive()) return;
   const tab = params.get("tab") || "products";
   const name = p => p.name || ("CCBox · " + p.days + " 天授权");
@@ -1398,8 +1421,9 @@ async function renderProducts(view, params, alive) {
   const actions = [];
   if (tab === "products") actions.push(button("新增自营商品", () => editor({ kind: "own" }), "primary"));
   if (tab === "categories") actions.push(button("新增分类", () => editor({}, true), "primary"));
+  const channels=[alipay_payments && "支付宝", wechat_payments && "微信"].filter(Boolean).join("、");
   const tabTitles={products:"商品列表",categories:"商品分类",supplier:"供应商商品",storefront:"商城设置"};
-  view.replaceChildren(pageHead(tabTitles[tab],"管理分类、零售价与供货。"+(paused?"已暂停下单。":sandbox?"当前为模拟交易。":wechat_payments?"已配置微信支付。":"在线收款暂未开放。"),...actions,button("刷新",()=>route())));
+  view.replaceChildren(pageHead(tabTitles[tab],"管理分类、零售价与供货。"+(paused?"已暂停下单。":sandbox?"当前为模拟交易。":channels?"已配置"+channels+"支付。":"在线收款暂未开放。"),...actions,button("刷新",()=>route())));
   if(tab==="products"&&params.get("create")==="1"){
     history.replaceState(null,"",linkTo("products"));
     editor({kind:"own"});
@@ -1408,9 +1432,9 @@ async function renderProducts(view, params, alive) {
   const sub = value => h("div", { class: "secondary-text mono" }, value);
   if (tab==="storefront") {
     const plan=select("shop-recommend",recommended||"ccbox-30d",products.filter(p=>p.kind==="license").map(p=>[p.id,name(p)]));
-    const mode=select("shop-mode",paused?"off":"on",[["on",sandbox?"模拟支付与激活码":wechat_payments?"微信支付与激活码":"展示商品与激活码"],["off","暂停下单，保留激活码"]]);
+    const mode=select("shop-mode",paused?"off":"on",[["on",sandbox?"模拟支付与激活码":channels?channels+"支付与激活码":"展示商品与激活码"],["off","暂停下单，保留激活码"]]);
     view.append(h("section",{class:"card"},field("推荐套餐",plan,"套餐下架后自动展示其他在售商品。"),
-      field("营业模式",mode,wechat_payments?"微信扫码支付仅适用于 7 天和 30 天授权。暂停下单后，已生成的二维码仍可能付款，系统将继续核对。":"微信、支付宝均未启用。模拟交易仅在独立测试环境可用，不计入外部销售收入。"),
+      field("营业模式",mode,channels?"在线支付仅适用于 7 天和 30 天授权。暂停下单后，已打开的收银台或二维码仍可能付款，系统将继续核对。":"微信、支付宝均未启用。模拟交易仅在独立测试环境可用，不计入外部销售收入。"),
       button("保存商城设置",async()=>{try{await api("storefront",{recommended:plan.value,paused:mode.value==="off"});toast("商城设置已保存");route();}catch(e){toast(e.message,"error");}},"primary")));
     return;
   }

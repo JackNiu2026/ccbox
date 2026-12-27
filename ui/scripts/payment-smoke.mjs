@@ -164,7 +164,8 @@ try {
     await button("服务商城").click();
   }
   console.log("Partner and own demo deliveries, license unchanged");
-  await admin.getByRole("button", { name: "商城设置", exact: true }).click();
+  await admin.getByRole("link", { name: "商品管理", exact: true }).click();
+  await admin.getByRole("link", { name: "商城设置", exact: true }).click();
   await admin.locator("#shop-recommend").selectOption("ccbox-7d");
   await admin.locator("#shop-mode").selectOption("off");
   const saved = admin.waitForResponse((r) => r.url().endsWith("/api/storefront") && r.request().method() === "POST");

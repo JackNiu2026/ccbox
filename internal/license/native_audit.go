@@ -12,11 +12,11 @@ import (
 
 // Re-query settled transactions independently from the hot prepay queue.
 // The identity recorded at checkout is authoritative across AppID rotation.
-func (s *Store) AuditNative(ctx context.Context, now time.Time) error {
-	if s.native == nil {
+func (s Provider) AuditNative(ctx context.Context, now time.Time) error {
+	if s.gateway == nil {
 		return ErrPaymentUnavailable
 	}
-	m, _ := s.native.Identity()
+	m, _ := s.gateway.Identity()
 	var delayed error
 	for range 4 {
 		if err := ctx.Err(); err != nil {
@@ -25,7 +25,7 @@ func (s *Store) AuditNative(ctx context.Context, now time.Time) error {
 		var id, account, app string
 		err := s.commerce.QueryRow(`UPDATE native_audits SET due=? WHERE order_id=(
  SELECT a.order_id FROM native_audits a JOIN orders o ON o.id=a.order_id JOIN native_attempts n ON n.order_id=o.id
- WHERE a.due<=? AND o.status='paid' AND n.merchant=? ORDER BY a.due LIMIT 1) RETURNING order_id`, now.Unix()+3600, now.Unix(), m).Scan(&id)
+ WHERE a.due<=? AND o.status='paid' AND n.merchant=? AND n.channel=? ORDER BY a.due LIMIT 1) RETURNING order_id`, now.Unix()+3600, now.Unix(), m, s.channel).Scan(&id)
 		if errors.Is(err, sql.ErrNoRows) {
 			return delayed
 		}
@@ -42,17 +42,29 @@ func (s *Store) AuditNative(ctx context.Context, now time.Time) error {
 		if o.Status != "paid" {
 			continue
 		}
-		if o.Payment == nil || o.Payment.Channel != payment.WeChat {
+		if o.Payment == nil || o.Payment.Channel != s.channel {
 			return ErrShopData
 		}
-		result, err := s.native.Query(ctx, id)
+		if s.channel == payment.Alipay {
+			var number string
+			if err = s.commerce.QueryRow("SELECT coalesce(refund_no,'') FROM native_audits WHERE order_id=?", id).Scan(&number); err != nil {
+				return err
+			}
+			if number != "" {
+				if err = s.RecordNativeRefund(ctx, account, id, number, now); err != nil {
+					delayed = err
+				}
+				continue
+			}
+		}
+		result, err := s.gateway.Query(ctx, id)
 		issue := ""
 		due := now.Unix() + 86400
 		switch {
 		case err != nil:
 			issue = "query_failed"
 			due = now.Unix() + 3600
-		case result.Merchant != m || result.AppID != app || result.Order != id || result.Channel != payment.WeChat || result.Transaction != o.Payment.ID || result.Currency != "CNY" || result.AmountFen != o.Payment.Amount:
+		case result.Merchant != m || result.AppID != app || result.Order != id || result.Channel != s.channel || result.Transaction != o.Payment.ID || result.Currency != "CNY" || result.AmountFen != o.Payment.Amount:
 			issue = "receipt_mismatch"
 		case result.State == "REFUND":
 			issue = "refund_check"
@@ -77,17 +89,24 @@ var refundNumber = regexp.MustCompile("^[a-zA-Z0-9_|*@-]{1,64}$")
 
 // RecordNativeRefund never sends money. An owner supplies the merchant refund
 // number from the provider, and the SDK verifies an independent signed lookup.
-func (s *Store) RecordNativeRefund(ctx context.Context, account, id, number string, now time.Time) error {
-	lookup, ok := s.native.(payment.RefundLookup)
-	if !ok || s.sandbox || !refundNumber.MatchString(number) {
+func (s Provider) RecordNativeRefund(ctx context.Context, account, id, number string, now time.Time) error {
+	lookup, ok := s.gateway.(payment.RefundLookup)
+	byOrder, ali := s.gateway.(payment.OrderRefundLookup)
+	if (!ok && !ali) || s.sandbox || !refundNumber.MatchString(number) {
 		return ErrShopRequest
 	}
-	m, _ := s.native.Identity()
+	m, _ := s.gateway.Identity()
 	var merchant string
 	if err := s.commerce.QueryRow("SELECT merchant FROM native_attempts JOIN orders ON order_id=id WHERE id=? AND account=? AND status IN ('paid','refunded')", id, account).Scan(&merchant); err != nil || m != merchant {
 		return ErrShopRequest
 	}
-	receipt, err := lookup.LookupRefund(ctx, number)
+	var receipt payment.RefundReceipt
+	var err error
+	if ali {
+		receipt, err = byOrder.OrderRefund(ctx, id, number)
+	} else {
+		receipt, err = lookup.LookupRefund(ctx, number)
+	}
 	if err != nil {
 		return ErrNativeBusy
 	}
@@ -97,7 +116,7 @@ func (s *Store) RecordNativeRefund(ctx context.Context, account, id, number stri
 			return err
 		}
 		p := o.Payment
-		if p == nil || p.Channel != payment.WeChat || !licenseSKU(o.Product) || p.Amount != o.Product.Price || p.Currency != "CNY" ||
+		if p == nil || p.Channel != s.channel || !licenseSKU(o.Product) || p.Amount != o.Product.Price || p.Currency != "CNY" ||
 			receipt.Order != id || receipt.ID == "" || receipt.Transaction != p.ID || receipt.Number != number || receipt.Status != "SUCCESS" ||
 			receipt.Currency != "CNY" || receipt.Total != int64(p.Amount) || receipt.Amount != receipt.Total ||
 			receipt.Completed < p.PaidAt || receipt.Completed > now.Unix()+300 {
@@ -109,7 +128,7 @@ func (s *Store) RecordNativeRefund(ctx context.Context, account, id, number stri
 		// Reserve the unique receipt before touching the ledger. Retry the SAME
 		// number after a crash between the two durable writes.
 		res, err := s.commerce.Exec(`UPDATE native_audits SET refund_no=?,refund_id=?,issue=CASE WHEN ?='paid' THEN 'refund_check' ELSE '' END
- WHERE order_id=? AND (refund_no IS NULL OR (refund_no=? AND refund_id=?))`, number, receipt.ID, o.Status, id, number, receipt.ID)
+ WHERE order_id=? AND (refund_no IS NULL OR (refund_no=? AND (refund_id IS NULL OR refund_id=?)))`, number, receipt.ID, o.Status, id, number, receipt.ID)
 		if err != nil {
 			return err
 		}
@@ -150,7 +169,7 @@ func (s *Store) RecordNativeRefund(ctx context.Context, account, id, number stri
 				if !found || u.Expires != expected {
 					return false, ErrShopRequest
 				}
-				u.extend(now, -remaining, SourceShop, id, "微信全额退款核销")
+				u.extend(now, -remaining, SourceShop, id, "全额退款核销")
 			}
 			p.RefundedAt, p.RefundFen = receipt.Completed, p.Amount
 			rec.Receipt = *p
@@ -163,4 +182,50 @@ func (s *Store) RecordNativeRefund(ctx context.Context, account, id, number stri
 		o.Status, o.AfterSale, o.Fulfillment = "refunded", "refunded", "reversed"
 		return s.transition(o, "refunded", now)
 	})
+}
+
+// RefundAlipay is owner-only. Reserve one stable request number before any
+// network I/O. The audit worker may verify but never initiate a transfer.
+func (s *Store) RefundAlipay(ctx context.Context, account, id string, amount int, now time.Time) error {
+	p := s.Provider(payment.Alipay)
+	api, ok := p.gateway.(payment.Refunder)
+	if !ok || s.sandbox || amount <= 0 {
+		return ErrPaymentUnavailable
+	}
+	merchant, app := p.gateway.Identity()
+	number := "CCB" + id
+	var txn string
+	var recorded bool
+	err := s.withCatalog(func(_ string, _ *Catalog) error {
+		o, e := s.order(account, id)
+		if e != nil {
+			return e
+		}
+		if !licenseSKU(o.Product) || o.Payment == nil || o.Payment.Channel != payment.Alipay || o.Product.Price != amount || o.Payment.Amount != amount || o.Payment.Currency != "CNY" {
+			return ErrShopRequest
+		}
+		if o.Status == "refunded" {
+			recorded = true
+			return nil
+		}
+		if o.Status != "paid" {
+			return ErrShopRequest
+		}
+		txn = o.Payment.ID
+		r, e := s.commerce.Exec(`UPDATE native_audits SET issue='refund_check',refund_no=?,due=?
+ WHERE order_id=? AND (refund_no IS NULL OR refund_no=?) AND EXISTS(SELECT 1 FROM native_attempts WHERE order_id=? AND merchant=? AND app=? AND channel='alipay')`, number, now.Unix()+60, id, number, id, merchant, app)
+		if e != nil {
+			return e
+		}
+		if n, _ := r.RowsAffected(); n != 1 {
+			return ErrShopRequest
+		}
+		return nil
+	})
+	if err != nil || recorded {
+		return err
+	}
+	// A timeout can hide success. Never change the number for a retry.
+	_ = api.Refund(ctx, txn, number, amount)
+	return p.RecordNativeRefund(ctx, account, id, number, time.Now())
 }

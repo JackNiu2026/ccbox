@@ -24,6 +24,8 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		Products       []license.Product          `json:"products"`
 		Orders         []license.Order            `json:"orders"`
 		Expires        int64                      `json:"account_expires"`
+		AlipayPayments bool                       `json:"alipay_payments,omitempty"`
+		AlipayURL      string                     `json:"alipay_url,omitempty"`
 		WechatPayments bool                       `json:"wechat_payments,omitempty"`
 		WechatQR       string                     `json:"wechat_qr,omitempty"`
 		MockPayments   bool                       `json:"mock_payments,omitempty"`
@@ -38,6 +40,7 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 			requestError(w, errors.New("商品目录暂不可用，请稍后重试"))
 			return
 		}
+		reply.AlipayURL = ""
 		jsonReply(w, reply)
 		return
 	}
@@ -56,7 +59,7 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := map[string]string{"action": in.Action, "target": in.Target, "revision": strconv.Itoa(in.Revision), "username": in.Username}
-	if in.Action == "pay" || (in.Action == "create" && in.Channel == "wechat") {
+	if in.Action == "pay" || (in.Action == "create" && (in.Channel == "wechat" || in.Channel == "alipay")) {
 		body["channel"] = in.Channel
 	}
 	if err := s.signedInCall(r.Context(), "/v1/account/orders", body, &reply); err != nil {
@@ -66,6 +69,19 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		}
 		requestError(w, err)
 		return
+	}
+	if reply.AlipayURL != "" {
+		// Never return signed checkout URLs to the WebView or launch on a list response.
+		target := reply.AlipayURL
+		reply.AlipayURL = ""
+		if in.Action != "pay" || in.Channel != "alipay" || !reply.AlipayPayments || reply.MockPayments ||
+			!slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
+				return o.ID == in.Target && o.PayChannel == "alipay" && o.Status == "pending" && o.Product.Kind == license.LicenseProduct
+			}) ||
+			!validPagePay(target, in.Target) || launchPagePay(target) != nil {
+			requestError(w, errors.New("无法打开支付宝收银台，请在原订单重试"))
+			return
+		}
 	}
 	// The order result is final even if the independent grant download fails.
 	// Re-open the store to recover from a lost response without paying again.

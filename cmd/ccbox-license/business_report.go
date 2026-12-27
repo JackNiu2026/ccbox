@@ -345,7 +345,7 @@ func (a *adminServer) businessReport(r *http.Request, _ string) (any, error) {
 		}
 		data["unmatched"] = stats.Unmatched
 		data["review"] = stats.Review
-		data["catalog_enabled"] = a.store.NativeEnabled()
+		data["catalog_enabled"] = a.store.PaymentsEnabled()
 		a.addLoginAlerts(data, now)
 		data["sandbox"] = a.store.MockPayments()
 		return data, nil

@@ -107,17 +107,20 @@ func (s *Store) deliverLocked(account string, o Order, now time.Time) error {
 	}
 	label := "模拟支付"
 	if !s.sandbox {
-		if s.native == nil || !licenseSKU(o.Product) || o.Payment.Channel != payment.WeChat || o.Payment.ID == "" || o.Payment.PaidAt < o.Created || o.Payment.PaidAt >= o.Expires {
+		if s.Provider(o.Payment.Channel).gateway == nil || !licenseSKU(o.Product) || o.Payment.ID == "" || o.Payment.PaidAt < o.Created || o.Payment.PaidAt >= o.Expires {
 			return ErrShopData
 		}
 		label = "微信支付"
+		if o.Payment.Channel == payment.Alipay {
+			label = "支付宝支付"
+		}
 	} else if o.Payment.ID != "mock_"+o.ID || o.Payment.Channel != payment.Mock {
 		return ErrShopData
 	}
 	if licenseSKU(o.Product) {
 		_, err := s.changeUser(account, now, func(state *ledger, u *userRecord) (bool, error) {
 			if prior, ok := state.Purchases[o.ID]; ok {
-				if prior.Account != account || prior.Product != o.Product || prior.Receipt.ID != o.Payment.ID || prior.Receipt.RefundedAt != 0 {
+				if prior.Account != account || prior.Product != o.Product || prior.Receipt.Channel != o.Payment.Channel || prior.Receipt.ID != o.Payment.ID || prior.Receipt.RefundedAt != 0 {
 					return false, ErrShopData
 				}
 				o.Payment = &prior.Receipt
