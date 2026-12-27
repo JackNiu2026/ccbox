@@ -82,6 +82,13 @@ func businessStats(now time.Time, book businessBook, snap license.Snapshot, user
 		days[i].Date = window.start.AddDate(0, 0, i).Format(time.DateOnly)
 		byDay[days[i].Date] = &days[i]
 	}
+	// Live summary cards are independent of the selected history range.
+	today, yesterday := now.Format(time.DateOnly), now.AddDate(0, 0, -1).Format(time.DateOnly)
+	for _, day := range []string{today, yesterday} {
+		if byDay[day] == nil {
+			byDay[day] = &dailyBusiness{Date: day}
+		}
+	}
 	month := now.Format("2006-01")
 	monthly := salesTotal{}
 	channels := map[string]*salesTotal{}
@@ -89,19 +96,10 @@ func businessStats(now time.Time, book businessBook, snap license.Snapshot, user
 	for name := range book.Channels {
 		channels[name] = &salesTotal{}
 	}
-	assigned := map[string]bool{}
-	for _, v := range book.Sales {
-		if v.Code != "" {
-			assigned[v.Code] = true
-		}
-	}
 	paid := map[string]int64{}
 	recurring := map[string]bool{}
 	for _, v := range sales {
 		o := v.sale
-		if o.Code != "" {
-			assigned[o.Code] = true
-		}
 		day := dayOf(o.Paid)
 		if d := byDay[day]; d != nil {
 			d.add(o)
@@ -137,13 +135,10 @@ func businessStats(now time.Time, book businessBook, snap license.Snapshot, user
 			}
 		}
 	}
-	inventory := map[int]int{7: 0, 30: 0}
+	inventory := availableInventory(book, snap)
 	for _, c := range snap.Codes {
 		if c.Kind != license.KindCode {
 			continue
-		}
-		if c.Status == license.StatusUnused && !assigned[c.ID] {
-			inventory[c.DurationDays]++
 		}
 		if d := byDay[dayOf(c.Redeemed)]; d != nil && c.Redeemed > 0 {
 			d.Redeemed++
@@ -203,7 +198,7 @@ func businessStats(now time.Time, book businessBook, snap license.Snapshot, user
 			}
 		}
 	}
-	return map[string]any{"days": days, "month": monthly, "channels": channels, "batches": batches, "inventory": inventory, "threshold": book.Threshold,
+	return map[string]any{"days": days, "today": byDay[today], "yesterday": byDay[yesterday], "month": monthly, "channels": channels, "batches": batches, "inventory": inventory, "threshold": book.Threshold,
 		"trials": len(facts.Trials), "linked": linked, "converted": converted, "buyers": len(paid), "active_paid": activePaid, "renewed": len(recurring), "users": len(users),
 		"activity": active, "platforms": platforms, "versions": versions, "expiring": eligible, "followed": followed, "generated": now.Unix()}
 }
@@ -350,17 +345,8 @@ func (a *adminServer) businessReport(r *http.Request, _ string) (any, error) {
 		}
 		data["unmatched"] = stats.Unmatched
 		data["review"] = stats.Review
-		// Inventory is assigned by the original external register, even on duplicate receipts.
 		data["catalog_enabled"] = a.store.NativeEnabled()
-		entries, auditErr := a.audit.read(5000)
-		failures := 0
-		for _, e := range entries {
-			if e.Action == "login.failed" && e.Time >= now.Add(-24*time.Hour).Unix() {
-				failures++
-			}
-		}
-		data["login_failures"] = failures
-		data["audit_ok"] = auditErr == nil
+		a.addLoginAlerts(data, now)
 		data["sandbox"] = a.store.MockPayments()
 		return data, nil
 	}
