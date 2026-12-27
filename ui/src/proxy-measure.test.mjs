@@ -1,6 +1,49 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { measureNodes } from "./proxy-measure.mjs";
+import { measureNodes, timingSelection, orderByDelay } from "./proxy-measure.mjs";
+
+test("retry and optional sorting retain the filtered group and its original order", () => {
+  const nodes = ["a","b","c","d","e"].map(id=>({id}));
+  const results = {a:{delay:52}, b:{failure:"timeout"}, d:{delay:11},e:{delay:11}, hidden:{delay:5}};
+  assert.deepEqual(timingSelection(nodes,results,true),["b","c"]);
+  assert.deepEqual(orderByDelay(nodes,results).map(x=>x.id),["d","e","a","b","c"]);
+  assert.deepEqual(timingSelection(nodes,results,false),["a","b","c","d","e"]);
+});
+
+test("first reply and total request counts for 1, 50, and 300 healthy nodes", async () => {
+  for (const count of [1,50,300]) {
+    const ids=Array.from({length:count},(_,i)=>String(i));
+    let requests=0,firstAt=0,total=0;
+    const start=performance.now();
+    await measureNodes(async (_,body)=>{
+      requests++;
+      return {revision:"r",results:body.node_ids.map(node_id=>({node_id,delay:8}))};
+    },ids,"r",new AbortController().signal,rows=>{
+      if (!total) firstAt=performance.now()-start;
+      total+=rows.length;
+    });
+    assert.equal(total,count);
+    assert.equal(requests,1);
+    assert.ok(firstAt>=0);
+  }
+});
+
+test("a rejected batch cannot silently turn into individual requests", async () => {
+  let calls=0;
+  const api = async () => {
+    calls++;
+    throw Object.assign(new Error("节点不存在"),{status:400});
+  };
+  await assert.rejects(measureNodes(api,["a","b"],"r",new AbortController().signal,assert.fail),/节点不存在/);
+  assert.equal(calls,1);
+});
+
+test("reject unusable and conflicting timing data", async () => {
+  for (const value of [{delay:"33"},{delay:5,failure:"unloaded"},{delay:1.5},{delay:-1},{failure:"core"},null]) {
+    const api=async () => ({results:[value && {node_id:"a",...value}]});
+    await assert.rejects(measureNodes(api,["a"],"r",new AbortController().signal,assert.fail),/测速结果无效/);
+  }
+});
 
 test("partial first reply rotates slow nodes without losing later results", async () => {
   const ids = Array.from({length: 305}, (_, i) => String(i));
@@ -43,7 +86,7 @@ test("core outage stops a batch and never writes failed node labels", async () =
 test("old controller accepts only individual measurements", async () => {
   const seen = [];
   const api = async (_,body) => {
-    if(body.node_ids) throw Object.assign(new Error("legacy"), {status:400});
+    if(body.node_ids) throw Object.assign(new Error("请求格式无效"), {status:400});
     return {delay:18};
   };
   await measureNodes(api, ["a","b"], "r", new AbortController().signal, rows => seen.push(...rows));

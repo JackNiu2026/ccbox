@@ -2,7 +2,9 @@ package workbench
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -11,6 +13,17 @@ import (
 
 	"github.com/sylvinus/agent-vm/internal/managedproxy"
 )
+
+// A saved source can be refreshed without restarting the proxy. Key latency
+// data to the successful imports, not failed attempts or secrets.
+func delayRevision(p managedproxy.Store) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "%q %q %q\n", p.Revision, p.Selected, p.Chain)
+	for _, source := range p.Sources {
+		fmt.Fprintf(h, "%q %d %d\n", source.ID, source.Updated.UnixNano(), len(source.Nodes))
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)[:16])
+}
 
 type delayResult struct {
 	NodeID  string `json:"node_id"`
@@ -110,7 +123,8 @@ func (s *Server) proxyDelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	const stale = "线路配置已更改，请刷新后重新测速"
-	if in.Revision != "" && p.Revision != in.Revision {
+	revision := delayRevision(p)
+	if in.Revision != "" && revision != in.Revision {
 		http.Error(w, stale, http.StatusConflict)
 		return
 	}
@@ -172,9 +186,9 @@ func (s *Server) proxyDelay(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	current, err := managedproxy.Load(s.profile)
-	if err != nil || current.Revision != p.Revision || current.Selected != p.Selected {
+	if err != nil || delayRevision(current) != revision {
 		http.Error(w, stale, http.StatusConflict)
 		return
 	}
-	jsonReply(w, map[string]any{"results": rows, "revision": p.Revision})
+	jsonReply(w, map[string]any{"results": rows, "revision": revision})
 }

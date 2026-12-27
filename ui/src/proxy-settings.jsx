@@ -1,6 +1,6 @@
 import { clientStorageKey, getClientContext } from "./client-context.mjs";
 import { translate as tr } from "./message-catalog.mjs";
-import { measureNodes } from "./proxy-measure.mjs";
+import { measureNodes, timingSelection, orderByDelay } from "./proxy-measure.mjs";
 import { safeRoute, suggestRoute } from "./control-center.mjs";
 import { InlineSelect } from "./inline-select";
 import React, { useEffect, useRef, useState } from "react";
@@ -123,6 +123,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
     [pending, setPending] = useState(""),
     [notice, setNotice] = useState(""),
     [delays, setDelays] = useState({}),
+    [byDelay, setByDelay] = useState(false),
     [connections, setConnections] = useState({ connections: [] }),
     [logs, setLogs] = useState([]),
     [port, setPort] = useState("17896"),
@@ -248,6 +249,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
   useEffect(() => {
     measuring.current?.abort();
     setDelays({});
+    setByDelay(false);
   }, [proxy?.revision, proxy?.selected]);
   const busy = Boolean(pending) || Boolean(status.job?.running);
   const mutate = async (action, input = {}) => {
@@ -344,6 +346,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
       measuring.current.abort();
       return;
     }
+    if (!ids.length) return;
     const controller = new AbortController();
     measuring.current = controller;
     setPending("delay");
@@ -364,7 +367,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
         setDelays(old => {
           const next = { ...old };
           for (const row of rows)
-            next[row.node_id] = { label: row.failure ? labels[row.failure] : `${row.delay} ms`, target: row.target };
+            next[row.node_id] = { delay: row.delay, label: row.failure ? labels[row.failure] : `${row.delay} ms`, target: row.target };
           return next;
         });
       });
@@ -488,9 +491,10 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
   const regions = initializing ? [] : groupNodesByRegion(sourceNodes);
   const selectedRegion = regions.find((item) => item.code === region);
   const query = search.toLowerCase();
-  const nodes = (selectedRegion?.nodes ?? sourceNodes).filter((node) =>
+  const filtered = (selectedRegion?.nodes ?? sourceNodes).filter((node) =>
     `${node.name} ${node.source} ${node.type}`.toLowerCase().includes(query),
   );
+  const nodes = byDelay && pending !== "delay" ? orderByDelay(filtered, delays) : filtered;
   const sourcesPanel = (
     <>
       {!initializing && <div className="section-title">
@@ -1219,7 +1223,10 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
               disabled={pending !== "delay" && (busy || !proxy.running || !nodes.length)}
               aria-label={pending === "delay" ? tr("停止测速") : undefined}
               title={pending === "delay" ? tr("停止测速") : tr("检测 HTTP 往返延迟，通常不含建连开销，不代表网页首开耗时")}
-              onClick={() => measure(nodes.map((n) => n.id))}
+              onClick={event => {
+                if (event.altKey && !measuring.current) setByDelay(current => !current);
+                else measure(timingSelection(nodes, delays, event.shiftKey));
+              }}
             >
               <Activity size={16} />{tr(pending === "delay" ? "测速中…" : "全部测速")}</button>
           </div>

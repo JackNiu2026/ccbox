@@ -13,6 +13,66 @@ import (
 	"github.com/sylvinus/agent-vm/internal/managedproxy"
 )
 
+func TestProxyBatchDiscardsUpdatedSubscriptionEvenWithoutCoreRestart(t *testing.T) {
+	s := testServer(t)
+	p, _ := managedproxy.Load(s.profile)
+	body, _ := json.Marshal(map[string]any{"node_ids": []string{p.Selected}, "revision": delayRevision(p)})
+	s.delayProbe = func(context.Context, string, string, string) (int, string) {
+		p.Sources[0].Updated = p.Sources[0].Updated.Add(time.Minute)
+		if err := p.Save(s.profile); err != nil {
+			t.Error(err)
+		}
+		return 5, ""
+	}
+	w := request(s, "POST", "/api/proxy/delay", s.origin, string(body), true)
+	if w.Code != 409 || strings.Contains(w.Body.String(), "results") {
+		t.Fatalf("accepted obsolete timing %d", w.Code)
+	}
+}
+
+func TestProxyBatchScaleAndCancellation(t *testing.T) {
+	for _, count := range []int{1, 50, 300} {
+		t.Run(fmt.Sprint(count), func(t *testing.T) {
+			ids := make([]string, count)
+			for i := range ids {
+				ids[i] = fmt.Sprint(i)
+			}
+			var active, peak, started atomic.Int32
+			start := time.Now()
+			rows, err := probeBatch(context.Background(), ids, func(ctx context.Context, id, target string) (int, string) {
+				started.Add(1)
+				n := active.Add(1)
+				defer active.Add(-1)
+				for old := peak.Load(); n > old; old = peak.Load() {
+					if peak.CompareAndSwap(old, n) {
+						break
+					}
+				}
+				time.Sleep(time.Millisecond)
+				return 1, ""
+			})
+			t.Logf("%d synthetic probes in %v, peak %d", started.Load(), time.Since(start), peak.Load())
+			if err != nil || len(rows) != count || active.Load() != 0 || peak.Load() > 4 || int(started.Load()) != count {
+				t.Fatal("unexpected completion")
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			started.Store(0)
+			rows, err = probeBatch(ctx, ids, func(ctx context.Context, id, target string) (int, string) {
+				started.Add(1)
+				active.Add(1)
+				defer active.Add(-1)
+				cancel()
+				<-ctx.Done()
+				return 0, "timeout"
+			})
+			if err != nil || len(rows) != 0 || started.Load() > 4 || active.Load() != 0 {
+				t.Fatal("cancelled workers still active or reported")
+			}
+		})
+	}
+}
+
 func TestProxyBatchValidatesBeforeMeasuring(t *testing.T) {
 	s := testServer(t)
 	p, _ := managedproxy.Load(s.profile)
@@ -67,7 +127,7 @@ func TestProxyBatchMeasuresWithoutSelecting(t *testing.T) {
 		}
 		return 52, ""
 	}
-	data, _ := json.Marshal(map[string]any{"node_ids": ids, "revision": p.Revision})
+	data, _ := json.Marshal(map[string]any{"node_ids": ids, "revision": delayRevision(p)})
 	w := request(s, "POST", "/api/proxy/delay", s.origin, string(data), true)
 	var got struct {
 		Results []struct {
