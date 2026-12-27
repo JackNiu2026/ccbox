@@ -254,6 +254,10 @@ internal sealed class MainWindow : Form
                 if (Program.SmokeOutput == null) web.Focus();
                 PublishVisibility();
             };
+            if (Environment.GetEnvironmentVariable("CCBOX_EXPERIMENTAL_DIRECT_DISPLAY") == "1"
+                && !SystemInformation.TerminalServerSession)
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                    "if (window === window.top) Object.defineProperty(window, 'ccboxDirectDisplay', {value:true});");
             await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript);
             if (Program.SmokeOutput != null) await core.AddScriptToExecuteOnDocumentCreatedAsync(SmokeDiagnosticsScript);
             webFailed = false;

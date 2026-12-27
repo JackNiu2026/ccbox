@@ -10,7 +10,7 @@ import * as Log from './util/logging.js';
 import { toSigned32bit } from './util/int.js';
 
 export default class Display {
-    constructor(target, onDecodeError) {
+    constructor(target, onDecodeError, directContext = null) {
         this._onDecodeError = onDecodeError;
         this._resumeRenderQ = () => this._scanRenderQ();
         this._disposed = false;
@@ -42,14 +42,14 @@ export default class Display {
             throw new Error("no getContext method");
         }
 
-        this._targetCtx = this._target.getContext('2d');
+        this._targetCtx = directContext || this._target.getContext('2d');
 
         // the visible canvas viewport (i.e. what actually gets seen)
         this._viewportLoc = { 'x': 0, 'y': 0, 'w': this._target.width, 'h': this._target.height };
 
         // The hidden canvas, where we do the actual rendering
-        this._backbuffer = document.createElement('canvas');
-        this._drawCtx = this._backbuffer.getContext('2d');
+        this._backbuffer = directContext ? target : document.createElement('canvas');
+        this._drawCtx = directContext || this._backbuffer.getContext('2d');
 
         this._damageBounds = { left: 0, top: 0,
                                right: this._backbuffer.width,
@@ -400,7 +400,7 @@ export default class Display {
             // but it's a lot of extra work for not a lot of payoff -- if we're using the render queue,
             // this probably isn't getting called *nearly* as much
             const newArr = new Uint8Array(width * height * 4);
-            newArr.set(new Uint8Array(arr.buffer, 0, newArr.length));
+            newArr.set(new Uint8Array(arr.buffer, arr.byteOffset + offset, newArr.length));
             this._renderQPush({
                 'type': 'blit',
                 'data': newArr,

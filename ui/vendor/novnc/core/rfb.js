@@ -16,6 +16,7 @@ import { setCapture } from './util/events.js';
 import EventTargetMixin from './util/eventtarget.js';
 import Display from "./display.js";
 import CageBrowserDisplay from "./cage-browser-display.js";
+import { browserDisplay } from "./ccbox-direct-display.js";
 import CageWheel, { cageWheelCapability, cageWheelEncoding, cageWheelNotched, cageWheelPacket } from "./cage-wheel.js";
 import Inflator from "./inflator.js";
 import Deflator from "./deflator.js";
@@ -272,8 +273,10 @@ export default class RFB extends EventTargetMixin {
         // NB: nothing that needs explicit teardown should be done
         // before this point, since this can throw an exception
         try {
-            const DisplayClass = options.cageBrowserDisplay ? CageBrowserDisplay : Display;
-            this._display = new DisplayClass(this._canvas, () => this._fail("Framebuffer decode failed"));
+            const fail = () => this._fail("Framebuffer decode failed");
+            this._display = options.cageBrowserDisplay
+                ? browserDisplay(this._canvas, fail, options.ccboxDirectDisplay)
+                : new Display(this._canvas, fail);
         } catch (exc) {
             Log.Error("Display exception: " + exc);
             throw exc;

@@ -29,6 +29,17 @@ test("disconnect frees the queue, both canvases and a late frame", async (t) => 
   assert.equal(d._target.width + d._backbuffer.width,0);
 });
 
+test("queued RFB blits copy only the rectangle at the view offset", (t) => {
+  const d = display(t);
+  d.imageRect(0,0,1,1,"image/png",new Uint8Array([1]));
+  const data = Uint8Array.of(0,1,2,3,4,5,6,7,8,9,10,11);
+  d.blitImage(0,0,1,1,data.subarray(4),4);
+  data.fill(0);
+  const copy = d._renderQ[1].data;
+  d.dispose();
+  assert.deepEqual([...copy],[8,9,10,11]);
+});
+
 test("image URLs live only until drawing or disconnect", (t) => {
   const d = display(t);
   let drawn=0;
