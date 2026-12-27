@@ -51,6 +51,7 @@ type session struct {
 }
 
 type adminServer struct {
+	dedicated  bool
 	operators  []operator
 	businessMu sync.Mutex
 	supplier   supplierAPI
@@ -292,7 +293,8 @@ func clientAddress(r *http.Request) string {
 }
 
 func (a *adminServer) session(w http.ResponseWriter, r *http.Request) string {
-	cookie, err := r.Cookie(adminCookie)
+	name, _ := a.cookieScope()
+	cookie, err := r.Cookie(name)
 	if err != nil || len(cookie.Value) != 64 {
 		return ""
 	}
@@ -308,12 +310,13 @@ func (a *adminServer) session(w http.ResponseWriter, r *http.Request) string {
 		return ""
 	}
 	current.seen = now
-	setAdminSessionCookie(w, cookie.Value, current.secure)
+	a.setAdminSessionCookie(w, cookie.Value, current.secure)
 	return cookie.Value
 }
 
-func setAdminSessionCookie(w http.ResponseWriter, token string, secure bool) {
-	http.SetCookie(w, &http.Cookie{Name: adminCookie, Value: token, Path: adminPrefix, HttpOnly: true,
+func (a *adminServer) setAdminSessionCookie(w http.ResponseWriter, token string, secure bool) {
+	name, path := a.cookieScope()
+	http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: path, HttpOnly: true,
 		Secure: secure, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionIdle / time.Second)})
 }
 
@@ -396,7 +399,7 @@ func (a *adminServer) login(w http.ResponseWriter, r *http.Request) {
 	}
 	a.sessions[token] = &session{role: role, seen: now, user: input.Username, secure: secure}
 	a.mu.Unlock()
-	setAdminSessionCookie(w, token, secure)
+	a.setAdminSessionCookie(w, token, secure)
 	a.audit.recordBy(input.Username, now, "login", input.Username, address)
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true})
 }
