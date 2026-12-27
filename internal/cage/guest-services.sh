@@ -41,7 +41,7 @@ workspace=$(cat /home/cage/.config/claude-cage/editor-workspace)
 exec /usr/bin/code-server --socket /run/cage-editor/http.sock --config /home/cage/.config/claude-cage/code-server.yaml --disable-telemetry --disable-update-check --disable-workspace-trust --disable-proxy "$workspace"
 SCRIPT
 sudo chmod 0755 /usr/local/bin/cage-editor-start
-sudo tee /etc/systemd/system/cage-editor.service >/dev/null <<'UNIT'
+ccbox_unit cage-editor.service <<'UNIT'
 [Unit]
 Description=CCBox file editor
 [Service]
@@ -61,14 +61,14 @@ TimeoutStopSec=15
 UNIT
 # Keep the original loopback address for existing tabs. The listener queues
 # concurrent connections while the first code-server process becomes healthy.
-sudo tee /etc/systemd/system/cage-editor.socket >/dev/null <<'UNIT'
+ccbox_unit cage-editor.socket <<'UNIT'
 [Unit]
 Description=CCBox editor local endpoint
 [Socket]
 ListenStream=127.0.0.1:18080
 Service=cage-editor-forward.service
 UNIT
-sudo tee /etc/systemd/system/cage-editor-forward.service >/dev/null <<'UNIT'
+ccbox_unit cage-editor-forward.service <<'UNIT'
 [Unit]
 Description=CCBox editor socket relay
 Requires=cage-editor.service
@@ -107,7 +107,7 @@ SCRIPT
 if ! grep -q '/etc/profile.d/claude-cage.sh' /etc/zsh/zshenv; then
   echo '. /etc/profile.d/claude-cage.sh' | sudo tee -a /etc/zsh/zshenv >/dev/null
 fi
-sudo tee /etc/systemd/system/cage-display.service >/dev/null <<'UNIT'
+ccbox_unit cage-display.service <<'UNIT'
 [Unit]
 Description=CCBox virtual browser display
 Wants=cage-display-governor.service
@@ -127,7 +127,7 @@ sudo tee /etc/claude-cage/openbox.xml >/dev/null <<'WINDOW_CONFIG'
 <applications><application type="normal"><decor>no</decor><maximized>yes</maximized></application></applications>
 </openbox_config>
 WINDOW_CONFIG
-sudo tee /etc/systemd/system/cage-window-manager.service >/dev/null <<'UNIT'
+ccbox_unit cage-window-manager.service <<'UNIT'
 [Unit]
 Description=CCBox window geometry and focus (no desktop shell)
 Requires=cage-display.service
@@ -139,7 +139,7 @@ ExecStart=/usr/local/bin/cage-log-run /usr/bin/openbox --config-file /etc/claude
 LogNamespace=cage
 Restart=on-failure
 UNIT
-sudo tee /etc/systemd/system/cage-browser.service >/dev/null <<'UNIT'
+ccbox_unit cage-browser.service <<'UNIT'
 [Unit]
 Description=CCBox persistent browser
 Requires=cage-display.service cage-window-manager.service
@@ -158,7 +158,7 @@ RestartSec=2
 UNIT
 # Starts, restarts and stops with the display it paces. The display only
 # wants it: a guest without python3-xlib keeps its full refresh rate.
-sudo tee /etc/systemd/system/cage-display-governor.service >/dev/null <<'UNIT'
+ccbox_unit cage-display-governor.service <<'UNIT'
 [Unit]
 Description=CCBox browser display pacing
 PartOf=cage-display.service
@@ -177,9 +177,10 @@ UNIT
 # that copied the screen for them; it holds the same port until stopped.
 if [ -e /etc/systemd/system/cage-vnc.service ]; then
   sudo systemctl stop cage-vnc 2>/dev/null || true
+  sudo rm -f "$ccbox_synced"
   sudo rm -f /etc/systemd/system/cage-vnc.service
 fi
-sudo tee /etc/systemd/system/cage-webvnc.service >/dev/null <<'UNIT'
+ccbox_unit cage-webvnc.service <<'UNIT'
 [Unit]
 Description=CCBox browser web access
 Requires=cage-display.service
@@ -190,7 +191,9 @@ ExecStart=/usr/local/bin/cage-log-run /usr/bin/websockify --web=/usr/local/share
 LogNamespace=cage
 Restart=on-failure
 UNIT
-sudo systemctl daemon-reload
+ccbox_reload_units
+if declare -F ccbox_start_memory >/dev/null; then ccbox_start_memory; fi
+ccbox_start_audio
 
 if ! grep -q 'CAGE_WORKBENCH_PROMPT' /home/cage/.bashrc; then
   sudo tee -a /home/cage/.bashrc >/dev/null <<'PROMPT'

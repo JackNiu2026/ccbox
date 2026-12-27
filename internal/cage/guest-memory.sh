@@ -23,7 +23,7 @@ printf '%s\n' "$device" > /run/cage-zram-device
 trap - EXIT
 SCRIPT
 sudo chmod 0755 /usr/local/bin/cage-memory-start
-sudo tee /etc/systemd/system/cage-memory.service >/dev/null <<'UNIT'
+ccbox_unit cage-memory.service <<'UNIT'
 [Unit]
 Description=CCBox compressed memory reserve
 After=systemd-modules-load.service
@@ -35,9 +35,13 @@ ExecStart=/usr/local/bin/cage-memory-start
 [Install]
 WantedBy=multi-user.target
 UNIT
-sudo systemctl daemon-reload
-sudo systemctl enable cage-memory.service >/dev/null
-if ! sudo systemctl start cage-memory.service; then
-  printf 'Compressed memory reserve unavailable; automatic host memory management remains enabled.\n' >&2
+if ! systemctl is-enabled --quiet cage-memory.service; then
+  sudo rm -f "$ccbox_synced"
+  sudo systemctl --no-reload enable cage-memory.service >/dev/null
 fi
+ccbox_start_memory() {
+  if ! sudo systemctl start cage-memory.service; then
+    printf 'Compressed memory reserve unavailable; automatic host memory management remains enabled.\n' >&2
+  fi
+}
 fi
