@@ -1,6 +1,6 @@
 ---
 title: 安装与首次启动
-description: 安装适合电脑的 CCBox 1.3.1，选择客机系统和数据盘，完成第一次环境启动。
+description: 安装适合电脑的 CCBox，选择客机系统和数据盘，完成第一次环境启动。
 group: 开始使用
 order: 1
 updated: "2026-12-25"
@@ -18,19 +18,9 @@ keywords: 下载 安装 客机 macOS Windows Debian Apple Silicon Hyper-V WHPX K
 
 Windows ARM64 和 Linux ARM64 暂不支持。
 
-CCBox 1.3.1 的 Linux 安装命令如下。在下载目录中只执行与已下载并核验的文件对应的一条命令。
+### Linux 安装命令
 
-轻量版
-
-```bash
-sudo apt install ./CCBox-1.3.1-linux-amd64.deb
-```
-
-完整版
-
-```bash
-sudo apt install ./CCBox-1.3.1-full-unsigned-linux-amd64.deb
-```
+<div id="linux-install-commands"></div>
 
 安装后可先试用。需要开通时请查看[购买与激活指引](purchase.md)。
 

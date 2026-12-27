@@ -1,3 +1,6 @@
+import {linuxGuide} from './linux-guide.mjs';
+import {editionCatalog} from './edition-catalog';
+import {published} from './release';
 import type { MarkdownInstance } from 'astro';
 
 type GuideFrontmatter = { title: string; description: string; group: string; order: number; keywords?: string };
@@ -9,7 +12,12 @@ export const guidePages = Object.entries(modules).map(([path, content]) => ({
 })).sort((a, b) => a.order - b.order);
 export const guideGroups = [...new Set(guidePages.map(page => page.group))];
 export const guideURL = (slug: string) => `${import.meta.env.BASE_URL}docs/${slug === 'index' ? '' : `${slug}/`}`;
+const catalog = editionCatalog(published);
+export function guideText(text: string) {
+  return linuxGuide(text, catalog, false);
+}
 export function guideHTML(html: string) {
+  html = linuxGuide(html, catalog, true);
   // The same Markdown links work in the repository and under a custom website base.
   return html.replace(/(src|href)="\.\.\/\.\.\/www\/public\/([^\"]+)"/g, (_, attribute: string, asset: string) => `${attribute}="${import.meta.env.BASE_URL}${asset}"`)
     .replace(/href="([^"#]+)\.md(#[^"]*)?"/g, (original, name: string, hash = '') => {

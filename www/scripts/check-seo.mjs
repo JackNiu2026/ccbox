@@ -1,3 +1,4 @@
+import { verifyLinuxGuide } from './verify-linux-guide.mjs';
 // Check the static pages that crawlers receive without running JavaScript.
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -7,7 +8,7 @@ import {installerCatalog} from '../src/lib/edition-routes.mjs';
 import {readSiteRelease} from './stage-downloads.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));
-const dist=path.join(root,'dist');
+const dist=path.resolve(root,process.env.CCBOX_SITE_DIST || 'dist');
 const read=file=>fs.readFileSync(path.join(dist,file),'utf8');
 const origin=new URL(process.env.SITE_URL?.trim() || 'https://ccbox.org/').origin;
 const release=await readSiteRelease(root);
@@ -54,6 +55,11 @@ for(const [route,html] of pages){
     assert.equal(app.url,origin+route);
     assert.equal(app.installUrl,origin+'/installers/');
   }
+  const bottom=html.match(/<footer\b[^>]*>[\s\S]*?<small>([\s\S]*?)<\/small>\s*<\/div>\s*<\/footer>/)?.[1] ?? '';
+  const contacts=[...bottom.matchAll(/<bdi[^>]*>([^<]+)<\/bdi>([^<]+)/g)].map(m=>[m[1],m[2].trim()]);
+  assert.deepEqual(contacts.map(([email])=>email),['hello@ccbox.org','support@ccbox.org'],route+' footer contacts');
+  assert.ok(!bottom.includes('mailto:'),route+' footer must use plain text');
+  if (!/^\/(en|zh-TW)\//.test(route)) assert.deepEqual(contacts.map(([,label])=>label),['联系我们','售后及建议'],route);
   const targets=new Set();
   for(const [,href] of html.matchAll(/<a\b[^>]*\bhref="([^"]+)"/g)){
     const url=new URL(href,origin+route);
@@ -81,6 +87,8 @@ for(const [key,name] of [['PUBLIC_GOOGLE_SITE_VERIFICATION','google-site-verific
   assert.equal(tag,process.env[key]?.trim() || undefined,key);
 }
 const index=JSON.parse(read('docs/search.json'));
+verifyLinuxGuide(catalog,pages.get('/installers/'),pages.get('/docs/installation/'),
+  index.find(item=>item.url==='/docs/installation/').text);
 assert.equal(index.length,[...pages.keys()].filter(k=>k.startsWith('/docs/')).length);
 for(const item of index) assert.ok(pages.has(item.url) && item.text.length>0);
 assert.ok(read('llms-full.txt').includes('CCBox · '+version));

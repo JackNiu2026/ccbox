@@ -1,3 +1,6 @@
+import { installerCatalog } from '../src/lib/edition-routes.mjs';
+import { linuxGuide } from '../src/lib/linux-guide.mjs';
+import { verifyLinuxGuide } from './verify-linux-guide.mjs';
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -34,4 +37,33 @@ test("manual links follow the advertised editions even when the updater version 
   }
   editions.version = "99.99.99";
   assert.throws(()=>checkReadmes(source,editions),/README.md missing/);
+});
+
+test('Linux guide follows upgraded filenames and signing changes, rejecting stale output', () => {
+  const pkg = path => ({path, size: 123, sha256: 'a'.repeat(64), unsigned: path.includes('unsigned')});
+  const linux = { lite: pkg('lite/CCBox-9.8.7-linux-amd64.deb'), full: pkg('full/CCBox-9.8.7-full-unsigned-linux-amd64.deb') };
+  const marker = '<div id="linux-install-commands"></div>';
+  const render = () => {
+    const catalog = installerCatalog({hosted:{}}, {version:'9.8.7', packages:{Linux: linux}});
+    const html = linuxGuide(marker,catalog,true);
+    const search = linuxGuide(marker,catalog,false);
+    const downloads = Object.entries(linux).map(([mode,file])=>{
+      const url = 'https://ccbox.org/downloads/9.8.7/' + file.path;
+      return '<article data-machine="Linux" data-edition="'+mode+'"><a href="'+url+'"></a>' +
+        (file.unsigned ? '未签名' : '<a href="'+url+'.sig"></a>ccbox-linux.pem') + '</article>';
+    }).join('');
+    verifyLinuxGuide(catalog,downloads,html,search);
+    return {catalog,downloads,html,search};
+  };
+  const {catalog,downloads,html,search} = render();
+  assert.match(html,/sudo apt install \.\/CCBox-9\.8\.7-full-unsigned-linux-amd64\.deb/);
+  assert.throws(()=>verifyLinuxGuide(catalog,downloads,html.replace('9.8.7-linux','1.2.7-linux'),search));
+  assert.throws(()=>verifyLinuxGuide(catalog,downloads.replace('9.8.7-linux','1.2.7-linux'),html,search));
+  assert.throws(()=>verifyLinuxGuide(catalog,downloads,html,search.replace('9.8.7-full','1.2.7-full')));
+  linux.full = pkg('full/CCBox-9.8.7-linux-amd64.deb');
+  assert.doesNotMatch(render().html,/未签名|full-unsigned/);
+  delete linux.full;
+  assert.doesNotMatch(render().html,/完整版/);
+  delete linux.lite;
+  assert.doesNotMatch(render().html,/sudo apt install/);
 });

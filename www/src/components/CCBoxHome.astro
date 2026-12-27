@@ -1,4 +1,5 @@
 ---
+import FooterContacts from './FooterContacts.astro';
 import SearchHead from './SearchHead.astro';
 import {homeSearch} from '../lib/search';
 import GoogleAnalytics from './GoogleAnalytics.astro';
@@ -94,7 +95,7 @@ const site = Astro.site;
       <div id="docs"><strong>{ui.nav[1]}</strong><a href={docHref('index')}>{c.docsTitle}</a><a href={docHref('installation')}>{c.installGuideLabel}</a><a href={docHref('troubleshooting')}>{ui.help}</a></div>
       <div><strong>{ui.nav[2]}</strong><a href="#feedback">{ctx.story.usage}</a><a href="#boundaries">{c.boundary}</a><a href={base + 'privacy/'}>{ctx.story.policy}</a></div>
     </div>
-    <small>© 2026 CCBox <span>{c.independent}</span></small>
+    <small>© 2026 CCBox <span>{c.independent}</span><FooterContacts locale={locale} /></small>
   </div></footer>
   <DownloadDialog ctx={ctx} />
   <script>import '../scripts/home';</script>

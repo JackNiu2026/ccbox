@@ -1,4 +1,5 @@
 ---
+import FooterContacts from './FooterContacts.astro';
 interface Props {
   homeHref?: string;
   guideLabel?: string;
@@ -22,6 +23,6 @@ const { homeHref = base, guideLabel = '使用文档', privacyLabel = '统计与�
       <a href={base+"support/"}>订单支持</a>
       <slot />
     </div>
-    {note && <small>{note}</small>}
+    <small>{note && <span>{note}</span>}<FooterContacts /></small>
   </div>
 </footer>
