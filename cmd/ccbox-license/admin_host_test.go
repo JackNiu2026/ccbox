@@ -37,7 +37,7 @@ func TestAdminHost(t *testing.T) {
 		}
 		return w
 	}
-	for _, page := range strings.Fields("/ /login /dashboard /users /codes /licenses /orders /products /analytics /audit /settings /updates /batches /search /reminders") {
+	for _, page := range strings.Fields("/ /login /dashboard /users /codes /licenses /orders /products /analytics /audit /settings /updates /batches /search /reminders /security /permissions") {
 		w := call(origin+page, "", 200)
 		if !strings.Contains(w.Body.String(), "assets/admin.js") || !strings.Contains(w.Body.String(), "noindex") {
 			t.Fatal(page)
@@ -45,6 +45,8 @@ func TestAdminHost(t *testing.T) {
 	}
 	call(origin+"/assets/admin.js", "", 200)
 	call(origin+"/assets/business.js", "", 200)
+	call(origin+"/assets/security.js", "", 200)
+	call(origin+"/assets/workspace.js", "", 200)
 	call(origin+"/users?status=active", "", 200)
 	call(origin+"/api/users", "", 401)
 	call(origin+"/api/login", "https://ccbox.org", 403)

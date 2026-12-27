@@ -15,13 +15,15 @@ import (
 	"github.com/sylvinus/agent-vm/internal/host"
 )
 
-// Optional additional operators are provisioned only from private files at startup.
+// Operators provisioned from private files at startup are read-only in the UI.
 // Only the original administrator can grant entitlements or change the trial.
 type operator struct {
+	user           string
 	name, password [32]byte
 	role           string
 }
 type operatorKey struct{}
+type operatorRoleKey struct{}
 
 func (a *adminServer) loadOperators(file string) error {
 	if file == "" {
@@ -67,7 +69,7 @@ func (a *adminServer) loadOperators(file string) error {
 		if utf8.RuneCountInString(password) < 12 {
 			return errors.New("additional administrator password must have at least 12 characters")
 		}
-		result = append(result, operator{sha256.Sum256([]byte(e.User)), sha256.Sum256([]byte(password)), e.Role})
+		result = append(result, operator{e.User, sha256.Sum256([]byte(e.User)), sha256.Sum256([]byte(password)), e.Role})
 	}
 	a.operators = result
 	return nil
@@ -86,9 +88,17 @@ func (a *adminServer) authenticate(name, password string) string {
 			role = op.role
 		}
 	}
-	check(operator{a.username, a.password, "owner"})
+	check(operator{a.user, a.username, a.password, "owner"})
 	for _, op := range a.operators {
 		check(op)
+	}
+	if len(a.security.Operators) > 0 {
+		// Also verify a dummy password for unknown and file-based names.
+		op, exists := a.security.Operators[name]
+		valid := op.accepts(password)
+		if exists && valid && !op.Disabled && role == "" {
+			role = op.Role
+		}
 	}
 	return role
 }
@@ -144,8 +154,15 @@ func (a *adminServer) authorize(r *http.Request, token string) (*http.Request, e
 	if !allowed(current.role, r.Method, strings.TrimPrefix(r.URL.Path, adminPrefix+"api/")) {
 		return nil, apiError{http.StatusForbidden, "当前角色无权执行此操作"}
 	}
-	return r.WithContext(context.WithValue(r.Context(), operatorKey{}, current.user)), nil
+	ctx := context.WithValue(r.Context(), operatorKey{}, current.user)
+	return r.WithContext(context.WithValue(ctx, operatorRoleKey{}, current.role)), nil
 }
+
+func actorRole(r *http.Request) string {
+	role, _ := r.Context().Value(operatorRoleKey{}).(string)
+	return role
+}
+
 func actor(r *http.Request) string {
 	name, _ := r.Context().Value(operatorKey{}).(string)
 	return name

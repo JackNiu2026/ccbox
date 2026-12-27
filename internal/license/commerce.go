@@ -360,7 +360,9 @@ func (s *Store) databaseAdminOrders(query, status string, offset int, now time.T
 		where := "1=1"
 		var args []any
 		if status != "" {
-			if status == "discrepancy" {
+			if status == "unmatched" {
+				where += " AND (id IN (SELECT order_id FROM native_audits WHERE issue<>'') OR status IN ('checking','processing','refunding','exception'))"
+			} else if status == "discrepancy" {
 				where += " AND id IN (SELECT order_id FROM native_audits WHERE issue<>'')"
 			} else {
 				where += " AND status=?"

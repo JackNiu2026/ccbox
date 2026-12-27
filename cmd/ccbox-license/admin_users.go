@@ -70,11 +70,45 @@ func (a *adminServer) listUsers(r *http.Request, _ string) (any, error) {
 	query := r.URL.Query()
 	status := query.Get("status")
 	search := strings.ToLower(strings.TrimSpace(query.Get("q")))
-	rows := slices.DeleteFunc(slices.Clone(users), func(user license.UserInfo) bool {
-		if status != "" && user.Status != status {
-			return true
+	now := a.now().Unix()
+	deviceMatches := map[string]bool{}
+	trials := map[string]bool{}
+	if status == "trial" || search != "" {
+		facts, err := a.store.AdminActivity()
+		if err != nil {
+			return nil, err
 		}
-		return search != "" && !strings.Contains(strings.ToLower(user.Username), search) && !strings.HasPrefix(user.ID, search)
+		for _, t := range facts.Trials {
+			if t.Issued <= now && t.Expires > now {
+				trials[t.Account] = true
+			}
+		}
+		if search != "" {
+			for account, devices := range facts.Devices {
+				for _, device := range devices {
+					if strings.HasPrefix(device.ID, search) {
+						deviceMatches[account] = true
+					}
+				}
+			}
+		}
+	}
+	rows := slices.DeleteFunc(slices.Clone(users), func(user license.UserInfo) bool {
+		switch status {
+		case "expiring":
+			if user.Status != license.UserActive || user.Expires > now+7*86400 {
+				return true
+			}
+		case "trial":
+			if !trials[user.ID] || user.Status == license.UserActive || user.Status == license.UserDisabled {
+				return true
+			}
+		default:
+			if status != "" && user.Status != status {
+				return true
+			}
+		}
+		return search != "" && !deviceMatches[user.ID] && !strings.Contains(strings.ToLower(user.Username), search) && !strings.HasPrefix(user.ID, search)
 	})
 	slices.SortFunc(rows, func(x, y license.UserInfo) int {
 		if x.Created != y.Created {
@@ -108,6 +142,16 @@ func (a *adminServer) userDetail(r *http.Request, _ string) (any, error) {
 	if len(related) > 50 {
 		related = related[:50]
 	}
+	canViewStore := allowed(actorRole(r), "GET", "orders")
+	if !canViewStore {
+		// Keep entitlement history visible without disclosing transaction data.
+		for i := range user.Events {
+			entry := &user.Events[i]
+			if entry.Source == license.SourceShop {
+				entry.Ref, entry.Note = "", ""
+			}
+		}
+	}
 	result := map[string]any{"user": user, "audit": related}
 	// Reading the optional sales book must not block account support.
 	if actor(r) != a.user {
@@ -115,7 +159,7 @@ func (a *adminServer) userDetail(r *http.Request, _ string) (any, error) {
 			related[i].Address = ""
 		}
 	}
-	if customer, err := a.customerSummary(user); err == nil {
+	if customer, err := a.customerSummary(user, canViewStore); err == nil {
 		result["customer"] = customer
 	}
 	return result, nil

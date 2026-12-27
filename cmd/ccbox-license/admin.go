@@ -44,10 +44,12 @@ const (
 var defaultAdminOrigins = []string{"http://127.0.0.1:8791", "http://localhost:8791", "https://ccbox.org"}
 
 type session struct {
-	role   string
-	seen   time.Time
-	user   string
-	secure bool
+	id, address string
+	started     time.Time
+	role        string
+	seen        time.Time
+	user        string
+	secure      bool
 }
 
 type adminServer struct {
@@ -64,9 +66,12 @@ type adminServer struct {
 	updates    *updateChannel
 	now        func() time.Time
 
-	mu       sync.Mutex
-	sessions map[string]*session
-	failures map[string][]time.Time
+	mu          sync.Mutex
+	loginMu     sync.Mutex
+	security    securityConfig
+	securityErr error
+	sessions    map[string]*session
+	failures    map[string][]time.Time
 }
 
 // validUsername accepts 1–64 printable characters without spaces.
@@ -142,6 +147,7 @@ func (a *adminServer) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+adminPrefix+"api/updates", a.api(true, a.changeDesktopUpdates))
 	a.registerUsers(mux)
 	a.registerBusiness(mux)
+	a.registerSecurity(mux)
 }
 
 func securityHeaders(w http.ResponseWriter) {
@@ -305,7 +311,7 @@ func (a *adminServer) session(w http.ResponseWriter, r *http.Request) string {
 	if current == nil {
 		return ""
 	}
-	if now.Sub(current.seen) >= sessionIdle {
+	if now.Sub(current.seen) >= a.security.idle() {
 		delete(a.sessions, cookie.Value)
 		return ""
 	}
@@ -317,7 +323,7 @@ func (a *adminServer) session(w http.ResponseWriter, r *http.Request) string {
 func (a *adminServer) setAdminSessionCookie(w http.ResponseWriter, token string, secure bool) {
 	name, path := a.cookieScope()
 	http.SetCookie(w, &http.Cookie{Name: name, Value: token, Path: path, HttpOnly: true,
-		Secure: secure, SameSite: http.SameSiteStrictMode, MaxAge: int(sessionIdle / time.Second)})
+		Secure: secure, SameSite: http.SameSiteStrictMode, MaxAge: int(a.security.idle() / time.Second)})
 }
 
 func (a *adminServer) sessionInfo(r *http.Request, token string) (any, error) {
@@ -330,9 +336,10 @@ func (a *adminServer) sessionInfo(r *http.Request, token string) (any, error) {
 		a.mu.Unlock()
 		return map[string]any{"authenticated": false}, nil
 	}
-	expires, user := current.seen.Add(sessionIdle).Unix(), current.user
+	idle, maxFailures := a.security.idle(), a.security.MaxFailures
+	expires, user := current.seen.Add(idle).Unix(), current.user
 	a.mu.Unlock()
-	return map[string]any{"authenticated": true, "expires": expires, "user": user, "role": current.role, "idle": int(sessionIdle / time.Second),
+	return map[string]any{"authenticated": true, "expires": expires, "user": user, "role": current.role, "idle": int(idle / time.Second), "max_failures": maxFailures,
 		"duration_days": license.DefaultCodeDays, "code_durations": license.CodeDurations(),
 		"max_batch": license.MaxIssueBatch, "max_note": license.MaxNoteLength}, nil
 }
@@ -343,18 +350,6 @@ func (a *adminServer) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	address := clientAddress(r)
-	now := a.now()
-	a.mu.Lock()
-	recent := slices.DeleteFunc(a.failures[address], func(at time.Time) bool { return now.Sub(at) > loginWindow })
-	a.failures[address] = recent
-	blocked := len(recent) >= maxLoginFailures
-	a.mu.Unlock()
-	if blocked {
-		w.Header().Set("Retry-After", strconv.Itoa(int(loginWindow/time.Second)))
-		writeError(w, apiError{http.StatusTooManyRequests, "登录失败次数过多，请 15 分钟后再试"})
-		return
-	}
 	var input struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -363,19 +358,37 @@ func (a *adminServer) login(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
-	// Compare both digests every time so timing reveals neither field.
+	address := clientAddress(r)
+	// Serialize password checks and operator changes. Keep the session mutex
+	// available to authenticated requests while Argon2id runs.
+	a.loginMu.Lock()
+	now := a.now()
+	recent := slices.DeleteFunc(a.failures[address], func(at time.Time) bool { return now.Sub(at) >= loginWindow })
+	a.failures[address] = recent
+	if len(recent) >= a.security.MaxFailures {
+		retry := recent[len(recent)-a.security.MaxFailures].Add(loginWindow).Sub(now)
+		a.loginMu.Unlock()
+		seconds := int((retry + time.Second - 1) / time.Second)
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		writeError(w, apiError{http.StatusTooManyRequests, "登录失败次数过多，请 " + strconv.Itoa((seconds+59)/60) + " 分钟后再试"})
+		return
+	}
 	role := a.authenticate(input.Username, input.Password)
 	if role == "" {
-		a.mu.Lock()
 		a.failures[address] = append(a.failures[address], now)
-		a.mu.Unlock()
+		blocked := len(a.failures[address]) >= a.security.MaxFailures
+		a.loginMu.Unlock()
 		a.audit.recordBy(actor(r), now, "login.failed", "", address)
+		if blocked {
+			a.audit.record(now, "login.blocked", "", address)
+		}
 		time.Sleep(400 * time.Millisecond)
 		writeError(w, apiError{http.StatusUnauthorized, "账号或密码不正确"})
 		return
 	}
 	var raw [32]byte
 	if _, err := rand.Read(raw[:]); err != nil {
+		a.loginMu.Unlock()
 		writeError(w, err)
 		return
 	}
@@ -383,23 +396,25 @@ func (a *adminServer) login(w http.ResponseWriter, r *http.Request) {
 	secure := strings.HasPrefix(r.Header.Get("Origin"), "https://")
 	a.mu.Lock()
 	delete(a.failures, address)
-	for key, value := range a.sessions {
-		if now.Sub(value.seen) >= sessionIdle {
-			delete(a.sessions, key)
-		}
-	}
+	a.pruneSessions(now)
 	for len(a.sessions) >= maxSessions {
-		var oldest string
+		// Retain owner access when another operator repeatedly signs in.
+		var oldest, oldestOwner string
 		for key, value := range a.sessions {
-			if oldest == "" || value.seen.Before(a.sessions[oldest].seen) {
+			if value.role == "owner" {
+				if oldestOwner == "" || value.seen.Before(a.sessions[oldestOwner].seen) {
+					oldestOwner = key
+				}
+			} else if oldest == "" || value.seen.Before(a.sessions[oldest].seen) {
 				oldest = key
 			}
 		}
-		delete(a.sessions, oldest)
+		delete(a.sessions, cmp.Or(oldest, oldestOwner))
 	}
-	a.sessions[token] = &session{role: role, seen: now, user: input.Username, secure: secure}
+	a.sessions[token] = &session{id: rand.Text(), address: address, started: now, role: role, seen: now, user: input.Username, secure: secure}
 	a.mu.Unlock()
 	a.setAdminSessionCookie(w, token, secure)
+	a.loginMu.Unlock()
 	a.audit.recordBy(input.Username, now, "login", input.Username, address)
 	writeJSON(w, http.StatusOK, map[string]any{"authenticated": true})
 }
@@ -547,6 +562,15 @@ func (a *adminServer) listCodes(r *http.Request, _ string) (any, error) {
 	status, kind, batch := query.Get("status"), query.Get("kind"), query.Get("batch")
 	search := strings.ToLower(strings.TrimSpace(query.Get("q")))
 	searchHint := strings.ReplaceAll(strings.ToUpper(search), "-", "")
+	if formattedCode.MatchString(searchHint) {
+		return nil, badRequest("完整激活码请使用专用查询")
+	}
+	redeemed := 0
+	for _, code := range snapshot.Codes {
+		if code.Kind == license.KindCode && code.Redeemed > 0 {
+			redeemed++
+		}
+	}
 	codes := slices.DeleteFunc(snapshot.Codes, func(code license.CodeInfo) bool {
 		if status != "" && code.Status != status || kind != "" && code.Kind != kind || batch != "" && code.Batch != batch {
 			return true
@@ -566,7 +590,9 @@ func (a *adminServer) listCodes(r *http.Request, _ string) (any, error) {
 		return strings.Compare(x.ID, y.ID)
 	})
 	page, size := pageParams(r)
-	return paginate(codes, page, size), nil
+	result := paginate(codes, page, size)
+	result["redeemed"] = redeemed
+	return result, nil
 }
 
 func (a *adminServer) issueCodes(r *http.Request, _ string) (any, error) {
