@@ -29,7 +29,7 @@ chmod 755 /home/cage/qa/*.test
 (
   cd /home/cage/qa
   runuser -u cage -- ./cage.test -test.v -test.run '^Test(GuestManifestInterruptedStartThenRetryPublishesManifest|GuestStartRecoversFromTruncatedGuestFiles|GuestReadinessBudgetAndStage|EditorSocketActivation|InputStopWaitsOnlyForLiveApp)$'
-  runuser -u cage -- ./workbench.test -test.v -test.run '^Test(ClaudeTerminalRunsSavedCommandOnceAndReturnsToShell|ManagedTerminalPreservesTheSelectedProfileInTheGuestShell|DefaultClaudeProbeUsesRegularLoginEnvironment)$'
+  runuser -u cage -- ./workbench.test -test.v -test.run '^Test(BrowserAssistRevocationOverSSH|ClaudeTerminalRunsSavedCommandOnceAndReturnsToShell|ManagedTerminalPreservesTheSelectedProfileInTheGuestShell|DefaultClaudeProbeUsesRegularLoginEnvironment)$'
 )
 
 # Take a real frontend lock. The tested code must wait for its release.

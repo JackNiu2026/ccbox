@@ -38,6 +38,137 @@ func TestCLIChannelProtocol(t *testing.T) {
 	}
 }
 
+// Use the normal host RPC, a loopback SSH fixture and the real MCP helper.
+// A cancellation must reach the CLI before the guest's 80-second fallback.
+func TestBrowserAssistRevocationOverSSH(t *testing.T) {
+	for _, name := range []string{"python3", "ssh"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skip(name + " not available")
+		}
+	}
+	s := testServer(t)
+	home := t.TempDir()
+	env := []string{"HOME=" + home, "PATH=/usr/bin:/bin:/usr/local/bin"}
+	mobileTestSSH(t, s, home, env)
+	term := newTerminalSession(nil)
+	term.assistCLI, term.connectionID, term.workspace = uuid.NewString(), uuid.NewString(), home
+	dir := filepath.Join(home, ".local/share/cage/cli-channels", term.connectionID)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePrivate(filepath.Join(dir, "state.json"), map[string]string{"cli_id": term.assistCLI, "workspace": home}); err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithTimeout(t.Context(), 50*time.Second)
+	defer stop()
+	cmd := exec.CommandContext(ctx, "/bin/bash", "-c", cliChannelCommand("serve", term.connectionID)+" browser")
+	cmd.Dir, cmd.Env = home, env
+	input, err := cmd.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		input.Close()
+		if t.Failed() {
+			stop()
+		}
+		if err := cmd.Wait(); err != nil && !t.Failed() {
+			t.Errorf("MCP server shutdown: %v", err)
+		}
+	}()
+	send, read := json.NewEncoder(input), json.NewDecoder(output)
+	notify := func(id int, method string, params any) {
+		t.Helper()
+		if err := send.Encode(map[string]any{"jsonrpc": "2.0", "method": method, "id": id, "params": params}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	expect := func(id int, failed bool) {
+		t.Helper()
+		var reply struct {
+			ID     int
+			Result struct{ IsError bool }
+			Error  any
+		}
+		if err := read.Decode(&reply); err != nil || reply.ID != id || reply.Result.IsError != failed || reply.Error != nil {
+			t.Fatalf("RPC %d: %+v %v", id, reply, err)
+		}
+	}
+	notify(1, "initialize", nil)
+	expect(1, false)
+	notify(0, "notifications/initialized", nil)
+	epoch, ok := s.account.access()
+	if !ok {
+		t.Fatal("missing account")
+	}
+	grant := func() *assistGrant {
+		lifetime, cancel := context.WithCancel(epoch)
+		g := &assistGrant{ctx: lifetime, cancel: cancel, terminal: term, key: randomToken()}
+		s.activateAssist(epoch, g)
+		return g
+	}
+	begin := func(g *assistGrant, id int, name string, args map[string]string) string {
+		t.Helper()
+		notify(id, "tools/call", map[string]any{"name": name, "arguments": args})
+		notify(id+1, "ping", nil)
+		expect(id+1, false)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		task, err := s.assistExchange(ctx, g, "poll", "", assistResult{}, false)
+		if err != nil || !task.valid() {
+			t.Fatalf("poll: %v %+v", err, task)
+		}
+		claimed, err := s.assistExchange(ctx, g, "claim", task.Request, assistResult{}, false)
+		if err != nil || claimed.fingerprint() != task.fingerprint() {
+			t.Fatalf("claim: %v", err)
+		}
+		return task.Request
+	}
+	// The helper writes its MCP reply before the SSH client has returned.
+	// Let both sides finish before reading grant state or removing the profile.
+	revoked := func(g *assistGrant, id int) {
+		t.Helper()
+		expect(id, true)
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.outstanding != "" {
+			t.Fatal("missing cancel acknowledgement")
+		}
+	}
+	old := grant()
+	pending := begin(old, 2, "browser_save", map[string]string{"file": "blocked.txt"})
+	next := grant()
+	defer next.cancel()
+	revoked(old, 2)
+	if old.scope == "" || old.scope == old.key || next.scope == old.scope {
+		t.Fatal("grant scope must be independent")
+	}
+	if _, err := s.assistExchange(ctx, old, "finish", pending, assistResult{Text: "stale"}, false); err == nil {
+		t.Fatal("retired grant completed")
+	}
+	if _, err := os.Stat(filepath.Join(home, "blocked.txt")); !os.IsNotExist(err) {
+		t.Fatal("revoked save wrote a file")
+	}
+	fresh := begin(next, 4, "browser_snapshot", nil)
+	next.mu.Lock()
+	_, err = s.assistExchange(ctx, next, "finish", fresh, assistResult{Text: "current"}, false)
+	next.mu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expect(4, false)
+	begin(next, 6, "browser_tabs", nil)
+	next.cancel()
+	revoked(next, 6)
+}
+
 func TestSharedSendReceiptSurvivesReadFailure(t *testing.T) {
 	s, id, project := metadataFixture(t)
 	home := t.TempDir()

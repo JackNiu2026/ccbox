@@ -1094,6 +1094,7 @@ class BrowserTools:
                     if data is not None:
                         task["data"] = data
                 self.pending = task
+                self.scope = None
                 self.ident = ident
                 self.claimed = False
                 self.timer = threading.Timer(80, self.cancel, [ident, task["request"]])
@@ -1105,17 +1106,37 @@ class BrowserTools:
     def cancel(self, ident, request=None):
         with self.lock:
             if self.pending and self.ident == ident and (request is None or request == self.pending["request"]):
-                self.pending = None
-                self.timer.cancel()
-                self.reply(ident, "Browser request cancelled or timed out. Authorize the tab in CCBox.", True)
+                self.cancel_locked()
+
+    def stop(self):
+        with self.lock:
+            if self.pending:
+                self.cancel_locked()
+
+    def cancel_locked(self):
+        self.pending = None
+        self.timer.cancel()
+        self.reply(self.ident, "Browser request cancelled or timed out. Authorize the tab in CCBox.", True)
 
     def exchange(self, message):
         with self.lock:
             task, step = self.pending, message["step"]
-            if step == "poll":
-                return task if task and not self.claimed else {}
-            if not task or message.get("request") != task["request"]:
+            if not task:
                 return {}
+            # The first poll pins a request to one authorization. A new
+            # page must not inherit it even when the cancel RPC was lost.
+            scope = message.get("scope", "")
+            if step == "poll":
+                if self.scope is not None and scope != self.scope:
+                    self.cancel_locked()
+                    return {}
+                self.scope = scope
+                return task if not self.claimed else {}
+            if self.scope != scope or message.get("request") != task["request"]:
+                return {}
+            if step == "cancel":
+                self.cancel_locked()
+                return {"done":True}
             if step == "claim" and not self.claimed:
                 if "file" in task:
                     # Never substitute newly read bytes for the approved snapshot.
@@ -1212,6 +1233,8 @@ def serve(connection, browser_enabled=False):
                         "request_id": approval["relay_id"], "behavior": "allow" if request["allow"] else "deny"}})
                 elif action == "stop":
                     state["stopped"] = True
+                    if tools:
+                        tools.stop()
                     state["busy"] = False
                     state["approvals"] = []
                 elif action == "resume":

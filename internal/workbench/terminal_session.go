@@ -20,6 +20,7 @@ type terminalPTY interface {
 
 type terminalSession struct {
 	assistCLI             string
+	lastAssistRequest     string
 	mu                    sync.Mutex
 	id, title             string
 	creationOrder         int

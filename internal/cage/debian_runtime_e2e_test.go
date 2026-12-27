@@ -133,7 +133,7 @@ func TestDebianRuntimeE2E(t *testing.T) {
 			t.Errorf("missing %s", marker)
 		}
 	}
-	if strings.Count(log, "\n--- PASS: Test") != 8 || strings.Contains(log, "--- SKIP:") {
-		t.Error("expected all eight top-level Linux tests to pass")
+	if strings.Count(log, "\n--- PASS: Test") != 9 || strings.Contains(log, "--- SKIP:") {
+		t.Error("expected all nine top-level Linux tests to pass")
 	}
 }
