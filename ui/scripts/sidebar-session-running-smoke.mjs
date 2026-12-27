@@ -98,21 +98,24 @@ for (const platform of ["darwin", "windows", "linux"]) {
     await waiting.click();
     await waiting.getByRole("img",{name:"正在打开会话",exact:true}).waitFor();
     assert.equal(await waiting.isDisabled(),true);
-    assert.equal(await available.isEnabled(),true,"unrelated history flickered disabled");
+    // A second restore cannot undo a terminal already started by the controller.
+    // Live tabs must remain navigable while history admission is serialized.
+    assert.equal(await available.isDisabled(),true,"parallel history restore was allowed");
     assert.equal(await owned.isEnabled(),true);
     const sent = opens.length;
     await page.mouse.click((await waiting.boundingBox()).x+20,(await waiting.boundingBox()).y+20);
     assert.equal(opens.length,sent,"pending session sent a duplicate open");
+    await owned.click();
+    releases.shift()();
+    await page.waitForFunction(id=>Boolean(document.querySelector(`[data-tab-id="${id}"]`)),"terminal:terminal-waiting");
+    assert.equal(await owned.getAttribute("aria-selected"),"true","a late response stole focus");
     behavior = "error";
     await available.focus();
     await page.keyboard.press("Enter");
     const failure = page.getByRole("alert").filter({hasText:"原会话仍在其他窗口运行"});
     await failure.waitFor();
-    assert.equal(await waiting.isEnabled(),true,"cancelled request kept its row disabled");
     assert.equal(await available.isEnabled(),true,"failed open kept its row disabled");
-    releases.shift()();
-    await page.waitForFunction(id=>Boolean(document.querySelector(`[data-tab-id="${id}"]`)),"terminal:terminal-waiting");
-    assert.equal(await owned.getAttribute("aria-selected"),"true","a cancelled response stole focus");
+    assert.equal(await owned.getAttribute("aria-selected"),"true","a failed request stole focus");
 
     // Exit the external process, then refresh using the production list event.
     sessions[0].running = false;
@@ -137,7 +140,7 @@ for (const platform of ["darwin", "windows", "linux"]) {
     assert.equal(await available.isEnabled(),true);
     assert.deepEqual(errors,[]);
     await page.locator(".sidebar-scroll").screenshot({path:`${output}/${platform}-timeout.png`});
-    console.log(`${platform}: Desktop/other-window indicators, hover/keyboard/touch hints, narrow layout, owned activity, pending state, cancellation, error, exit/reopen and timeout passed`);
+    console.log(`${platform}: Desktop/other-window indicators, hover/keyboard/touch hints, narrow layout, owned activity, serialized restore, focus, error, exit/reopen and timeout passed`);
   } finally {
     releases.forEach(release=>release());
     await browser.close();

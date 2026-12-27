@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
-const output = new URL("../../docs/test-reports/2026-11-04-desktop-memory/", import.meta.url);
+const output = new URL("../../_output/ui-smoke/desktop-memory/", import.meta.url);
 await fs.mkdir(output, { recursive: true });
 const { browser, page, state, errors } = await createWorkbench();
 let unavailable = true;

@@ -403,7 +403,16 @@ function App({ firstLaunch }) {
     }
     return callback(...args);
   };
+  // A restore can complete after the user has returned to a live tab. Keep
+  // the new terminal, but do not take focus back from that newer selection.
+  React.useLayoutEffect(() => {
+    const pending = sessionOpenRequest.current;
+    if (pending && (active !== pending.active || (!pending.home && home) ||
+        (!pending.desktopOpen && desktopOpen) || (!pending.settingsOpen && settingsOpen) ||
+        (managementPage && pending.managementPage !== managementPage))) pending.background = true;
+  }, [active, home, desktopOpen, settingsOpen, managementPage]);
   const select = async (id, focusContent = true) => {
+    if (sessionOpenRequest.current) sessionOpenRequest.current.background = true;
     setTailnetLogin(null);
     setManagementPage("");
     const tab = tabs.find((t) => t.id === id);
@@ -599,14 +608,15 @@ function App({ firstLaunch }) {
       claudeProfiles.load();
     }
   };
-  const showTerminal = result => {
-    setTailnetLogin(null);
-    setManagementPage("");
+  const showTerminal = (result, background = false) => {
     const tab = {
       ...result, id: "terminal:" + result.id, sessionId: result.id,
       terminalKind: result.kind, kind: "terminal",
     };
     setTabs((list) => [...list.filter((t) => t.id !== tab.id && (!tab.cli_session_id || t.cli_session_id !== tab.cli_session_id)), tab]);
+    if (background) return;
+    setTailnetLogin(null);
+    setManagementPage("");
     setSelectedProject(result.workspace);
     setDesktopOpen(false);
     setHome(false);
@@ -617,7 +627,7 @@ function App({ firstLaunch }) {
     // Aborting the request cannot undo a terminal already started by the controller.
     if (sessionOpenRequest.current) return;
     const controller = new AbortController();
-    const request = { id: session.id, controller };
+    const request = { id: session.id, controller, active, home, desktopOpen, settingsOpen, managementPage };
     sessionOpenRequest.current = request;
     setOpeningSession(session.id);
     setSessionOpenError(null);
@@ -628,7 +638,7 @@ function App({ firstLaunch }) {
       if (sessionOpenRequest.current !== request) return;
       const terminal = terminals.find(item => item.id === view.desktop_terminal_id && item.cli_session_id === session.id);
       if (!terminal) throw new Error("终端状态已变化，请重新打开会话");
-      showTerminal(terminal);
+      showTerminal(terminal, request.background);
       sessionsChanged();
     } catch (error) {
       if (sessionOpenRequest.current === request && error.code !== "connection_changed") {
