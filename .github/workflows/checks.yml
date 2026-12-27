@@ -1,0 +1,58 @@
+name: CCBox source checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: source-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Select relevant tests
+        id: scope
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          changed="$RUNNER_TEMP/changed"
+          : > "$changed"
+          if [[ "$BASE_SHA" =~ ^[a-f0-9]{40}$ ]] && git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            git diff --name-only --no-renames -z "$BASE_SHA" "$GITHUB_SHA" > "$changed"
+          fi
+          node scripts/ci-scope.mjs "$changed" >> "$GITHUB_OUTPUT"
+      - name: Flag base image inputs for manual review
+        if: steps.scope.outputs.image == 'true'
+        run: echo 'Review Debian image inputs before the next full release. No image build was scheduled.' >> "$GITHUB_STEP_SUMMARY"
+      - name: Check repository, version, branding and workflow policy
+        run: |
+          node scripts/check-repository-files.mjs
+          node scripts/check-ccbox-brand.mjs
+          node scripts/check-version.mjs
+          node --test scripts/artifact-retention.test.mjs scripts/base-image.test.mjs scripts/ci-scope.test.mjs scripts/ccbox-sync.test.mjs scripts/workflow-policy.test.mjs scripts/offline-install.test.mjs scripts/release-control.test.mjs scripts/release-version.test.mjs
+          go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 -color
+      - name: Test licensing, store, payment and network services
+        if: steps.scope.outputs.go == 'true'
+        run: go test ./cmd/ccbox-license ./internal/license ./internal/payment ./internal/supply ./internal/netguard ./internal/remotehost
+      - name: Check workbench sources
+        if: steps.scope.outputs.ui == 'true'
+        run: |
+          npm ci --prefix ui --no-audit --no-fund
+          npm --prefix ui run lint
+          npm --prefix ui test

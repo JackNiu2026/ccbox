@@ -1,3 +1,5 @@
+> 历史记录，仅供追溯。当前操作请参阅[构建与产物管理](../operations/ci-and-artifacts.md)。
+
 # CCBox 首页设计验收
 
 ## 验收范围

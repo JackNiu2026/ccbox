@@ -1,16 +1,20 @@
 name: Three-platform checks and test packages
 on:
-  push:
-    branches: ['**', '!codex/release/**']
-    paths-ignore: ['www/**', 'README*.md', 'docs/guide/**']
-  pull_request:
-    paths-ignore: ['www/**', 'README*.md', 'docs/guide/**']
   workflow_dispatch:
     inputs:
+      platform:
+        description: Test package target
+        type: choice
+        options: [all, windows, macos, linux]
+        default: all
       offline_media:
         description: Use lite for online setup or supply full media (image run ID:amd64 SHA512:arm64 SHA512). Leave empty for lightweight updates.
         type: string
         default: ''
+      upload_macos_zip:
+        description: Also retain the extra MacSign test ZIP
+        type: boolean
+        default: false
       macos_intel:
         description: Build and verify the Intel Mac development app
         type: boolean
@@ -19,19 +23,16 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: cage-ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
+  group: ccbox-pack-${{ github.ref }}-${{ inputs.platform }}-${{ inputs.macos_intel }}-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
   cancel-in-progress: true
 jobs:
   workflow-checks:
-    outputs:
-      scope: ${{ steps.scope.outputs.scope }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -42,38 +43,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - name: Classify changes without evaluating file names as shell code
-        id: scope
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
-          HEAD_SHA: ${{ github.sha }}
-        run: |
-          set -eu
-          scope=all
-          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch && "$GITHUB_REF_TYPE" != tag && "$BASE_SHA" =~ ^[a-f0-9]{40}$ && "$BASE_SHA" != 0000000000000000000000000000000000000000 ]]; then
-            if git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
-              git diff --name-only --no-renames -z "$BASE_SHA" "$HEAD_SHA" > "$RUNNER_TEMP/changed"
-              scope=$(node scripts/ci-scope.mjs "$RUNNER_TEMP/changed")
-            fi
-          fi
-          echo "scope=$scope" >> "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@v6
-        if: steps.scope.outputs.scope == 'ui'
-      - name: Workbench UI checks
-        if: steps.scope.outputs.scope == 'ui'
-        run: |
-          npm ci --prefix ui
-          npm --prefix ui run lint
-          npm --prefix ui test
-          npm --prefix ui run build
-          node --test scripts/ccbox-sync.test.mjs
       - name: Version consistency and release safety tests
         run: |
           node scripts/check-repository-files.mjs
           node scripts/check-ccbox-brand.mjs
           node scripts/check-version.mjs
           node --test scripts/ci-sign-linux.test.mjs
-          node --test scripts/artifact-retention.test.mjs scripts/base-image.test.mjs scripts/ci-scope.test.mjs scripts/release-version.test.mjs scripts/release-control.test.mjs scripts/prepare-release-assets.test.mjs scripts/esigner.test.mjs
+          node --test scripts/artifact-retention.test.mjs scripts/base-image.test.mjs scripts/ci-scope.test.mjs scripts/workflow-policy.test.mjs scripts/ccbox-sync.test.mjs scripts/release-version.test.mjs scripts/release-control.test.mjs scripts/prepare-release-assets.test.mjs scripts/esigner.test.mjs
           bash scripts/test-ci-macos-signing.sh
           pwsh -NoProfile -File scripts/test-windows-signing.ps1
       - name: Validate workflow syntax
@@ -132,26 +108,28 @@ jobs:
           touch internal/workbench/web/README
           bash scripts/base-image/offline-boot.sh
   macos:
-    if: needs.workflow-checks.outputs.scope == 'all' || needs.workflow-checks.outputs.scope == 'macos'
+    if: inputs.platform == 'all' || inputs.platform == 'macos'
     needs: workflow-checks
     uses: ./.github/workflows/macos-build.yml
     with:
       ref: ${{ github.sha }}
       release: false
       offline_media: ${{ inputs.offline_media || '' }}
+      upload_macos_zip: ${{ inputs.upload_macos_zip }}
       artifact_name: ccbox-macos-arm64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
   macos-intel:
-    if: github.event_name == 'workflow_dispatch' && inputs.macos_intel
+    if: inputs.macos_intel && (inputs.platform == 'all' || inputs.platform == 'macos')
     needs: workflow-checks
     uses: ./.github/workflows/macos-build.yml
     with:
       ref: ${{ github.sha }}
       release: false
       offline_media: ${{ inputs.offline_media || '' }}
+      upload_macos_zip: ${{ inputs.upload_macos_zip }}
       artifact_name: ccbox-macos-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
       architecture: amd64
   windows:
-    if: needs.workflow-checks.outputs.scope == 'all' || needs.workflow-checks.outputs.scope == 'windows'
+    if: inputs.platform == 'all' || inputs.platform == 'windows'
     needs: workflow-checks
     uses: ./.github/workflows/windows-build.yml
     with:
@@ -160,7 +138,7 @@ jobs:
       offline_media: ${{ inputs.offline_media || '' }}
       artifact_name: ccbox-windows-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
   linux:
-    if: needs.workflow-checks.outputs.scope == 'all' || needs.workflow-checks.outputs.scope == 'linux'
+    if: inputs.platform == 'all' || inputs.platform == 'linux'
     needs: workflow-checks
     uses: ./.github/workflows/linux-build.yml
     with:

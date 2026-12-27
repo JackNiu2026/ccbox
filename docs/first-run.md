@@ -38,11 +38,10 @@
 
 ### 在独立分支验证
 
-在同一提交上分别手动运行三次 **Three-platform checks and test packages**，三次均勾选 `macos_intel`。
+在同一提交上分别手动运行三次 **Three-platform checks and test packages**，三次均选择 `platform=all` 并勾选 `macos_intel`。具体入口见[构建与产物管理](operations/ci-and-artifacts.md)。
 
 1. 留空 `offline_media`，检查带 `update-test` 的产物。
 2. 填入 `镜像工作流运行编号:amd64的SHA512:arm64的SHA512`，检查带 `full-test` 的产物。工作流只从本仓库按编号读取，校验后分发，并用无网卡临时客机检查两种架构的服务和首次启动身份。
-
 3. 填入 `lite`，检查带 `lite-test` 的产物。新建环境需走安装引导，已有环境直接复用。
 
 三次使用不同的工作目录保存同名文件。测试产物不可直接投入官网或更新源。后续正式分发时，完整包和轻量首装包供官网新装下载，应用更新源只指向按原规则签名、校验的更新包。
