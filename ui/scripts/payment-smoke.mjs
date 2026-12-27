@@ -52,7 +52,8 @@ try {
         path: process.env.SHOP_SCREENSHOT.replace(".png", "-" + name + ".png"),
       });
   };
-  await button("服务中心").click();
+  await button("产品订购").click();
+  await page.getByRole("heading", { name: "产品订购", exact: true }).waitFor();
   await page.getByText("推荐", { exact: true }).waitFor();
   assert.equal(await page.locator(".shop-total b").textContent(), "¥99");
   await shot("plans");

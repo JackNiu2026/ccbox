@@ -625,10 +625,11 @@ dialog.user-drawer {
 .promo-report > button { margin-left:auto }
 .promo-report + .table-wrap { margin-bottom:14px }
 .promo-report + .table-wrap td:first-child { max-width:280px; overflow-wrap:anywhere; white-space:normal }
-.promo-preview { padding:14px 16px; border-radius:16px; border:1px solid var(--line); background:var(--panel) }
-.promo-preview-label,.promo-sample small { font-size:12px; color:var(--muted) }
+.promo-preview { --referral-ink:#32589a; --referral-line:#c2d5f3; padding:14px 16px; border-radius:16px; border:1px solid var(--referral-line); background:#f0f4fc }
+.promo-preview-label { font-size:12px; color:var(--referral-ink); font-weight:600 }
+.promo-sample small { font-size:12px; color:var(--muted) }
 .promo-sample { gap:12px; margin-top:12px }
 .promo-sample div { flex:1 1 160px; overflow-wrap:anywhere }
 .promo-sample img,.promo-placeholder { width:42px; height:42px; border-radius:12px }
-.promo-placeholder { display:grid; place-items:center; background:var(--brand-soft); color:var(--brand-ink); font-size:22px }
-.promo-sample-link { padding:7px 12px; border-radius:9px; border:1px solid var(--line-2) }
+.promo-placeholder { display:grid; place-items:center; background:#dce7f8; color:var(--referral-ink); font-size:22px }
+.promo-sample-link { padding:7px 12px; border-radius:9px; border:1px solid var(--referral-line); color:var(--referral-ink); background:var(--panel) }

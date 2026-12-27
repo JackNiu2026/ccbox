@@ -38,7 +38,7 @@ const { page, browser, context, errors } = await createWorkbench({
 try {
   page.setDefaultTimeout(6000);
   const button = name => page.getByRole("button", { name, exact: true });
-  await button("服务中心").click();
+  await button("产品订购").click();
   await page.getByText("¥99", { exact: true }).waitFor();
   assert.equal(await page.locator(".shop-total b").textContent(), "¥39");
   await page.locator(".shop-plans button").last().click();
@@ -173,7 +173,7 @@ try {
   await button("购买或续费").click();
   await page.getByText("暂无在售商品").waitFor();
   assert.deepEqual(errors, []);
-  console.log("Service center and admin pricing passed");
+  console.log("Product ordering and admin pricing passed");
 } finally {
   await browser.close();
 }

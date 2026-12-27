@@ -53,7 +53,27 @@ export async function checkPromotions({ admin, page, button, shot, origin }) {
   await page.setViewportSize({ width: 1360, height: 900 });
   await page.locator(".shop-hero").scrollIntoViewIfNeeded();
   await checkLayout(true);
+  const checkTint = async () => {
+    const background = (sel) => page.locator(sel).first().evaluate((node) => getComputedStyle(node).backgroundColor);
+    const tint = await background(".cc-referrals");
+    assert.notEqual(tint, await background(".shop-summary"));
+    assert.notEqual(tint, await background(".shop-plans [aria-pressed=true]"));
+    return tint;
+  };
+  const light = await checkTint();
   await shot("referral-wide");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.locator('html[data-theme="dark"]').waitFor();
+  // Compare settled colors after the product cards' theme transition.
+  await page.waitForFunction(() => {
+    const bg = (selector) => getComputedStyle(document.querySelector(selector)).backgroundColor;
+    return bg(".shop-plans [aria-pressed=true]") === bg(".shop-summary");
+  });
+  await checkLayout(true);
+  assert.notEqual(await checkTint(), light);
+  await shot("referral-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await page.locator('html[data-theme="light"]').waitFor();
   await page.setViewportSize(narrow);
   const total = await page.locator(".shop-total b").textContent();
   await button("前往平台").click();

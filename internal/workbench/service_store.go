@@ -16,7 +16,7 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	trusted := s.hasTrustedView(r)
 	if _, ok := s.account.accessFor(trusted, false); !trusted || !ok || !s.localVMStorage() || s.desktopEntry || s.clientOnly {
-		http.Error(w, "请在本机 CCBox 窗口解锁后打开服务中心", http.StatusForbidden)
+		http.Error(w, "请在本机 CCBox 窗口解锁后打开产品订购", http.StatusForbidden)
 		return
 	}
 	var reply struct {
