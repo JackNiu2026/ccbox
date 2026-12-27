@@ -3,67 +3,68 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Manual ci.yml run with a successful macOS arm64 test job
+        description: Verified Lite release-platforms run for CCBox 1.4.0
         required: true
         type: string
 permissions:
   actions: read
   contents: read
-
 jobs:
   dmg:
-    runs-on: macos-15
-    timeout-minutes: 20
-    env:
-      GH_TOKEN: ${{ github.token }}
-      SOURCE_RUN: ${{ inputs.run_id }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: macos, chip: AppleSilicon, arch: arm64, runner: macos-15 }
+          - { target: macos-intel, chip: Intel, arch: amd64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     steps:
-      - name: Retrieve the verified macOS test build
+      - uses: actions/checkout@v4
+        with:
+          ref: d12ebaa9df9f4e7817792ce83e732468c858b519
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Check provenance, mount and verify the original Lite app
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.run_id }}
+          TARGET: ${{ matrix.target }}
+          CHIP: ${{ matrix.chip }}
+          ARCH: ${{ matrix.arch }}
+          CCBOX_PACKAGE_MODE: lite
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
           run="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
-          gh api "$run" --jq 'select(.path == ".github/workflows/ci.yml" and .event == "workflow_dispatch" and .head_repository.id == .repository.id) | .status' | grep -Fx completed
-          artifact=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false) | .name' |
-            grep -Ex 'ccbox-macos-arm64-(update|lite|full)-test')
-          [[ "$artifact" =~ ^ccbox-macos-arm64-(update|lite|full)-test$ ]]
-          gh api "$run/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "macos / checks") | .conclusion' | grep -Fx success
-          mkdir -p "$RUNNER_TEMP/ccbox-app"
-          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" \
-            --name "$artifact" --dir "$RUNNER_TEMP/ccbox-app"
-          (cd "$RUNNER_TEMP/ccbox-app" && shasum -a 256 -c SHA256SUMS)
-      - name: Create and validate the test disk image
-        run: |
-          set -euo pipefail
-          source="$RUNNER_TEMP/ccbox-app"
-          stage=$(mktemp -d "$RUNNER_TEMP/ccbox-dmg.XXXXXX")
-          mount=$(mktemp -d "$RUNNER_TEMP/ccbox-mount.XXXXXX")
-          trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
-          archives=("$source"/CCBox-*-macos-arm64-test.tar.gz)
-          [[ ${#archives[@]} == 1 && -f "${archives[0]}" ]]
-          tar -xzf "${archives[0]}" -C "$stage"
-          app="$stage/ccBox.app"
-          version=$(/usr/libexec/PlistBuddy -c 'Print CageVersion' "$app/Contents/Info.plist")
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
-          [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$app/Contents/Info.plist")" == CCBox ]]
-          [[ "$(lipo -archs "$app/Contents/MacOS/Cage")" == arm64 ]]
-          test -s "$app/Contents/Resources/CCBox.icns"
-          codesign --verify --deep --strict "$app"
+          gh api "$run" --jq 'select(.path == ".github/workflows/release-platforms.yml" and .event == "workflow_dispatch" and .head_branch == "main" and .head_repository.id == .repository.id) | .head_sha' | grep -Fx "$(git rev-parse HEAD)"
+          gh api "$run/jobs" --jq '.jobs[] | select(.conclusion=="success") | .name' | grep -Fx "$TARGET / release"
+          source="$RUNNER_TEMP/input"
+          stage="$RUNNER_TEMP/stage"
+          mkdir -p "$source" "$stage" _output/lite
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name "release-$TARGET" --dir "$source"
+          source="$(dirname "$(find "$source" -type f -name build-metadata.json)")"
+          (cd "$source" && shasum -a 256 -c SHA256SUMS)
+          jq -e --arg target "$TARGET" --arg sha "$(git rev-parse HEAD)" '.version=="1.4.0" and .mode=="lite" and .unsigned==true and .commitSha==$sha and .platform==$target' "$source/build-metadata.json"
+          zip="CCBox-1.4.0-macOS-$CHIP-MacSign.zip"
+          grep -F "  $zip" "$source/SHA256SUMS"
+          ditto -x -k "$source/$zip" "$stage"
+          codesign --verify --deep --strict "$stage/ccBox.app"
+          test ! -d "$stage/ccBox.app/Contents/Resources/base-images" || test -z "$(find "$stage/ccBox.app/Contents/Resources/base-images" -type f -print -quit)"
           ln -s /Applications "$stage/Applications"
-          mkdir -p _output/ci-macos-dmg
-          output="$PWD/_output/ci-macos-dmg"
-          artifact="CCBox-$version-macos-arm64-test.dmg"
-          hdiutil create -volname 'CCBox Test' -srcfolder "$stage" -format UDZO "$output/$artifact"
-          hdiutil verify "$output/$artifact"
-          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$output/$artifact"
-          codesign --verify --deep --strict "$mount/ccBox.app"
-          hdiutil detach "$mount"
-          (cd "$output" && shasum -a 256 "$artifact" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+          printf '%s\n' "CCBox 1.4.0 · $CHIP · 轻量版验收包" "尚未进行 Developer ID 签名和 Apple 公证，macOS 可能阻止打开。" "Unsigned Lite test image. No Developer ID or notarization." "将 ccBox.app 拖入 Applications。首次安装需联网下载系统镜像。升级前请先退出 CCBox 并保留已有数据盘。" "Drag ccBox.app to Applications. An internet connection is required for initial setup." > "$stage/安装说明 - Read Me.txt"
+          image="CCBox-1.4.0-macos-$ARCH.dmg"
+          hdiutil create -volname CCBox -srcfolder "$stage" -format UDZO "$source/$image"
+          hdiutil verify "$source/$image"
+          (cd "$source" && shasum -a 256 "$image" >> SHA256SUMS)
+          bash scripts/verify-macos-release.sh "$source" --unsigned-preview
+          cp "$source/$image" "$source/SHA256SUMS" "$source/build-metadata.json" _output/lite/
       - uses: actions/upload-artifact@v4
         with:
-          name: ccbox-macos-arm64-test-dmg
-          path: _output/ci-macos-dmg/
+          name: lite-${{ matrix.target }}-dmg
+          path: _output/lite/
           if-no-files-found: error
           compression-level: 0
-          retention-days: 2
+          retention-days: 14
