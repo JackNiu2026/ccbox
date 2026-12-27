@@ -43,6 +43,8 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
+	proxyBatchMu               sync.Mutex
+	delayProbe                 func(context.Context, string, string, string) (int, string)
 	grantChecked               time.Time // guarded by onlineMu
 	virtualizationMu           sync.Mutex
 	virtualizationRestartUntil time.Time

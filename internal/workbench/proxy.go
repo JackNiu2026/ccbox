@@ -427,36 +427,6 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	return nil
 }
 
-func (s *Server) proxyDelay(w http.ResponseWriter, r *http.Request) {
-	var in proxyInput
-	if !readJSON(w, r, &in) {
-		return
-	}
-	p, err := managedproxy.Load(s.profile)
-	if err != nil {
-		requestError(w, err)
-		return
-	}
-	if _, ok := p.Find(in.NodeID); !ok {
-		requestError(w, errors.New("节点不存在"))
-		return
-	}
-	if cfg, err := loadConfig(s.configPath); err == nil {
-		if err := s.ensureProxyInterfaceBeforeUse(r.Context(), cfg); err != nil {
-			requestError(w, err)
-			return
-		}
-	}
-	var v struct {
-		Delay int `json:"delay"`
-	}
-	err = managedproxy.API(r.Context(), s.profile, "GET", "/proxies/"+url.PathEscape(in.NodeID)+"/delay?timeout=5000&url="+url.QueryEscape("https://www.gstatic.com/generate_204"), nil, &v)
-	if err != nil {
-		requestError(w, errors.New("节点未载入核心或测速失败；请先应用节点以载入当前列表"))
-		return
-	}
-	jsonReply(w, v)
-}
 func (s *Server) proxyConnections(w http.ResponseWriter, r *http.Request) {
 	var response struct {
 		Upload      int64 `json:"uploadTotal"`
