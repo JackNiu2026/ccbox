@@ -16,6 +16,10 @@ on:
         description: Use lite for online setup or supply full media (image run ID and two SHA-512 pins, same format as CI)
         type: string
         default: ''
+      macos_26:
+        description: Use the macOS 26 native Apple Silicon pool when the default runners are busy
+        type: boolean
+        default: false
       macos_website_preview:
         description: Include the unsigned Mac ZIPs as labelled full or lite manual previews
         type: boolean
@@ -32,7 +36,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: cage-local-assembly-platforms-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
+  group: cage-local-assembly-platforms-${{ inputs.platform }}-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
   cancel-in-progress: false
 jobs:
   validate:
@@ -191,6 +195,7 @@ jobs:
       offline_media: ${{ inputs.offline_media }}
       website_preview: ${{ inputs.macos_website_preview }}
       artifact_name: release-macos
+      macos_26: ${{ inputs.macos_26 }}
       full_dmg: ${{ inputs.unsigned_full }}
   macos-intel:
     needs: validate

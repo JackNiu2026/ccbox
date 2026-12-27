@@ -2,6 +2,10 @@ name: Build CCBox for macOS
 on:
   workflow_call:
     inputs:
+      macos_26:
+        description: Use the alternate Apple Silicon runner for checks and assembly
+        type: boolean
+        default: false
       full_dmg:
         description: Verify and deliver a manual unsigned Full DMG
         type: boolean
@@ -42,7 +46,7 @@ permissions:
 jobs:
   checks:
     # Both builders compile natively. Hosted runners cannot boot nested VMs.
-    runs-on: ${{ inputs.architecture == 'amd64' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ inputs.architecture == 'amd64' && 'macos-15-intel' || (inputs.macos_26 && 'macos-26' || 'macos-15') }}
     timeout-minutes: ${{ inputs.architecture == 'amd64' && 180 || 90 }}
     env:
       CCBOX_MACOS_ARCH: ${{ inputs.architecture }}
@@ -203,7 +207,7 @@ jobs:
   release:
     if: ${{ inputs.release && github.event_name == 'workflow_dispatch' }}
     needs: checks
-    runs-on: ${{ inputs.architecture == 'amd64' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: ${{ inputs.architecture == 'amd64' && 'macos-15-intel' || (inputs.macos_26 && 'macos-26' || 'macos-15') }}
     environment: cage-release
     timeout-minutes: ${{ inputs.architecture == 'amd64' && 180 || 90 }}
     env:
