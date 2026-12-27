@@ -1,3 +1,5 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rmdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -56,7 +58,7 @@ async function groupInputs(inputs) {
   return groups;
 }
 
-export async function stageDownloads({ inputs, notes, siteDirectory = site, requireLinuxSignature = true }) {
+export async function stageDownloads({ inputs, notes, siteDirectory = site, requireLinuxSignature = true, windowsBase }) {
   const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error('Invalid repository VERSION');
   if (!notes) throw new Error('Provide the CCBox release notes with --notes');
@@ -82,7 +84,7 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
   const temporaryManifest = join(dirname(manifest), `.local-release-${randomUUID()}.tmp`);
   const base = `/downloads/${version}/`;
   try {
-    const sums = updates.length ? await readFile(join(output, 'SHA256SUMS'), 'utf8') : '';
+    let sums = updates.length ? await readFile(join(output, 'SHA256SUMS'), 'utf8') : '';
     const metadata = { version, releaseURL: base + notesName };
     const installers = {
       downloadURL: `CCBox-${version}-macos-arm64.dmg`,
@@ -110,6 +112,22 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
         browser_download_url: 'https://ccbox.org' + base + name,
         state: 'uploaded', ...(isPreview ? { manual: true } : {}),
       });
+    }
+    if (windowsBase) {
+      const setup = updateAssets.find(asset => asset.name === installers.windowsDownloadURL);
+      if (!setup || setup.manual) throw new Error('Windows delta requires an automatic Windows release package');
+      const {stdout} = await promisify(execFile)('go', [
+        'run', './cmd/ccbox-delta', resolve(windowsBase), resolve(output, setup.name),
+      ], {cwd: fileURLToPath(new URL('../../', import.meta.url))});
+      const patch = JSON.parse(stdout);
+      // The builder omits patches that would save less than a fifth.
+      if (patch.name) {
+        result.assets.push(patch.name);
+        sums = sums.trimEnd() + '\n' + patch.digest.slice('sha256:'.length) + '  ' + patch.name + '\n';
+        if (Buffer.byteLength(sums) > 65536) throw new Error('Update checksum list too large');
+        await writeFile(join(output, 'SHA256SUMS'), sums);
+        updateAssets.push(patch);
+      }
     }
     if (updateAssets.length) {
       updateAssets.push({
@@ -172,14 +190,14 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
 
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    notes: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+    notes: { type: 'string' }, 'windows-base': {type:'string'}, help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log('Usage: node www/scripts/stage-downloads.mjs --notes FILE PLATFORM_RELEASE_DIRECTORY [...]');
+    console.log('Usage: node www/scripts/stage-downloads.mjs --notes FILE [--windows-base PREVIOUS_SETUP] PLATFORM_RELEASE_DIRECTORY [...]');
     return;
   }
   // Offline handoff only. Production requires a signature for Linux Lite and updater packages.
-  const result = await stageDownloads({ inputs: positionals, notes: values.notes,
+  const result = await stageDownloads({ inputs: positionals, notes: values.notes, windowsBase: values['windows-base'],
     requireLinuxSignature: !(process.env.CCBOX_UNSIGNED_HANDOFF === '1' && !process.env.GITHUB_ACTIONS) });
   console.log(`Staged CCBox ${result.version} downloads in ${result.directory}`);
 }

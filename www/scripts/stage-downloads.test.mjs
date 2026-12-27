@@ -35,6 +35,36 @@ async function fixture(t) {
   return { input, site, notes, assets };
 }
 
+test('an optional Windows delta accompanies its full package in the same catalog and checksum list', async t => {
+  const f = await fixture(t);
+  const dep = JSON.parse(await readFile(new URL('../../packaging/windows/dependencies.json', import.meta.url), 'utf8'));
+  const win = join(f.site, 'windows-input');
+  await mkdir(win, {recursive:true});
+  const name = `CCBox-${version}-windows-amd64-setup.exe`;
+  const previous = join(f.site, 'CCBox-0.1.0-windows-amd64-setup.exe');
+  const bytes = Buffer.alloc(1048576, 0x34);
+  await writeFile(previous, bytes);
+  const files = {
+    [name]: Buffer.concat([bytes, Buffer.from('new footer')]),
+    [`mihomo-${dep.mihomo.version}-source.tar.gz`]: 'source fixture',
+    [`qemu-${dep.qemu.version}-windows-full-source.zip`]: 'source fixture',
+  };
+  for (const [file, data] of Object.entries(files)) await writeFile(join(win, file), data);
+  await writeFile(join(win,'SHA256SUMS'),Object.entries(files).map(([k,v]) => `${digest(v)}  ${k}\n`).join(''));
+  const result = await stageDownloads({inputs:[win],notes:f.notes,siteDirectory:f.site,windowsBase:previous});
+  const {updateAssets} = await readSiteRelease(f.site, {version});
+  assert.equal(updateAssets[0].name, name);
+  const patch = updateAssets.find(a=>a.name.endsWith('.delta'));
+  assert.ok(patch);
+  assert.equal(patch.base_digest,'sha256:'+digest(bytes));
+  assert.equal(patch.browser_download_url,`https://ccbox.org/downloads/${version}/${patch.name}`);
+  const file = await readFile(join(result.directory,patch.name));
+  assert.equal(patch.digest,'sha256:'+digest(file));
+  const sums = await readFile(join(result.directory,'SHA256SUMS'),'utf8');
+  assert(sums.includes(digest(file)+'  '+patch.name));
+  assert.equal(updateAssets.at(-1).size, Buffer.byteLength(sums));
+});
+
 test('production staging rejects missing and forged Linux signatures', async t => {
   const f = await fixture(t);
   const run = () => stage({ inputs: [f.input], siteDirectory: f.site, notes: f.notes });

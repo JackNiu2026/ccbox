@@ -161,6 +161,13 @@ func (c *updateChannel) candidate(ctx context.Context) (*catalog.Release, error)
 			return nil, errors.New("invalid desktop release package or checksums")
 		}
 		result.Assets = append(result.Assets, selected.Archive)
+		if platform.os == "windows" {
+			for _, patch := range entry.Assets {
+				if catalog.ValidDelta(selected.Version, selected.Archive, patch) {
+					result.Assets = append(result.Assets, patch)
+				}
+			}
+		}
 		checksums = selected.Checksums
 	}
 	if len(result.Assets) == 0 {

@@ -205,7 +205,10 @@ internal static class UpdateInstaller
         {
             launched?.Dispose();
             if (succeeded && plan != null && backup != null)
+            {
+                UpdatePolicy.CacheConfirmedSetup(AppUpdater.Root, plan.Archive, plan.Digest);
                 UpdateRecovery.CleanupAfterSuccess(backup, Path.GetDirectoryName(plan.Archive)!, Path.Combine(AppUpdater.Root, "launch-" + plan.Confirmation + ".json"));
+            }
             else if (!committed) UpdateRecovery.CleanupDirectory(backup);
         }
     }

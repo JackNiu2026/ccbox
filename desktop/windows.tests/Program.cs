@@ -121,6 +121,7 @@ Directory.CreateDirectory(integration);
 var savedProfile = Environment.GetEnvironmentVariable("CCBOX_CONFIG");
 try
 {
+    DeltaCacheTests.Run(integration);
     var selectedProfile = Path.Combine(integration, "selected profile", "config.json");
     Environment.SetEnvironmentVariable("CCBOX_CONFIG", Path.GetRelativePath(Environment.CurrentDirectory, selectedProfile));
     var backup = Path.Combine(integration, "old application");

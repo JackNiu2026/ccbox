@@ -3,7 +3,7 @@ import type { CCBoxLocale } from '../i18n/languages';
 
 type PlatformRelease = { version: string; releaseURL?: string; downloadURL?: string };
 type UpdateAsset = {
-  name: string; size: number; browser_download_url: string; state: string; manual?: boolean; digest?: string;
+  name: string; size: number; browser_download_url: string; state: string; manual?: boolean; digest?: string; base_digest?: string;
 };
 export type ReleaseMetadata = PlatformRelease & {
   editions?: Partial<Record<'full' | 'lite', Record<string, {downloadURL: string; size: number; sha256: string; unsigned?: boolean}>>>;
