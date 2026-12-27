@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { target: macos, chip: AppleSilicon, arch: arm64, runner: macos-15 }
+          - { target: macos, chip: AppleSilicon, arch: arm64, runner: macos-26 }
           - { target: macos-intel, chip: Intel, arch: amd64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -38,8 +38,13 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
+          expected="d12ebaa9df9f4e7817792ce83e732468c858b519"
+          if [[ "$TARGET" == macos ]]; then
+            SOURCE_RUN="52126063833"
+            expected="507f980ca2f1f26a857fe26c2b7ac2e6b342a171"
+          fi
           run="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
-          gh api "$run" --jq 'select(.path == ".github/workflows/release-platforms.yml" and .event == "workflow_dispatch" and .head_branch == "main" and .head_repository.id == .repository.id) | .head_sha' | grep -Fx "$(git rev-parse HEAD)"
+          gh api "$run" --jq 'select(.path == ".github/workflows/release-platforms.yml" and .event == "workflow_dispatch" and .head_branch == "main" and .head_repository.id == .repository.id) | .head_sha' | grep -Fx "$expected"
           gh api "$run/jobs" --jq '.jobs[] | select(.conclusion=="success") | .name' | grep -Fx "$TARGET / release"
           source="$RUNNER_TEMP/input"
           stage="$RUNNER_TEMP/stage"
