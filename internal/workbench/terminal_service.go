@@ -25,6 +25,7 @@ var (
 )
 
 type terminalRequest struct {
+	AccountBrowser  bool    `json:"account_browser,omitempty"`
 	Worktree        *string `json:"worktree,omitempty"`
 	BrowserAssist   bool    `json:"browser_assist,omitempty"`
 	Workspace       string  `json:"workspace"`
@@ -260,6 +261,9 @@ func (s *Server) createTerminal(input terminalRequest) (*terminalSession, error)
 
 // Caller holds the environment operation lock through PTY publication.
 func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, error) {
+	if input.AccountBrowser && (input.Kind != "claude-login" || input.sharedID != "" || !validClaudeID(input.ClaudeAccountID) || s.windowsGuest != nil || s.macosGuest != nil) {
+		return nil, errAccountBrowserIdentity
+	}
 	if input.Worktree != nil {
 		s.mu.Lock()
 		launcher := claudeTerminalCommand(s.preferences)
@@ -402,6 +406,9 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 				return nil, errors.New("请先结束该账号正在执行的移动 CLI 轮次，再重新登录")
 			}
 			if existing, conflict := s.terminals.existingClaudeLogin(selection.ID, login); existing != nil || conflict != nil {
+				if existing != nil && login && (len(existing.loginGuestID) == 32) != input.AccountBrowser {
+					return nil, errAccountBrowserBusy
+				}
 				return existing, conflict
 			}
 			if !login && selection.Subject == "" {
@@ -443,6 +450,30 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 			return nil, err
 		}
 	}
+	// Preserve the CLI's profile ID in its command. Only open and finish
+	// browser requests use the per-terminal login key.
+	launchSelection := selection
+	var release func()
+	if input.AccountBrowser {
+		ctx := input.requestContext
+		if ctx == nil {
+			ctx = s.lifetimeContext()
+		}
+		flow, cleanup, err := s.reserveAccountBrowser(ctx, selection)
+		if err != nil {
+			return nil, err
+		}
+		release = cleanup
+		defer func() {
+			if release != nil {
+				release()
+			}
+		}()
+		launchSelection.GuestID = flow
+		script += " " + shellescape.Quote(flow)
+		confirm := finished
+		finished = func() { cleanup(); confirm() }
+	}
 	cmd := s.sshCommand(s.lifetimeContext(), "-tt", s.sshTarget(), "--", script)
 	if input.requestContext != nil {
 		s.account.mu.Lock()
@@ -451,7 +482,10 @@ func (s *Server) createTerminalLocked(input terminalRequest) (*terminalSession, 
 			return nil, errMobileLocked
 		}
 	}
-	session, err := s.terminals.startSession(cmd, workspace, input.Kind, selection, finished)
+	session, err := s.terminals.startSession(cmd, workspace, input.Kind, launchSelection, finished)
+	if err == nil {
+		release = nil
+	}
 	if input.requestContext != nil {
 		s.account.mu.Unlock()
 	}

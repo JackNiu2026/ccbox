@@ -30,7 +30,7 @@ import { restoreInterfaceLanguage, useInterfaceLanguage } from "./interface-lang
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { useCLISessions, sessionsChanged } from "./cli-sessions";
 import { TerminalMenu } from "./terminal-menu";
-import { worktreeChoice } from "./terminal-menu-state.mjs";
+import { worktreeChoice, accountBrowserChoice } from "./terminal-menu-state.mjs";
 import { useTerminalNotifications } from "./terminal-notifications";
 import { InitializationGate } from "./initialization";
 import { MacOSLogin } from "./macos-login";
@@ -612,11 +612,18 @@ function App({ firstLaunch }) {
       previous?.anchor === anchor ? null : { path, anchor },
     );
   };
-  const createTerminal = async (path, kind, accountId, autoHandoff, independent) => {
+  const createTerminal = async (path, kind, accountId, autoHandoff, independent, accountBrowser) => {
+    const saved = accountBrowserChoice(kind, accountId, accountBrowser);
+    if (saved.account_browser && !await confirm({
+      title: "使用独立账号浏览器？",
+      body: "此账号的网页登录数据会保存在 Linux 客机内，移除账号后仍保留。登录期间沿用当前线路。普通点击可使用临时浏览器。",
+      confirm: "使用独立浏览器",
+    })) return;
     setTerminalChoice(null);
     const result = await api("/terminals", {
       workspace: path, kind,
       ...worktreeChoice(kind, independent),
+      ...saved,
       ...(kind === "claude" && assistSupported && browserAssist && { browser_assist:true }),
       ...(accountId && { claude_account_id: accountId }),
       ...(typeof autoHandoff === "boolean" && { auto_handoff: autoHandoff }),
@@ -1835,7 +1842,7 @@ function App({ firstLaunch }) {
                   }} />}
                 {managementPage === "claude-accounts" && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
-                  login={(id) => createTerminal(workspace, "claude-login", id)} />}
+                  login={(id, saved) => createTerminal(workspace, "claude-login", id, undefined, false, saved)} />}
               </div>
             </main>
           )}

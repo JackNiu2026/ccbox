@@ -277,7 +277,10 @@ function ProfileCard({ hide, profile, environment, usageEnvironment, busy, activ
     {profile.status === "duplicate" && <p className="field-help">同一订阅只参与一次分配。请在此位置登录另一个账号。</p>}
     <div className="claude-profile-actions">
       {fromTerminal ? <span className="claude-profile-source">普通终端账号</span> :
-        <button className="quiet-button" disabled={busy || !!environment || active > 0} onClick={() => perform(() => login(profile.id))}>
+        <button className="quiet-button" disabled={busy || !!environment || active > 0} onClick={event => {
+          const saved = event.shiftKey && !!profile.email;
+          perform(() => login(profile.id, saved));
+        }}>
           <TerminalSquare size={14} />{profile.status === "ready" ? "重新登录" : "打开登录终端"}</button>}
       <button className="quiet-button" disabled={busy || !!usageEnvironment || usage.state === "checking"} onClick={usage.check}>
         <RefreshCw size={14} />检查状态</button>

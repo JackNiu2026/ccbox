@@ -65,6 +65,10 @@ func (s *Server) terminalLoginLink(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 	defer cancel()
+	if len(login) == 32 && !s.accountBrowserRoute(ctx) {
+		http.Error(w, errAccountBrowserRoute.Error(), 409)
+		return
+	}
 	payload, _ := json.Marshal(map[string]string{"login": login, "url": input.URL})
 	data, err := s.guestAPI(ctx, token, "POST", "/login-open", payload)
 	if terminal.loginGuestID == "" {
@@ -84,6 +88,10 @@ func (s *Server) terminalLoginLink(w http.ResponseWriter, r *http.Request) {
 				_, _ = s.guestAPI(ctx, token, "POST", "/login-finish", body)
 			}()
 		})
+	}
+	if !terminal.ownsConversation() {
+		http.Error(w, "登录终端已关闭，请重新发起登录", 409)
+		return
 	}
 	var tab struct {
 		ID string `json:"id"`

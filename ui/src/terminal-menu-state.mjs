@@ -1,3 +1,7 @@
+export function accountBrowserChoice(kind, account, optIn) {
+  return kind === "claude-login" && account && optIn === true ? {account_browser:true} : {};
+}
+
 export function worktreeChoice(kind, shift) {
   return kind === "claude" && shift === true ? { worktree: "" } : {};
 }

@@ -5,7 +5,7 @@ if [ "${1:-}" = --login-id ]; then
   [ "$#" -ge 3 ] || exit 2
   login="$2"
   case "$login" in ''|*[!a-f0-9]*) exit 2 ;; esac
-  [ "${#login}" = 24 ] || exit 2
+  case "${#login}" in 24|32) ;; *) exit 2 ;; esac
   shift 2
 fi
 # Absolute calls to the shared opener can bypass the instance's private PATH.

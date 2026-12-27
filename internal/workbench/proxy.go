@@ -343,6 +343,12 @@ func (s *Server) activateProxy(p managedproxy.Store, old cage.Config) (returned 
 }
 
 func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion *uint64, selectExit bool) (returned error) {
+	s.mu.Lock()
+	pinned := s.accountBrowserCount > 0
+	s.mu.Unlock()
+	if pinned {
+		return errAccountBrowserBusy
+	}
 	ctx := s.operationContext()
 	previous, err := managedproxy.Load(s.profile)
 	if err != nil {

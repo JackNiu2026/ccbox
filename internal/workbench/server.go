@@ -127,6 +127,7 @@ type Server struct {
 	networkIntentError                               string
 	credentials                                      guestCredentials
 	terminals                                        terminalManager
+	accountBrowserCount                              int // protected by mu, includes pending guest cleanup
 	assist                                           *assistGrant
 	notifications                                    notificationHub
 	mobileCLI                                        mobileCLIStore
