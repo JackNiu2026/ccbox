@@ -80,6 +80,7 @@ func TestCoreSourceNodeDNSIsolation(t *testing.T) {
 	}))
 	t.Cleanup(upstream.Close)
 	profile := t.TempDir()
+	prepareCoreSocket(t, profile)
 	s, _ := Load(profile)
 	for i, host := range []string{"first.example.test", "second.example.test", "ordinary.example.test"} {
 		input := sourceDNSInput(host)
@@ -121,10 +122,7 @@ func TestCoreSourceNodeDNSIsolation(t *testing.T) {
 	if err = Write(config, raw); err != nil {
 		t.Fatal(err)
 	}
-	if err = os.MkdirAll(filepath.Dir(Socket(profile)), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(Socket(profile))) })
+
 	core, err := CorePath()
 	if err != nil {
 		t.Fatal(err)

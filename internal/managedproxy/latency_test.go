@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -19,6 +20,31 @@ import (
 
 	"go.yaml.in/yaml/v3"
 )
+
+// Prepare the private socket before rendering the core configuration, as
+// the production launcher does. Long Windows subtest names can exceed the
+// AF_UNIX limit if the socket falls back to the test profile under Temp.
+func prepareCoreSocket(t *testing.T, profile string) {
+	t.Helper()
+	var socket string
+	if runtime.GOOS == "windows" {
+		var err error
+		socket, err = WindowsSocket(profile)
+		if err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		socket = Socket(profile)
+		if err := os.MkdirAll(filepath.Dir(socket), 0700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Cleanup(func() {
+		_ = os.Remove(socket)
+		_ = os.Remove(filepath.Dir(socket))
+		windowsSockets.Delete(filepath.Clean(profile))
+	})
+}
 
 // The transport fixtures exercise the bundled core against an in-process HTTP
 // server. Apply this replacement only to the isolated test process, after the
@@ -84,6 +110,7 @@ func TestCoreLatencyExcludesProxyHandshake(t *testing.T) {
 	t.Cleanup(upstream.Close)
 
 	profile := t.TempDir()
+	prepareCoreSocket(t, profile)
 	s, err := Load(profile)
 	if err != nil {
 		t.Fatal(err)
@@ -117,10 +144,7 @@ func TestCoreLatencyExcludesProxyHandshake(t *testing.T) {
 	if err := Write(config, data); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(filepath.Dir(Socket(profile)), 0700); err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(filepath.Dir(Socket(profile))) })
+
 	core, err := CorePath()
 	if err != nil {
 		t.Fatal(err)
