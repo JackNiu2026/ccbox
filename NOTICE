@@ -39,6 +39,12 @@ include modifications by agent-vm and Cage contributors. Their original
 license headers and notices are retained. The patch files carry the code
 changes used for the bundled components.
 
+CCBox adapts the local Windows SSHFS guest-link and execution metadata
+changes and tests from gege-tlph/Claude-Cage through commit 36f0031ae.
+Copyright (c) 2026 Claude Cage contributors. See LICENSE Appendix A,
+third_party/sshocker/LICENSE and patches/sshocker/0015-windows-guest-metadata.patch.
+CCBox retains its project transport, owner checks and relocation handling.
+
 The NOTICE of Lima is reproduced in THIRD_PARTY_LICENSES, as section 4(d) of
 the Apache License 2.0 asks.
 
