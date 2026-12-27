@@ -1,0 +1,117 @@
+name: CCBox SEO reports
+on:
+  schedule:
+    - cron: '17 0 * * *'
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: 'Run offline checks only'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ccbox-seo-reports
+  cancel-in-progress: false
+
+jobs:
+  reports:
+    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event.repository.private == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    outputs:
+      summary: ${{ steps.google.outputs.summary }}
+    environment: ccbox-seo-readonly
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/seo
+      - name: Verify report isolation
+        run: node --test scripts/seo/cloud-report.test.mjs
+      - name: Read aggregate search and download reports
+        id: google
+        if: ${{ !inputs.check_only }}
+        env:
+          SEO_GOOGLE_CLIENT_ID: ${{ secrets.SEO_GOOGLE_CLIENT_ID }}
+          SEO_GOOGLE_CLIENT_SECRET: ${{ secrets.SEO_GOOGLE_CLIENT_SECRET }}
+          SEO_GOOGLE_REFRESH_TOKEN: ${{ secrets.SEO_GOOGLE_REFRESH_TOKEN }}
+        run: node scripts/seo/cloud-report.mjs
+
+  audit:
+    needs: reports
+    if: ${{ !cancelled() && !inputs.check_only && github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event.repository.private == true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    permissions:
+      actions: read
+      contents: read
+    env:
+      PUBLIC_GA_MEASUREMENT_ID: G-CCBOXTEST1
+      PUBLIC_BAIDU_SITE_VERIFICATION: codeva-test
+      SITE_URL: https://ccbox.org/
+      ASTRO_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: _output/cloud-seo/public/site.txt
+          key: ccbox-public-audit-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ccbox-public-audit-v1-
+      - name: Find preceding private audit and determine Shanghai weekday
+        id: prior
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "weekday=$(TZ=Asia/Shanghai date +%u)" >> "$GITHUB_OUTPUT"
+          node scripts/seo/cloud-history.mjs
+      - name: Build unmodified baseline
+        run: |
+          npm ci --prefix www --no-audit --no-fund
+          node --test scripts/seo/cloud-audit.test.mjs
+          npm run --prefix www build
+      - name: Archive daily observation and weekly changes
+        env:
+          SEO_SUMMARY: ${{ needs.reports.outputs.summary }}
+        run: node scripts/seo/cloud-audit.mjs collect
+      - uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25
+        with:
+          path: _output/cloud-seo/public/site.txt
+          key: ccbox-public-audit-v1-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Prepare at most three non-homepage articles
+        if: steps.prior.outputs.weekday == '6'
+        run: |
+          node scripts/check-ccbox-brand.mjs
+          node www/scripts/hosted-release.mjs
+          node --test www/scripts/baidu-push.test.mjs www/scripts/stage-downloads.test.mjs www/scripts/stage-webview2.test.mjs www/scripts/hosted-release.test.mjs
+          node www/scripts/check-site.mjs
+          node www/scripts/check-seo.mjs
+          node scripts/seo/cloud-audit.mjs plan
+      - name: Validate candidate with static checks and isolated browser
+        if: steps.prior.outputs.weekday == '6'
+        run: |
+          set -euo pipefail
+          npm run --prefix www check
+          npm run --prefix www build
+          node www/scripts/check-site.mjs
+          node www/scripts/check-seo.mjs
+          node scripts/seo/check-home.mjs _output/cloud-seo/before www/dist
+          npm install --prefix "$RUNNER_TEMP/seo-qa" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/seo-qa/node_modules/playwright"
+          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          python3 -m http.server 4822 --bind 127.0.0.1 --directory www/dist > "$RUNNER_TEMP/seo-http.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" || true' EXIT
+          curl --retry 8 --retry-connrefused --fail --silent http://127.0.0.1:4822/ -o /dev/null
+          node www/scripts/seo-smoke.mjs
+          node scripts/seo/cloud-audit.mjs accept

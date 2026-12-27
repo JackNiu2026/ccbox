@@ -81,7 +81,7 @@ jobs:
           name: ccbox-android-arm64-debug
           path: _output/ci-android/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 2
       - name: Build and verify the signed Android release
         if: ${{ inputs.release }}
         env:
@@ -180,4 +180,4 @@ jobs:
           name: ccbox-ios-arm64-simulator
           path: _output/ci-ios/
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 2

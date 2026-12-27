@@ -1,0 +1,31 @@
+name: CCBox artifact retention audit
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit:
+    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: 24
+      - name: Test upload lifetimes and release safeguards
+        run: |
+          node scripts/check-ccbox-brand.mjs
+          node --test scripts/artifact-retention.test.mjs scripts/base-image.test.mjs scripts/ci-scope.test.mjs scripts/offline-install.test.mjs
+      - name: Review storage and recovery inputs without uploading files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/artifacts?per_page=100" > "$RUNNER_TEMP/inventory.json"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/ccbox-base-images.yml/runs?branch=main&status=success&per_page=100" > "$RUNNER_TEMP/images.json"
+          node scripts/artifact-retention.mjs "$RUNNER_TEMP/inventory.json" "$RUNNER_TEMP/images.json" >> "$GITHUB_STEP_SUMMARY"

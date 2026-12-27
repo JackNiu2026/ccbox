@@ -48,4 +48,4 @@ jobs:
           name: windows-signing-verification-${{ github.run_id }}
           path: _output/signing-check/result.json
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 7
