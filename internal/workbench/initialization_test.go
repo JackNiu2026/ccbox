@@ -15,7 +15,6 @@ import (
 
 	"github.com/sylvinus/agent-vm/internal/cage"
 	"github.com/sylvinus/agent-vm/internal/guestos"
-	"github.com/sylvinus/agent-vm/internal/host"
 	"github.com/sylvinus/agent-vm/internal/vm"
 )
 
@@ -265,9 +264,6 @@ func TestLiteMediaBeforeGuestNetwork(t *testing.T) {
 	plan, err := liteImagePlan()
 	if err != nil || !strings.HasPrefix(plan.Digest, "sha512:") || !strings.HasPrefix(plan.URL, "https://cloud.debian.org/") {
 		t.Fatal(plan, err)
-	}
-	if free, ok := host.FreeGiB(s.profile); ok && free < hostCloneSystemReserve(plan) {
-		t.Skip("test storage below guest disk minimum")
 	}
 	const image = "isolated test image"
 	plan.Digest = fmt.Sprintf("sha512:%x", sha512.Sum512([]byte(image)))

@@ -219,13 +219,17 @@ func (w *wxGateway) VerifyNotification(headers http.Header, raw []byte) (string,
 }
 
 func serveNative(mux *http.ServeMux, s *license.Store, g payment.Gateway) (func(), error) {
-	if err := s.EnableNative(g); err != nil {
+	return servePayments(mux, s, g, payment.WeChat, nativeNotifyPath)
+}
+func servePayments(mux *http.ServeMux, s *license.Store, g payment.Gateway, channel, path string) (func(), error) {
+	if err := s.EnableProvider(channel, g); err != nil {
 		return nil, err
 	}
+	lane := s.Provider(channel)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	wake := make(chan struct{}, 1)
-	mux.HandleFunc("POST "+nativeNotifyPath, func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("POST "+path, func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 64<<10))
 		if err != nil {
@@ -237,13 +241,18 @@ func serveNative(mux *http.ServeMux, s *license.Store, g payment.Gateway) (func(
 			w.WriteHeader(http.StatusUnauthorized)
 			return
 		}
-		if err = s.NotifyNative(id, event, time.Now()); err != nil {
+		if err = lane.NotifyNative(id, event, time.Now()); err != nil {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		select {
 		case wake <- struct{}{}:
 		default:
+		}
+		if channel == payment.Alipay {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			_, _ = io.WriteString(w, "success")
+			return
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
@@ -258,8 +267,8 @@ func serveNative(mux *http.ServeMux, s *license.Store, g payment.Gateway) (func(
 			case <-ticker.C:
 			case <-wake:
 			}
-			if err := s.ReconcileNative(ctx, time.Now()); err != nil && ctx.Err() == nil {
-				log.Print("微信支付查单延后，已安排重试，请检查商户配置和订单状态")
+			if err := lane.ReconcileNative(ctx, time.Now()); err != nil && ctx.Err() == nil {
+				log.Print(channel, " 支付查单延后，已安排重试，请检查商户配置和订单状态")
 			}
 		}
 	}()
@@ -273,8 +282,8 @@ func serveNative(mux *http.ServeMux, s *license.Store, g payment.Gateway) (func(
 			case <-ctx.Done():
 				return
 			case now := <-ticker.C:
-				if err := s.AuditNative(ctx, now); err != nil && ctx.Err() == nil {
-					log.Print("微信已支付订单对账发现异常，请在订单管理核对")
+				if err := lane.AuditNative(ctx, now); err != nil && ctx.Err() == nil {
+					log.Print(channel, " 已支付订单对账发现异常，请在订单管理核对")
 				}
 			}
 		}

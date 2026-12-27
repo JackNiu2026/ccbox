@@ -53,6 +53,8 @@ type session struct {
 }
 
 type adminServer struct {
+	promotions *promotionManager
+	ali        *aliGateway
 	dedicated  bool
 	operators  []operator
 	businessMu sync.Mutex
@@ -127,6 +129,9 @@ func (a *adminServer) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST "+adminPrefix+"api/categories", a.api(true, a.categories))
 	mux.HandleFunc("GET "+adminPrefix+"api/orders", a.api(true, a.storeOrders))
 	mux.HandleFunc("POST "+adminPrefix+"api/storefront", a.api(true, a.storefront))
+	mux.HandleFunc("GET "+adminPrefix+"api/promotions", a.api(true, a.promotionsAPI))
+	mux.HandleFunc("POST "+adminPrefix+"api/promotions", a.api(true, a.promotionsAPI))
+	mux.HandleFunc("POST "+adminPrefix+"api/orders/alipay-bill", a.api(true, a.alipayBill))
 	mux.HandleFunc("POST "+adminPrefix+"api/orders/verify", a.api(true, a.verifyNative))
 	if a.store.MockPayments() {
 		mux.HandleFunc("POST "+adminPrefix+"api/orders/refund", a.api(true, a.refundMock))

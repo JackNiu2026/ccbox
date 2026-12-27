@@ -17,6 +17,7 @@ import (
 // Build hosts have no KVM. Other tests in this package exercise installs, so
 // they see a ready host unless a test asks otherwise.
 func init() {
+	installFreeGiB = func(string) (int, bool) { return 64, true }
 	checkVirtualization = func(context.Context) host.VirtualizationReport {
 		return host.VirtualizationReport{State: host.VirtReady, Ready: true}
 	}
@@ -152,16 +153,111 @@ func TestVirtualizationActions(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &after) != nil || !after.NeedsRestart || after.Ready || strings.Join(calls, ",") != "enable" {
 		t.Fatalf("enable: %d %s %v", w.Code, w.Body.String(), calls)
 	}
-	enableErr = errors.New("已取消 Windows 管理员授权，设置没有改变")
-	if w := post(s, "enable"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "已取消") {
-		t.Fatalf("declined authorization: %d %s", w.Code, w.Body.String())
+	if w := post(s, "enable"); w.Code != 409 {
+		t.Fatal("duplicate enable accepted")
+	}
+	get := trustedRequest(s, "GET", "/api/environment/virtualization", "")
+	var pending host.VirtualizationReport
+	if json.Unmarshal(get.Body.Bytes(), &pending) != nil || !pending.NeedsRestart || pending.CanEnable {
+		t.Errorf("lost pending restart on recheck: %s", get.Body)
 	}
 	if w := post(s, "restart"); w.Code != http.StatusOK || calls[len(calls)-1] != "restart" {
 		t.Fatalf("restart: %d %v", w.Code, calls)
 	}
 
+	if w := post(s, "restart"); w.Code != 409 {
+		t.Fatal("duplicate restart accepted")
+	}
+	s = testServer(t)
+	enableErr = errors.New("已取消 Windows 管理员授权，设置没有改变")
+	if w := post(s, "enable"); w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "已取消") {
+		t.Fatalf("declined authorization: %d %s", w.Code, w.Body.String())
+	}
+
 	stubVirtualization(t, host.VirtualizationReport{State: host.VirtFirmwareOff, FirmwareRestart: true, Firmware: &host.FirmwareGuide{Keys: "F2"}})
 	if w := post(s, "firmware"); w.Code != http.StatusOK || calls[len(calls)-1] != "firmware" {
 		t.Fatalf("firmware restart: %d %v", w.Code, calls)
+	}
+}
+
+func TestVirtualizationStaleAndCompound(t *testing.T) {
+	oldHost, oldEnable, oldRestart := windowsHost, enableVirtualization, restartWindows
+	t.Cleanup(func() { windowsHost, enableVirtualization, restartWindows = oldHost, oldEnable, oldRestart })
+	windowsHost = true
+	calls := 0
+	enableVirtualization = func(context.Context) error { return nil }
+	restartWindows = func(context.Context) error { calls++; return nil }
+	s := testServer(t)
+	post := func(action string) *httptest.ResponseRecorder {
+		return trustedRequest(s, "POST", "/api/environment/virtualization", `{"action":"`+action+`"}`)
+	}
+	stubVirtualization(t, featureOff)
+	if w := post("restart"); w.Code != 409 || calls != 0 {
+		t.Error("unsolicited restart")
+	}
+	stubVirtualization(t, host.VirtualizationReport{State: host.VirtFirmwareOff, CanEnable: true, FirmwareRestart: true, Firmware: &host.FirmwareGuide{Keys: "F2"}, Steps: []string{"SVM Mode"}})
+	w := post("enable")
+	var r host.VirtualizationReport
+	if json.Unmarshal(w.Body.Bytes(), &r) != nil || r.Firmware == nil || r.State != host.VirtFirmwareOff || !r.FirmwareRestart || !r.NeedsRestart || r.CanEnable || !strings.Contains(w.Body.String(), "SVM Mode") {
+		t.Errorf("lost remaining blocker: %s", w.Body)
+	}
+	stubVirtualization(t, host.VirtualizationReport{Ready: true, State: host.VirtReady})
+	if w := post("restart"); w.Code != 409 || calls != 0 {
+		t.Error("ready host restarted")
+	}
+}
+
+func TestInstallationResources(t *testing.T) {
+	for _, tc := range []struct {
+		space   installationResources
+		blocked bool
+		want    string
+	}{
+		{installationResources{}, false, ""},
+		{installationResources{diskKnown: true, freeGiB: 0}, true, "空间"},
+		{installationResources{diskKnown: true, freeGiB: 8}, false, "8 GiB"},
+		{installationResources{diskKnown: true, freeGiB: 16}, false, ""},
+		{installationResources{memoryGiB: 4, commitKnown: true, commit: 3 << 30}, false, "可提交"},
+		{installationResources{memoryGiB: 4, commitKnown: true, commit: 4 << 30}, false, ""},
+	} {
+		r := tc.space.apply(host.VirtualizationReport{State: host.VirtReady, Ready: true})
+		if r.Ready == tc.blocked || (tc.want == "" && len(r.Warnings) > 0) || !strings.Contains(r.Summary+strings.Join(r.Warnings, " "), tc.want) {
+			t.Errorf("%+v: %+v", tc, r)
+		}
+		if r = tc.space.apply(featureOff); r.State != featureOff.State {
+			t.Fatal("lost virtualization problem")
+		}
+	}
+}
+
+func TestFreshStorageBlockedBeforeSubmission(t *testing.T) {
+	s := testServer(t)
+	previous := installFreeGiB
+	t.Cleanup(func() { installFreeGiB = previous })
+	installFreeGiB = func(string) (int, bool) { return 0, true }
+	w, job := startRequest(t, s, `{}`)
+	if w.Code != 409 || w.Header().Get("X-Cage-Recovery") != "disk" || job.ID != "" {
+		t.Fatalf("%d %s %+v", w.Code, w.Body.String(), job)
+	}
+}
+
+func TestRecheckClearsPreviousEnable(t *testing.T) {
+	oldHost, oldEnable, oldRestart := windowsHost, enableVirtualization, restartWindows
+	t.Cleanup(func() { windowsHost, enableVirtualization, restartWindows = oldHost, oldEnable, oldRestart })
+	windowsHost = true
+	enableVirtualization = func(context.Context) error { return nil }
+	restartWindows = func(context.Context) error { t.Fatal("stale action"); return nil }
+	s := testServer(t)
+	stubVirtualization(t, featureOff)
+	if w := trustedRequest(s, "POST", "/api/environment/virtualization", `{"action":"enable"}`); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	stubVirtualization(t, host.VirtualizationReport{Ready: true, State: host.VirtReady})
+	if w := trustedRequest(s, "GET", "/api/environment/virtualization", ""); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	stubVirtualization(t, featureOff)
+	if w := trustedRequest(s, "POST", "/api/environment/virtualization", `{"action":"restart"}`); w.Code != 409 {
+		t.Fatal(w.Body)
 	}
 }

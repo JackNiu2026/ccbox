@@ -13,6 +13,7 @@ import (
 
 	"github.com/skip2/go-qrcode"
 	"github.com/sylvinus/agent-vm/internal/license"
+	"github.com/sylvinus/agent-vm/internal/payment"
 	"github.com/sylvinus/agent-vm/internal/supply"
 )
 
@@ -56,27 +57,38 @@ func (a *adminServer) storeOrders(r *http.Request, _ string) (any, error) {
 		return nil, err
 	}
 	stats, err := a.store.CommerceStats(a.now())
-	return map[string]any{"orders": rows, "total": total, "stats": stats, "wechat_payments": a.store.NativeEnabled(), "mock_payments": a.store.MockPayments()}, err
+	return map[string]any{"orders": rows, "total": total, "stats": stats, "alipay_payments": a.store.AlipayEnabled(), "wechat_payments": a.store.NativeEnabled(), "mock_payments": a.store.MockPayments()}, err
 }
 
 func (a *adminServer) verifyNative(r *http.Request, _ string) (any, error) {
-	var in struct{ Account, Order, Action, Number string }
+	var in struct {
+		Account, Order, Action, Number string
+		Amount                         int
+	}
 	if err := decodeBody(r, &in); err != nil {
 		return nil, err
 	}
-	if !a.store.NativeEnabled() || !nativeOrderID.MatchString(in.Order) {
-		return nil, badRequest("微信订单不可用")
+	if !a.store.PaymentsEnabled() || !nativeOrderID.MatchString(in.Order) {
+		return nil, badRequest("支付订单不可用")
 	}
 	var err error
 	switch in.Action {
 	case "recheck":
 		err = a.store.RecheckNative(in.Account, in.Order, a.now())
+	case "alipay_refund":
+		a.audit.recordBy(actor(r), a.now(), "products.verify", fmt.Sprintf("%s alipay_refund_requested %d", in.Order, in.Amount), clientAddress(r))
+		err = a.store.RefundAlipay(r.Context(), in.Account, in.Order, in.Amount, a.now())
 	case "refund":
 		err = a.store.RecordNativeRefund(r.Context(), in.Account, in.Order, in.Number, a.now())
 	default:
 		return nil, badRequest("未知核对操作")
 	}
 	if err != nil {
+		var reason payment.RefundFailure
+		if errors.As(err, &reason) {
+			a.audit.recordBy(actor(r), a.now(), "products.verify", in.Order+" "+string(reason), clientAddress(r))
+			return nil, badRequest(reason.Error())
+		}
 		return nil, badRequest("核对未完成，请检查原订单、商户退款单号、退款状态、金额及授权变动记录")
 	}
 	a.audit.recordBy(actor(r), a.now(), "products.verify", in.Order+" "+in.Action, clientAddress(r))
@@ -171,7 +183,7 @@ func available(ctx context.Context, client supplierAPI, b license.Binding) error
 func (a *adminServer) products(r *http.Request, _ string) (any, error) {
 	if r.Method == "GET" {
 		c, err := a.store.Catalog()
-		return map[string]any{"products": c.Products, "categories": c.Categories, "bindings": c.Bindings, "configured": a.supplier != nil, "recommended": c.Recommended, "paused": c.Paused, "wechat_payments": a.store.NativeEnabled(), "mock_payments": a.store.MockPayments()}, err
+		return map[string]any{"products": c.Products, "categories": c.Categories, "bindings": c.Bindings, "configured": a.supplier != nil, "recommended": c.Recommended, "paused": c.Paused, "alipay_payments": a.store.AlipayEnabled(), "wechat_payments": a.store.NativeEnabled(), "mock_payments": a.store.MockPayments()}, err
 	}
 	var in struct {
 		license.Product
@@ -213,7 +225,7 @@ func (a *accountAPI) catalog(r *http.Request, _ accountRequest, _ string) (any, 
 		return !c.Listed(p) || p.Kind == license.PartnerProduct && a.supplier == nil
 	})
 	groups := slices.DeleteFunc(c.Categories, func(k license.Category) bool { return !k.Enabled })
-	return map[string]any{"products": items, "categories": groups, "recommended": c.Recommended, "paused": c.Paused, "wechat_payments": a.store.NativeEnabled() && a.wechatBuyer == "all", "mock_payments": a.store.MockPayments(), "server_time": a.now().Unix()}, nil
+	return map[string]any{"products": items, "categories": groups, "recommended": c.Recommended, "paused": c.Paused, "alipay_payments": a.store.AlipayEnabled() && a.alipayBuyer == "all", "wechat_payments": a.store.NativeEnabled() && a.wechatBuyer == "all", "mock_payments": a.store.MockPayments(), "server_time": a.now().Unix()}, nil
 }
 
 func (a *adminServer) storefront(r *http.Request, _ string) (any, error) {
@@ -245,9 +257,10 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 	}
 	// Restrict new checkouts, never block cancellation, callbacks or recovery of existing payments.
 	wechat := a.store.NativeEnabled() && (a.wechatBuyer == "all" || a.wechatBuyer != "" && a.wechatBuyer == account.ID)
+	alipay := a.store.AlipayEnabled() && (a.alipayBuyer == "all" || a.alipayBuyer == account.ID)
 	revision, _ := strconv.Atoi(in.Revision)
 	if in.Action == "create" {
-		if !a.store.MockPayments() && (!wechat || in.Channel != "wechat") {
+		if !a.store.MockPayments() && !(wechat && in.Channel == "wechat" || alipay && in.Channel == "alipay") {
 			return nil, reject(501, "payment_unavailable", license.ErrPaymentUnavailable.Error())
 		}
 		c, err := a.store.Catalog()
@@ -270,9 +283,9 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			}
 		}
 	}
-	var qr string
+	var qr, cashier string
 	action := in.Action
-	if action == "cancel" && a.store.NativeEnabled() {
+	if action == "cancel" && a.store.PaymentsEnabled() {
 		err = a.store.CancelNative(r.Context(), account.ID, in.Target, now)
 		action = "list"
 	}
@@ -281,7 +294,9 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 		action = "list"
 	}
 	if action == "pay" {
-		if in.Channel == "wechat" && wechat {
+		if in.Channel == "alipay" && alipay {
+			cashier, err = a.store.Provider("alipay").NativeQR(r.Context(), account.ID, in.Target, now)
+		} else if in.Channel == "wechat" && wechat {
 			var code string
 			code, err = a.store.NativeQR(r.Context(), account.ID, in.Target, now)
 			if err == nil {
@@ -321,5 +336,5 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			items[i].RefundPreview = items[i].RefundEstimate(expires, at)
 		}
 	}
-	return map[string]any{"orders": items, "wechat_qr": qr, "account_expires": expires, "wechat_payments": wechat, "mock_payments": a.store.MockPayments(), "events": events, "server_time": a.now().Unix()}, err
+	return map[string]any{"orders": items, "alipay_payments": alipay, "alipay_url": cashier, "wechat_qr": qr, "account_expires": expires, "wechat_payments": wechat, "mock_payments": a.store.MockPayments(), "events": events, "server_time": a.now().Unix()}, err
 }

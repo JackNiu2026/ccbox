@@ -62,6 +62,17 @@ func TestPaymentDesktop(t *testing.T) {
 	})}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/account/store", s.serviceStore)
+	// Exercise the verified handoff without opening an external site.
+	var referrals atomic.Int32
+	mux.HandleFunc("/api/account/promotions", func(w http.ResponseWriter, r *http.Request) {
+		s.promotionRequest(w, r, func(link string) error {
+			if link != "https://shop.example.com/ccbox?ref=demo" {
+				t.Error("unexpected referral destination")
+			}
+			referrals.Add(1)
+			return nil
+		})
+	})
 	mux.HandleFunc("/api/desktop-license", s.desktopLicense)
 	local := httptest.NewServer(mux)
 	defer local.Close()
@@ -75,6 +86,9 @@ func TestPaymentDesktop(t *testing.T) {
 	browser.Env = append(os.Environ(), "CCBOX_TEST_DESKTOP="+local.URL, "CCBOX_TEST_COOKIE="+s.cookieName()+"-desktop="+trustedViewProof(s.token), "CCBOX_TEST_ADMIN="+info.URL, "CCBOX_TEST_PASSWORD="+info.Password)
 	if err = browser.Run(); err != nil {
 		t.Fatal(err)
+	}
+	if referrals.Load() != 1 {
+		t.Fatalf("expected one confirmed referral, got %d", referrals.Load())
 	}
 	record, err := s.loadOnlineRecord()
 	if err != nil || record == nil || record.Expires < time.Now().Add(7*24*time.Hour-15*time.Minute).Unix() {

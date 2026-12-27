@@ -1692,7 +1692,7 @@ function App({ firstLaunch }) {
   const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
-  const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": "Claude 账号管理", store: "服务中心" };
+  const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": "Claude 账号管理", store: "产品订购" };
   const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
   const openStore = storeAvailable ? fromSidebar(() => setManagementPage("store")) : undefined;
   const safetyProps = {

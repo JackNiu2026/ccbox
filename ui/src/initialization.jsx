@@ -1,6 +1,6 @@
 import { translate as tr } from "./message-catalog.mjs";
 import { VirtualizationNotice } from "./virtualization-notice";
-import { virtualizationBlock } from "./virtualization-state.mjs";
+import { hostJobFailure, virtualizationBlock } from "./virtualization-state.mjs";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Check, ChevronLeft, LoaderCircle, ShieldCheck } from "lucide-react";
 import { api, native, nativeAvailable } from "./api";
@@ -184,9 +184,9 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   const [help, setHelp] = useState(false);
   const [dialog, setDialog] = useState(null);
   const [approvalWorkspace, setApprovalWorkspace] = useState("");
-  const [hostBlock, setHostBlock] = useState("");
+  const [requestBlock, setHostBlock] = useState("");
+  const [verifiedFailure, setVerifiedFailure] = useState(null);
   const [hostCheck, setHostCheck] = useState(0);
-  const onHostReady = useCallback(ready => { if (ready) setHostBlock(""); }, []);
   const [proxyDirty, setProxyDirty] = useState(false);
   const alive = useRef(true);
   const pollNow = useRef(null);
@@ -198,6 +198,16 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   const needsRoute = step === "proxy" || step === "install";
   const job = status?.job || {};
   const busy = Boolean(submitting || job.running);
+  const failureType = status?.local_vm_storage && !status?.vm_running ? hostJobFailure(job) : "";
+  const failedHost = failureType === "virtualization" && ["install", "media", "proxy"].includes(step);
+  const failureKey = failedHost ? JSON.stringify([job.id, job.error]) : null;
+  const hostBlock = requestBlock || (failedHost && verifiedFailure !== failureKey ? job.error : "");
+  const onHostReady = useCallback(ready => {
+    if (ready) {
+      setVerifiedFailure(failureKey);
+      setHostBlock("");
+    }
+  }, [failureKey]);
   const network = networkState(status);
   const exitCandidate = status?.guest_system === "macos" && status.safety?.macos_exit_candidate?.ip;
   const needsExitRestart = status?.guest_system === "macos" && status.safety?.error === "已保存固定出口。请重启 macOS 客机，登录后重新检测。";
@@ -303,6 +313,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
     await run(async () => {
       await api("/environment/initialization", { action: "install", defer_cli: optionalCLI ? !installCLI : undefined });
       const accepted = await api("/start", startOptions());
+      setVerifiedFailure(null);
       if (!alive.current) return;
       setStep("install");
       setStatus(current => ({ ...current, job: { ...accepted, running: true, kind: accepted.kind || "start", message: accepted.message || "正在准备客机环境…" } }));
@@ -379,6 +390,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
   async function prepareMedia() {
     const accepted = await api("/environment/initialization", { action: "prepare-media", ...startOptions() });
     setStatus(current => ({ ...current, job: accepted }));
+    setVerifiedFailure(null);
     setStep("media");
   }
   async function nextFromSystem() {
@@ -478,6 +490,11 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
             <InitializationStorage value={storage} onChange={setStorage} disabled={busy} debian={choice?.guest_system === "debian-13" && !choice.clone} />
             <GuestProfileOptions value={guestProfile} onChange={setGuestProfile} disabled={busy} system={choice?.guest_system} />
           </>}
+          {!hostBlock && (step === "install" || media) && failureType && <p className="initialization-notice" role="alert">{
+            failedHost ? "虚拟化检查已通过，但虚拟机启动失败。请查看操作详情中的错误代码，检查可用内存和磁盘空间。仍失败时请导出诊断包。" :
+            failureType === "memory" ? "虚拟机内存分配失败。关闭占用内存较大的程序，检查系统可提交内存后继续安装。" :
+            "磁盘空间不足。请检查系统盘和环境所在磁盘的可用空间，保留原有环境和磁盘文件。"
+          }</p>}
           {media && !hostBlock && (mediaReady ? <div className="initialization-ready"><ShieldCheck size={36} /><h2>{tr("系统镜像已校验")}</h2><p>{tr("存储目录和客机配置已保存。")}</p></div> :
             mediaJob && job.setup_progress && !job.canceled ? <SetupProgress job={job} onDetails={() => setDetails(true)} onStop={job.running ? stop : undefined} onRetry={retryMedia} disconnected={Boolean(connectionError || submitting)} /> :
             <div className="initialization-operation" role="status">
@@ -497,7 +514,7 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
               <p>{tr("当前代理出口被检测为中国大陆，CCBox 外网保持关闭。更换并应用符合要求的代理节点后，可继续原安装。")}</p>
               <button className="primary" disabled={Boolean(connectionError)} onClick={() => { setError(""); setStep("proxy"); }}>{tr("更换 CCBox 代理节点")}</button>
             </div>}
-            {!rejectedExit && (progress ? <SetupProgress job={progress} onDetails={() => setDetails(true)} onStop={stop} onRetry={needsExitRestart ? restart : install} disconnected={Boolean(connectionError) || submitting} /> : (busy || status.guest_system !== "macos" || !networkPending) && <div className="initialization-operation" role="status">{busy && <LoaderCircle size={22} className="spin" />}<p>{(job.message !== "已完成" && job.message) || (status.vm_running ? "请完成客机连接和网络检查。" : "准备继续原安装，已有文件和磁盘会保留。")}</p>{!busy && !job.error && !needsExitRestart && <button className="primary" disabled={Boolean(connectionError)} onClick={install}>{status.ready ? "重新启动并检查" : "继续安装"}</button>}{busy && <button onClick={stop} disabled={submitting}>{tr("停止安装")}</button>}</div>)}
+            {!rejectedExit && (progress ? <SetupProgress job={progress} onDetails={() => setDetails(true)} onStop={stop} onRetry={needsExitRestart ? restart : install} disconnected={Boolean(connectionError) || submitting} /> : (busy || status.guest_system !== "macos" || !networkPending) && <div className="initialization-operation" role="status">{busy && <LoaderCircle size={22} className="spin" />}<p>{(job.message !== "已完成" && job.message) || (job.error ? "本次启动未完成，请按下方提示处理。" : status.vm_running ? "请完成客机连接和网络检查。" : "准备继续原安装，已有文件和磁盘会保留。")}</p>{!busy && !job.error && !needsExitRestart && <button className="primary" disabled={Boolean(connectionError)} onClick={install}>{status.ready ? "重新启动并检查" : "继续安装"}</button>}{busy && <button onClick={stop} disabled={submitting}>{tr("停止安装")}</button>}</div>)}
             {pending?.system === "macos" && macRecovery?.available && <section className="initialization-notice" aria-label="恢复 macOS 组件安装">
               <h2>继续安装 macFUSE</h2>
               <p>macOS 27 需要你在客机中完成一次管理员授权，这是正常流程。客机磁盘和安装进度已保留。请按以下顺序操作：</p>
@@ -533,11 +550,11 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
               <div className="initialization-network"><p>{status.safety?.error || job.error || status.network_error || "客机已经连接，请完成网络和隔离检查后进入工作台。"}</p><button disabled={Boolean(connectionError)} onClick={checkNetwork}>{tr("运行网络与隔离检查")}</button></div>
             </>}
             {hostNetworkFailed && <p>恢复主机网络后点击「继续安装」，已下载的安装文件会保留。</p>}
-            {!hostNetworkFailed && !rejectedExit && progress?.setup_progress.operation !== "boot" && (progress?.setup_progress.phase === "image" || (failed && !networkPending)) && <p>主机上的系统镜像和安装组件下载遵循主机代理设置。可在操作详情中查看下载进度和重试记录。客机内的联网请求使用 CCBox 代理。</p>}
-            <div className="initialization-recovery">{!rejectedExit && <button onClick={() => setStep("proxy")} disabled={busy}>{tr("检查 CCBox 代理配置")}</button>}{!progress && <button onClick={() => setDetails(true)}>{tr("查看操作详情")}</button>}</div>
+            {!failureType && !hostNetworkFailed && !rejectedExit && progress?.setup_progress.operation !== "boot" && (progress?.setup_progress.phase === "image" || (failed && !networkPending)) && <p>主机上的系统镜像和安装组件下载遵循主机代理设置。可在操作详情中查看下载进度和重试记录。客机内的联网请求使用 CCBox 代理。</p>}
+            <div className="initialization-recovery">{!failureType && !rejectedExit && <button onClick={() => setStep("proxy")} disabled={busy}>{tr("检查 CCBox 代理配置")}</button>}{!progress && <button onClick={() => setDetails(true)}>{tr("查看操作详情")}</button>}</div>
           </>)}
         </div>
-        {hostBlock && step !== "system" && <VirtualizationNotice blocked={hostBlock} onReady={onHostReady} />}
+        {hostBlock && step !== "system" && <VirtualizationNotice key={failureKey} blocked={hostBlock} onReady={onHostReady} />}
         {error && !(step === "install" && rejectedExit && isRejectedProxyExit(error)) && <p className="initialization-notice" role="alert"><SafetyMessage message={error} /></p>}
         {submitting && <p role="status" className="initialization-action-status"><LoaderCircle size={16} className="spin" />{tr(submitting)}</p>}
         <footer className="initialization-actions">
@@ -548,8 +565,8 @@ function Initialization({ initial, onComplete, onLicenseRequired, renderFirstHom
           {step === "install" && ready && <button className="primary" disabled={Boolean(connectionError)} onClick={enter}>{tr("进入工作台")}</button>}
         </footer>
       </>}
-      {step !== "proxy" && <div className="initialization-support"><button className="text-button" aria-expanded={help} onClick={() => setHelp(!help)}>{tr("日志与诊断")}</button>{navigation && !busy && <button className="text-button" onClick={() => navigation.open()}>{tr("只连接 SSH 主机")}</button>}</div>}
-      {step !== "proxy" && help && <DiagnosticSettings />}
+      {(step !== "proxy" || hostBlock) && <div className="initialization-support"><button className="text-button" aria-expanded={help} onClick={() => setHelp(!help)}>{tr("日志与诊断")}</button>{navigation && !busy && <button className="text-button" onClick={() => navigation.open()}>{tr("只连接 SSH 主机")}</button>}</div>}
+      {(step !== "proxy" || hostBlock) && help && <DiagnosticSettings />}
     </section>
     {approvalWorkspace && <InitializationProjectApproval workspace={approvalWorkspace} jobRunning={Boolean(job.running)} onClose={() => { setApprovalWorkspace(""); pollNow.current?.(); }} onApproved={() => { setApprovalWorkspace(""); void checkNetwork(); }} />}
     {details && <Modal title={tr("初始化操作详情")} onClose={() => setDetails(false)}><InitializationDetails status={status} /></Modal>}

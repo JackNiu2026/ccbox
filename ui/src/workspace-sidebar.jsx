@@ -124,7 +124,7 @@ export function WorkspaceSidebar({
           <Route size={17} />{tr("线路")}</button>
         <button {...nav("claude-accounts")}>
           <UsersRound size={17} />{tr("账号管理")}</button>
-        {storeAvailable && <button {...nav("store")}><Store size={17} />{tr("服务中心")}</button>}
+        {storeAvailable && <button {...nav("store")}><Store size={17} />{tr("产品订购")}</button>}
         {fileSharesAvailable && <button {...nav("shares")} disabled={!canManageProjects}>
           <FolderLock size={17} />{tr("共享文件")}</button>}
         <button {...nav("connections", " connection-tools-link")}><Network size={17} />{tr("连接工具")}</button>

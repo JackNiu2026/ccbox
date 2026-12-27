@@ -12,7 +12,6 @@ import (
 
 	"github.com/sylvinus/agent-vm/internal/cage"
 	"github.com/sylvinus/agent-vm/internal/guestos"
-	"github.com/sylvinus/agent-vm/internal/host"
 	"github.com/sylvinus/agent-vm/internal/hostimage"
 	"github.com/sylvinus/agent-vm/internal/hostproxy"
 	"github.com/sylvinus/agent-vm/internal/limaembed"
@@ -195,7 +194,7 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "此安装方式不支持当前系统", http.StatusConflict)
 			return
 		}
-		if report, blocked := virtualizationBlocked(r.Context()); blocked {
+		if report, blocked := s.virtualizationBlocked(r.Context()); blocked {
 			writeVirtualizationBlocked(w, report)
 			return
 		}
@@ -340,8 +339,9 @@ func (s *Server) prepareLiteMedia(input guestInstallRequest, plan hostimage.Plan
 		return errors.New("环境状态已变化，请重新打开工作台")
 	}
 	cache := filepath.Join(s.profile, "state", "guest-media", "debian-13")
-	if free, ok := host.FreeGiB(cache); ok && free < hostCloneSystemReserve(plan) {
-		return fmt.Errorf("存储空间不足，至少需要 %d GiB 可用空间，当前有 %d GiB", hostCloneSystemReserve(plan), free)
+	minimum := hostCloneSystemReserve(plan) + int((plan.RemainingBytes(cache)+(1<<30)-1)/(1<<30))
+	if free, ok := installFreeGiB(cache); ok && free < minimum {
+		return fmt.Errorf("存储空间不足，至少需要 %d GiB 可用空间，当前有 %d GiB", minimum, free)
 	}
 	job := s.jobs.execution()
 	job.setSetupProgress(&SetupProgress{Phase: "image", System: "debian-13", Label: "正在准备 Debian 13 系统镜像"})

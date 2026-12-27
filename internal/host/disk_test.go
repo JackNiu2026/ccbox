@@ -20,7 +20,11 @@ func TestWarnDiskSpace(t *testing.T) {
 	}
 	b.Reset()
 	WarnDiskSpace(missing, 0, &b)
-	WarnDiskSpace(missing, 1, &b)
+	free, ok := FreeGiB(missing)
+	if !ok {
+		t.Fatal("cannot resolve nearest existing parent")
+	}
+	WarnDiskSpace(missing, free, &b)
 	if b.Len() != 0 {
 		t.Errorf("warned: %q", b.String())
 	}

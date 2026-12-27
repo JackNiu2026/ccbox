@@ -19,6 +19,7 @@ type Grant struct {
 	// Account names the online account a grant was issued for. Older
 	// clients ignore it; it does not change how a grant verifies.
 	Account string `json:"account,omitempty"`
+	Shop    bool   `json:"shop,omitempty"`
 }
 
 func (g Grant) Active(now time.Time) bool { return g.Expires > now.Unix() }

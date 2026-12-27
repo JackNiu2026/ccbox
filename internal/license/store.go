@@ -47,6 +47,7 @@ func codeDays(days int) int {
 type Store struct {
 	commerce *sql.DB
 	native   payment.Native
+	alipay   payment.Native
 	dir      string
 	key      ed25519.PrivateKey
 	sandbox  bool

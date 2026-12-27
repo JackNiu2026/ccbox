@@ -16,14 +16,16 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	trusted := s.hasTrustedView(r)
 	if _, ok := s.account.accessFor(trusted, false); !trusted || !ok || !s.localVMStorage() || s.desktopEntry || s.clientOnly {
-		http.Error(w, "请在本机 CCBox 窗口解锁后打开服务中心", http.StatusForbidden)
+		http.Error(w, "请在本机 CCBox 窗口解锁后打开产品订购", http.StatusForbidden)
 		return
 	}
 	var reply struct {
 		Categories     []license.Category         `json:"categories"`
 		Products       []license.Product          `json:"products"`
 		Orders         []license.Order            `json:"orders"`
-		Expires        int64                      `json:"account_expires"`
+		Expires        *int64                     `json:"account_expires"`
+		AlipayPayments bool                       `json:"alipay_payments,omitempty"`
+		AlipayURL      string                     `json:"alipay_url,omitempty"`
 		WechatPayments bool                       `json:"wechat_payments,omitempty"`
 		WechatQR       string                     `json:"wechat_qr,omitempty"`
 		MockPayments   bool                       `json:"mock_payments,omitempty"`
@@ -38,6 +40,7 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 			requestError(w, errors.New("商品目录暂不可用，请稍后重试"))
 			return
 		}
+		reply.AlipayURL = ""
 		jsonReply(w, reply)
 		return
 	}
@@ -56,10 +59,12 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	body := map[string]string{"action": in.Action, "target": in.Target, "revision": strconv.Itoa(in.Revision), "username": in.Username}
-	if in.Action == "pay" || (in.Action == "create" && in.Channel == "wechat") {
+	if in.Action == "pay" || (in.Action == "create" && (in.Channel == "wechat" || in.Channel == "alipay")) {
 		body["channel"] = in.Channel
 	}
-	if err := s.signedInCall(r.Context(), "/v1/account/orders", body, &reply); err != nil {
+	onlineMu.Lock()
+	if err := s.signedInCallLocked(r.Context(), "/v1/account/orders", body, &reply); err != nil {
+		onlineMu.Unlock()
 		if onlineCode(err) == "product_changed" || onlineCode(err) == "account_changed" {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -73,19 +78,32 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
 			return o.Product.Kind == license.LicenseProduct && o.Payment != nil && (o.Status == "paid" || o.Status == "refunded" || o.Status == "review")
 		}) {
-		cached, _ := s.loadOnlineRecord()
-		local, _ := s.licenseStatus()
-		if reply.Expires <= time.Now().Unix() {
-			// An expired account has no new grant to fetch. Preserve independent
-			// offline licenses and only update the displayed account term.
-			if cached != nil && cached.Username == in.Username {
-				onlineMu.Lock()
-				s.rememberAccountTerm(onlineAccount{ID: cached.User, Expires: reply.Expires})
-				onlineMu.Unlock()
+		cached, err := s.loadOnlineRecord()
+		if reply.Expires == nil || *reply.Expires < 0 || err != nil || cached == nil || cached.Username != in.Username {
+			reply.SyncPending = true
+		} else if err = s.reduceAccountTerm(cached.User, *reply.Expires); err != nil {
+			reply.SyncPending = true
+		} else if *reply.Expires > time.Now().Unix() {
+			device, e := license.DeviceID()
+			grant, verifyErr := verifyLicense(cached.Grant, device)
+			if cached.Expires != *reply.Expires || e != nil || verifyErr != nil || grant.Account != cached.User || !grant.Active(time.Now()) {
+				v, e := s.refreshGrantLocked(r.Context())
+				reply.SyncPending = e != nil || v.AccountExpires != *reply.Expires
 			}
-		} else if cached == nil || cached.Expires != reply.Expires || local.State != "active" {
-			view, err := s.refreshOnlineGrant(r.Context())
-			reply.SyncPending = err != nil || view.AccountExpires != reply.Expires
+		}
+	}
+	onlineMu.Unlock()
+	if reply.AlipayURL != "" {
+		// Never return signed checkout URLs to the WebView or launch on a list response.
+		target := reply.AlipayURL
+		reply.AlipayURL = ""
+		if in.Action != "pay" || in.Channel != "alipay" || !reply.AlipayPayments || reply.MockPayments ||
+			!slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
+				return o.ID == in.Target && o.PayChannel == "alipay" && o.Status == "pending" && o.Product.Kind == license.LicenseProduct
+			}) ||
+			launchPagePay(target, in.Target) != nil {
+			requestError(w, errors.New("未能确认支付宝收银台已打开，请检查默认浏览器。若已付款请刷新状态，未付款请在原订单重试"))
+			return
 		}
 	}
 	jsonReply(w, reply)

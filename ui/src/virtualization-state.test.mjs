@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { actionConfirmation, hostAllowsInstall, isLinuxGuest, virtualizationActions, virtualizationBlock } from "./virtualization-state.mjs";
+import { hostJobFailure, actionConfirmation, hostAllowsInstall, isLinuxGuest, virtualizationActions, virtualizationBlock } from "./virtualization-state.mjs";
 
 test("only virtualization conflicts open host recovery", () => {
   const error = { status: 409, recovery: "virtualization", message: "Host not ready" };
@@ -40,4 +40,20 @@ test("install is blocked only by a definite not-ready Linux check", () => {
   assert.ok(hostAllowsInstall({ guest_system: "ubuntu-22.04", host_ready: true }));
   assert.ok(!hostAllowsInstall({ guest_system: "debian-13", host_ready: false }));
   assert.ok(hostAllowsInstall({ guest_system: "windows-11", host_ready: false }));
+});
+
+test("firmware first on compound blockers", () => {
+ const actions = virtualizationActions({state:"firmware-off", firmware_restart:true, needs_restart:true, can_enable:true});
+ assert.equal(actions[0].action,"firmware");
+ assert.equal(actions[0].primary,true);
+ assert.ok(!actions.some(a=>a.action==="restart"));
+});
+
+test("only failed local startup operations need host recovery", () => {
+  const job = {kind:"start", error:"QEMU 启动失败：WHPX: failed"};
+  assert.equal(hostJobFailure(job),"virtualization");
+  assert.equal(hostJobFailure({...job, recovery:"memory"}),"memory");
+  for (const change of [{running:true},{canceled:true},{kind:"safety"},{error:"proxy timeout"},{error:"WHPX: accelerated mode enabled"},{recovery:"project"}]) {
+    assert.equal(hostJobFailure({...job,...change}),"");
+  }
 });

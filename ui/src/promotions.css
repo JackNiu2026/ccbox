@@ -1,0 +1,42 @@
+/* Only allocate a second row when a recommendation is actually visible. */
+@container (min-width: 711px) {
+ .service-center .shop-grid:has(> .cc-referrals) { grid-template-rows: auto 1fr; }
+ .service-center .shop-grid:has(> .cc-referrals) > .shop-summary { grid-column: 2; grid-row: 1 / 3; }
+ .service-center .cc-referrals { grid-column: 1; grid-row: 2; }
+}
+.service-center .cc-referrals {
+  --referral-blue: #407bd9;
+  --referral-ink: color-mix(in srgb, var(--strong), var(--referral-blue) 62%);
+  --referral-line: color-mix(in srgb, var(--paper), var(--referral-blue) 32%);
+  --referral-tint: color-mix(in srgb, var(--paper), var(--referral-blue) 18%);
+  min-width: 0;
+  background: color-mix(in srgb, var(--paper), var(--referral-blue) 8%);
+  box-shadow: inset 0 0 0 1px var(--referral-line);
+  border-radius: 18px;
+  padding: 14px 18px 5px;
+}
+[data-theme="dark"] .service-center .cc-referrals {
+  --referral-blue: #78adff;
+  background: color-mix(in srgb, var(--paper), var(--referral-blue) 12%);
+}
+.service-center .cc-referrals > header { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: var(--referral-ink); }
+.service-center .cc-referrals > header span { font-weight: 400; color: var(--referral-ink); padding: 1px 5px; border: 1px solid var(--referral-line); border-radius: 4px; font-size: 11px; }
+.service-center .cc-referral { display: flex; align-items: center; gap: 12px; padding: 13px 0; flex-wrap: wrap; }
+.service-center .cc-referral + .cc-referral { border-top: 1px solid var(--referral-line); }
+.service-center .cc-referral-icon { width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; color: var(--referral-ink); background: var(--referral-tint); overflow: hidden; }
+.service-center .cc-referral-icon img { width: 42px; height: 42px; object-fit: contain; }
+.service-center .cc-referral-copy { flex: 1 1 148px; overflow-wrap: anywhere; min-width: 0; }
+.service-center .cc-referral-copy strong { display: block; font-size: 15px; color: var(--strong); }
+.service-center .cc-referral p, .service-center .cc-referral small { display: block; font-size: 12px; color: var(--muted); line-height: 1.6; margin: 2px 0 0; }
+.service-center .cc-referral p[role="alert"] { width: 100%; color: var(--shop-text); }
+.service-center .cc-referral-open { color: var(--referral-ink); background: var(--paper); border-color: var(--referral-line); padding: 8px 12px; margin-left: auto; font-size: 13px; overflow-wrap: anywhere; max-width: 100%; }
+.service-center .cc-referral-hide { border: none; box-shadow: none; background: transparent; color: var(--muted); padding: 8px; }
+.service-center .cc-referral-open:not(:disabled):hover, .service-center .cc-referral-hide:hover { background: var(--referral-tint); color: var(--referral-ink); }
+@container (max-width: 410px) {
+ .service-center .cc-referral { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; }
+ .service-center .cc-referral-open { grid-area: 2 / 2 / 3 / 4; margin-left: 0; justify-self: start; }
+ .service-center .cc-referral-hide { grid-area: 1 / 3; }
+}
+
+.service-center .cc-referral-undo { display: flex; gap: 12px; align-items: center; color: var(--muted); font-size: 13px; padding-bottom: 9px; }
+.service-center .cc-referral-undo button { color: var(--referral-ink); background: transparent; border: none; box-shadow: none; padding: 6px; }

@@ -17,6 +17,7 @@ import (
 	"github.com/sylvinus/agent-vm/internal/guestos"
 	"github.com/sylvinus/agent-vm/internal/host"
 	"github.com/sylvinus/agent-vm/internal/license"
+	"github.com/sylvinus/agent-vm/internal/promotion"
 )
 
 // Online CCBox accounts. The account service runs next to the license
@@ -65,9 +66,11 @@ type onlineRecord struct {
 	Username string `json:"username"`
 	Nonce    []byte `json:"nonce"`
 	Sealed   []byte `json:"sealed"`
-	// Expires caches the account term from the last reply, for display. The
-	// device grant, renewed in the background, is what admits a start.
-	Expires int64 `json:"expires,omitempty"`
+	// Account grants never replace the independent device activation code.
+	Expires   int64  `json:"expires,omitempty"`
+	Grant     string `json:"grant,omitempty"`
+	Revoked   bool   `json:"revoked,omitempty"`
+	SignedOut bool   `json:"signed_out,omitempty"`
 }
 
 func (s *Server) onlineEnabled() bool { return s.licenseEnabled() && !s.clientOnly && !s.desktopEntry }
@@ -103,7 +106,7 @@ func onlineCall(ctx context.Context, path, token string, body map[string]string,
 	}
 	defer response.Body.Close()
 	limit := int64(64 << 10)
-	if path == "/v1/account/catalog" || path == "/v1/account/orders" {
+	if path == "/v1/account/catalog" || path == "/v1/account/orders" || path == promotion.Endpoint {
 		limit = 1 << 20
 	}
 	payload, err := io.ReadAll(io.LimitReader(response.Body, limit))
@@ -163,24 +166,57 @@ func authenticateWithContact(ctx context.Context, mode, username, password, cont
 }
 
 func (s *Server) saveOnlineSession(reply onlineAuthReply) error {
+	onlineMu.Lock()
+	defer onlineMu.Unlock()
+	s.grantChecked = time.Time{}
 	nonce, sealed, err := s.account.sealSecret(onlineSessionPurpose, []byte(reply.Token))
 	if err != nil {
 		return err
 	}
-	return writePrivate(s.onlinePath(), onlineRecord{Version: 1, User: reply.Account.ID, Username: reply.Account.Username, Nonce: nonce, Sealed: sealed, Expires: reply.Account.Expires})
+	next := onlineRecord{Version: 1, User: reply.Account.ID, Username: reply.Account.Username, Nonce: nonce, Sealed: sealed, Expires: reply.Account.Expires}
+	// A new session is not a new device grant. Preserve the last verified
+	// window on same-account login until a replacement has been verified.
+	if prev, e := s.readGrantRecord(); e == nil && prev != nil && prev.User == next.User {
+		next.Grant, next.Revoked = prev.Grant, prev.Revoked
+		if prev.Grant != "" || prev.Revoked {
+			next.Expires = min(prev.Expires, next.Expires)
+		}
+	}
+	return writePrivate(s.onlinePath(), next)
 }
 
-// rememberAccountTerm updates the cached account term after a reply.
-func (s *Server) rememberAccountTerm(account onlineAccount) {
+// Apply only a reduction from a current, authenticated response. Extending
+// access always requires a freshly verified device grant. Caller holds onlineMu.
+func (s *Server) reduceAccountTerm(id string, expires int64) error {
 	record, err := s.loadOnlineRecord()
-	if err != nil || record == nil || record.User != account.ID || record.Expires == account.Expires {
-		return
+	if err != nil {
+		return err
 	}
-	record.Expires = account.Expires
-	_ = writePrivate(s.onlinePath(), record)
+	if record == nil || record.User != id {
+		return errOnlineSignedIn
+	}
+	if expires >= record.Expires {
+		return nil
+	}
+	record.Expires = expires
+	if expires <= time.Now().Unix() {
+		record.Grant = ""
+		record.Revoked = true
+	}
+	return writePrivate(s.onlinePath(), record)
 }
 
 func (s *Server) loadOnlineRecord() (*onlineRecord, error) {
+	record, err := s.readGrantRecord()
+	if record != nil && record.SignedOut {
+		return nil, nil
+	}
+	return record, err
+}
+
+// After explicit sign-out only a bounded device grant can remain, never
+// the account name, login material or access to authenticated APIs.
+func (s *Server) readGrantRecord() (*onlineRecord, error) {
 	path := s.onlinePath()
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -206,6 +242,9 @@ func (s *Server) onlineSession() (*onlineRecord, string, error) {
 	if err != nil || record == nil {
 		return nil, "", err
 	}
+	if s.account == nil {
+		return record, "", nil
+	}
 	token, err := s.account.openSecret(onlineSessionPurpose, record.Nonce, record.Sealed)
 	if err != nil {
 		return record, "", err
@@ -214,7 +253,24 @@ func (s *Server) onlineSession() (*onlineRecord, string, error) {
 }
 
 func (s *Server) clearOnlineSession() error {
-	err := os.Remove(s.onlinePath())
+	onlineMu.Lock()
+	defer onlineMu.Unlock()
+	return s.clearOnlineSessionLocked(false)
+}
+
+func (s *Server) clearOnlineSessionLocked(disabled bool) error {
+	record, err := s.readGrantRecord()
+	if err == nil && record != nil && (record.Expires > 0 || record.Grant != "" || record.Revoked) {
+		record.SignedOut = true
+		record.Username, record.Nonce, record.Sealed = "", nil, nil
+		if disabled {
+			record.Grant = ""
+			record.Expires = 0
+			record.Revoked = true
+		}
+		return writePrivate(s.onlinePath(), record)
+	}
+	err = os.Remove(s.onlinePath())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -224,6 +280,12 @@ func (s *Server) clearOnlineSession() error {
 // signedInCall runs a request for the signed-in account. A rejected session
 // is cleared so the app asks to sign in again.
 func (s *Server) signedInCall(ctx context.Context, path string, body map[string]string, out any) error {
+	onlineMu.Lock()
+	defer onlineMu.Unlock()
+	return s.signedInCallLocked(ctx, path, body, out)
+}
+
+func (s *Server) signedInCallLocked(ctx context.Context, path string, body map[string]string, out any) error {
 	_, token, err := s.onlineSession()
 	if err != nil {
 		return err
@@ -241,54 +303,87 @@ func (s *Server) signedInCall(ctx context.Context, path string, body map[string]
 	body["device"] = device
 	err = onlineCall(ctx, path, token, body, out)
 	if code := onlineCode(err); code == "session" || code == "disabled" {
-		_ = s.clearOnlineSession()
+		_ = s.clearOnlineSessionLocked(code == "disabled")
 	}
 	return err
 }
 
-// refreshOnlineGrant fetches a device grant for the signed-in account and
-// keeps it when it lasts longer than the one already saved.
+const shopRefreshInterval = 5 * time.Minute
+
 func (s *Server) refreshOnlineGrant(ctx context.Context) (licenseView, error) {
+	onlineMu.Lock()
+	defer onlineMu.Unlock()
+	return s.refreshGrantLocked(ctx)
+}
+
+func (s *Server) refreshGrantLocked(ctx context.Context) (licenseView, error) {
 	if !s.onlineEnabled() {
 		return licenseView{}, errOnlineDisabled
 	}
-	onlineMu.Lock()
-	defer onlineMu.Unlock()
-	var reply struct {
-		Token   string        `json:"token"`
-		Account onlineAccount `json:"account"`
-	}
-	if err := s.signedInCall(ctx, "/v1/account/grant", nil, &reply); err != nil {
+	record, err := s.loadOnlineRecord()
+	if err != nil {
 		return licenseView{}, err
 	}
-	s.rememberAccountTerm(reply.Account)
-	view, err := s.storeGrant(reply.Token)
-	view.AccountExpires = reply.Account.Expires
-	return view, err
-}
-
-func (s *Server) storeGrant(token string) (licenseView, error) {
+	if record == nil || s.account == nil {
+		return licenseView{}, errOnlineSignedIn
+	}
+	var reply struct {
+		Token   string
+		Account onlineAccount
+	}
+	if err = s.signedInCallLocked(ctx, "/v1/account/grant", nil, &reply); err != nil {
+		var rejected *onlineError
+		if errors.As(err, &rejected) && rejected.Status == http.StatusForbidden && rejected.Code == "no_entitlement" {
+			if record.Expires > time.Now().Unix() || record.Grant != "" {
+				if e := s.reduceAccountTerm(record.User, time.Now().Unix()); e != nil {
+					return licenseView{}, e
+				}
+			}
+			s.grantChecked = time.Now()
+		}
+		return licenseView{}, err
+	}
 	device, err := license.DeviceID()
 	if err != nil {
 		return licenseView{}, err
 	}
-	grant, err := verifyLicense(token, device)
-	if err != nil || !grant.Active(time.Now()) {
-		return licenseView{}, errors.New("授权签名无效，请稍后重试")
+	g, err := verifyLicense(reply.Token, device)
+	if err != nil || g.Account != record.User || reply.Account.ID != record.User || g.Expires > reply.Account.Expires || !g.Active(time.Now()) {
+		return licenseView{}, errors.New("账号授权签名、归属或期限无效")
 	}
-	activationMu.Lock()
-	defer activationMu.Unlock()
-	path := filepath.Join(s.profile, "license.json")
-	old, err := loadLicense(path, device)
-	if err != nil || old.Expires < grant.Expires {
-		if err := writePrivate(path, token); err != nil {
-			return licenseView{}, errors.New("无法保存授权，请重试")
-		}
-	} else {
-		grant = old
+	record.Grant, record.Expires, record.Revoked = reply.Token, reply.Account.Expires, false
+	if err = writePrivate(s.onlinePath(), record); err != nil {
+		return licenseView{}, errors.New("无法保存账号授权，请重试")
 	}
+	s.grantChecked = time.Now()
 	s.clearTrial()
-	return licenseView{State: "active", Device: device, Expires: grant.Expires}, nil
+	v, err := s.licenseStatus()
+	v.AccountExpires = record.Expires
+	return v, err
+}
+
+// On the first admission after restart, recheck a cached account grant even
+// if the unlock callback hasn't run yet. Transport failures keep its signed TTL.
+func (s *Server) refreshGrantIfDue(ctx context.Context, scheduled bool) {
+	if s.account == nil || !s.onlineEnabled() || !s.account.view().Unlocked {
+		return
+	}
+	onlineMu.Lock()
+	defer onlineMu.Unlock()
+	if !scheduled && time.Since(s.grantChecked) < shopRefreshInterval {
+		return
+	}
+	record, err := s.loadOnlineRecord()
+	if err != nil || record == nil {
+		return
+	}
+	if !s.grantChecked.IsZero() && time.Since(s.grantChecked) < 6*time.Hour && record.Grant != "" {
+		device, e := license.DeviceID()
+		if g, e2 := verifyLicense(record.Grant, device); e == nil && e2 == nil && !g.Shop && g.Expires > time.Now().Add(6*time.Hour).Unix() {
+			return
+		}
+	}
+	_, _ = s.refreshGrantLocked(ctx)
 }
 
 // refreshOnlineGrantSoon renews the grant in the background, for example
@@ -304,17 +399,18 @@ func (s *Server) refreshOnlineGrantSoon() {
 	}()
 }
 
-// onlineGrantLoop renews the grant every few hours while CCBox runs, so a
-// device that is signed in never reaches the end of a short grant.
+// Recheck shop purchases promptly. Code-only grants retain the long cadence.
 func (s *Server) onlineGrantLoop(done <-chan struct{}) {
-	ticker := time.NewTicker(6 * time.Hour)
+	ticker := time.NewTicker(shopRefreshInterval)
 	defer ticker.Stop()
 	for {
 		select {
 		case <-done:
 			return
 		case <-ticker.C:
-			s.refreshOnlineGrantSoon()
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			s.refreshGrantIfDue(ctx, true)
+			cancel()
 		}
 	}
 }
@@ -376,6 +472,8 @@ func (s *Server) onlineAccountRoute(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	onlineMu.Lock()
+	defer onlineMu.Unlock()
 	record, err := s.loadOnlineRecord()
 	if err != nil {
 		requestError(w, err)
@@ -389,7 +487,7 @@ func (s *Server) onlineAccountRoute(w http.ResponseWriter, r *http.Request) {
 	var reply struct {
 		Account onlineAccount `json:"account"`
 	}
-	if err := s.signedInCall(r.Context(), "/v1/account", nil, &reply); err != nil {
+	if err := s.signedInCallLocked(r.Context(), "/v1/account", nil, &reply); err != nil {
 		if code := onlineCode(err); code == "session" || code == "disabled" {
 			view.Linked = false
 		}
@@ -397,7 +495,11 @@ func (s *Server) onlineAccountRoute(w http.ResponseWriter, r *http.Request) {
 	} else {
 		view.Account = &reply.Account
 		view.Username = reply.Account.Username
-		s.rememberAccountTerm(reply.Account)
+		if err := s.reduceAccountTerm(reply.Account.ID, reply.Account.Expires); err != nil {
+			view.Error = err.Error()
+		} else if reply.Account.Expires > time.Now().Unix() && (reply.Account.Expires != record.Expires || record.Grant == "") {
+			_, _ = s.refreshGrantLocked(r.Context())
+		}
 	}
 	jsonReply(w, view)
 }

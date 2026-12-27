@@ -30,7 +30,7 @@
 | 检查提交、按需打包、保留基础镜像、审计 Actions 存储 | [构建与产物管理](operations/ci-and-artifacts.md) |
 | 首次运行、离线镜像、升级验证 | [首次运行与验收](first-run.md) · [冷迁移](ccbox-cold-migration.md) |
 | 发布桌面客户端、签名和官网核验 | [四平台完整安装包](desktop-full-release.md) · [Linux 签名](ccbox-linux-signing.md) · [官网部署](../deploy/website/README.md) |
-| 维护授权和商城 | [1.3.2 商城](store-1.3.2.md) · [1.3.1 外部订单](admin-operations.md) · [授权服务](../deploy/license/README.md) |
+| 维护授权和商城 | [1.4.0 商城](store-1.4.0.md) · [1.3.1 外部订单](admin-operations.md) · [授权服务](../deploy/license/README.md) |
 | 核对上游、维护平台支持 | [核心同步](ccbox-core-sync.md) · [Intel Mac 开发](intel-macos-development.md) · [移动端](../mobile/README.md) |
 
 [历史资料](archive/)保留早期版本交接、上线准备和设计检查记录。当前发布以对应版本的工作流和验收说明为准。

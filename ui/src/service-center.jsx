@@ -20,6 +20,8 @@ import { OnlineAccountSettings } from "./account";
 import { translate as tr } from "./message-catalog.mjs";
 import art from "./store-art.svg";
 import "./service-center.css";
+import { Promotions } from "./promotions";
+import { showRecommendations } from "./promotion-state.mjs";
 
 const money = (fen) => "¥" + (fen / 100).toFixed(2).replace(/\.00$/, "");
 const source = (p) => tr(p.kind === "partner" ? "合作供货" : "CCBox 自营");
@@ -49,6 +51,7 @@ async function loadStore(signal) {
     recommended: catalog.value?.recommended,
     paused: catalog.value?.paused,
     mock_payments: catalog.value?.mock_payments,
+    alipay_payments: catalog.value?.alipay_payments,
     wechat_payments: catalog.value?.wechat_payments,
     offset: serverOffset(catalog.value?.server_time),
     disabled: license.value?.state === "disabled",
@@ -61,6 +64,7 @@ async function loadStore(signal) {
       data.orders = result.orders;
       data.account_expires = result.account_expires;
       data.mock_payments = result.mock_payments;
+      data.alipay_payments = result.alipay_payments;
       data.wechat_payments = result.wechat_payments;
       data.sync_pending = result.sync_pending;
       data.events = result.events || [];
@@ -100,8 +104,11 @@ function ProductCard({ product: p, active, busy, onClick, recommended, weekly })
 
 const canSimulate = (enabled, p) => enabled && ["own", "partner", "license"].includes(p.kind);
 
-function Checkout({ wechat, qr, order, username, busy, expiry, pendingSync, onBack, onPay, onSync, offset }) {
+function Checkout({ alipay, wechat, qr, order, username, busy, expiry, pendingSync, onBack, onPay, onSync, offset }) {
   const paid = order.status === "paid";
+  const [choice, choose] = useState("");
+  const channel = order.payment?.channel || order.pay_channel || (choice === "wechat" && wechat ? choice : alipay ? "alipay" : wechat ? "wechat" : "mock");
+  const pagePay = channel === "alipay";
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
     if (paid) return;
@@ -114,8 +121,8 @@ function Checkout({ wechat, qr, order, username, busy, expiry, pendingSync, onBa
     <section className="shop-panel shop-checkout">
       <div className="shop-ticket">
         <span>
-          {wechat ? <ScanLine size={15} /> : <FlaskConical size={15} />}
-          {tr(wechat ? "微信支付" : "模拟支付")}
+          {wechat || alipay ? <ScanLine size={15} /> : <FlaskConical size={15} />}
+          {tr(pagePay ? "支付宝" : wechat ? "微信支付" : "模拟支付")}
         </span>
         <strong>{title(order.product)}</strong>
         <b>{money(order.product.price_fen)}</b>
@@ -139,14 +146,28 @@ function Checkout({ wechat, qr, order, username, busy, expiry, pendingSync, onBa
             </i>
             <h3>{tr(order.delivery ? "模拟交付完成" : pendingSync ? "已支付" : "授权已生效")}</h3>
             {order.delivery && <small>{tr("测试凭证 {0}", order.delivery)}</small>}
-            <p>{tr(pendingSync ? "本机授权待同步，请刷新订单，无需再次支付。" : wechat ? "微信付款成功，授权已更新。" : "测试账户已更新，本次未扣款。")}</p>
+            <p>{tr(pendingSync ? "本机授权待同步，请刷新订单，无需再次支付。" : pagePay ? "支付宝付款成功，授权已更新。" : wechat ? "微信付款成功，授权已更新。" : "测试账户已更新，本次未扣款。")}</p>
             <small>{tr("支付流水 {0}", order.payment.id)}</small>
           </div>
-        ) : wechat ? (
+        ) : wechat || alipay ? (
           <div className="shop-wechat">
-            <h3>{tr("微信扫码支付")}<small>{remaining ? countdown : tr("支付核对中")}</small></h3>
+            {wechat && alipay && !order.native_started && !qr && (
+              <div className="shop-methods">
+                <button disabled={busy} aria-pressed={pagePay} onClick={() => choose("alipay")}>{tr("支付宝")}</button>
+                <button disabled={busy} aria-pressed={!pagePay} onClick={() => choose("wechat")}>{tr("微信支付")}</button>
+              </div>
+            )}
+            <h3>{tr(pagePay ? "支付宝电脑网站支付" : "微信扫码支付")}<small>{remaining ? countdown : tr("支付核对中")}</small></h3>
             {["checking", "processing"].includes(order.status) || !remaining ? (
               <p role="status">{tr("正在核对支付结果，请勿重复付款。")}</p>
+            ) : pagePay ? (
+              <>
+                <p role="status">{tr(order.native_started ? "请在浏览器完成支付，付款后将自动更新授权。请勿重复付款。" : "确认账户和金额后，在系统浏览器打开支付宝收银台。")}</p>
+                <button className="primary" disabled={busy || !alipay || remaining < 65} onClick={() => onPay(channel)}>
+                  {tr(remaining < 65 ? "订单即将过期，请返回订单" : order.native_started ? "重新打开支付宝" : "前往支付宝付款")}
+                </button>
+                <button disabled={busy} onClick={onSync}>{tr("刷新支付状态")}</button>
+              </>
             ) : qr ? (
               <>
                 <img width="208" height="208" alt={tr("微信付款二维码")} src={"data:image/png;base64," + qr} />
@@ -156,7 +177,7 @@ function Checkout({ wechat, qr, order, username, busy, expiry, pendingSync, onBa
             ) : (
               <>
                 <p>{tr("请核对购买账户和金额。付款后授权将发放到该账户。")}</p>
-                <button className="primary" disabled={busy || remaining < 65} onClick={onPay}>
+                <button className="primary" disabled={busy || !wechat || remaining < 65} onClick={() => onPay(channel)}>
                   {tr(busy ? "正在生成…" : remaining < 65 ? "订单即将过期，请返回订单" : "生成微信付款码")}
                 </button>
               </>
@@ -179,7 +200,7 @@ function Checkout({ wechat, qr, order, username, busy, expiry, pendingSync, onBa
             <p>{tr("仅用于测试，不会扣款。授权仅在本次测试环境有效。")}</p>
           </>
         )}
-        {!paid && !wechat && (
+        {!paid && !wechat && !alipay && (
           <button className="primary" disabled={busy || !remaining} onClick={onPay}>
             {tr(busy ? "正在提交…" : "确认模拟支付")}
           </button>
@@ -197,7 +218,7 @@ function Checkout({ wechat, qr, order, username, busy, expiry, pendingSync, onBa
   );
 }
 
-function Orders({ wechat, orders, busy, cancel, now, mock, checkout, refund, expiry }) {
+function Orders({ online, orders, busy, cancel, now, mock, checkout, refund, expiry }) {
   const [filter, setFilter] = useState("");
   const items = orders.filter((o) => !filter || o.status === filter || (filter === "pending" && ["checking", "processing"].includes(o.status)));
   return (
@@ -247,7 +268,7 @@ function Orders({ wechat, orders, busy, cancel, now, mock, checkout, refund, exp
               <button disabled={busy} onClick={() => cancel(o.id)}>
                 {tr("取消订单")}
               </button>
-              {canSimulate(mock, o.product) || (wechat && o.product.kind === "license") ? (
+              {canSimulate(mock, o.product) || (online && o.product.kind === "license") ? (
                 <button className="primary" disabled={busy} onClick={() => checkout(o.id)}>
                   {tr("继续支付")}
                 </button>
@@ -259,7 +280,7 @@ function Orders({ wechat, orders, busy, cancel, now, mock, checkout, refund, exp
             <>
               <strong>
                 <span>{tr(labels[o.status] || "待人工复核")}</span>
-                <small>{o.payment?.channel === "wechat" ? tr("微信支付") : o.payment?.channel === "mock" && tr("模拟支付")}</small>
+                <small>{o.payment?.channel === "alipay" ? tr("支付宝") : o.payment?.channel === "wechat" ? tr("微信支付") : o.payment?.channel === "mock" && tr("模拟支付")}</small>
               </strong>
               {o.refund_preview_fen > 0 &&
                 o.status === "paid" &&
@@ -317,11 +338,11 @@ function Services({ state, now, onBuy }) {
   );
 }
 
-function Help({ onLicense, mock, wechat }) {
+function Help({ onLicense, mock, wechat, alipay }) {
   return (
     <section className="shop-panel shop-help">
       <h3>{tr("购买与激活")}</h3>
-      <p>{tr(wechat ? "授权支持微信扫码支付，也可使用激活码兑换。微信订单售后请联系 QQ 客服 40369953，仅提供订单号。" : "在线支付暂未开放。请联系 QQ 客服 40369953 购买激活码，在购买账户中兑换。")}</p>
+      <p>{tr(alipay ? "授权支持支付宝付款或激活码兑换。售后请联系 QQ 客服 40369953，仅提供订单号。" : wechat ? "授权支持微信扫码支付，也可使用激活码兑换。微信订单售后请联系 QQ 客服 40369953，仅提供订单号。" : "在线支付暂未开放。请联系 QQ 客服 40369953 购买激活码，在购买账户中兑换。")}</p>
       <button onClick={onLicense}>
         <KeyRound size={15} />
         {tr("输入激活码")}
@@ -387,13 +408,15 @@ export function ServiceCenter({ onLicense, onConfirm }) {
   const weekly = products?.find((p) => p.id === "ccbox-7d");
   const mock = state?.mock_payments && !state.paused;
   const wechat = Boolean(state?.wechat_payments && !state.paused && !mock);
-  const payable = mock || (wechat && plan?.kind === "license");
+  const alipay = Boolean(state?.alipay_payments && !state.paused && !mock);
+  const online = wechat || alipay;
+  const payable = mock || (online && plan?.kind === "license");
   const history = orders.map((o) => (o.status === "pending" && o.expires && o.expires <= now ? { ...o, status: o.native_started || state.qr?.id === o.id ? "checking" : "expired" } : o));
   const pending = history.filter((o) => o.status === "pending");
-  const paying = (wechat && state.qr?.id === checkoutId ? orders : history).find((o) => o.id === checkoutId && (o.status === "pending" || (wechat && ["processing", "checking"].includes(o.status)) || (o.status === "paid" && o.payment)));
+  const paying = (wechat && state.qr?.id === checkoutId ? orders : history).find((o) => o.id === checkoutId && (o.status === "pending" || (online && ["processing", "checking"].includes(o.status)) || (o.status === "paid" && o.payment)));
   const tracking = (o) => ["checking", "processing"].includes(o.status) ||
     (o.status === "pending" && (o.native_started || state.qr?.id === o.id));
-  const pollID = state?.wechat_payments && !mock
+  const pollID = !mock && (online || history.some(tracking))
     ? (paying && tracking(paying) ? paying.id : history.find(tracking)?.id || "")
     : "";
   useEffect(() => {
@@ -411,6 +434,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
           account_expires: result.account_expires,
           sync_pending: result.sync_pending,
           events: result.events || [],
+          alipay_payments: result.alipay_payments,
           wechat_payments: result.wechat_payments,
           offset: serverOffset(result.server_time),
         }));
@@ -447,7 +471,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
     setError("");
     setTab(next);
   }
-  async function submit(action, target, revision) {
+  async function submit(action, target, revision, method) {
     if (busy) return;
     if (action === "refund") {
       const item = orders.find((o) => o.id === target);
@@ -473,12 +497,13 @@ export function ServiceCenter({ onLicense, onConfirm }) {
     setBusy(true);
     setError("");
     try {
-      const result = await api(endpoint, { action, username, target, revision, channel: wechat && ["create", "pay"].includes(action) ? "wechat" : action === "pay" ? "mock" : undefined });
+      const result = await api(endpoint, { action, username, target, revision, channel: online && ["create", "pay"].includes(action) ? method || (alipay ? "alipay" : "wechat") : action === "pay" ? "mock" : undefined });
       setState({
         ...state,
         orders: result.orders,
         account_expires: result.account_expires,
         mock_payments: result.mock_payments,
+        alipay_payments: result.alipay_payments,
         wechat_payments: result.wechat_payments,
         qr: result.wechat_qr ? { id: target, png: result.wechat_qr } : action === "list" ? state.qr : null,
         sync_pending: result.sync_pending,
@@ -487,7 +512,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
       });
       setNow(Date.now() / 1000);
       if (action === "create") checkout(result.orders.find((o) => o.status === "pending" && o.product.id === target)?.id || "");
-      if (!result.sync_pending && (wechat ? result.orders.some(o => o.id === (target || checkoutId) && o.status === "paid") : action === "pay" || action === "list")) window.dispatchEvent(new Event("ccbox-activated"));
+      if (!result.sync_pending && (online ? result.orders.some(o => o.id === (target || checkoutId) && o.status === "paid") : action === "pay" || action === "list")) window.dispatchEvent(new Event("ccbox-activated"));
       setTab("orders");
     } catch (e) {
       if (e.status === 409) refresh(tr("商品或账户已变更，请重新确认订单。"));
@@ -545,7 +570,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
           <OnlineAccountSettings onLinked={() => refresh()} />
         </div>
       ) : tab === "help" ? (
-        <Help wechat={wechat} onLicense={onLicense} mock={state.mock_payments} />
+        <Help alipay={alipay} wechat={wechat} onLicense={onLicense} mock={state.mock_payments} />
       ) : tab === "services" ? (
         unavailable || (
           <Services
@@ -562,9 +587,10 @@ export function ServiceCenter({ onLicense, onConfirm }) {
       ) : tab === "orders" ? (
         unavailable ? (
           <div className="shop-panel shop-empty">{unavailable}</div>
-        ) : paying && (mock || wechat) ? (
+        ) : paying && (mock || online) ? (
           <Checkout
             key={paying.id}
+            alipay={alipay}
             wechat={wechat}
             qr={state.qr?.id === paying.id ? state.qr.png : ""}
             order={paying}
@@ -573,7 +599,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
             expiry={expiry}
             offset={state.offset}
             pendingSync={state.sync_pending}
-            onPay={() => submit("pay", paying.id)}
+            onPay={(method) => submit("pay", paying.id, undefined, online ? method : "mock")}
             onBack={() => showTab("orders")}
             onSync={() => submit("list")}
           />
@@ -587,7 +613,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
               now={now}
               cancel={(id) => submit("cancel", id)}
               mock={mock}
-              wechat={wechat}
+              online={online}
               checkout={checkout}
               refund={(id) => submit("refund", id)}
               expiry={expiry}
@@ -710,7 +736,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
                             ? tr("正在核对支付结果，请勿重复付款。")
                           : existing
                             ? tr("该套餐已有 {0} 的待支付订单。取消后可重新下单。", money(existing.product.price_fen))
-                            : tr(wechat ? "微信扫码付款，授权将自动发放到当前账户。" : "仅用于测试，不会扣款。授权仅在本次测试环境有效。")}
+                            : tr(alipay ? "支付宝付款后，授权将自动发放到当前账户。" : wechat ? "微信扫码付款，授权将自动发放到当前账户。" : "仅用于测试，不会扣款。授权仅在本次测试环境有效。")}
                     </p>
                     {!payable ? (
                       plan.days ? (
@@ -741,6 +767,9 @@ export function ServiceCenter({ onLicense, onConfirm }) {
                       ))
                     )}
                   </section>
+                  {showRecommendations({ current, search, paused: state.paused, pending, checking, busy }) && (
+                    <Promotions onConfirm={onConfirm} />
+                  )}
                 </div>
               )}
             </>

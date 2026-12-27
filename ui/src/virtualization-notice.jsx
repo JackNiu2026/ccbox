@@ -19,10 +19,13 @@ export function VirtualizationNotice({ onReady, blocked = "" }) {
   }, [blocked, report, error, pendingConfirm]);
 
   useEffect(() => {
+    if (attempt < 0) return;
     let active = true;
     setReport(null);
     setError("");
-    api("/environment/virtualization").then((next) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(new Error("系统检测超时，请重新检测或导出诊断包。")), 30000);
+    api("/environment/virtualization", undefined, "GET", {}, { signal: controller.signal }).then((next) => {
       if (!active) return;
       setReport(next);
       onReady(Boolean(next.ready));
@@ -34,8 +37,8 @@ export function VirtualizationNotice({ onReady, blocked = "" }) {
         onReady(true);
       }
       else setError(failure.message);
-    });
-    return () => { active = false; };
+    }).finally(() => clearTimeout(timeout));
+    return () => { active = false; clearTimeout(timeout); controller.abort(); };
   }, [attempt, onReady, blocked]);
 
   async function run(action) {
@@ -48,7 +51,7 @@ export function VirtualizationNotice({ onReady, blocked = "" }) {
       if (action === "enable") {
         setReport(result);
         onReady(Boolean(result.ready));
-        setMessage(result.ready ? "虚拟化已就绪，可以继续安装。" : "设置已完成，重启电脑后生效。");
+        setMessage(result.ready ? "虚拟化已就绪，可以继续安装。" : "");
       } else {
         setMessage(actionDone[action]);
       }
@@ -73,8 +76,11 @@ export function VirtualizationNotice({ onReady, blocked = "" }) {
       <div><button type="button" onClick={recheck}>重新检测</button></div>
     </div>;
   }
-  if (!report) return <small className="guest-install-fields" role="status">正在检查这台电脑的虚拟化…</small>;
-  if (report.ready) return <small className="guest-install-fields virtualization-ready" role="status">✓ 这台电脑的虚拟化已就绪</small>;
+  if (!report) return <div className="guest-install-fields" ref={notice} role="status">
+    <small>正在检查这台电脑的虚拟化…</small>
+    <button type="button" onClick={() => { setError("检测已取消，可重新检测。"); setAttempt(-1); }}>取消检测</button>
+  </div>;
+  if (report.ready) return <small className="guest-install-fields virtualization-ready" role="status">✓ 这台电脑的虚拟化已就绪{report.warnings?.map(warning => <span key={warning}><br />{warning}</span>)}</small>;
 
   const firmware = report.firmware;
   const actions = virtualizationActions(report);

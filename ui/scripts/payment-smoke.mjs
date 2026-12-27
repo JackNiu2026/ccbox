@@ -38,6 +38,7 @@ try {
     beforeNavigate: async (page, state) => {
       state.status.local_vm_storage = true;
       await page.route("**/api/account/store", bridge);
+      await page.route("**/api/account/promotions", bridge);
       await page.route("**/api/desktop-license", bridge);
     },
   });
@@ -51,7 +52,8 @@ try {
         path: process.env.SHOP_SCREENSHOT.replace(".png", "-" + name + ".png"),
       });
   };
-  await button("服务中心").click();
+  await button("产品订购").click();
+  await page.getByRole("heading", { name: "产品订购", exact: true }).waitFor();
   await page.getByText("推荐", { exact: true }).waitFor();
   assert.equal(await page.locator(".shop-total b").textContent(), "¥99");
   await shot("plans");
@@ -141,6 +143,9 @@ try {
     assert.equal(response.status(), 200, await response.text());
     return response.json();
   };
+  const { checkPromotions } = await import("./promotions-smoke.mjs");
+  await checkPromotions({ admin, page, button, shot, origin });
+  assert.equal(expiry, firstExpiry + 7 * 86400);
   const category = await publish("categories", { name: "数字服务", enabled: true });
   await publish("products", {
     name: "模拟数字服务",
@@ -164,7 +169,8 @@ try {
     await button("服务商城").click();
   }
   console.log("Partner and own demo deliveries, license unchanged");
-  await admin.getByRole("button", { name: "商城设置", exact: true }).click();
+  await admin.getByRole("link", { name: "商品管理", exact: true }).click();
+  await admin.getByRole("link", { name: "商城设置", exact: true }).click();
   await admin.locator("#shop-recommend").selectOption("ccbox-7d");
   await admin.locator("#shop-mode").selectOption("off");
   const saved = admin.waitForResponse((r) => r.url().endsWith("/api/storefront") && r.request().method() === "POST");

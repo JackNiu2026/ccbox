@@ -176,6 +176,8 @@ func (m *jobManager) finishLocked(execution *jobExecution, err error) {
 		if errors.As(err, &projectFailure) {
 			m.state.Recovery = projectFailure.Recovery
 			m.state.Workspace = projectFailure.Path
+		} else if m.state.Kind == "start" || m.state.Kind == "guest-install" || m.state.Kind == "setup" || m.state.Kind == "restart" {
+			m.state.Recovery = hostStartRecovery(m.state.Error)
 		}
 		m.state.Message = jobName(m.state.Kind) + "失败"
 		var networkFailure networkCheckError

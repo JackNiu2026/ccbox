@@ -45,6 +45,7 @@ var (
 )
 
 type licenseView struct {
+	accountGrant bool
 	Remaining    int64  `json:"remaining,omitempty"`
 	TrialMinutes int    `json:"trial_minutes,omitempty"`
 	State        string `json:"state"`
@@ -68,18 +69,39 @@ func (s *Server) licenseStatus() (licenseView, error) {
 	}
 	view := licenseView{State: "inactive", Device: device}
 	path := filepath.Join(s.profile, "license.json")
-	grant, err := loadLicense(path, device)
-	if errors.Is(err, os.ErrNotExist) {
-		return view, nil
-	}
-	if err != nil {
+	local, localErr := loadLicense(path, device)
+	record, recordErr := s.readGrantRecord()
+	if localErr == nil && local.Account == "" {
+		view.Expires = local.Expires
+	} else if localErr != nil && !errors.Is(localErr, os.ErrNotExist) {
 		view.State = "invalid"
-		return view, nil
 	}
-	view.Expires = grant.Expires
-	view.State = "expired"
-	if grant.Active(time.Now()) {
-		view.State = "active"
+	if recordErr == nil && record != nil {
+		// Prior versions stored either kind in license.json. A legacy account
+		// token is never a standalone code and cannot outlive the account term.
+		online := local
+		if record.Grant != "" {
+			online, err = verifyLicense(record.Grant, device)
+			if err != nil || online.Account != record.User {
+				online = license.Grant{}
+			}
+		}
+		if record.Revoked && view.Expires == 0 {
+			view.State = "expired"
+		}
+		if !record.Revoked && online.Account != "" && online.Account == record.User {
+			expires := min(online.Expires, record.Expires)
+			if expires > view.Expires {
+				view.Expires = expires
+				view.accountGrant = true
+			}
+		}
+	}
+	if view.Expires > 0 {
+		view.State = "expired"
+		if view.Expires > time.Now().Unix() {
+			view.State = "active"
+		}
 	}
 	return view, nil
 }
@@ -112,6 +134,18 @@ func (s *Server) requireLicense() error {
 	view, err := s.licenseStatus()
 	if err != nil {
 		return err
+	}
+	if view.State == "active" && view.accountGrant {
+		ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+		s.refreshGrantIfDue(ctx, false)
+		cancel()
+		view, err = s.licenseStatus()
+		if err != nil {
+			return err
+		}
+		if view.State != "active" && s.trialView().State != "trial" {
+			return errLicenseRequired
+		}
 	}
 	if view.State != "active" && view.State != "disabled" {
 		if s.trialView().State == "trial" {
@@ -161,6 +195,9 @@ func (s *Server) desktopLicense(w http.ResponseWriter, r *http.Request) {
 			}
 			if record, _ := s.loadOnlineRecord(); record != nil {
 				view.Account, view.AccountExpires = record.Username, record.Expires
+				if view.State == "active" && !view.accountGrant {
+					view.AccountExpires = max(view.Expires, view.AccountExpires)
+				}
 			}
 		}
 		jsonReply(w, view)
@@ -200,12 +237,12 @@ func (s *Server) desktopLicense(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	grant, err := verifyLicense(token, device)
-	if err != nil || !grant.Active(time.Now()) {
+	if err != nil || grant.Account != "" || !grant.Active(time.Now()) {
 		requestError(w, errors.New("授权签名无效或该激活码对应的授权已到期"))
 		return
 	}
 	old, err := loadLicense(path, device)
-	if err != nil || old.Expires < grant.Expires {
+	if err != nil || old.Account != "" || old.Expires < grant.Expires {
 		if err := writePrivate(path, token); err != nil {
 			requestError(w, errors.New("无法保存授权，请使用同一激活码重试"))
 			return

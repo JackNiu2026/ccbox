@@ -32,7 +32,7 @@ const { browser, page, errors } = await createWorkbench({
 try {
   page.setDefaultTimeout(8500);
   const button = name => page.getByRole("button", { name, exact: true });
-  await button("服务中心").click();
+  await button("产品订购").click();
   await button("兑换激活码").waitFor();
   await button("立即开通").click();
   await button("生成微信付款码").waitFor();

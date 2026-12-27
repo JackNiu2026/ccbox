@@ -11,37 +11,72 @@ import (
 	"github.com/sylvinus/agent-vm/internal/payment"
 )
 
-// EnableNative is a startup-only binding. Never redirect an outstanding
-// checkout to another merchant or silently attach it to another app.
-func (s *Store) EnableNative(g payment.Native) error {
-	if s.sandbox || s.commerce == nil || g == nil || s.native != nil {
+// Provider shares the transactional order and entitlement ledgers. Each worker
+// only leases its own channel's attempts, even if both gateways are enabled.
+type Provider struct {
+	*Store
+	gateway payment.Native
+	channel string
+}
+
+func (s *Store) Provider(channel string) Provider {
+	var g payment.Native
+	switch channel {
+	case payment.WeChat:
+		g = s.native
+	case payment.Alipay:
+		g = s.alipay
+	}
+	return Provider{s, g, channel}
+}
+
+func (s *Store) OrderProvider(id string) Provider {
+	var c string
+	if s.commerce != nil {
+		_ = s.commerce.QueryRow("SELECT channel FROM native_attempts WHERE order_id=?", id).Scan(&c)
+	}
+	return s.Provider(c)
+}
+
+func (s *Store) EnableNative(g payment.Native) error { return s.EnableProvider(payment.WeChat, g) }
+func (s *Store) EnableProvider(channel string, g payment.Native) error {
+	if s.sandbox || s.commerce == nil || g == nil || s.Provider(channel).gateway != nil {
 		return ErrPaymentUnavailable
 	}
 	m, a := g.Identity()
 	var conflict bool
-	if err := s.commerce.QueryRow("SELECT EXISTS(SELECT 1 FROM native_attempts WHERE closed=0 AND (merchant<>? OR app<>?))", m, a).Scan(&conflict); err != nil {
+	if err := s.commerce.QueryRow("SELECT EXISTS(SELECT 1 FROM native_attempts WHERE channel=? AND closed=0 AND (merchant<>? OR app<>?))", channel, m, a).Scan(&conflict); err != nil {
 		return err
 	}
 	if m == "" || a == "" || conflict {
 		return ErrPaymentUnavailable
 	}
-	s.native = g
+	switch channel {
+	case payment.WeChat:
+		s.native = g
+	case payment.Alipay:
+		s.alipay = g
+	default:
+		return ErrPaymentUnavailable
+	}
 	return nil
 }
-func (s *Store) NativeEnabled() bool { return s.native != nil }
+func (s *Store) NativeEnabled() bool   { return s.native != nil }
+func (s *Store) AlipayEnabled() bool   { return s.alipay != nil }
+func (s *Store) PaymentsEnabled() bool { return s.NativeEnabled() || s.AlipayEnabled() }
 
-func (s *Store) nativeIntent(o Order) payment.Intent {
-	m, _ := s.native.Identity()
-	return payment.Intent{Channel: payment.WeChat, Merchant: m, Order: o.ID, Currency: "CNY", AmountFen: o.Product.Price, Expires: o.Expires, Description: fmt.Sprintf("CCBox %d 天软件授权", o.Product.Days)}
+func (s Provider) nativeIntent(o Order) payment.Intent {
+	m, _ := s.gateway.Identity()
+	return payment.Intent{Channel: s.channel, Merchant: m, Order: o.ID, Currency: "CNY", AmountFen: o.Product.Price, Expires: o.Expires, Description: fmt.Sprintf("CCBox %d 天软件授权", o.Product.Days)}
 }
 
 // Record the attempt BEFORE contacting WeChat. Even if the process dies
 // before saving code_url, a callback or scheduled query can recover it.
-func (s *Store) NativeQR(ctx context.Context, account, id string, now time.Time) (string, error) {
-	if s.native == nil {
+func (s Provider) NativeQR(ctx context.Context, account, id string, now time.Time) (string, error) {
+	if s.gateway == nil {
 		return "", ErrPaymentUnavailable
 	}
-	m, a := s.native.Identity()
+	m, a := s.gateway.Identity()
 	var qr string
 	var intent payment.Intent
 	err := s.withCatalog(func(_ string, c *Catalog) error {
@@ -59,12 +94,15 @@ func (s *Store) NativeQR(ctx context.Context, account, id string, now time.Time)
 			return ErrNativeExpiring
 		}
 		intent = s.nativeIntent(o)
-		_, err = s.commerce.Exec("INSERT OR IGNORE INTO native_attempts(order_id,merchant,app,next_check) VALUES(?,?,?,?)", id, m, a, now.Unix()+5)
+		_, err = s.commerce.Exec("INSERT OR IGNORE INTO native_attempts(order_id,merchant,app,next_check,channel) VALUES(?,?,?,?,?)", id, m, a, now.Unix()+5, s.channel)
 		if err != nil {
 			return err
 		}
 		var busy int64
-		if err = s.commerce.QueryRow("SELECT qr,busy_until FROM native_attempts WHERE order_id=? AND merchant=? AND app=? AND closed=0", id, m, a).Scan(&qr, &busy); err != nil {
+		if err = s.commerce.QueryRow("SELECT qr,busy_until FROM native_attempts WHERE order_id=? AND merchant=? AND app=? AND closed=0 AND channel=?", id, m, a, s.channel).Scan(&qr, &busy); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrPaymentUnavailable
+			}
 			return err
 		}
 		if busy > now.Unix() {
@@ -79,36 +117,40 @@ func (s *Store) NativeQR(ctx context.Context, account, id string, now time.Time)
 	if err != nil || qr != "" {
 		return qr, err
 	}
-	checkout, callErr := s.native.Create(ctx, intent)
-	if callErr != nil || checkout.QRCodeURL == "" {
+	checkout, callErr := s.gateway.Create(ctx, intent)
+	value := checkout.QRCodeURL
+	if s.channel == payment.Alipay {
+		value = checkout.CashierURL
+	}
+	if callErr != nil || value == "" {
 		_, _ = s.commerce.Exec("UPDATE native_attempts SET busy_until=0 WHERE order_id=?", id)
 		return "", ErrNativeBusy
 	}
-	r, err := s.commerce.Exec("UPDATE native_attempts SET qr=?,busy_until=0,next_check=min(next_check,?) WHERE order_id=? AND closed=0 AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status='pending')", checkout.QRCodeURL, now.Unix()+5, id, id)
+	r, err := s.commerce.Exec("UPDATE native_attempts SET qr=?,busy_until=0,next_check=min(next_check,?) WHERE order_id=? AND closed=0 AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status='pending')", value, now.Unix()+5, id, id)
 	if err != nil {
 		return "", err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
 		return "", ErrShopRequest
 	}
-	return checkout.QRCodeURL, nil
+	return value, nil
 }
 
 var ErrNativeExpiring = errors.New("订单即将过期，请返回订单列表，等待订单过期或取消后重新下单")
-var ErrNativeBusy = errors.New("微信支付结果待核对，请稍后刷新原订单，已付款请勿重复支付")
+var ErrNativeBusy = errors.New("支付结果待核对，请稍后刷新原订单，已付款请勿重复支付")
 
 // The notification is a wake-up only. A verified query is authoritative.
 // Duplicate events coalesce on order_id, including across restarts.
-func (s *Store) NotifyNative(id, event string, now time.Time) error {
-	if s.native == nil {
+func (s Provider) NotifyNative(id, event string, now time.Time) error {
+	if s.gateway == nil {
 		return ErrPaymentUnavailable
 	}
-	m, a := s.native.Identity()
+	m, a := s.gateway.Identity()
 	if event == "" || len(event) > 128 {
 		return ErrShopRequest
 	}
 	r, err := s.commerce.Exec(`UPDATE native_attempts SET event_id=coalesce(event_id,?),next_check=min(next_check,?)
- WHERE order_id=? AND merchant=? AND app=?`, event, now.Unix(), id, m, a)
+ WHERE order_id=? AND merchant=? AND app=? AND channel=?`, event, now.Unix(), id, m, a, s.channel)
 	if err != nil {
 		return err
 	}
@@ -120,8 +162,8 @@ func (s *Store) NotifyNative(id, event string, now time.Time) error {
 
 // A checkout can be cancelled locally only before the first prepay. After
 // that, wait for authoritative CLOSED or successful settlement.
-func (s *Store) CancelNative(ctx context.Context, account, id string, now time.Time) error {
-	if s.native == nil {
+func (s Provider) CancelNative(ctx context.Context, account, id string, now time.Time) error {
+	if s.gateway == nil {
 		return ErrPaymentUnavailable
 	}
 	var remote bool
@@ -137,10 +179,9 @@ func (s *Store) CancelNative(ctx context.Context, account, id string, now time.T
 			return ErrShopRequest
 		}
 		var until int64
-		err = s.commerce.QueryRow("SELECT busy_until FROM native_attempts WHERE order_id=?", id).Scan(&until)
+		err = s.commerce.QueryRow("SELECT busy_until FROM native_attempts WHERE order_id=? AND channel=?", id, s.channel).Scan(&until)
 		if errors.Is(err, sql.ErrNoRows) {
-			o.Status = "cancelled"
-			return s.transition(o, "cancelled", now)
+			return ErrShopRequest
 		}
 		if err != nil {
 			return err
@@ -157,16 +198,16 @@ func (s *Store) CancelNative(ctx context.Context, account, id string, now time.T
 	}
 	defer s.commerce.Exec("UPDATE native_attempts SET busy_until=0 WHERE order_id=?", id)
 	// Close can race with payment; a transport error can also hide success.
-	_ = s.native.Close(ctx, id)
-	result, err := s.native.Query(ctx, id)
+	_ = s.gateway.Close(ctx, id)
+	result, err := s.gateway.Query(ctx, id)
 	if err != nil || (!result.Success && result.State != "CLOSED") {
 		return ErrNativeBusy
 	}
 	return s.applyNative(id, result, now)
 }
 
-func (s *Store) ReconcileNative(ctx context.Context, now time.Time) error {
-	if s.native == nil {
+func (s Provider) ReconcileNative(ctx context.Context, now time.Time) error {
+	if s.gateway == nil {
 		return ErrPaymentUnavailable
 	}
 	var delayed error
@@ -180,8 +221,8 @@ func (s *Store) ReconcileNative(ctx context.Context, now time.Time) error {
 		// Lease a due row; if the process crashes it becomes due again automatically.
 		err := s.commerce.QueryRow(`UPDATE native_attempts SET checks=checks+1,
  next_check=?+CASE WHEN checks<3 THEN 10 WHEN checks<10 THEN 30 ELSE 120 END
- WHERE order_id=(SELECT order_id FROM native_attempts WHERE closed=0 AND next_check<=? AND busy_until<=? ORDER BY next_check LIMIT 1)
- RETURNING order_id,next_check`, now.Unix(), now.Unix(), now.Unix()).Scan(&id, &lease)
+ WHERE order_id=(SELECT order_id FROM native_attempts WHERE closed=0 AND next_check<=? AND busy_until<=? AND channel=? ORDER BY next_check LIMIT 1)
+ RETURNING order_id,next_check`, now.Unix(), now.Unix(), now.Unix(), s.channel).Scan(&id, &lease)
 		if errors.Is(err, sql.ErrNoRows) {
 			return delayed
 		}
@@ -199,12 +240,12 @@ func (s *Store) ReconcileNative(ctx context.Context, now time.Time) error {
 			}
 			continue
 		}
-		result, queryErr := s.native.Query(ctx, id)
-		m, a := s.native.Identity()
+		result, queryErr := s.gateway.Query(ctx, id)
+		m, a := s.gateway.Identity()
 		reason := "query_unresolved"
 		switch {
 		case queryErr != nil:
-		case result.Order != id || result.Merchant != m || result.AppID != a || result.Channel != payment.WeChat,
+		case result.Order != id || result.Merchant != m || result.AppID != a || result.Channel != s.channel,
 			result.State == "SUCCESS", result.State == "CLOSED", result.State == "REFUND", result.State == "PAYERROR":
 			if err = s.applyNative(id, result, now); err != nil {
 				return err
@@ -212,14 +253,20 @@ func (s *Store) ReconcileNative(ctx context.Context, now time.Time) error {
 			continue
 		case now.Unix() < expiry:
 			continue
+		case result.State == "MISSING" && s.channel == payment.Alipay && now.Unix() >= expiry+300:
+			result.State = "CLOSED"
+			if err = s.applyNative(id, result, now); err != nil {
+				return err
+			}
+			continue
 		case result.State == "NOTPAY":
 			reason = "close_unresolved"
-			if s.native.Close(ctx, id) == nil {
+			if s.gateway.Close(ctx, id) == nil {
 				// A successful close request still needs independent confirmation.
 				if now.Unix() <= expiry+86400 {
 					continue
 				}
-				if confirmed, e := s.native.Query(ctx, id); e == nil && (confirmed.State == "CLOSED" || confirmed.State == "SUCCESS") {
+				if confirmed, e := s.gateway.Query(ctx, id); e == nil && (confirmed.State == "CLOSED" || confirmed.State == "SUCCESS") {
 					if err = s.applyNative(id, confirmed, now); err != nil {
 						return err
 					}
@@ -239,7 +286,7 @@ func (s *Store) ReconcileNative(ctx context.Context, now time.Time) error {
 
 // Leave ambiguous attempts open and bound to the original merchant. The
 // lease comparison preserves a notification received during the last query.
-func (s *Store) parkNative(id, reason string, lease int64, now time.Time) error {
+func (s Provider) parkNative(id, reason string, lease int64, now time.Time) error {
 	return s.withCatalog(func(_ string, _ *Catalog) error {
 		tx, err := s.commerce.Begin()
 		if err != nil {
@@ -264,17 +311,17 @@ func (s *Store) parkNative(id, reason string, lease int64, now time.Time) error 
 }
 
 // Schedule an authenticated operator recheck. Never reopen a hard mismatch.
-func (s *Store) RecheckNative(account, id string, now time.Time) error {
-	if s.native == nil {
+func (s Provider) RecheckNative(account, id string, now time.Time) error {
+	if s.gateway == nil {
 		return ErrPaymentUnavailable
 	}
-	m, a := s.native.Identity()
-	r, err := s.commerce.Exec("UPDATE native_attempts SET next_check=min(next_check,?) WHERE order_id=? AND closed=0 AND merchant=? AND app=? AND EXISTS(SELECT 1 FROM orders WHERE id=? AND account=? AND status='checking')", now.Unix(), id, m, a, id, account)
+	m, a := s.gateway.Identity()
+	r, err := s.commerce.Exec("UPDATE native_attempts SET next_check=min(next_check,?) WHERE order_id=? AND closed=0 AND merchant=? AND app=? AND channel=? AND EXISTS(SELECT 1 FROM orders WHERE id=? AND account=? AND status='checking')", now.Unix(), id, m, a, s.channel, id, account)
 	if err != nil {
 		return err
 	}
 	if n, _ := r.RowsAffected(); n != 1 {
-		r, err = s.commerce.Exec("UPDATE native_audits SET due=? WHERE order_id=? AND EXISTS(SELECT 1 FROM orders JOIN native_attempts ON order_id=id WHERE id=? AND account=? AND merchant=? AND status='paid')", now.Unix(), id, id, account, m)
+		r, err = s.commerce.Exec("UPDATE native_audits SET due=? WHERE order_id=? AND EXISTS(SELECT 1 FROM orders JOIN native_attempts ON order_id=id WHERE id=? AND account=? AND merchant=? AND channel=? AND status='paid')", now.Unix(), id, id, account, m, s.channel)
 		if err != nil {
 			return err
 		}
@@ -285,12 +332,12 @@ func (s *Store) RecheckNative(account, id string, now time.Time) error {
 	return nil
 }
 
-func (s *Store) applyNative(id string, result payment.Settlement, now time.Time) error {
+func (s Provider) applyNative(id string, result payment.Settlement, now time.Time) error {
 	return s.withCatalog(func(_ string, _ *Catalog) error {
-		m, a := s.native.Identity()
+		m, a := s.gateway.Identity()
 		var account string
 		var done bool
-		err := s.commerce.QueryRow(`SELECT account,closed FROM orders JOIN native_attempts ON id=order_id WHERE id=? AND merchant=? AND app=?`, id, m, a).Scan(&account, &done)
+		err := s.commerce.QueryRow(`SELECT account,closed FROM orders JOIN native_attempts ON id=order_id WHERE id=? AND merchant=? AND app=? AND channel=?`, id, m, a, s.channel).Scan(&account, &done)
 		if err != nil || done {
 			return err
 		}
@@ -303,7 +350,7 @@ func (s *Store) applyNative(id string, result payment.Settlement, now time.Time)
 		}
 		switch o.Status {
 		case "pending", "expired", "checking":
-			if result.Order != id || result.Merchant != m || result.AppID != a || result.Channel != payment.WeChat {
+			if result.Order != id || result.Merchant != m || result.AppID != a || result.Channel != s.channel {
 				o.Status = "exception"
 				err = s.transition(o, "identity_mismatch", now)
 			} else if result.State == "SUCCESS" {
@@ -315,7 +362,7 @@ func (s *Store) applyNative(id string, result payment.Settlement, now time.Time)
 					o.Status = "exception"
 					err = s.transition(o, "settlement_mismatch", now)
 				} else {
-					o.Payment = &Payment{ID: result.Transaction, Channel: payment.WeChat, Amount: result.AmountFen, Currency: "CNY", PaidAt: result.PaidAt}
+					o.Payment = &Payment{ID: result.Transaction, Channel: s.channel, Amount: result.AmountFen, Currency: "CNY", PaidAt: result.PaidAt}
 					o.Status, o.Fulfillment = "processing", "queued"
 					err = s.transition(o, "captured", now)
 				}
@@ -325,7 +372,7 @@ func (s *Store) applyNative(id string, result payment.Settlement, now time.Time)
 				} else {
 					o.Status = "cancelled"
 				}
-				err = s.transition(o, "wechat_closed", now)
+				err = s.transition(o, s.channel+"_closed", now)
 			} else if result.State == "REFUND" || result.State == "PAYERROR" {
 				o.Status = "exception"
 				err = s.transition(o, "manual_review", now)
@@ -361,4 +408,32 @@ func (s *Store) applyNative(id string, result payment.Settlement, now time.Time)
 		_, err = s.commerce.Exec("UPDATE native_attempts SET closed=1,qr='',review_detail=? WHERE order_id=?", detail, id)
 		return err
 	})
+}
+
+// Preserve the original WeChat API for existing callers.
+func (s *Store) NativeQR(ctx context.Context, account, id string, now time.Time) (string, error) {
+	return s.Provider(payment.WeChat).NativeQR(ctx, account, id, now)
+}
+func (s *Store) NotifyNative(id, event string, now time.Time) error {
+	return s.Provider(payment.WeChat).NotifyNative(id, event, now)
+}
+func (s *Store) CancelNative(ctx context.Context, account, id string, now time.Time) error {
+	p := s.OrderProvider(id)
+	if p.channel == "" {
+		_, err := s.ShopOrders(account, "cancel", id, 0, now)
+		return err
+	}
+	return p.CancelNative(ctx, account, id, now)
+}
+func (s *Store) ReconcileNative(ctx context.Context, now time.Time) error {
+	return s.Provider(payment.WeChat).ReconcileNative(ctx, now)
+}
+func (s *Store) RecheckNative(account, id string, now time.Time) error {
+	return s.OrderProvider(id).RecheckNative(account, id, now)
+}
+func (s *Store) AuditNative(ctx context.Context, now time.Time) error {
+	return s.Provider(payment.WeChat).AuditNative(ctx, now)
+}
+func (s *Store) RecordNativeRefund(ctx context.Context, account, id, number string, now time.Time) error {
+	return s.OrderProvider(id).RecordNativeRefund(ctx, account, id, number, now)
 }

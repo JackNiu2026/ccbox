@@ -92,6 +92,16 @@ func (s *Store) OpenCommerce() error {
 		if err != nil {
 			return err
 		}
+		// Existing attempts predate page pay and are exclusively WeChat.
+		var hasChannel bool
+		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('native_attempts') WHERE name='channel')").Scan(&hasChannel); err != nil {
+			return err
+		}
+		if !hasChannel {
+			if _, err = tx.Exec("ALTER TABLE native_attempts ADD COLUMN channel TEXT NOT NULL DEFAULT 'wechat'"); err != nil {
+				return err
+			}
+		}
 		// Fresh sandboxes always get a separate directory. Reject a copied
 		// test database, including old mock receipts without a mode marker.
 		if s.sandbox {
@@ -259,7 +269,7 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 		switch action {
 		case "list":
 		case "create":
-			if (!s.sandbox && s.native == nil) || c.Paused {
+			if (!s.sandbox && !s.PaymentsEnabled()) || c.Paused {
 				return ErrPaymentUnavailable
 			}
 			i := slices.IndexFunc(c.Products, func(p Product) bool { return p.ID == target && p.Revision == revision && c.Listed(p) })
@@ -328,7 +338,7 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 		default:
 			return ErrShopRequest
 		}
-		rows, err := s.commerce.Query("SELECT snapshot,status,EXISTS(SELECT 1 FROM native_attempts WHERE order_id=orders.id AND closed=0) FROM orders WHERE account=? AND (status IN ('checking','pending','review','processing','refunding') OR id IN (SELECT id FROM orders WHERE account=? ORDER BY created DESC,rowid DESC LIMIT 50)) ORDER BY created DESC,rowid DESC", account, account)
+		rows, err := s.commerce.Query("SELECT snapshot,status,coalesce((SELECT channel FROM native_attempts WHERE order_id=orders.id AND closed=0),'') FROM orders WHERE account=? AND (status IN ('checking','pending','review','processing','refunding') OR id IN (SELECT id FROM orders WHERE account=? ORDER BY created DESC,rowid DESC LIMIT 50)) ORDER BY created DESC,rowid DESC", account, account)
 		if err != nil {
 			return err
 		}
@@ -336,13 +346,14 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 		for rows.Next() {
 			var data, status string
 			var o Order
-			if err = rows.Scan(&data, &status, &o.NativeStarted); err != nil {
+			if err = rows.Scan(&data, &status, &o.PayChannel); err != nil {
 				return err
 			}
 			if err = json.Unmarshal([]byte(data), &o); err != nil {
 				return err
 			}
 			o.Status = status
+			o.NativeStarted = o.PayChannel != ""
 			out = append(out, o)
 		}
 		return rows.Err()

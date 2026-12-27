@@ -43,9 +43,13 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
-	transfers map[string]pendingTransfer // guarded by mu
-	memoryMu  sync.Mutex
-	trial     trialSession
+	grantChecked               time.Time // guarded by onlineMu
+	virtualizationMu           sync.Mutex
+	virtualizationRestartUntil time.Time
+	virtualizationRestartSent  time.Time
+	transfers                  map[string]pendingTransfer // guarded by mu
+	memoryMu                   sync.Mutex
+	trial                      trialSession
 
 	// safetyProbeControl stands in for the guest safety probe's SSH command in tests.
 	safetyProbeControl func(context.Context, string) ([]byte, error)
@@ -408,6 +412,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/account/{action}", s.accountAction)
 	mux.HandleFunc("GET /api/account/online", s.onlineAccountRoute)
 	mux.HandleFunc("POST /api/account/online", s.onlineAccountRoute)
+	mux.HandleFunc("POST /api/account/promotions", s.servicePromotions)
 	mux.HandleFunc("GET /api/account/store", s.serviceStore)
 	mux.HandleFunc("POST /api/account/store", s.serviceStore)
 	mux.HandleFunc("GET /api/desktop-license", s.desktopLicense)
@@ -993,7 +998,7 @@ func (s *Server) start(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.freshLinuxInstall() {
-		if report, blocked := virtualizationBlocked(r.Context()); blocked {
+		if report, blocked := s.virtualizationBlocked(r.Context()); blocked {
 			writeVirtualizationBlocked(w, report)
 			return
 		}
