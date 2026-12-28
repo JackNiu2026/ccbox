@@ -30,6 +30,7 @@ if ($Test) {
     }
 }
 $saved = @{}
+$previousErrorMode = $null
 Push-Location -LiteralPath $repo
 try {
     foreach ($key in $paths.Keys) {
@@ -38,8 +39,30 @@ try {
         $saved[$key] = [Environment]::GetEnvironmentVariable($key)
         [Environment]::SetEnvironmentVariable($key, $path)
     }
+    if ($Test -and $IsWindows) {
+        # Keep local Go workers from occupying every core alongside a running VM.
+        if (!$env:GOMAXPROCS) {
+            $saved.GOMAXPROCS = $env:GOMAXPROCS
+            $env:GOMAXPROCS = [Math]::Min(2, [Environment]::ProcessorCount)
+        }
+        # Child tools must report loader failures via their exit status rather
+        # than block unattended tests on a Windows error dialog.
+        if (-not ('CCBox.QA.ErrorMode' -as [type])) {
+            Add-Type -Namespace CCBox.QA -Name ErrorMode -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+public static extern uint GetErrorMode();
+[System.Runtime.InteropServices.DllImport("kernel32.dll")]
+public static extern uint SetErrorMode(uint mode);
+'@
+        }
+        # SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX
+        $previousErrorMode = [CCBox.QA.ErrorMode]::SetErrorMode([CCBox.QA.ErrorMode]::GetErrorMode() -bor 3)
+    }
     & $Command
 } finally {
+    if ($null -ne $previousErrorMode) {
+        [void][CCBox.QA.ErrorMode]::SetErrorMode($previousErrorMode)
+    }
     foreach ($key in $saved.Keys) {
         if ($null -eq $saved[$key]) {
             Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue

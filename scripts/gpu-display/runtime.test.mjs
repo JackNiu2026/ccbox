@@ -4,6 +4,22 @@ import {readFile, readdir} from "node:fs/promises";
 import {spawnSync} from "node:child_process";
 
 const file = path => readFile(new URL(path,import.meta.url),"utf8");
+test("browser display status verifies the live service instead of assuming a GPU from QEMU", async () => {
+  const source = await file("../../internal/workbench/browser_display.go");
+  const probe = source.split("const browserDisplayProbe = `")[1].split("`")[0]
+    .replace('$(cat "/proc/$pid/comm" 2>/dev/null)', '"$pid"')
+    .replace('< /sys/fs/cgroup/system.slice/cage-display.service/cgroup.procs', '<<< "$services"')
+    .replace('[[ ! -d /sys/module/virtio_gpu ]] && ! /sbin/modinfo virtio_gpu', 'true');
+  for (const [services, expected] of [
+    ["sway\nXwayland\nX0tigervnc", "gpu"], ["Xtigervnc", "driver"],
+    ["sway\nXwayland", "unknown"], ["", "unknown"],
+  ]) {
+    const result = spawnSync("bash", ["-seu"], {encoding:"utf8", input: `services='${services}'\n${probe}`});
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    assert.equal(result.stdout.trim(), expected);
+  }
+});
+
 test("optional build uses the repository's QEMU and isolated SDL/Mesa", async () => {
   const script = await file("build.ps1");
   assert.match(script,/build-windows\.ps1/);

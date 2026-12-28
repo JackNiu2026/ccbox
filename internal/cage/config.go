@@ -79,6 +79,15 @@ func loadTLSClientHelloSplit(dir string) bool {
 	return prefs.TLSClientHelloSplit
 }
 
+// BrowserVNCOnly is a host preference, never part of the network config.
+func BrowserVNCOnly(dir string) bool {
+	var prefs struct {
+		Only bool `json:"browser_vnc_only"`
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "workbench.json"))
+	return err == nil && len(data) <= 1<<20 && json.Unmarshal(data, &prefs) == nil && prefs.Only
+}
+
 func (c Config) Validate() error {
 	u, err := url.Parse(c.ProxyURL)
 	if err != nil || u == nil {

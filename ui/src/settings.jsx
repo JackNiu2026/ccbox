@@ -11,6 +11,7 @@ import {
   Check,
   LoaderCircle,
   RotateCcw,
+  RefreshCw,
   ArrowLeftRight,
   ArrowLeft,
   Settings,
@@ -73,6 +74,55 @@ export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, d
     <button id={backId} className="back-to-workspace" onClick={onBack} disabled={disabled}>
       <ArrowLeft size={16} />{tr("返回工作台")}</button>
   </header>;
+}
+
+function BrowserDisplaySetting({ ready, vncOnly, onChange }) {
+  const [result, setResult] = useState(null);
+  const [check, setCheck] = useState(0);
+  useEffect(() => {
+    let disposed = false;
+    setResult(null);
+    if (ready) {
+      api("/environment/browser-display").then(
+        data => { if (!disposed) setResult(data); },
+        () => { if (!disposed) setResult({ mode: "unknown" }); },
+      );
+    }
+    return () => { disposed = true; };
+  }, [ready, check]);
+  const reason = {
+    forced: tr("本次启动已指定仅使用 VNC。"),
+    driver: tr("当前 Linux 内核缺少 virtio_gpu 驱动。"),
+    components: tr("Linux 环境缺少 GPU 显示组件。"),
+    host: tr("本次启动未检测到主机 GPU 输出。"),
+    device: tr("Linux 环境未检测到 GPU 渲染设备。"),
+    startup: tr("GPU 显示服务未启用或未能启动。"),
+    previous_failure: tr("上次 GPU 运行异常，已回退到 VNC。"),
+  }[result?.reason];
+  const state = !ready || result?.mode === "inactive" ? tr("环境就绪后可查看实际显示方式。")
+    : !result ? tr("正在检测显示方式…")
+    : result.mode === "gpu" ? tr("当前使用 GPU 输出")
+    : result.mode === "vnc" ? tr("当前使用 VNC")
+    : tr("暂时无法确认当前显示方式。");
+  return <>
+    <label>{tr("浏览器显示方式")}
+      <InlineSelect inline aria-label={tr("浏览器显示方式")} value={vncOnly ? "vnc" : "auto"}
+        onValueChange={value => onChange(value === "vnc")}>
+        <option value="auto">{tr("自动（GPU 优先）")}</option>
+        <option value="vnc">{tr("仅 VNC")}</option>
+      </InlineSelect>
+    </label>
+    <div className="field-help browser-display-help">
+      <div role="status">
+        <strong>{state}</strong>
+        {ready && result?.mode === "vnc" && reason && <span>{reason}</span>}
+        {ready && <button type="button" className="icon-button" disabled={!result}
+          aria-label={tr("重新检测显示方式")} title={tr("重新检测显示方式")}
+          onClick={() => setCheck(n => n + 1)}><RefreshCw size={14} /></button>}
+      </div>
+      {tr("保存后，下次启动环境时生效。自动模式在 GPU 不可用时使用 VNC。")}
+    </div>
+  </>;
 }
 
 export function SettingsPanel({
@@ -142,6 +192,7 @@ export function SettingsPanel({
   const exitCandidate = status.safety?.macos_exit_candidate?.ip;
   // Project folders of the other guest systems are always read directly.
   const linuxGuest = !/^(windows|macos)/.test(status.guest_system || "");
+  const showBrowserDisplay = status.browser_display_supported && linuxGuest && !isRemoteClient();
   const update = (key, value) => {
     setDraft((p) => ({ ...p, [key]: value }));
     if (key.startsWith("dns_") || key === "tls_client_hello_split") setProbe(null);
@@ -273,7 +324,10 @@ export function SettingsPanel({
             const items = sections.filter(([id, label]) => ids.includes(id) &&
               (id !== "cold-migration" || migrationAvailable) &&
               (id !== "memory" || memoryAvailable(status, isRemoteClient())) &&
-              (!sectionQuery.trim() || tr(label).toLowerCase().includes(sectionQuery.trim().toLowerCase()) || tr(group).toLowerCase().includes(sectionQuery.trim().toLowerCase())));
+              (!sectionQuery.trim() || tr(label).toLowerCase().includes(sectionQuery.trim().toLowerCase()) ||
+                tr(group).toLowerCase().includes(sectionQuery.trim().toLowerCase()) ||
+                (id === "keyboard" && showBrowserDisplay &&
+                  [tr("浏览器显示方式"), "GPU", "VNC"].some(text => text.toLowerCase().includes(sectionQuery.trim().toLowerCase())))));
             if (!items.length) return null;
             return <div className="settings-nav-group" key={group} role="group" aria-label={tr(group)}>
               <span className="settings-nav-heading">{tr(group)}</span>
@@ -584,6 +638,9 @@ export function SettingsPanel({
                   <input type="checkbox" role="switch" checked={assistEnabled}
                     onChange={event => onAssistChange(event.target.checked)} />
                 </label>}
+                {showBrowserDisplay &&
+                  <BrowserDisplaySetting ready={status.ready} vncOnly={draft.browser_vnc_only}
+                    onChange={value => update("browser_vnc_only", value)} />}
                 {typeof current.balanced_display === "boolean" && <label className="toggle-row">
                   <span>
                     <strong>{tr("优先流畅")}</strong>

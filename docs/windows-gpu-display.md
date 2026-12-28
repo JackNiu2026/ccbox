@@ -1,10 +1,13 @@
 # Windows 本地浏览器 GPU 输出
 
-配套 Windows x64 构建默认自动选择 GPU。设置进程环境变量 `CCBOX_GPU_DISPLAY=0` 可强制使用原 VNC 路径。已有的 [WebGL2 直绘](windows-direct-display.md) 只改变浏览器画布绘制，两项设置独立。不要在安装目录添加 DLL，不要为验证显卡重建、覆盖、克隆或迁移用户的环境。
+在 Windows x64 的“设置 → 通用 → 浏览器显示方式”中选择“自动（GPU 优先）”或“仅 VNC”。保存后下次启动环境时生效。默认使用自动模式，GPU 不可用时沿用 VNC。设置进程环境变量 `CCBOX_GPU_DISPLAY=0` 也可强制使用 VNC。已有的 [WebGL2 直绘](windows-direct-display.md) 只改变浏览器画布绘制。
+
+当前状态按 Linux 浏览器显示服务的实际进程判断。GPU 输出需要 Sway、Xwayland 和 X0tigervnc 同时运行。使用 Xtigervnc 时，设置页显示 VNC 和检测到的原因。遇到检测超时可点击刷新。此处显示的是客机输出路径，无法据此确认单个网页的硬件加速状态。切换选项不会为已有 Debian 安装驱动或更换内核。不要为验证显卡重建、覆盖、克隆或迁移用户环境。
 
 ## 工作方式
 
-- 范围为 Windows x64 本机连接的 x86_64 Linux 浏览器单屏。远程连接、独立桌面、手机和其他平台继续用原显示路径。无新增界面、配置页、下载入口或自动更新行为。
+- 范围为 Windows x64 本机连接的 x86_64 Linux 浏览器单屏。远程连接、独立桌面、手机和其他平台继续用原显示路径。
+- 本地 Linux 浏览器解码等待期间，未读数据达到 2 MiB 时，客户端通知 VNC 服务端停止连续推送。客户端按顺序处理已发送的更新，收到服务端确认后按需请求增量画面。重新连接会重新协商。诊断日志用 `Local browser VNC decode backlog` 标识本次切换。
 - Windows 端检查配套运行时的文件清单、DXGI、DXCore 和 D3D12 硬件能力。逐个候选启动不带磁盘、网络或用户套接字的暂停虚拟机，等待 QMP 握手、查询 prelaunch 并退出。每次限时 6 秒。校验和只用于发现文件损坏，不能替代受信任的发行签名。
 - Intel 或集成显卡先用 D3D12。其他独显依次尝试 Zink 和 D3D12。额外设置 `CCBOX_GPU_BLOB=1` 后，可在 Zink 前尝试 1 GiB 的 hostmem 窗口。仅限 WHPX 且系统可提交内存至少为客机内存加 2 GiB。独立构建包括 virglrenderer 映射缓存类型检测、WHPX 映射切换重试和页面预填充补丁。未调整宿主机设置、客机 MTRR 或引导参数。
 - 同一次启动的随机 ID 通过 fw_cfg 进入客机。显示服务只在 virtio-gpu 支持 3D 且仅有 Virtual-1 时启动 Sway 和根窗口模式的 [Xwayland](https://manpages.debian.org/trixie/xwayland/Xwayland.1.en.html)。[X0tigervnc](https://manpages.debian.org/trixie/tigervnc-scraping-server/X0tigervnc.1.en.html) 共享同一 X11 屏幕，沿用原回环端口 15900、VncAuth 和密码文件。保留像素传输及输入，仍有编码和传输开销。

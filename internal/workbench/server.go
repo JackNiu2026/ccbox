@@ -457,6 +457,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/memory", s.memoryHTTP)
 	mux.HandleFunc("POST /api/memory", s.memoryHTTP)
 	mux.HandleFunc("GET /api/environment/resources", s.resourceStatus)
+	mux.HandleFunc("GET /api/environment/browser-display", s.browserDisplayStatus)
 	mux.HandleFunc("POST /api/environment/resources", s.applyResources)
 	mux.HandleFunc("POST /api/environment/update", s.updateEnvironment)
 	mux.HandleFunc("POST /api/environment/tools", s.updateEnvironmentTools)
@@ -769,7 +770,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	view := map[string]any{
 		"projects": projects, "project_groups": groups, "ready": s.ready, "vm_running": running,
-		"workspace": s.workspaceLocked(), "environment_directory": dir,
+		"browser_display_supported": s.supportsBrowserDisplay(local),
+		"workspace":                 s.workspaceLocked(), "environment_directory": dir,
 		"environment_identity_directory": identity,
 		"local_vm_storage":               local, "project_error": projectError, "project_errors": slices.Clone(s.projectErrors),
 		"storage_recovery": s.storageRecoveryStatusLocked(),
@@ -827,6 +829,7 @@ func (s *Server) proposed(w http.ResponseWriter, r *http.Request) (savedProfile,
 	s.mu.Lock()
 	input.MobileRelay = s.preferences.MobileRelay
 	input.BalancedDisplay = s.preferences.BalancedDisplay
+	input.BrowserVNCOnly = s.preferences.BrowserVNCOnly
 	input.ProjectFileCache = s.preferences.ProjectFileCache
 	input.Clock12Hour = s.preferences.Clock12Hour
 	input.BrowserHomeURL = browserHomeURL(s.preferences)

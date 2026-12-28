@@ -193,6 +193,15 @@
 }
 
 /* Help text: muted, one step smaller, tucked under the field it explains. */
+.browser-display-help [role="status"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  margin-bottom: 4px;
+}
+.browser-display-help strong { color: var(--strong); }
+.browser-display-help .icon-button { width: 26px; height: 26px; padding: 0; }
 .settings-page .settings-content .field-help,
 .settings-page .settings-content .footnote {
   margin: 12px 0 24px;

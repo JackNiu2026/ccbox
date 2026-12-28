@@ -16,6 +16,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import RFB from "../.generated/novnc/core/rfb.js";
 import { api, writeClipboard, nativeAvailable, native } from "./api";
 import { runtimeSocketURL, getClientContext } from "./client-context.mjs";
+import { reportDiagnostic } from "./diagnostics.mjs";
 import { followDisplay } from "./native-display.mjs";
 import { readClipboardContent, transferFiles, hasFiles, imagePayload, prepareClipboardPaste, sendImage } from "./image-transfer";
 import { terminalClipboardText } from "./terminal-clipboard.mjs";
@@ -100,6 +101,7 @@ export const RemoteView = forwardRef(function RemoteView(
           runtimeSocketURL(`${desktopPrefix}/vnc`),
           {
             ccboxDirectDisplay: !desktop && guestPlatform === "linux" && window.ccboxDirectDisplay === true,
+            ccboxLocalBrowser: !desktop && guestPlatform === "linux" && getClientContext().mode === "local",
             credentials: { password }, cageBrowserDisplay: !desktop, cageCursorFallback: desktop && guestPlatform === "windows",
             // The Linux browser scrolls its page by the distance of a trackpad
             // gesture. A menu or a second pane declines it and gets wheel steps.
@@ -109,6 +111,9 @@ export const RemoteView = forwardRef(function RemoteView(
           },
         );
         rfb.current = client;
+        client.addEventListener("ccboxdisplaybacklog", () => {
+          if (!disposed) reportDiagnostic("frontend", "Local browser VNC decode backlog reached 2 MiB. Requested incremental updates.");
+        });
         if (!/^(windows|darwin|macos)/.test(guestPlatform || "")) {
           // A Linux guest takes key events as sent; see guest-keys.mjs. The
           // other systems arrive here as "macos" and "windows-11".

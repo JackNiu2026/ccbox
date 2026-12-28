@@ -38,6 +38,15 @@ import (
 	"github.com/sylvinus/agent-vm/internal/vmname"
 )
 
+// Only the dedicated hostagent process applies the saved choice at cold boot.
+// Auto leaves the original GPU probe and any external override untouched.
+func configureBrowserDisplay(path string) error {
+	if path != "" && cage.BrowserVNCOnly(filepath.Dir(path)) {
+		return os.Setenv("CCBOX_GPU_DISPLAY", "0")
+	}
+	return nil
+}
+
 // Run runs args (os.Args[1:]) when they are a command Lima's libraries start
 // this executable for, as limactl would, and reports whether they were. Such
 // a command never returns: it exits.
@@ -71,6 +80,9 @@ func Run(args []string) bool {
 		defer diagnosticStream.Close()
 	}
 	if runtime.GOOS == "windows" {
+		if err := configureBrowserDisplay(os.Getenv(cage.ConfigEnv)); err != nil {
+			logrus.Fatal(err)
+		}
 		windowsPath()
 	}
 	// Lima's own port forwarder, the one patched to never take a port a

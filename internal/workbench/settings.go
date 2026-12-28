@@ -22,6 +22,7 @@ import (
 )
 
 type Preferences struct {
+	BrowserVNCOnly        bool   `json:"browser_vnc_only"`
 	BalancedDisplay       bool   `json:"balanced_display"`
 	ProjectFileCache      bool   `json:"project_file_cache"`
 	MobileRelay           string `json:"mobile_relay,omitempty"`

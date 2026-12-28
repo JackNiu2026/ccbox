@@ -208,6 +208,7 @@ func TestDisplayPreferenceAppliesAtNextLaunch(t *testing.T) {
 	s.credentials.DisplayScale = 2
 	p := s.preferences
 	p.BalancedDisplay = true
+	p.BrowserVNCOnly = true
 	if err := s.apply(savedProfile{cfg, p}, true); err != nil {
 		t.Fatal(err)
 	}
@@ -237,15 +238,16 @@ func TestDisplayPreferenceAppliesAtNextLaunch(t *testing.T) {
 	// A client that omits the new preference must preserve the user's choice.
 	settings := request(s, "GET", "/api/settings", "", "", true)
 	var payload map[string]any
-	if err = json.Unmarshal(settings.Body.Bytes(), &payload); err != nil || payload["balanced_display"] != true {
+	if err = json.Unmarshal(settings.Body.Bytes(), &payload); err != nil || payload["balanced_display"] != true || payload["browser_vnc_only"] != true || !cage.BrowserVNCOnly(s.profile) {
 		t.Fatal("saved display preference unavailable")
 	}
 	delete(payload, "balanced_display")
+	delete(payload, "browser_vnc_only")
 	body, _ := json.Marshal(payload)
 	r := httptest.NewRequest("POST", "/api/settings", strings.NewReader(string(body)))
 	r.Header.Set("Content-Type", "application/json")
 	next, ok := s.proposed(httptest.NewRecorder(), r)
-	if !ok || !next.Preferences.BalancedDisplay || next.Config != cfg {
+	if !ok || !next.Preferences.BalancedDisplay || !next.Preferences.BrowserVNCOnly || next.Config != cfg {
 		t.Fatal("legacy settings save changed the display preference or network configuration")
 	}
 }
