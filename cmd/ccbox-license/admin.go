@@ -30,15 +30,15 @@ import (
 var adminFiles embed.FS
 
 const (
-	adminPrefix      = "/admin/license/"
-	adminCookie      = "ccbox_admin"
-	sessionIdle      = 45 * time.Minute
-	maxSessions      = 32
-	loginWindow      = 15 * time.Minute
-	maxLoginFailures = 8
-	defaultPageSize  = 50
-	maxPageSize      = 200
-	adminCSP         = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
+	adminPrefix         = "/admin/license/"
+	adminCookie         = "ccbox_admin"
+	browserSessionLimit = 7 * 24 * time.Hour
+	maxSessions         = 32
+	loginWindow         = 15 * time.Minute
+	maxLoginFailures    = 8
+	defaultPageSize     = 50
+	maxPageSize         = 200
+	adminCSP            = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'"
 )
 
 var defaultAdminOrigins = []string{"http://127.0.0.1:8791", "http://localhost:8791", "https://ccbox.org"}
@@ -242,7 +242,7 @@ func (a *adminServer) api(authenticated bool, handler apiHandler) http.HandlerFu
 				return
 			}
 		}
-		token := a.session(w, r)
+		token := a.session(r)
 		if authenticated && token == "" {
 			writeError(w, apiError{http.StatusUnauthorized, "登录已过期，请重新登录"})
 			return
@@ -256,6 +256,18 @@ func (a *adminServer) api(authenticated bool, handler apiHandler) http.HandlerFu
 			r = authorized
 		}
 		result, err := handler(r, token)
+		// Apply the current policy to this response, including a policy change.
+		if token != "" {
+			a.mu.Lock()
+			if current := a.sessions[token]; current != nil {
+				a.setAdminSessionCookie(w, token, current.secure)
+			} else {
+				name, path := a.cookieScope()
+				http.SetCookie(w, &http.Cookie{Name: name, Path: path, MaxAge: -1, HttpOnly: true,
+					Secure: r.TLS != nil || strings.HasPrefix(r.Header.Get("Origin"), "https://"), SameSite: http.SameSiteStrictMode})
+			}
+			a.mu.Unlock()
+		}
 		if err != nil {
 			writeError(w, err)
 			return
@@ -303,7 +315,7 @@ func clientAddress(r *http.Request) string {
 	return host
 }
 
-func (a *adminServer) session(w http.ResponseWriter, r *http.Request) string {
+func (a *adminServer) session(r *http.Request) string {
 	name, _ := a.cookieScope()
 	cookie, err := r.Cookie(name)
 	if err != nil || len(cookie.Value) != 64 {
@@ -316,12 +328,11 @@ func (a *adminServer) session(w http.ResponseWriter, r *http.Request) string {
 	if current == nil {
 		return ""
 	}
-	if now.Sub(current.seen) >= a.security.idle() {
+	if !now.Before(a.security.deadline(current)) {
 		delete(a.sessions, cookie.Value)
 		return ""
 	}
 	current.seen = now
-	a.setAdminSessionCookie(w, cookie.Value, current.secure)
 	return cookie.Value
 }
 
@@ -342,7 +353,7 @@ func (a *adminServer) sessionInfo(r *http.Request, token string) (any, error) {
 		return map[string]any{"authenticated": false}, nil
 	}
 	idle, maxFailures := a.security.idle(), a.security.MaxFailures
-	expires, user := current.seen.Add(idle).Unix(), current.user
+	expires, user := a.security.deadline(current).Unix(), current.user
 	a.mu.Unlock()
 	return map[string]any{"authenticated": true, "expires": expires, "user": user, "role": current.role, "idle": int(idle / time.Second), "max_failures": maxFailures,
 		"duration_days": license.DefaultCodeDays, "code_durations": license.CodeDurations(),

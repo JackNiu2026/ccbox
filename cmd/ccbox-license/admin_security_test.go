@@ -194,7 +194,10 @@ func TestAdminSecuritySessions(t *testing.T) {
 			t.Fatalf("save policy %d want %d", got.Code, status)
 		}
 	}
-	save(0, 8, 400)
+	save(-1, 8, 400)
+	save(1, 8, 400)
+	save(241, 8, 400)
+	save(0, 8, 200)
 	save(20, 1, 400)
 	save(20, 3, 200)
 	if w := owner.do("GET", "api/session", "", nil); w.Result().Cookies()[0].MaxAge != 1200 || decode[map[string]any](t, w)["idle"] != float64(1200) {
@@ -216,15 +219,65 @@ func TestAdminSecuritySessions(t *testing.T) {
 	securityLogin(t, c, "operator", goodLogin["password"])
 }
 
+func TestAdminBrowserSession(t *testing.T) {
+	c, _, s := newTestAdmin(t)
+	start := time.Now()
+	now := start
+	s.now = func() time.Time { return now }
+	owner := securityLogin(t, c, "operator", goodLogin["password"])
+	if owner.cookie.MaxAge != 0 || !owner.cookie.Expires.IsZero() || !owner.cookie.HttpOnly {
+		t.Fatal("expected session-only login cookie")
+	}
+	for _, d := range []time.Duration{45 * time.Minute, 12 * time.Hour, 3 * 24 * time.Hour, browserSessionLimit - time.Second} {
+		now = start.Add(d)
+		w := owner.do("GET", "api/session", "", nil)
+		info := decode[map[string]any](t, w)
+		if info["authenticated"] != true || info["idle"] != float64(0) || info["expires"] != float64(start.Add(browserSessionLimit).Unix()) {
+			t.Fatalf("unexpected session at %v: %v", d, info)
+		}
+		if w := owner.do("GET", "api/security", "", nil); w.Code != 200 {
+			t.Fatalf("session pruned at %v", d)
+		}
+	}
+	now = start.Add(browserSessionLimit)
+	if decode[map[string]any](t, owner.do("GET", "api/session", "", nil))["authenticated"] != false || owner.do("GET", "api/overview", "", nil).Code != 401 {
+		t.Fatal("absolute expiry not enforced")
+	}
+}
+
+func TestAdminIdleToggle(t *testing.T) {
+	c, _, s := newTestAdmin(t)
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	owner := securityLogin(t, c, "operator", goodLogin["password"])
+	for _, bad := range []map[string]any{{"max_failures": 8}, {"max_failures": 8, "idle_minutes": nil}} {
+		if owner.do("POST", "api/security", testOrigin, bad).Code != 400 {
+			t.Fatal("missing idle value disabled timeout")
+		}
+	}
+	for _, minutes := range []int{45, 0} {
+		w := owner.do("POST", "api/security", testOrigin, map[string]int{"idle_minutes": minutes, "max_failures": 8})
+		if cookies := w.Result().Cookies(); w.Code != 200 || len(cookies) != 1 || cookies[0].MaxAge != minutes*60 {
+			t.Fatalf("cookie not updated with policy: %d minutes", minutes)
+		}
+	}
+	now = now.Add(2 * time.Hour)
+	if owner.do("GET", "api/overview", "", nil).Code != 200 {
+		t.Fatal("old 45-minute limit still applied")
+	}
+}
+
 func TestAdminSecurityPolicyDoesNotReviveSessions(t *testing.T) {
 	c, _, s := newTestAdmin(t)
 	now := time.Now()
 	s.now = func() time.Time { return now }
+	s.security.IdleMinutes = 45
+	// Switching off idle expiry must not bring back a stale session.
 	stale := securityLogin(t, c, "operator", goodLogin["password"])
 	now = now.Add(10 * time.Minute)
 	owner := securityLogin(t, c, "operator", goodLogin["password"])
-	now = now.Add(sessionIdle - 10*time.Minute)
-	w := owner.do("POST", "api/security", testOrigin, map[string]int{"idle_minutes": 90, "max_failures": 8})
+	now = now.Add(35 * time.Minute)
+	w := owner.do("POST", "api/security", testOrigin, map[string]int{"idle_minutes": 0, "max_failures": 8})
 	if w.Code != 200 {
 		t.Fatalf("save policy: %d", w.Code)
 	}
@@ -270,12 +323,20 @@ func TestAdminSecurityRecovery(t *testing.T) {
 	if owner.cookie.MaxAge != 3600 {
 		t.Fatal("saved policy did not survive restart")
 	}
+	policy["idle_minutes"] = 0
+	if w := owner.do("POST", "api/security", testOrigin, policy); w.Code != 200 {
+		t.Fatal("could not disable idle expiry")
+	}
+	owner = reload()
+	if owner.cookie.MaxAge != 0 {
+		t.Fatal("disabled idle timeout did not survive restart")
+	}
 	const corrupt = "{"
 	if err := os.WriteFile(s.securityFile(), []byte(corrupt), 0600); err != nil {
 		t.Fatal(err)
 	}
 	owner = reload()
-	if owner.cookie.MaxAge != int(sessionIdle/time.Second) || owner.do("POST", "api/security", testOrigin, policy).Code != 503 || owner.do("GET", "api/operators", "", nil).Code != 503 {
+	if owner.cookie.MaxAge != 45*60 || owner.do("POST", "api/security", testOrigin, policy).Code != 503 || owner.do("GET", "api/operators", "", nil).Code != 503 {
 		t.Fatal("invalid security configuration not isolated")
 	}
 	if raw, err := os.ReadFile(s.securityFile()); err != nil || string(raw) != corrupt {
@@ -293,7 +354,7 @@ func TestAdminSecuritySaveFailure(t *testing.T) {
 	if got.Code != 503 || strings.Contains(owner.do("GET", "api/operators", "", nil).Body.String(), "unsaved") {
 		t.Fatal("unsaved operator visible")
 	}
-	if got = owner.do("POST", "api/security", testOrigin, map[string]int{"idle_minutes": 60, "max_failures": 6}); got.Code != 503 || owner.do("GET", "api/session", "", nil).Result().Cookies()[0].MaxAge != int(sessionIdle/time.Second) {
+	if got = owner.do("POST", "api/security", testOrigin, map[string]int{"idle_minutes": 60, "max_failures": 6}); got.Code != 503 || owner.do("GET", "api/session", "", nil).Result().Cookies()[0].MaxAge != 0 {
 		t.Fatal("unsaved policy applied")
 	}
 }

@@ -37,8 +37,17 @@ type loginPolicy struct {
 
 func (p loginPolicy) idle() time.Duration { return time.Duration(p.IdleMinutes) * time.Minute }
 
+// A session-only cookie may survive browser session restoration. Bound its
+// server-side lifetime even when idle expiry is disabled.
+func (p loginPolicy) deadline(s *session) time.Time {
+	if p.IdleMinutes == 0 {
+		return s.started.Add(browserSessionLimit)
+	}
+	return s.seen.Add(p.idle())
+}
+
 func (p loginPolicy) valid() bool {
-	return p.IdleMinutes >= 5 && p.IdleMinutes <= 240 && p.MaxFailures >= 3 && p.MaxFailures <= 20
+	return (p.IdleMinutes == 0 || p.IdleMinutes >= 5 && p.IdleMinutes <= 240) && p.MaxFailures >= 3 && p.MaxFailures <= 20
 }
 
 type managedOperator struct {
@@ -58,11 +67,12 @@ func (op managedOperator) accepts(password string) bool {
 }
 
 func (a *adminServer) registerSecurity(mux *http.ServeMux) {
-	a.security = securityConfig{loginPolicy{int(sessionIdle / time.Minute), maxLoginFailures}, map[string]managedOperator{}}
+	a.security = securityConfig{loginPolicy{MaxFailures: maxLoginFailures}, map[string]managedOperator{}}
 	if err := a.loadSecurity(); err != nil {
 		// Keep file-provisioned access available for recovery. Never overwrite
 		// a damaged or conflicting file with a fresh set of credentials.
 		log.Print("administrator security configuration unavailable; managed operators disabled")
+		a.security.IdleMinutes = 45 // Restrict recovery sessions when the saved policy cannot be read.
 		a.securityErr = apiError{http.StatusServiceUnavailable, "后台安全配置不可用，请检查服务端安全文件、权限及重复账号"}
 	}
 	for _, method := range []string{"GET", "POST"} {
@@ -102,7 +112,7 @@ func (a *adminServer) loadSecurity() error {
 	defer f.Close()
 	d := json.NewDecoder(f)
 	d.DisallowUnknownFields()
-	var config securityConfig
+	config := securityConfig{loginPolicy: loginPolicy{IdleMinutes: -1}}
 	if err = d.Decode(&config); err != nil {
 		return err
 	}
@@ -255,7 +265,7 @@ func (a *adminServer) manageOperators(r *http.Request, token string) (any, error
 
 func (a *adminServer) pruneSessions(now time.Time) {
 	for key, s := range a.sessions {
-		if now.Sub(s.seen) >= a.security.idle() {
+		if !now.Before(a.security.deadline(s)) {
 			delete(a.sessions, key)
 		}
 	}
@@ -276,12 +286,12 @@ func (a *adminServer) loginSecurity(r *http.Request, token string) (any, error) 
 		if a.securityErr != nil {
 			return nil, a.securityErr
 		}
-		var policy loginPolicy
+		policy := loginPolicy{IdleMinutes: -1}
 		if err := decodeBody(r, &policy); err != nil {
 			return nil, err
 		}
 		if !policy.valid() {
-			return nil, badRequest("闲置时间应为 5–240 分钟，登录失败次数应为 3–20 次")
+			return nil, badRequest("请关闭闲置退出或设置 5–240 分钟，登录失败次数应为 3–20 次")
 		}
 		a.loginMu.Lock()
 		defer a.loginMu.Unlock()
@@ -298,7 +308,11 @@ func (a *adminServer) loginSecurity(r *http.Request, token string) (any, error) 
 			return nil, apiError{http.StatusServiceUnavailable, "无法保存登录策略，请检查安全配置目录权限和剩余空间"}
 		}
 		a.pruneSessions(a.now())
-		a.audit.recordBy(actor(r), a.now(), "security.policy", fmt.Sprintf("闲置 %d 分钟 · 每 15 分钟 %d 次", policy.IdleMinutes, policy.MaxFailures), clientAddress(r))
+		label := "关闭闲置退出"
+		if policy.IdleMinutes > 0 {
+			label = fmt.Sprintf("闲置 %d 分钟后退出", policy.IdleMinutes)
+		}
+		a.audit.recordBy(actor(r), a.now(), "security.policy", fmt.Sprintf("%s · 每 15 分钟 %d 次", label, policy.MaxFailures), clientAddress(r))
 		return policy, nil
 	}
 	entries, err := a.audit.read(500)
