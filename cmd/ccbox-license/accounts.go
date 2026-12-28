@@ -98,6 +98,7 @@ type accountAPI struct {
 
 type accountRequest struct {
 	Channel     string `json:"channel,omitempty"`
+	Checkout    string `json:"checkout,omitempty"`
 	Action      string `json:"action"`
 	Revision    string `json:"revision"`
 	Contact     string `json:"contact"`

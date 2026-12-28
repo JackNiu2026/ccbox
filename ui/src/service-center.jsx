@@ -52,6 +52,7 @@ async function loadStore(signal, showCatalog) {
       paused: result.paused,
       mock_payments: result.mock_payments,
       alipay_payments: result.alipay_payments,
+      alipay_scan: result.alipay_scan,
       wechat_payments: result.wechat_payments,
       offset: serverOffset(result.server_time),
     };
@@ -71,6 +72,7 @@ async function loadStore(signal, showCatalog) {
       account.account_expires = result.account_expires;
       account.mock_payments = result.mock_payments;
       account.alipay_payments = result.alipay_payments;
+      account.alipay_scan = result.alipay_scan;
       account.wechat_payments = result.wechat_payments;
       account.sync_pending = result.sync_pending;
       account.events = result.events || [];
@@ -110,25 +112,26 @@ function ProductCard({ product: p, active, busy, onClick, recommended, weekly })
 
 const canSimulate = (enabled, p) => enabled && ["own", "partner", "license"].includes(p.kind);
 
-function Checkout({ alipay, wechat, qr, order, username, busy, expiry, pendingSync, onBack, onPay, onSync, offset }) {
+function Checkout({ alipay, scan, wechat, qr, order, username, busy, expiry, pendingSync, onBack, onPay, onSync, offset }) {
   const paid = order.status === "paid";
   const [choice, choose] = useState("");
   const channel = order.payment?.channel || order.pay_channel || (choice === "wechat" && wechat ? choice : alipay ? "alipay" : wechat ? "wechat" : "mock");
-  const pagePay = channel === "alipay";
+  const isAli = channel === "alipay";
+  const browserOnly = isAli && !scan && !qr;
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
     if (paid) return;
     const timer = setInterval(() => setClock(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [paid]);
-  const remaining = Math.max(0, order.expires - Math.floor(clock / 1000 + offset));
+  const remaining = Math.max(0, order.expires - Math.floor(Math.max(order.created || 0, clock / 1000 + offset)));
   const countdown = [Math.floor(remaining / 60), remaining % 60].map((n) => String(n).padStart(2, "0")).join(":");
   return (
     <section className="shop-panel shop-checkout">
       <div className="shop-ticket">
         <span>
           {wechat || alipay ? <ScanLine size={15} /> : <FlaskConical size={15} />}
-          {tr(pagePay ? "支付宝" : wechat ? "微信支付" : "模拟支付")}
+          {tr(isAli ? "支付宝" : wechat ? "微信支付" : "模拟支付")}
         </span>
         <strong>{title(order.product)}</strong>
         <b>{money(order.product.price_fen)}</b>
@@ -152,39 +155,39 @@ function Checkout({ alipay, wechat, qr, order, username, busy, expiry, pendingSy
             </i>
             <h3>{tr(order.delivery ? "模拟交付完成" : pendingSync ? "已支付" : "授权已生效")}</h3>
             {order.delivery && <small>{tr("测试凭证 {0}", order.delivery)}</small>}
-            <p>{tr(pendingSync ? "本机授权待同步，请刷新订单，无需再次支付。" : pagePay ? "支付宝付款成功，授权已更新。" : wechat ? "微信付款成功，授权已更新。" : "测试账户已更新，本次未扣款。")}</p>
+            <p>{tr(pendingSync ? "本机授权待同步，请刷新订单，无需再次支付。" : isAli ? "支付宝付款成功，授权已更新。" : wechat ? "微信付款成功，授权已更新。" : "测试账户已更新，本次未扣款。")}</p>
             <small>{tr("支付流水 {0}", order.payment.id)}</small>
           </div>
         ) : wechat || alipay ? (
           <div className="shop-wechat">
             {wechat && alipay && !order.native_started && !qr && (
-              <div className="shop-methods">
-                <button disabled={busy} aria-pressed={pagePay} onClick={() => choose("alipay")}>{tr("支付宝")}</button>
-                <button disabled={busy} aria-pressed={!pagePay} onClick={() => choose("wechat")}>{tr("微信支付")}</button>
+              <div className="shop-channels">
+                <button disabled={busy} aria-pressed={isAli} onClick={() => choose("alipay")}>{tr("支付宝")}</button>
+                <button disabled={busy} aria-pressed={!isAli} onClick={() => choose("wechat")}>{tr("微信支付")}</button>
               </div>
             )}
-            <h3>{tr(pagePay ? "支付宝电脑网站支付" : "微信扫码支付")}<small>{remaining ? countdown : tr("支付核对中")}</small></h3>
+            <h3>{tr(browserOnly ? "支付宝电脑网站支付" : isAli ? "支付宝扫码支付" : "微信扫码支付")}<small>{remaining ? countdown : tr("支付核对中")}</small></h3>
             {["checking", "processing"].includes(order.status) || !remaining ? (
               <p role="status">{tr("正在核对支付结果，请勿重复付款。")}</p>
-            ) : pagePay ? (
+            ) : browserOnly ? (
               <>
                 <p role="status">{tr(order.native_started ? "请在浏览器完成支付，付款后将自动更新授权。请勿重复付款。" : "确认账户和金额后，在系统浏览器打开支付宝收银台。")}</p>
-                <button className="primary" disabled={busy || !alipay || remaining < 65} onClick={() => onPay(channel)}>
-                  {tr(remaining < 65 ? "订单即将过期，请返回订单" : order.native_started ? "重新打开支付宝" : "前往支付宝付款")}
+                <button className="primary" disabled={busy || !alipay || remaining < 65} onClick={() => onPay(channel, "browser")}>
+                  {tr(remaining < 65 ? "订单即将过期，请返回订单" : "在浏览器中打开支付宝")}
                 </button>
                 <button disabled={busy} onClick={onSync}>{tr("刷新支付状态")}</button>
               </>
             ) : qr ? (
               <>
-                <img width="208" height="208" alt={tr("微信付款二维码")} src={"data:image/png;base64," + qr} />
-                <p role="status">{tr("打开微信扫一扫，付款后将自动更新授权。")}</p>
+                <img width="208" height="208" alt={tr(isAli ? "支付宝付款二维码" : "微信付款二维码")} src={"data:image/png;base64," + qr} />
+                <p role="status">{tr(isAli ? "打开支付宝扫一扫，付款后将自动更新授权。" : "打开微信扫一扫，付款后将自动更新授权。")}</p>
                 <button disabled={busy} onClick={onSync}>{tr("刷新支付状态")}</button>
               </>
             ) : (
               <>
                 <p>{tr("请核对购买账户和金额。付款后授权将发放到该账户。")}</p>
-                <button className="primary" disabled={busy || !wechat || remaining < 65} onClick={() => onPay(channel)}>
-                  {tr(busy ? "正在生成…" : remaining < 65 ? "订单即将过期，请返回订单" : "生成微信付款码")}
+                <button className="primary" disabled={busy || !(isAli ? alipay : wechat) || remaining < 65} onClick={() => onPay(channel, isAli ? "qr" : undefined)}>
+                  {tr(busy ? "正在生成…" : remaining < 65 ? "订单即将过期，请返回订单" : isAli ? "生成支付宝付款码" : "生成微信付款码")}
                 </button>
               </>
             )}
@@ -420,7 +423,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
   const payable = mock || (online && plan?.kind === "license");
   const history = orders.map((o) => (o.status === "pending" && o.expires && o.expires <= now ? { ...o, status: o.native_started || state.qr?.id === o.id ? "checking" : "expired" } : o));
   const pending = history.filter((o) => o.status === "pending");
-  const paying = (wechat && state.qr?.id === checkoutId ? orders : history).find((o) => o.id === checkoutId && (o.status === "pending" || (online && ["processing", "checking"].includes(o.status)) || (o.status === "paid" && o.payment)));
+  const paying = history.find((o) => o.id === checkoutId && (o.status === "pending" || (online && ["processing", "checking"].includes(o.status)) || (o.status === "paid" && o.payment)));
   const tracking = (o) => ["checking", "processing"].includes(o.status) ||
     (o.status === "pending" && (o.native_started || state.qr?.id === o.id));
   const pollID = !mock && (online || history.some(tracking))
@@ -442,6 +445,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
           sync_pending: result.sync_pending,
           events: result.events || [],
           alipay_payments: result.alipay_payments,
+          alipay_scan: result.alipay_scan,
           wechat_payments: result.wechat_payments,
           offset: serverOffset(result.server_time),
         }));
@@ -478,7 +482,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
     setError("");
     setTab(next);
   }
-  async function submit(action, target, revision, method) {
+  async function submit(action, target, revision, method, mode) {
     if (busy) return;
     if (action === "refund") {
       const item = orders.find((o) => o.id === target);
@@ -504,15 +508,18 @@ export function ServiceCenter({ onLicense, onConfirm }) {
     setBusy(true);
     setError("");
     try {
-      const result = await api(endpoint, { action, username, target, revision, channel: online && ["create", "pay"].includes(action) ? method || (alipay ? "alipay" : "wechat") : action === "pay" ? "mock" : undefined });
+      const result = await api(endpoint, { action, username, target, revision, checkout: mode, channel: online && ["create", "pay"].includes(action) ? method || (alipay ? "alipay" : "wechat") : action === "pay" ? "mock" : undefined });
       setState({
         ...state,
         orders: result.orders,
         account_expires: result.account_expires,
         mock_payments: result.mock_payments,
         alipay_payments: result.alipay_payments,
+        alipay_scan: result.alipay_scan,
         wechat_payments: result.wechat_payments,
-        qr: result.wechat_qr ? { id: target, png: result.wechat_qr } : action === "list" ? state.qr : null,
+        qr: action === "pay" && (result.alipay_qr || result.wechat_qr || result.alipay_page_only)
+          ? { id: target, png: result.alipay_qr || result.wechat_qr, pageOnly: result.alipay_page_only }
+          : action === "list" ? state.qr : null,
         sync_pending: result.sync_pending,
         events: result.events || [],
         offset: serverOffset(result.server_time),
@@ -608,6 +615,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
             key={paying.id}
             alipay={alipay}
             wechat={wechat}
+            scan={state.alipay_scan && !(state.qr?.id === paying.id && state.qr.pageOnly)}
             qr={state.qr?.id === paying.id ? state.qr.png : ""}
             order={paying}
             username={username}
@@ -615,7 +623,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
             expiry={expiry}
             offset={state.offset}
             pendingSync={state.sync_pending}
-            onPay={(method) => submit("pay", paying.id, undefined, online ? method : "mock")}
+            onPay={(method, mode) => submit("pay", paying.id, undefined, online ? method : "mock", mode)}
             onBack={() => showTab("orders")}
             onSync={() => submit("list")}
           />

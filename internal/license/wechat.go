@@ -70,9 +70,20 @@ func (s Provider) nativeIntent(o Order) payment.Intent {
 	return payment.Intent{Channel: s.channel, Merchant: m, Order: o.ID, Currency: "CNY", AmountFen: o.Product.Price, Expires: o.Expires, Description: fmt.Sprintf("CCBox %d 天软件授权", o.Product.Days)}
 }
 
-// Record the attempt BEFORE contacting WeChat. Even if the process dies
-// before saving code_url, a callback or scheduled query can recover it.
 func (s Provider) NativeQR(ctx context.Context, account, id string, now time.Time) (string, error) {
+	return s.nativeCheckout(ctx, account, id, now, false)
+}
+
+func (s Provider) AlipayQR(ctx context.Context, account, id string, now time.Time) (string, error) {
+	if s.channel != payment.Alipay {
+		return "", ErrPaymentUnavailable
+	}
+	return s.nativeCheckout(ctx, account, id, now, true)
+}
+
+// Persist the attempt before calling the gateway. Always reuse an existing
+// checkout, including a page checkout created by an older desktop.
+func (s Provider) nativeCheckout(ctx context.Context, account, id string, now time.Time, scan bool) (string, error) {
 	if s.gateway == nil {
 		return "", ErrPaymentUnavailable
 	}
@@ -94,6 +105,7 @@ func (s Provider) NativeQR(ctx context.Context, account, id string, now time.Tim
 			return ErrNativeExpiring
 		}
 		intent = s.nativeIntent(o)
+		intent.AlipayQR = scan
 		_, err = s.commerce.Exec("INSERT OR IGNORE INTO native_attempts(order_id,merchant,app,next_check,channel) VALUES(?,?,?,?,?)", id, m, a, now.Unix()+5, s.channel)
 		if err != nil {
 			return err
@@ -119,7 +131,7 @@ func (s Provider) NativeQR(ctx context.Context, account, id string, now time.Tim
 	}
 	checkout, callErr := s.gateway.Create(ctx, intent)
 	value := checkout.QRCodeURL
-	if s.channel == payment.Alipay {
+	if s.channel == payment.Alipay && !scan {
 		value = checkout.CashierURL
 	}
 	if callErr != nil || value == "" {

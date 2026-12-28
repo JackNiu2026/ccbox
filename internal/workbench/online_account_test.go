@@ -177,6 +177,33 @@ func TestServiceStore(t *testing.T) {
 	})}
 	check(true, `{"action":"create","target":"ccbox-7d","revision":1,"username":"store-buyer","channel":"wechat"}`, 200, `"wechat_payments":true`)
 	check(true, `{"action":"pay","target":"native-order","username":"store-buyer","channel":"wechat"}`, 200, `"wechat_qr":"test-png"`)
+	const pay = `{"action":"pay","target":"ali-order","username":"store-buyer","channel":"alipay","checkout":"qr"}`
+	check(true, strings.Replace(pay, `,"checkout":"qr"`, "", 1), 400, "请选择支付宝付款方式")
+	order := license.Order{ID: "ali-order", PayChannel: "alipay", Status: "pending", Product: license.Product{Kind: license.LicenseProduct}}
+	response := map[string]any{"alipay_payments": true, "alipay_scan": true, "alipay_qr": "test-png"}
+	activationHTTP = &http.Client{Transport: activationTransport(func(r *http.Request) (*http.Response, error) {
+		var in map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in["checkout"] != "qr" || in["channel"] != "alipay" || in["target"] != "ali-order" || r.Header.Get("Authorization") == "" {
+			t.Fatal("incorrect Alipay checkout request")
+		}
+		out := httptest.NewRecorder()
+		response["orders"] = []license.Order{order}
+		jsonReply(out, response)
+		return out.Result(), nil
+	})}
+	check(true, pay, 200, `"alipay_qr":"test-png"`)
+	order.ID = "different"
+	check(true, pay, 400, "订单状态已变化")
+	order.ID = "ali-order"
+	order.Status = "cancelled"
+	check(true, pay, 400, "订单状态已变化")
+	order.Status = "pending"
+	delete(response, "alipay_qr")
+	response["alipay_page_only"] = true
+	check(true, pay, 200, `"alipay_page_only":true`)
+	delete(response, "alipay_page_only")
+	response["alipay_url"] = "https://example.invalid"
+	check(true, pay, 400, "未能确认支付宝收银台已打开")
 	s.account.lock()
 	check(true, body, 403, "")
 }

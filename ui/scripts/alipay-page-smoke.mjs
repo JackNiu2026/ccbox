@@ -5,19 +5,27 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 const now = () => Math.floor(Date.now() / 1000);
 const plan = { id: "ccbox-7d", days: 7, category: "licenses", kind: "license", price_fen: 3900, revision: 1 };
 const actions = [];
-let order, scanned = false;
+let order, scanned = false, legacy = false;
+const png = process.env.CCBOX_FIXTURE_PNG || "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4////fwAJ+wP+2BIm2wAAAABJRU5ErkJggg==";
 const { browser, page, errors } = await createWorkbench({
   waitForReady: false,
   beforeNavigate: async (page, state) => {
     state.status.local_vm_storage = true;
     await page.route("**/api/desktop-license", r => r.fulfill({ json: { state: "inactive", account: "ali-buyer" } }));
     await page.route("**/api/account/store", r => {
-      const data = { alipay_payments: true, wechat_payments: true, server_time: now() };
+      const data = { alipay_payments: true, alipay_scan: true, wechat_payments: true, server_time: now() };
       if (r.request().method() === "GET") return r.fulfill({ json: { ...data, products: [plan], categories: [{ id: "licenses", name: "授权" }] } });
       const req = r.request().postDataJSON();
       actions.push(req);
       if (req.action === "create") order = { id: "native-order", product: plan, status: "pending", created: now(), expires: now()+1800 };
-      if (order && req.action === "pay") { order.native_started = true; order.pay_channel = req.channel; };
+      if (order && req.action === "pay") {
+        order.native_started = true;
+        order.pay_channel = req.channel;
+        if (req.checkout === "qr") {
+          if (legacy) data.alipay_page_only = true;
+          else data.alipay_qr = png;
+        }
+      }
       if (req.action === "list" && scanned) {
         order.status = "paid";
         order.payment = { channel: "alipay", id: "ali-fixture" };
@@ -36,17 +44,48 @@ try {
   await button("微信支付").click();
   await button("生成微信付款码").waitFor();
   await button("支付宝").click();
-  await button("前往支付宝付款").click();
-  await button("重新打开支付宝").waitFor();
+  await button("生成支付宝付款码").click();
+  const qr = page.getByAltText("支付宝付款二维码");
+  await qr.waitFor();
+  await qr.evaluate(img => img.decode());
+  assert.equal(actions.at(-1).checkout, "qr");
+  assert.equal(page.context().pages().length, 1);
+  for (const width of [1035, 760]) {
+    await page.setViewportSize({width, height: 800});
+    const panel = page.locator(".shop-checkout");
+    const back = await button("返回订单").boundingBox();
+    const refresh = await button("刷新支付状态").boundingBox();
+    assert.ok(back.width > 160 && back.height <= 54 && back.y >= refresh.y + refresh.height);
+    assert.ok(await panel.evaluate(p => p.scrollWidth <= p.clientWidth));
+    if (process.env.SHOP_SCREENSHOT) await panel.screenshot({path: process.env.SHOP_SCREENSHOT.replace(".png", "-alipay-" + width + ".png")});
+  }
+  await page.setViewportSize({width: 1035, height: 800});
+  await button("刷新支付状态").click();
+  await qr.waitFor();
   assert.equal(await button("微信支付").count(), 0);
   assert.equal(await page.getByText("授权已生效").count(), 0);
   await button("返回订单").click();
   await button("继续支付").click();
-  await button("重新打开支付宝").waitFor();
+  await qr.waitFor();
   scanned = true;
   await page.getByText("支付宝付款成功，授权已更新。").waitFor();
   assert.deepEqual(actions.filter(a => a.channel).map(a => [a.action, a.channel]), [["create","alipay"],["pay","alipay"]]);
   assert.equal(actions.some(a => "amount_fen" in a), false);
   assert.deepEqual(errors, []);
-  console.log("PASS page checkout, provider binding, account refresh");
+  assert.equal(await qr.count(), 0);
+  legacy = true;
+  scanned = false;
+  await button("查看订单").click();
+  await button("服务商城").click();
+  await button("立即续费").click();
+  await button("生成支付宝付款码").click();
+  await button("在浏览器中打开支付宝").waitFor();
+  assert.equal(actions.some(a => a.checkout === "browser"), false);
+  await Promise.all([
+    page.waitForResponse(r => r.url().endsWith("/api/account/store") && r.request().postDataJSON()?.checkout === "browser"),
+    button("在浏览器中打开支付宝").click(),
+  ]);
+  assert.equal(actions.filter(a => a.checkout === "browser").length, 1);
+  assert.deepEqual(errors, []);
+  console.log("PASS inline Alipay QR, responsive layout, binding, account refresh and explicit legacy checkout");
 } finally { await browser.close(); }
