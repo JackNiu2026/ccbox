@@ -114,19 +114,28 @@ export function securityUI({h, api, toast, table, pager, stat, pageHead, openDia
 
   function policyDialog(policy) {
     const number = (value, min, max) => h("input", {type: "number", required: true, value, min, max, step: 1});
-    const idle = number(policy.idle_minutes, 5, 240);
+    const idle = number(policy.idle_minutes || 45, 5, 240);
+    const mode = h("select", {onchange: syncIdle},
+      h("option", {value: "off", selected: !policy.idle_minutes}, "关闭"),
+      h("option", {value: "on", selected: !!policy.idle_minutes}, "开启"));
+    const minutes = field("闲置退出时间（分钟）", idle, "可设置 5 至 240 分钟。");
+    function syncIdle() {
+      idle.disabled = mode.value === "off";
+      minutes.hidden = idle.disabled;
+    }
+    syncIdle();
     const limit = number(policy.max_failures, 3, 20);
     edit("调整登录策略", "适用于全部后台账号。缩短闲置时间可能使其他会话立即过期。",
-      [field("闲置退出时间（分钟）", idle, "可设置 5 至 240 分钟。"),
+      [field("闲置自动退出", mode, "关闭后不因闲置退出，单次登录最长 7 天。"), minutes,
         field("同一来源 15 分钟内的登录失败上限", limit, "可设置 3 至 20 次，达到上限后暂时限制登录。")],
       "保存策略", async () => {
-        const saved = await api("security", {idle_minutes: Number(idle.value), max_failures: Number(limit.value)});
+        const saved = await api("security", {idle_minutes: idle.disabled ? 0 : Number(idle.value), max_failures: Number(limit.value)});
         const current = session();
         if (!current) return;
         current.idle = saved.idle_minutes * 60;
         current.max_failures = saved.max_failures;
         const label = document.querySelector(".side-foot .session-text");
-        if (label) label.textContent = "闲置 " + saved.idle_minutes + " 分钟后退出";
+        if (label) label.textContent = saved.idle_minutes ? "闲置 " + saved.idle_minutes + " 分钟后退出" : "闲置退出已关闭";
       });
   }
 
@@ -141,10 +150,10 @@ export function securityUI({h, api, toast, table, pager, stat, pageHead, openDia
     view.append(pageHead("安全设置", "查看后台登录记录，结束不再使用的会话。", btn("刷新", route),
       !read_only && btn("调整登录策略", () => policyDialog(policy), "primary")),
       h("div", {class: "stats"}, stat("在线会话", sessions.length, "包含当前会话"),
-        stat("闲置退出", policy.idle_minutes + " 分钟", "后台请求会续期"),
+        stat("闲置退出", policy.idle_minutes ? policy.idle_minutes + " 分钟" : "已关闭", policy.idle_minutes ? "后台请求会续期" : "单次登录最长 7 天"),
         stat("失败上限", policy.max_failures + " 次", "同一来源 · 每 15 分钟"),
         stat("近期登录失败", failed, "触发限制 " + blocked + " 次 · 见下方记录", failed ? "var(--warn)" : undefined)),
-      panel("在线会话", read_only && h("p", {class: "notice"}, "无法读取安全配置，暂用默认策略，后台创建的账号已停用。请检查服务端配置。"),
+      panel("在线会话", read_only && h("p", {class: "notice"}, "无法读取安全配置，暂用 45 分钟闲置退出策略，后台创建的账号已停用。请检查服务端配置。"),
         paged(["账号", "角色", "登录来源", "登录时间", "最近活动", "操作"], sessions, item =>
           row(item.user, roles[item.role][0], item.address, fmtTime(item.started), fmtTime(item.seen),
             item.current ? badge("当前会话", "ok") : btn("撤销", () => revoke(item), "small danger")))),

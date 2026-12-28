@@ -245,7 +245,7 @@ const stamp = () => new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
 // ---------------------------------------------------------------------- Login
 
 const LOGIN_RULES = [
-  ["SESSION", "会话闲置超时后需重新登录"],
+  ["SESSION", "请在使用结束后主动退出登录"],
   ["LIMIT", "连续登录失败会暂时限制访问"],
   ["ORIGIN", "所有写操作校验浏览器来源"],
   ["AUDIT", "登录与每次写操作写入操作日志"],
@@ -439,7 +439,7 @@ let renderToken = 0;
 
 function renderShell() {
   const nav = workspace.side();
-  const idleLabel = session?.idle ? `闲置 ${session.idle / 60} 分钟后退出` : "";
+  const idleLabel = session?.idle ? `闲置 ${session.idle / 60} 分钟后退出` : "闲置退出已关闭";
   const sidebar = h("aside", { class: "sidebar" },
     h("a", { class: "brand", href: pagePath(availableRoutes()[0]) }, h("img", { src: "assets/icon.svg", alt: "" }),
       h("div", {}, h("strong", {}, "CCBox"), h("small", {}, "管理中心"))),
@@ -1579,7 +1579,7 @@ async function renderSettings(view, _params, alive) {
     h("section", {class:"card"},
       h("div", {class:"card-head"}, h("h2", {}, "管理会话")),
       h("div", {class:"card-body"}, "当前账号 ", session.user,
-        h("p", {class:"muted"}, "连续闲置 " + session.idle / 60 + " 分钟后需重新登录。"),
+        h("p", {class:"muted"}, session.idle ? "连续闲置 " + session.idle / 60 + " 分钟后需重新登录。" : "闲置不会退出，单次登录最长 7 天。"),
         h("a", {class:"btn",href:linkTo("audit")}, "查看操作日志"))));
 }
 
