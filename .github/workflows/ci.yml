@@ -15,6 +15,10 @@ on:
         description: Also retain the extra MacSign test ZIP
         type: boolean
         default: false
+      macos_26:
+        description: Use the alternate macOS 26 runner for Apple Silicon tests
+        type: boolean
+        default: false
       macos_intel:
         description: Build and verify the Intel Mac development app
         type: boolean
@@ -116,6 +120,7 @@ jobs:
       release: false
       offline_media: ${{ inputs.offline_media || '' }}
       upload_macos_zip: ${{ inputs.upload_macos_zip }}
+      macos_26: ${{ inputs.macos_26 }}
       artifact_name: ccbox-macos-arm64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
   macos-intel:
     if: inputs.macos_intel && (inputs.platform == 'all' || inputs.platform == 'macos')

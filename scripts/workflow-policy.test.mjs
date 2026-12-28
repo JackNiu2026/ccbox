@@ -69,6 +69,13 @@ test('Windows Lite exercises fresh install and historical upgrade on separate ho
   assert.match(build, /if \(\$Release -or \$installTests\.PreviousLite\)/);
 });
 
+test('manual Apple Silicon tests can use the alternate runner without switching Intel', () => {
+  const ci = read('ci.yml');
+  assert.match(ci, /macos_26:\n +description: .*\n +type: boolean\n +default: false/);
+  assert.ok(ci.split('  macos:\n')[1].split('  macos-intel:\n')[0].includes('macos_26: ${{ inputs.macos_26 }}'));
+  assert.ok(!ci.split('  macos-intel:\n')[1].includes('macos_26:'));
+});
+
 test('manual tests limit duplicate uploads without reducing runner coverage', () => {
   const win = read('windows-build.yml');
   assert.ok(win.includes('os: [windows-2022, windows-2025]'));
