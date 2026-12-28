@@ -95,6 +95,27 @@ test("manual full releases keep signing and the Lite channel separate", () => {
   assert.match(read("scripts/test-linux-install.sh"), /verify-vm-assets/);
 });
 
+test("Windows setup uses one English UI and keeps component identities out of progress text", () => {
+  const nsis = read("packaging/windows/CCBox.nsi");
+  assert.deepEqual(nsis.match(/^!insertmacro MUI_LANGUAGE .*$/gm), ['!insertmacro MUI_LANGUAGE "English"']);
+  assert.match(nsis, /^!insertmacro MUI_PAGE_LICENSE "License-English.txt"$/m);
+  const english = read("packaging/windows/License-English.txt");
+  assert.doesNotMatch(english, /[^\x00-\x7f]/);
+  assert.ok(english.endsWith(read("LICENSE").split("\nMIT License\n").at(-1).trimEnd() + "\n"));
+  assert.match(nsis, /SetDetailsPrint listonly[\s\S]*File \/r[\s\S]*SetDetailsPrint both/);
+});
+
+test("only an interactive Windows uninstall can request Debian removal", () => {
+  const nsis = read("packaging/windows/CCBox.nsi");
+  assert.match(nsis, /NSD_SetState\} \$KeepEnvironmentControl \$\{BST_CHECKED\}/);
+  assert.match(nsis, /Function un\.onInit\s+StrCpy \$KeepEnvironment \$\{BST_CHECKED\}/);
+  const uninstall = nsis.slice(nsis.indexOf('Section "Uninstall"'));
+  assert.equal(nsis.split(" uninstall-debian").length, 2);
+  assert.match(uninstall, /\$\{IfNot\} \$\{Silent\}\s+\$\{AndIf\} \$KeepEnvironment == \$\{BST_UNCHECKED\}\s+!insertmacro [^\n]+\s+nsExec::ExecToStack [^\n]* uninstall-debian/);
+  assert.ok(uninstall.indexOf(" uninstall-debian") < uninstall.indexOf("-Operation uninstall"));
+  assert.match(read("internal/cage/uninstall_windows.go"), /MB_YESNO.*MB_DEFBUTTON2/);
+});
+
 test("Windows Lite prepares WebView2 before replacing application files", () => {
   const installer = read("packaging/windows/CCBox.nsi");
   const setup = installer.indexOf('"$StageDir\\CCBox.exe" --setup-webview2 $LANGUAGE $1');

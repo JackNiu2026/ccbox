@@ -11,6 +11,9 @@ for (const p of products) Object.assign(p, { kind: "license", category: "license
 const orders = [];
 let signedIn = true;
 let mock = true;
+let releaseCatalog, releaseOrders;
+const catalogReady = new Promise(resolve => { releaseCatalog = resolve; });
+const ordersReady = new Promise(resolve => { releaseOrders = resolve; });
 const { page, browser, context, errors } = await createWorkbench({
   waitForReady: false,
   beforeNavigate: async (page, state) => {
@@ -19,8 +22,10 @@ const { page, browser, context, errors } = await createWorkbench({
       json: signedIn ? { state: "active", account: "buyer" } : { state: "inactive" },
     }));
     await page.route("**/api/account/online", route => route.fulfill({ json: { enabled: true, linked: false } }));
-    await page.route("**/api/account/store", route => {
+    await page.route("**/api/account/store", async route => {
       const r = route.request();
+      if (r.method() === "GET") await catalogReady;
+      else if (r.postDataJSON().action === "list") await ordersReady;
       if (r.method() === "GET") return route.fulfill({ json: { categories, products: products.filter(p => p.enabled), mock_payments: mock } });
       const { action, target, username, revision } = r.postDataJSON();
       assert.equal(username, "buyer");
@@ -39,7 +44,12 @@ try {
   page.setDefaultTimeout(6000);
   const button = name => page.getByRole("button", { name, exact: true });
   await button("产品订购").click();
+  await page.locator(".shop-hero").waitFor();
+  releaseCatalog();
   await page.getByText("¥99", { exact: true }).waitFor();
+  assert.equal(await page.locator(".shop-summary button.primary").count(), 0);
+  releaseOrders();
+  await button("立即续费").waitFor();
   assert.equal(await page.locator(".shop-total b").textContent(), "¥39");
   await page.locator(".shop-plans button").last().click();
   assert.equal(await page.locator(".shop-total b").textContent(), "¥99");

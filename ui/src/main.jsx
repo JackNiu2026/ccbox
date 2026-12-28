@@ -512,9 +512,10 @@ function App({ firstLaunch }) {
       starting.current = false;
     }
   };
+  const browserHome = status?.guest_system === "windows-remote" && !guestCapability(status, "network")
+    ? "about:blank" : settings?.browser_home_url || "https://www.google.com/";
   const openBrowserPage = async (
-    url = status?.guest_system === "windows-remote" && !guestCapability(status, "network")
-      ? "about:blank" : settings?.browser_home_url || "https://www.google.com/",
+    url = browserHome,
     incognito = Boolean(current?.incognito),
   ) => {
     if (!browserAvailable) {
@@ -566,14 +567,22 @@ function App({ firstLaunch }) {
     if (result) showBrowserResult(result);
   };
   const openSettingsPageResult = result => result.id ? showBrowserResult(result) : openBrowserPage(result.url, false);
-  const openBrowser = () => {
+  const openBrowser = async () => {
     const tab =
       tabs.find(
         (t) => t.id === lastBrowserTab.current && t.kind !== "terminal",
       ) ||
       tabs.find((t) => t.id === browser.active && t.kind !== "terminal") ||
       tabs.find((t) => t.kind !== "terminal");
-    return tab ? select(tab.id) : newPage();
+    if (!tab) return newPage();
+    await select(tab.id);
+    // A restored Chromium session can contain only its startup placeholder.
+    // Resolve it on explicit open, never on a background popup or login.
+    if (tab.kind === "web" && tab.url === "about:blank" && !tab.incognito && !tab.login &&
+        !tabs.some(t => t.id !== tab.id && t.kind !== "terminal") &&
+        network.mode === "open" && browserHome !== "about:blank") {
+      await navigate(tab.id, browserHome);
+    }
   };
   const newTerminal = (path = workspace, anchor = terminalTrigger.current) => {
     if (system === "windows-remote" && !guestCapability(status, "claude-cli")) {

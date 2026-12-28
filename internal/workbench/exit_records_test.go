@@ -1,8 +1,11 @@
 package workbench
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -88,7 +91,7 @@ func TestExitSaveVerifiesCurrentGate(t *testing.T) {
 	s.safety.ExitIP = "8.8.8.8"
 	s.safety.VerifiedAt = time.Now()
 	s.location = &Location{IP: "1.1.1.1", City: "stale"}
-	edit := exitEdit{Action: "save", Name: "Desk", exitIdentity: exitIdentity{Run: gate.Status().RunID, IP: s.safety.ExitIP, Revision: "test-revision"}}
+	edit := exitEdit{Action: "save", Name: "Desk", exitIdentity: exitIdentity{Run: gate.Status().RunID, IP: s.safety.ExitIP}}
 	post := func(expected int) []byte {
 		body, _ := json.Marshal(edit)
 		w := desktopRequestForTest(s, "POST", "/api/proxy/exits", body)
@@ -97,10 +100,47 @@ func TestExitSaveVerifiesCurrentGate(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
+	// Round-trip the public snapshot exactly as the Lines panel does.
+	var snapshot struct{ Revision string }
+	view := desktopRequestForTest(s, "GET", "/api/proxy", nil)
+	if view.Code != 200 || json.Unmarshal(view.Body.Bytes(), &snapshot) != nil || snapshot.Revision == "" {
+		t.Fatal("missing proxy snapshot", view.Code)
+	}
+	edit.Revision = snapshot.Revision
+	// Round-trip the quality response with an offline IPPure transport.
+	payload, _ := json.Marshal(edit.exitIdentity)
+	req := httptest.NewRequest("POST", s.origin+"/api/proxy/quality", bytes.NewReader(payload))
+	req.Header.Set("Content-Type", "application/json")
+	req.AddCookie(&http.Cookie{Name: s.cookieName() + "-desktop", Value: trustedViewProof(s.token)})
+	reply := httptest.NewRecorder()
+	s.exitQualityUsing(reply, req, func(ctx context.Context, client *http.Client, ip string) (*ipQuality, error) {
+		client.Transport = browserTransport(func(*http.Request) (*http.Response, error) {
+			return locationResponse(200, `{"ip":"8.8.8.8","fraudScore":7}`), nil
+		})
+		return queryIPPure(ctx, client, ip)
+	})
+	var result ipQuality
+	if reply.Code != 200 || json.Unmarshal(reply.Body.Bytes(), &result) != nil || result.IP != edit.IP || result.Score == nil || *result.Score != 7 {
+		t.Fatal(reply.Code, reply.Body.String())
+	}
+	quality := func(expected int) {
+		body, _ := json.Marshal(edit.exitIdentity)
+		w := desktopRequestForTest(s, "POST", "/api/proxy/quality", body)
+		if w.Code != expected {
+			t.Fatalf("quality: got %d, want %d: %s", w.Code, expected, w.Body.String())
+		}
+	}
+	quality(429)
+	edit.Revision = "stale"
+	quality(409)
+	post(409)
+	edit.Revision = snapshot.Revision
 	s.networkPaused = true
+	quality(409)
 	post(409)
 	s.networkPaused = false
 	edit.IP = "1.1.1.1"
+	quality(409)
 	post(409)
 	edit.IP = s.safety.ExitIP
 	var records []exitRecord

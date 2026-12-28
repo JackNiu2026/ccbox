@@ -52,11 +52,13 @@ var errExitChanged = errors.New("出口已变化或尚未验证，请确认当�
 func (s *Server) verifiedExit(ctx context.Context, want exitIdentity) (exitRecord, cage.Config, error) {
 	var record exitRecord
 	cfg, err := loadConfig(s.configPath)
-	if err != nil || want.Revision == "" || cfg.ProxyRevision != want.Revision {
+	if err != nil || want.Revision == "" {
 		return record, cfg, errExitChanged
 	}
+	// Applied checks the private config revision. The client only receives
+	// the snapshot revision from GET /proxy, which also covers route edits.
 	p, err := managedproxy.Applied(s.profile, cfg.ProxyURL, cfg.ProxyRevision)
-	if err != nil {
+	if err != nil || delayRevision(p) != want.Revision {
 		return record, cfg, errExitChanged
 	}
 	route, err := p.Route()
