@@ -28,8 +28,8 @@ export function AboutSettings({ updates }) {
     </dl>
     <UpdateCenter updates={updates} />
     {login && <div className="cc-service-block">
-      <label><input type="checkbox" checked={login.enabled} onChange={e=>changeLogin(e.target.checked?"enable":"disable")} /> {tr("登录系统时启动 CCBox")}</label>
-      <label><input type="checkbox" disabled={!login.enabled} checked={login.minimized} onChange={e=>changeLogin(e.target.checked?"minimized":"enable")} /> {tr("登录启动后最小化到托盘")}</label>
+      <label className="check-line"><input type="checkbox" checked={login.enabled} onChange={e=>changeLogin(e.target.checked?"enable":"disable")} /> {tr("登录系统时启动 CCBox")}</label>
+      <label className="check-line"><input type="checkbox" disabled={!login.enabled} checked={login.minimized} onChange={e=>changeLogin(e.target.checked?"minimized":"enable")} /> {tr("登录启动后最小化到托盘")}</label>
       <small>{tr("关闭窗口会保留后台任务。要完全退出，请使用托盘菜单。")}</small>
     </div>}
     {build?.modified && <p className="footnote">此构建包含未提交的修改。</p>}

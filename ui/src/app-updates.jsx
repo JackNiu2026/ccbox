@@ -127,7 +127,7 @@ export function UpdateCenter({ updates }) {
     <h4>{tr("版本更新")}</h4>
     <p role="status">{busy ? tr("正在处理…") : tr(state.message || "未检查")}</p>
     {lastChecked && <small>{tr("上次检查 {0}", new Date(lastChecked).toLocaleString())}</small>}
-    <label><input type="checkbox" checked={automatic} disabled={busy} onChange={e=>toggleChecks(e.target.checked)} /> {tr("自动检查新版本")}</label>
+    <label className="check-line"><input type="checkbox" checked={automatic} disabled={busy} onChange={e=>toggleChecks(e.target.checked)} /> {tr("自动检查新版本")}</label>
     <div className="cc-service-actions">
       <button type="button" disabled={busy || coolingDown} onClick={()=>{setError("");void run("check");}}>{tr("检查更新")}</button>
       {state.latestVersion && (manual || state.phase === "available") &&

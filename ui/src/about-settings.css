@@ -1,8 +1,28 @@
-.about-build { margin: 24px 0; }
+.settings-page .settings-content .about-settings .section-title { margin-bottom: 12px; }
+.about-build { margin: 0; }
 .about-build > div { display: flex; align-items: baseline; gap: 20px; padding: 12px 0; border-bottom: 1px solid var(--line); }
 .about-build dt { min-width: 6em; color: var(--muted); }
 .about-build dd { margin: 0; color: var(--strong); overflow-wrap: anywhere; }
 .about-settings code { user-select: text; }
+.about-settings .cc-service-block { padding-block: 20px; }
+.about-settings .cc-service-block + .cc-service-block { border-top: 1px solid var(--line); }
+.about-settings .cc-service-block > small { color: var(--muted); }
+.about-settings .check-line { margin: 0; gap: 9px; width: fit-content; min-height: 24px; }
+.about-settings .check-line input { flex: none; width: 16px; height: 16px; margin: 0; }
+.about-settings .check-line:has(:disabled) { color: var(--muted); }
+.about-settings .check-line:has(:enabled) { cursor: pointer; }
+@media (max-height: 680px) {
+  .settings-page .settings-content .about-settings .section-title {
+    display: flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    column-gap: 12px;
+    margin: 0;
+  }
+  .settings-page .about-settings .about-build > div { padding-block: 7px; }
+  .about-settings .cc-service-block { padding-block: 11px; gap: 6px; }
+  .settings-page .settings-content .about-settings .footnote { margin: 0; }
+}
 .about-check-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 24px; }
 .about-results { margin-top: 28px; }
 .about-result { padding: 20px 0; border-top: 1px solid var(--line); }
