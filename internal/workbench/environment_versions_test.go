@@ -95,6 +95,8 @@ func TestShippedGuestsPreserveExplicitToolUpdates(t *testing.T) {
 	for _, shipped := range []cage.GuestManifest{
 		{Protocol: 1, AppVersion: "1.3.0", Revision: "ceb8027396f595e159ad72f245fc5ba9e6b1017e97b6b819367dd29586d16baf"},
 		{Protocol: 1, AppVersion: "1.3.1", Revision: "00680e4cbf0ed4a7f4262ec366cf4bcdd5b3a5d4db01fe75276f5c1bbd681575"},
+		// First GPU-enabled Lite candidate, before the Bash 3.2 fix.
+		{Protocol: 1, AppVersion: "1.4.0", Revision: "6e6deb69f6bdebd3d71d49fa077ad5117653727bebb003b775d8cb71b4839a99"},
 	} {
 		for _, name := range []string{"shipped", "updating", "protocol", "version", "revision"} {
 			t.Run(shipped.AppVersion+"/"+name, func(t *testing.T) {

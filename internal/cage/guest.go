@@ -517,10 +517,11 @@ func (m GuestManifest) CanUpdateTools() bool {
 	const shipped130 = "ceb8027396f595e159ad72f245fc5ba9e6b1017e97b6b819367dd29586d16baf"
 	const shipped131 = "00680e4cbf0ed4a7f4262ec366cf4bcdd5b3a5d4db01fe75276f5c1bbd681575"
 	const shipped140 = "6a488a73d64228a411dce3a6f75d9b05c7bf1a9c3afad1985ad9bd979569683d"
+	const liteGPU140 = "6e6deb69f6bdebd3d71d49fa077ad5117653727bebb003b775d8cb71b4839a99"
 	return m.Current() || (!m.Updating && m.Protocol == 1 &&
 		((m.AppVersion == "1.3.0" && m.Revision == shipped130) ||
 			(m.AppVersion == "1.3.1" && m.Revision == shipped131) ||
-			(m.AppVersion == "1.4.0" && m.Revision == shipped140)))
+			(m.AppVersion == "1.4.0" && (m.Revision == shipped140 || m.Revision == liteGPU140))))
 }
 
 // These 0.20.0 builds use the same control protocol. Their existing disks can

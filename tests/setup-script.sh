@@ -44,11 +44,19 @@ check "apt_get does not read the script's stdin" \
   "$({ printf 'sudo() { cat >/dev/null; }\n%s\napt_get update\necho after\n' "$apt_fn"; } | bash 2>/dev/null)" "after"
 check "npm installs do not read it either" \
   "$(grep -E '^[^#]*npm i ' "$SETUP_SH" | grep -vc '</dev/null$')" "0"
-if grep -q 'sudo env DEBIAN_FRONTEND=noninteractive apt-get' "$SETUP_SH"; then
-  pass "apt_get hands the frontend to sudo"
-else
-  fail "apt_get no longer passes DEBIAN_FRONTEND through sudo"
-fi
+# Check arguments at the sudo boundary both with and without the lock helper.
+for cage in 0 1; do
+  result="$(CLAUDE_CAGE="$cage" bash -eu -c "$apt_fn"'
+    awk() { :; }
+    sudo() { printf "%s %s %s %s\n" "$1" "$2" "$3" "$4"; }
+    ccbox_wait_package() { printf "wait "; "$@"; }
+    apt_get update
+  ')"
+  prefix=""
+  if [[ "$cage" == 1 ]]; then prefix="wait "; fi
+  check "apt_get preserves the noninteractive frontend (guest=$cage)" \
+    "$result" "${prefix}env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get"
+done
 # Recommends pull in Samba, avahi-daemon, printer config... via Chromium.
 if grep -qv -- '--no-install-recommends' <<< "$(grep -E '^[^#]*apt_get install' "$SETUP_SH")"; then
   fail "an install pulls in Recommends: $(grep -nE '^[^#]*apt_get install' "$SETUP_SH" | grep -v -- '--no-install-recommends' | head -1)"
