@@ -17,6 +17,19 @@ var launcher []byte
 //go:embed boot.sh
 var boot string
 
+//go:embed provision.sh
+var provision string
+
+//go:embed debian-packages.txt
+var packages string
+
+func Provision() string {
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+		return ""
+	}
+	return "\n" + strings.Replace(provision, "@CCBOX_GPU_PACKAGES@", strings.TrimSpace(packages), 1) + "\n"
+}
+
 // Compress the launcher so an SSH resume stays within Windows command limits.
 // Neither the launcher nor service overrides are persisted in the image.
 var Prelude = sync.OnceValue(func() string {

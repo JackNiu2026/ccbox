@@ -26,6 +26,36 @@ GitHub 的 Windows 工作流在临时 UCRT64 环境安装固定版本原生 SDL2
 
 此功能不会在应用升级中安装软件包、更换云内核或修改系统引导参数。未具备这些依赖的现有客机仍用 VNC。此前使用 maintain.sh enable 的测试环境保留原显式配置，可在原客机中用 `sudo bash maintain.sh disable` 撤回持久配置。若要完全禁用自动选择，应在启动应用之前设置 `CCBOX_GPU_DISPLAY=0`。
 
+## 新建 Debian 客机
+
+默认 Debian 13 genericcloud 的 cloud-amd64 内核没有 virtio_gpu。Windows x64 的新基础客机收到本次 GPU 启动标识后，在原有 setup 阶段安装 [显示依赖](../scripts/gpu-display/debian-packages.txt)。缺少模块时同时安装 Debian linux-image-amd64，保留原云内核。Debian 的内核包生成 initrd 并更新启动菜单，CCBox 仍按原流程关停模板、创建用户客机。未新增手动重启或安装向导步骤。没有 GPU 标识、用户指定软件渲染或关闭 WebGL 时跳过此步骤。可选包无法取得时保留 VNC。
+
+新构建的 amd64 离线基础镜像在制备时加入同一份软件包清单和通用内核。旧的离线镜像不会在首次启动时联网补包，发布带 GPU 的完整安装包时需要使用新构建和校验过的基础镜像。桌面应用升级、普通启动、恢复以及组件同步均不执行上述安装操作。
+
+Debian 会在 /run 使用 noexec。显示服务通过 /usr/bin/python3 -I 读取本次启动脚本，浏览器服务仅在自己的挂载命名空间中启用只读 xrandr 适配器。系统挂载参数、原始可执行文件与 VNC 登录方式保持不变。
+
+## Debian 和 Chromium 端到端实机验收
+
+在启用 WHPX 的 Windows x64 机器上使用带 GPU 运行时的开发构建。测试在临时写入层中启动仓库锁定的 Debian 镜像，通过 [测试介质工作流](https://github.com/JackNiu2026/ccbox/actions/runs/52233362920) 生成的只读 APT 仓库提供依赖。网络使用 QEMU restrict=on，不映射宿主端口或共享目录。只运行基础客机的依赖安装和 CCBox 生成的 setup、start、resume 脚本，不执行 Windows 安装器、外部账号登录或付款。
+
+将以下环境变量指向工作区内的绝对路径，先按 GitHub Actions 的摘要验证下载包，再解压测试介质。
+
+| 变量 | 内容 |
+| --- | --- |
+| CCBOX_TEST_GPU_RUNTIME | 开发版应用的 resources/runtime/qemu 目录 |
+| CCBOX_QA_DEBIAN | 仓库固定版本的原始 Debian 13 genericcloud amd64 qcow2 |
+| CCBOX_QA_EDITOR | tool-versions.env 对应的 amd64 code-server deb |
+| CCBOX_TEST_PACKAGES | 测试介质中的 packages.iso |
+| CCBOX_TEST_PACKAGES_SHA256 | 构建日志中 packages.iso 的 SHA-256 |
+
+```powershell
+./scripts/dev-local.ps1 -Test {
+    go test -tags=e2e -count=1 -timeout 35m -v ./tests/gpu/full
+}
+```
+
+验证包括新模板、首次启动、恢复、缺失 seatd 与宿主故障标记。测试使用真实 systemd 服务和认证后的 CCBox 浏览器接口打开本地页面，检查 WebGL 2 渲染器、实际像素以及缩放后的 RFB 图像和键盘事件。在 GTX 1660 Ti 上观察到 Chromium 156 使用 ANGLE、virgl、Zink 和 NVIDIA，返回预期的绿色像素。降级时只要求 Chromium 页面与原 VNC 可用。
+
 ## 无磁盘实机验收
 
 参见 [Windows 运行时构建](https://github.com/JackNiu2026/ccbox/actions/runs/52228786519) 和 [Debian 测试环境构建](https://github.com/JackNiu2026/ccbox/actions/runs/52229051132)。专用测试机使用 WHPX 与 NVIDIA GeForce GTX 1660 Ti。未设置启用变量时，客机 glxinfo 返回 virgl、Zink 和 NVIDIA。模拟 Vulkan 不可用后，D3D12 也返回这块物理显卡。两条路径分别通过 OpenGL 连续绘制、DWM 绑定和撤下、VncAuth、像素读回及键盘输入。没有 GPU 运行时和未启动 seatd 两种情况均回退到原 VNC。测试镜像不连接网络和用户磁盘。测试直接启动显示服务程序，没有运行完整用户工作台的 systemd 启动和真实浏览器负载，帧数不能代表实际应用加速比。

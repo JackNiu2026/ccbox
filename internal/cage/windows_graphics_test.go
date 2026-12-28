@@ -5,7 +5,44 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/sylvinus/agent-vm/internal/guestprofile"
 )
+
+func TestWindowsDisplayProvision(t *testing.T) {
+	cfg := DefaultConfig()
+	const provision = "ccbox_prepare_graphics"
+	for _, script := range []string{GuestSetup, cfg.StartScript(), cfg.ResumeScript(), ToolsUpdateScript()} {
+		if strings.Contains(script, provision) || strings.Contains(script, "linux-image-amd64") {
+			t.Fatal("graphics provisioning must only run when preparing a new Windows base")
+		}
+	}
+	script := cfg.SetupScript()
+	if runtime.GOOS != "windows" || runtime.GOARCH != "amd64" {
+		if strings.Contains(script, provision) {
+			t.Fatal("unexpected Windows graphics packages")
+		}
+		return
+	}
+	for _, want := range []string{provision, "linux-image-amd64", "seatd sway", "libgl1-mesa-dri", "tigervnc-scraping-server", "--no-remove", "offline-v1", "components.json", "qemu_fw_cfg"} {
+		if !strings.Contains(script, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	if strings.Contains(script, "@CCBOX_GPU_PACKAGES@") {
+		t.Fatal("missing package list")
+	}
+	for _, opt := range []guestprofile.Options{{GraphicsBackend: "software"}, {WebGL: "disabled"}} {
+		p, err := guestprofile.New(opt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg.GuestProfile = p
+		if strings.Contains(cfg.SetupScript(), provision) || strings.Contains(cfg.ResumeScript(), "ccbox-display-runtime") {
+			t.Fatal("overrode saved graphics preference")
+		}
+	}
+}
 
 func TestWindowsDisplayRuntime(t *testing.T) {
 	cfg := DefaultConfig()

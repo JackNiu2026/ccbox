@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile, readdir} from "node:fs/promises";
+import {spawnSync} from "node:child_process";
 
 const file = path => readFile(new URL(path,import.meta.url),"utf8");
 test("optional build uses the repository's QEMU and isolated SDL/Mesa", async () => {
@@ -25,6 +26,39 @@ test("optional build uses the repository's QEMU and isolated SDL/Mesa", async ()
   const flags = await file("runtime.sh");
   assert.match(flags,/--enable-opengl --enable-virglrenderer --enable-sdl/);
   assert.doesNotMatch(flags,/--disable-whpx/);
+});
+test("only a new GPU template requests packages and an unavailable mirror retains VNC", async () => {
+  const packages = (await file("debian-packages.txt")).trim();
+  assert.match(packages, /^[a-z0-9-]+( [a-z0-9-]+)*$/);
+  const script = (await file("provision.sh"))
+    .replace("@CCBOX_GPU_PACKAGES@", packages)
+    .replace(". /etc/os-release", "ID=debian VERSION_ID=13")
+    .replace("$(uname -m)", "x86_64")
+    .replaceAll("/sys/firmware/qemu_fw_cfg", "$fixture")
+    .replace("/usr/local/share/ccbox/offline-v1", "$offline")
+    .replace("/etc/claude-cage/components.json", "$manifest")
+    .replace("/etc/claude-cage/components.updating", "$pending");
+  const run = flags => {
+    const result = spawnSync("bash", ["-seu"], {encoding:"utf8", input:`
+fixture=. offline=./absent manifest=./absent pending=./absent
+sudo(){ exit 90; }
+ccbox_wait_package(){ echo "$*"; return 100; }
+modinfo(){ return 1; }
+${flags}
+${script.replace("$fixture/by_name/opt/org.ccbox/display/raw","$device")}
+`});
+    assert.equal(result.status, 0, result.stderr || result.error?.message);
+    return result;
+  };
+  for (const config of ["device=./absent","device=. offline=.","device=. manifest=.","device=. pending=."]) {
+    assert.equal(run(config).stdout,"");
+  }
+  const cloud = run("device=.");
+  assert.ok(cloud.stdout.includes(packages + " linux-image-amd64"));
+  assert.match(cloud.stderr, /retaining VNC/);
+  assert.doesNotMatch(run("device=.; modinfo(){ return 0; }").stdout, /linux-image/);
+  assert.match(await file("../base-image/build.sh"), /scripts\/gpu-display\/debian-packages\.txt:/);
+  assert.match(await file("../base-image/provision.sh"), /linux-image-amd64 "\$\{graphics\[@\]\}"/);
 });
 test("guest opt-in cannot modify package inventory, kernel, credentials or existing units",async()=>{
   const script = await file("maintain.sh");

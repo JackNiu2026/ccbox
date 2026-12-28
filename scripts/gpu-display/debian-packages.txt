@@ -1,0 +1,1 @@
+seatd sway swaybg xwayland xcompmgr xauth x11-utils libgl1-mesa-dri libegl-mesa0 libglx-mesa0 tigervnc-scraping-server

@@ -1,5 +1,8 @@
 # Only supported Windows QEMU boots supply this fw_cfg entry. Its content
 # is an identifier, never code. The launcher below comes from the CCBox binary.
+if [[ -x /usr/bin/seatd && ! -d /sys/firmware/qemu_fw_cfg ]]; then
+  sudo -n modprobe qemu_fw_cfg 2>/dev/null || true
+fi
 if [[ -d /sys/firmware/qemu_fw_cfg/by_name/opt/org.ccbox/display && -S /run/seatd.sock ]]; then
 sudo -n /bin/bash -se <<'CCBOX_DISPLAY_RUNTIME' || echo 'CCBox: retaining VNC display.' >&2
 set -euo pipefail
@@ -40,6 +43,7 @@ cat > "$lib/browser.conf" <<UNIT
 SupplementaryGroups=render
 BindReadOnlyPaths=/usr/bin:/run/ccbox-gpu-tools
 BindReadOnlyPaths=$lib/display:/usr/bin/xrandr
+ExecPaths=/usr/bin/xrandr
 UNIT
 cat > "$lib/display.conf" <<UNIT
 [Service]
@@ -47,8 +51,8 @@ RuntimeDirectory=ccbox-gpu-browser
 RuntimeDirectoryMode=0700
 SupplementaryGroups=render $group
 ExecStart=
-ExecStart=/usr/local/bin/cage-log-run $lib/display $args
-ExecStartPost=$lib/display --wait-ready
+ExecStart=/usr/local/bin/cage-log-run /usr/bin/python3 -I $lib/display $args
+ExecStartPost=/usr/bin/python3 -I $lib/display --wait-ready
 UNIT
 # Link complete files only. Roll back this boot's overrides if reload fails.
 rollback() {

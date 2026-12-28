@@ -401,8 +401,13 @@ fi`
 }
 
 // A saved, explicit rendering policy wins over automatic selection.
+func (c Config) automaticDisplay() bool {
+	p := c.GuestProfile
+	return p == nil || (p.GPUBackend != "virgl" && p.GraphicsBackend != "software" && p.WebGL != "disabled")
+}
+
 func (c Config) displayPrelude() string {
-	if p := c.GuestProfile; p != nil && (p.GPUBackend == "virgl" || p.GraphicsBackend == "software" || p.WebGL == "disabled") {
+	if !c.automaticDisplay() {
 		return ""
 	}
 	return gpudisplay.Prelude()
@@ -431,7 +436,13 @@ sudo python3 /usr/local/lib/cage-wait-services.py
 `
 }
 
-func (c Config) SetupScript() string { return c.GuestProfile.Linux(GuestSetup) }
+func (c Config) SetupScript() string {
+	script := c.GuestProfile.Linux(GuestSetup)
+	if c.automaticDisplay() {
+		script += gpudisplay.Provision()
+	}
+	return script
+}
 
 func componentStartScript() string {
 	return APTBootstrapScript + "\n" + claudeAccountScript() + browserServices() + "\nsudo tee /etc/claude-cage/editor-theme.json >/dev/null <<'CAGE_EDITOR_THEME'\n" + editorTheme + "\nCAGE_EDITOR_THEME\nif systemctl is-active --quiet cage-editor.socket; then sudo systemctl stop cage-editor.socket; fi\nif systemctl is-active --quiet cage-editor.service; then sudo systemctl stop cage-editor.service; fi\n" + guestStart

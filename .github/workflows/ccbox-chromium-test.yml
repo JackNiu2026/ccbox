@@ -1,8 +1,5 @@
 name: CCBox Debian Chromium test media
 on:
-  push:
-    branches: [feat/ccbox-runtime-integration]
-    paths: [.github/workflows/ccbox-chromium-test.yml, tests/gpu/download-test-packages.sh]
   workflow_dispatch:
 permissions:
   contents: read
