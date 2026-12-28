@@ -99,6 +99,7 @@ jobs:
         run: ./scripts/gpu-display/ci-build.ps1
       - name: Build, test and install the unsigned development package
         env:
+          CCBOX_TEST_LITE_UPGRADE: ${{ matrix.os == 'windows-2025' && inputs.offline_media == 'lite' && runner.environment == 'github-hosted' }}
           CCBOX_LICENSE_PUBLIC_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
           CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
           CCBOX_BASE_IMAGE_FILE: ${{ steps.media.outputs.image }}

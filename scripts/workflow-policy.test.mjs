@@ -61,6 +61,14 @@ test('manual platform selection preserves media variants and Mac downloader name
   assert.ok(read('macos-test-dmg.yml').includes('^ccbox-macos-arm64-(update|lite|full)-test$'));
 });
 
+test('Windows Lite exercises fresh install and historical upgrade on separate hosted runners', () => {
+  const win = read('windows-build.yml');
+  assert.match(win, /CCBOX_TEST_LITE_UPGRADE: .*matrix\.os == 'windows-2025' && inputs\.offline_media == 'lite'.*runner\.environment == 'github-hosted'/);
+  const build = readFileSync('scripts/ci-windows-build.ps1', 'utf8');
+  assert.ok(build.includes('$installTests.PreviousLite = $true'));
+  assert.match(build, /if \(\$Release -or \$installTests\.PreviousLite\)/);
+});
+
 test('manual tests limit duplicate uploads without reducing runner coverage', () => {
   const win = read('windows-build.yml');
   assert.ok(win.includes('os: [windows-2022, windows-2025]'));
