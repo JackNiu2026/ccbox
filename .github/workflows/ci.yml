@@ -89,8 +89,15 @@ jobs:
           sudo apt-get install -y --no-install-recommends zsh qemu-utils
           npm ci --prefix ui --no-audit --no-fund
           npm --prefix ui run build
+          # Same embedded Debian definitions as the desktop build's assets target.
+          cp -R third_party/lima/templates internal/limaembed/assets/templates
+      - name: Test backend and guest bootstrap
+        run: |
           go test -count=1 -timeout 15m ./...
           go vet ./internal/managedproxy ./internal/workbench ./cmd/cage
+          (cd tools/tailnet && go test ./...)
+      - name: Test browser, packaging and website scripts
+        run: |
           node --test scripts/*.test.mjs scripts/gpu-display/*.test.mjs www/scripts/*.test.mjs internal/cage/*.test.mjs
           python3 internal/cage/display-governor.test.py
           python3 internal/cage/desktop-downloads.test.py
