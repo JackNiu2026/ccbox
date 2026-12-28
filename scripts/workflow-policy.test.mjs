@@ -58,7 +58,13 @@ test('manual platform selection preserves media variants and Mac downloader name
     assert.ok(ci.includes(platform + ":\n    if: inputs.platform == 'all' || inputs.platform == '" + platform + "'"));
   }
   assert.match(ci, /artifact_name: ccbox-macos-arm64-.*'lite'.*'full'.*'update'.*-test/);
-  assert.ok(read('macos-test-dmg.yml').includes('^ccbox-macos-arm64-(update|lite|full)-test$'));
+  const dmg = read('macos-test-dmg.yml');
+  assert.match(dmg, /arm64\) job='macos \/ checks'; machine=arm64/);
+  assert.match(dmg, /amd64\) job='macos-intel \/ checks'; machine=x86_64/);
+  assert.ok(dmg.includes('^ccbox-macos-${ARCH}-(update|lite|full)-test$'));
+  assert.ok(dmg.includes('[[ "$(lipo -archs "$app/Contents/MacOS/Cage")" == "$CCBOX_DMG_MACHINE" ]]'));
+  assert.ok(dmg.includes("grep -Fx success"));
+  assert.ok(dmg.includes('codesign --verify --deep --strict "$mount/ccBox.app"'));
 });
 
 test('Windows Lite exercises fresh install and historical upgrade on separate hosted runners', () => {

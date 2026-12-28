@@ -3,20 +3,30 @@ on:
   workflow_dispatch:
     inputs:
       run_id:
-        description: Manual ci.yml run with a successful macOS arm64 test job
+        description: Manual ci.yml run with a successful test job for the selected Mac
         required: true
         type: string
+      architecture:
+        description: Native app to package
+        type: choice
+        options: [arm64, amd64]
+        default: arm64
+      macos_26:
+        description: Assemble the test disk image on the alternate macOS runner
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
 
 jobs:
   dmg:
-    runs-on: macos-15
+    runs-on: ${{ inputs.macos_26 && 'macos-26' || 'macos-15' }}
     timeout-minutes: 20
     env:
       GH_TOKEN: ${{ github.token }}
       SOURCE_RUN: ${{ inputs.run_id }}
+      ARCH: ${{ inputs.architecture }}
     steps:
       - name: Retrieve the verified macOS test build
         run: |
@@ -24,11 +34,18 @@ jobs:
           [[ "$SOURCE_RUN" =~ ^[0-9]+$ ]]
           run="repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN"
           gh api "$run" --jq 'select(.path == ".github/workflows/ci.yml" and .event == "workflow_dispatch" and .head_repository.id == .repository.id) | .status' | grep -Fx completed
+          case "$ARCH" in
+            arm64) job='macos / checks'; machine=arm64 ;;
+            amd64) job='macos-intel / checks'; machine=x86_64 ;;
+            *) exit 1 ;;
+          esac
+          echo "CCBOX_DMG_MACHINE=$machine" >> "$GITHUB_ENV"
+          pattern="^ccbox-macos-${ARCH}-(update|lite|full)-test$"
           artifact=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false) | .name' |
-            grep -Ex 'ccbox-macos-arm64-(update|lite|full)-test')
-          [[ "$artifact" =~ ^ccbox-macos-arm64-(update|lite|full)-test$ ]]
-          gh api "$run/jobs?per_page=100" \
-            --jq '.jobs[] | select(.name == "macos / checks") | .conclusion' | grep -Fx success
+            grep -Ex "$pattern")
+          [[ "$artifact" =~ $pattern ]]
+          gh api "$run/jobs?per_page=100" |
+            jq -r --arg job "$job" '.jobs[] | select(.name == $job) | .conclusion' | grep -Fx success
           mkdir -p "$RUNNER_TEMP/ccbox-app"
           gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" \
             --name "$artifact" --dir "$RUNNER_TEMP/ccbox-app"
@@ -40,20 +57,20 @@ jobs:
           stage=$(mktemp -d "$RUNNER_TEMP/ccbox-dmg.XXXXXX")
           mount=$(mktemp -d "$RUNNER_TEMP/ccbox-mount.XXXXXX")
           trap 'hdiutil detach "$mount" >/dev/null 2>&1 || true' EXIT
-          archives=("$source"/CCBox-*-macos-arm64-test.tar.gz)
+          archives=("$source"/CCBox-*-macos-"$ARCH"-test.tar.gz)
           [[ ${#archives[@]} == 1 && -f "${archives[0]}" ]]
           tar -xzf "${archives[0]}" -C "$stage"
           app="$stage/ccBox.app"
           version=$(/usr/libexec/PlistBuddy -c 'Print CageVersion' "$app/Contents/Info.plist")
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
           [[ "$(/usr/libexec/PlistBuddy -c 'Print CFBundleDisplayName' "$app/Contents/Info.plist")" == CCBox ]]
-          [[ "$(lipo -archs "$app/Contents/MacOS/Cage")" == arm64 ]]
+          [[ "$(lipo -archs "$app/Contents/MacOS/Cage")" == "$CCBOX_DMG_MACHINE" ]]
           test -s "$app/Contents/Resources/CCBox.icns"
           codesign --verify --deep --strict "$app"
           ln -s /Applications "$stage/Applications"
           mkdir -p _output/ci-macos-dmg
           output="$PWD/_output/ci-macos-dmg"
-          artifact="CCBox-$version-macos-arm64-test.dmg"
+          artifact="CCBox-$version-macos-$ARCH-test.dmg"
           hdiutil create -volname 'CCBox Test' -srcfolder "$stage" -format UDZO "$output/$artifact"
           hdiutil verify "$output/$artifact"
           hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$output/$artifact"
@@ -62,7 +79,7 @@ jobs:
           (cd "$output" && shasum -a 256 "$artifact" > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
-          name: ccbox-macos-arm64-test-dmg
+          name: ccbox-macos-${{ inputs.architecture }}-test-dmg
           path: _output/ci-macos-dmg/
           if-no-files-found: error
           compression-level: 0
