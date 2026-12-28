@@ -53,7 +53,7 @@ test('source checks do not package or upload and website previews require dispat
 
 test('manual platform selection preserves media variants and Mac downloader names', () => {
   const ci = read('ci.yml');
-  assert.match(ci, /options: \[all, windows, macos, linux\]/);
+  assert.match(ci, /options: \[all, windows, macos, linux, windows-update\]/);
   for (const platform of ['windows', 'macos', 'linux']) {
     assert.ok(ci.includes(platform + ":\n    if: inputs.platform == 'all' || inputs.platform == '" + platform + "'"));
   }
@@ -72,7 +72,12 @@ test('Windows Lite exercises fresh install and historical upgrade on separate ho
   assert.match(win, /CCBOX_TEST_LITE_UPGRADE: .*matrix\.os == 'windows-2025' && inputs\.offline_media == 'lite'.*runner\.environment == 'github-hosted'/);
   const build = readFileSync('scripts/ci-windows-build.ps1', 'utf8');
   assert.ok(build.includes('$installTests.PreviousLite = $true'));
-  assert.match(build, /if \(\$Release -or \$installTests\.PreviousLite\)/);
+  const transactions = read('ci.yml').split('  windows-update:\n')[1].split('  linux:\n')[0];
+  assert.ok(transactions.includes("inputs.platform == 'windows-update'"));
+  assert.ok(transactions.includes("inputs.offline_media == 'lite'"));
+  assert.ok(transactions.includes('runs-on: windows-2025'));
+  assert.ok(transactions.includes('./scripts/test-windows-update-flow.ps1'));
+  assert.ok(build.includes("Enter-CiPhase 'Signed automatic update and rollback transactions'"));
 });
 
 test('manual Apple Silicon tests can use the alternate runner without switching Intel', () => {

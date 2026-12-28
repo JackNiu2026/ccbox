@@ -5,7 +5,7 @@ on:
       platform:
         description: Test package target
         type: choice
-        options: [all, windows, macos, linux]
+        options: [all, windows, macos, linux, windows-update]
         default: all
       offline_media:
         description: Use lite for online setup or supply full media (image run ID:amd64 SHA512:arm64 SHA512). Leave empty for lightweight updates.
@@ -142,6 +142,24 @@ jobs:
       release: false
       offline_media: ${{ inputs.offline_media || '' }}
       artifact_name: ccbox-windows-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
+  windows-update:
+    if: inputs.platform == 'windows-update' || (inputs.offline_media == 'lite' && (inputs.platform == 'all' || inputs.platform == 'windows'))
+    needs: workflow-checks
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: Exercise signed update and rollback with disposable fixtures
+        shell: pwsh
+        run: |
+          ./scripts/install-nsis.ps1 -Destination $env:RUNNER_TEMP
+          $env:PATH = (Join-Path $env:RUNNER_TEMP 'nsis-3.13') + [IO.Path]::PathSeparator + $env:PATH
+          ./scripts/test-windows-update-flow.ps1
   linux:
     if: inputs.platform == 'all' || inputs.platform == 'linux'
     needs: workflow-checks
