@@ -37,3 +37,11 @@ export function installerCatalog(release, hosted) {
   }
   return { version, packages };
 }
+
+// Keep old package paths valid for clients and historical checksums.
+// Only the online installer is offered for each supported architecture.
+export function publicInstallerCatalog(release, hosted) {
+  const catalog = installerCatalog(release, hosted);
+  if (catalog) for (const entry of Object.values(catalog.packages)) entry.full = null;
+  return catalog;
+}

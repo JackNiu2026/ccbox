@@ -43,6 +43,9 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
+	aliFrame                   alipayFrame
+	proxyBatchMu               sync.Mutex
+	delayProbe                 func(context.Context, string, string, string) (int, string)
 	grantChecked               time.Time // guarded by onlineMu
 	virtualizationMu           sync.Mutex
 	virtualizationRestartUntil time.Time
@@ -125,6 +128,7 @@ type Server struct {
 	networkIntentError                               string
 	credentials                                      guestCredentials
 	terminals                                        terminalManager
+	accountBrowserCount                              int // protected by mu, includes pending guest cleanup
 	assist                                           *assistGrant
 	notifications                                    notificationHub
 	mobileCLI                                        mobileCLIStore
@@ -414,6 +418,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/account/online", s.onlineAccountRoute)
 	mux.HandleFunc("POST /api/account/promotions", s.servicePromotions)
 	mux.HandleFunc("GET /api/account/store", s.serviceStore)
+	mux.HandleFunc("GET "+aliFramePath+"{ticket}", s.serveAlipayFrame)
 	mux.HandleFunc("POST /api/account/store", s.serviceStore)
 	mux.HandleFunc("GET /api/desktop-license", s.desktopLicense)
 	mux.HandleFunc("POST /api/desktop-license", s.desktopLicense)
@@ -452,6 +457,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/memory", s.memoryHTTP)
 	mux.HandleFunc("POST /api/memory", s.memoryHTTP)
 	mux.HandleFunc("GET /api/environment/resources", s.resourceStatus)
+	mux.HandleFunc("GET /api/environment/browser-display", s.browserDisplayStatus)
 	mux.HandleFunc("POST /api/environment/resources", s.applyResources)
 	mux.HandleFunc("POST /api/environment/update", s.updateEnvironment)
 	mux.HandleFunc("POST /api/environment/tools", s.updateEnvironmentTools)
@@ -563,7 +569,11 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://"+origin.Host+"; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		frameSource := "'none'"
+		if r.Method == "GET" && (r.URL.Path == "/" || r.URL.Path == "/index.html") && !s.clientOnly {
+			frameSource = s.origin + aliFramePath
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://"+origin.Host+"; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-src "+frameSource+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		if (r.Method != "GET" && r.Method != "HEAD") || strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 			if r.Header.Get("Origin") != s.origin {
 				http.Error(w, "Origin refused", 403)
@@ -760,7 +770,8 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	}
 	view := map[string]any{
 		"projects": projects, "project_groups": groups, "ready": s.ready, "vm_running": running,
-		"workspace": s.workspaceLocked(), "environment_directory": dir,
+		"browser_display_supported": s.supportsBrowserDisplay(local),
+		"workspace":                 s.workspaceLocked(), "environment_directory": dir,
 		"environment_identity_directory": identity,
 		"local_vm_storage":               local, "project_error": projectError, "project_errors": slices.Clone(s.projectErrors),
 		"storage_recovery": s.storageRecoveryStatusLocked(),
@@ -818,6 +829,7 @@ func (s *Server) proposed(w http.ResponseWriter, r *http.Request) (savedProfile,
 	s.mu.Lock()
 	input.MobileRelay = s.preferences.MobileRelay
 	input.BalancedDisplay = s.preferences.BalancedDisplay
+	input.BrowserVNCOnly = s.preferences.BrowserVNCOnly
 	input.ProjectFileCache = s.preferences.ProjectFileCache
 	input.Clock12Hour = s.preferences.Clock12Hour
 	input.BrowserHomeURL = browserHomeURL(s.preferences)

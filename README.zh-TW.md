@@ -14,7 +14,7 @@
 
 CCBox 將 Claude 網頁版、Claude 桌面版和 Claude Code 放在同一個工作台。你可以為工作環境單獨選擇網路線路，控制它能存取的本機檔案，並在啟動時查看檢查結果。
 
-> **1.3.1 已發布** · 四個平台均可選擇已簽署的輕量版或未簽署的完整版。首次安裝建議選輕量版。需要預先下載預設 Debian 環境時，可選完整版。
+> **1.3.1 已發布** · 請依作業系統和處理器下載安裝程式。首次建立預設環境需要連網。
 
 ## 工作台預覽
 
@@ -39,24 +39,22 @@ CCBox 將 Claude 網頁版、Claude 桌面版和 Claude Code 放在同一個工�
 
 ## 選擇安裝套件
 
-**輕量版**適合首次試用和日常升級。首次建立預設環境時，精靈會下載並驗證 Debian 13 映像檔，進入工作台設定線路後再安裝所需軟體。Linux 輕量版使用獨立簽章。
+首次建立預設環境時，精靈會下載並驗證 Debian 13 映像檔，進入工作台設定線路後再安裝所需軟體。Linux 安裝程式使用獨立簽章。
 
-**完整版**內建 Debian 13 映像檔、Chromium、編輯器和基礎工具，適合需要預先準備映像檔的使用者。四個平台的完整版均未簽署，兩款 Mac 的 DMG 也未公證。若系統阻止開啟，請使用已簽署的輕量版。
-
-兩種版本的試用、登入、啟用和線上服務都需要網路連線。CCBox 不提供代理線路、Claude 帳號、訂閱或作業系統授權。
+試用、登入、啟用和線上服務都需要網路連線。CCBox 不提供代理線路、Claude 帳號、訂閱或作業系統授權。
 
 ## 下載與安裝
 
 **CCBox 1.3.1** · [下載中心](https://ccbox.org/installers/) · [版本說明](https://ccbox.org/releases/#v1.3.1)
 
-| 主機平台 | 輕量版 | 完整版 | 系統需求 |
-| --- | --- | --- | --- |
-| Windows x64 | [EXE](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-windows-amd64-setup.exe) | [EXE](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-windows-amd64-setup.exe) | Windows 10 22H2 / 11 |
-| Mac · Apple Silicon | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-arm64.dmg) | [DMG](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-macos-arm64.dmg) | macOS 14+ |
-| Mac · Intel | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-amd64.dmg) | [DMG](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-macos-amd64.dmg) | macOS 14+ · VT-x |
-| Linux x86_64 | [DEB](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-linux-amd64.deb) | [DEB](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-linux-amd64.deb) | Debian 12 / Ubuntu 22.04 / 24.04 · KVM |
+| 主機平台 | 安裝程式 | 系統需求 |
+| --- | --- | --- |
+| Windows x64 | [EXE](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-windows-amd64-setup.exe) | Windows 10 22H2 / 11 |
+| Mac · Apple Silicon | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-arm64.dmg) | macOS 14+ |
+| Mac · Intel | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-amd64.dmg) | macOS 14+ · VT-x |
+| Linux x86_64 | [DEB](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-linux-amd64.deb) | Debian 12 / Ubuntu 22.04 / 24.04 · KVM |
 
-[輕量版 SHA-256](https://ccbox.org/downloads/1.3.1/lite/SHA256SUMS) · [完整版 SHA-256](https://ccbox.org/downloads/1.3.1/full/SHA256SUMS)
+[SHA-256](https://ccbox.org/downloads/1.3.1/lite/SHA256SUMS)
 
 下載後請依檔名核對 SHA-256，簽章驗證方法見[安裝指南](docs/guide/installation.md)。Windows 和 Linux 暫不支援 ARM64 主機。
 
@@ -66,7 +64,7 @@ CCBox 將 Claude 網頁版、Claude 桌面版和 Claude Code 放在同一個工�
 
 ### 1. 確認系統和儲存位置
 
-輕量版在精靈中選擇儲存目錄，映像檔驗證完成後進入工作台。完整版可在工作台透過「變更環境設定」調整系統和儲存位置。應用程式和環境資料可以放在不同的磁碟上。[安裝與首次啟動](docs/guide/installation.md)
+在精靈中選擇儲存目錄，映像檔驗證完成後進入工作台。應用程式和環境資料可以放在不同的磁碟上。[安裝與首次啟動](docs/guide/installation.md)
 
 ### 2. 在工作台選擇線路
 

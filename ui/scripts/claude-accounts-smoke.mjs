@@ -414,10 +414,29 @@ try {
   await openAccounts();
   await card.getByRole("checkbox", { name: "参与自动分配" }).click();
   await card.getByRole("checkbox", { checked: false }).waitFor();
-  await card.getByRole("button", { name: "重新登录" }).click();
+  const relogin = card.getByRole("button", { name: "重新登录" });
+  await relogin.click({modifiers:["Shift"]});
+  const savedDialog = page.getByRole("dialog", {name:"使用独立账号浏览器？"});
+  await savedDialog.getByRole("button", {name:"取消"}).click({timeout:5000});
+  assert.equal(starts.length,5, "cancelled saved-browser login started a terminal");
+  await relogin.click();
   await page.getByRole("tab", { name: "终端 6 · 工作", exact: true }).waitFor();
   assert.deepEqual(starts.at(-1), { workspace: state.settings.workspace, kind: "claude-login", claude_account_id: "one" });
   assert.ok(!state.requests.some((r) => r.path.startsWith("/claude-desktop") && r.method === "POST"));
+  state.terminals.find(t=>t.id==="6").closed = true;
+  await openAccounts();
+  await relogin.click({modifiers:["Shift"]});
+  await savedDialog.getByRole("button", {name:"使用独立浏览器"}).click({timeout:5000});
+  // A collapsed project previews only five rows.
+  await page.getByRole("button", {name:"展开显示",exact:true}).click({timeout:5000});
+  await page.getByRole("tab", {name:"终端 7 · 工作",exact:true,selected:true}).waitFor({timeout:5000});
+  assert.deepEqual(starts.at(-1), {workspace:state.settings.workspace,kind:"claude-login",claude_account_id:"one",account_browser:true});
+  await plus.click();
+  await Promise.all([
+    page.waitForResponse(res=>res.url().endsWith("/api/terminals") && res.request().method()==="POST",{timeout:5000}),
+    page.getByRole("menuitem",{name:/Claude 终端$/}).click({modifiers:["Shift"]}),
+  ]);
+  assert.deepEqual(starts.at(-1),{workspace:state.settings.workspace,kind:"claude",worktree:""});
   await checkUsagePanel();
   await checkLongAccountList();
   await checkLocalCountdown();

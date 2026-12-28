@@ -187,6 +187,7 @@ type ResourceStatus struct {
 	Guest        *ResourceSample `json:"guest,omitempty"`
 	Pressure     bool            `json:"pressure"`
 	HostPressure bool            `json:"host_pressure"`
+	VNCOnly      bool            `json:"vnc_only,omitempty"`
 	Error        string          `json:"error,omitempty"`
 }
 
@@ -273,6 +274,9 @@ func StartResourceManagerForVM(parent context.Context, dir, vmType string, maxim
 		defer close(done)
 		p := newMemoryPolicy(maximum, vmType, runtime.GOARCH)
 		status := ResourceStatus{Version: 1, PID: os.Getpid(), Maximum: maximum, Target: maximum, CPUs: cpus}
+		if flag := os.Getenv("CCBOX_GPU_DISPLAY"); runtime.GOOS == "windows" && flag != "" && flag != "1" {
+			status.VNCOnly = true
+		}
 		var previous ResourceSample
 		var bootTotal uint64
 		var lastError string

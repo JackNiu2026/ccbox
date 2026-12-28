@@ -1,4 +1,4 @@
-import { installerCatalog } from '../src/lib/edition-routes.mjs';
+import { publicInstallerCatalog as installerCatalog } from '../src/lib/edition-routes.mjs';
 import { assessment } from '../../ui/src/control-center.mjs';
 // Check emitted pages, not just the locale configuration: catch missing routes,
 // broken project subpaths and languages drifting away from the README menu.
@@ -276,17 +276,19 @@ for (const code of codes) {
   assert.match(comparison, /VPS[\s\S]*CCBox[\s\S]*MCP/);
   const dialog = html.match(/<dialog class="download-dialog"[^>]*>([\s\S]*?)<\/dialog>/)?.[1];
   assert.ok(dialog);
+  assert.doesNotMatch(dialog.replace(/<[^>]*>/g, ''), /轻量版|輕量版|完整版|\b(?:Lite|Full)\b/);
+  assert.doesNotMatch(dialog,/data-edition="full"|\/full\//);
   assert.doesNotMatch(dialog, /<(?:select|details|nav)\b|data-os=|data-chip=|class="reason"|class="released"|setup-preview/);
   const groups = [...dialog.matchAll(/data-group="([^"]+)"/g)].map(m => m[1]);
   assert.equal(groups.filter(p => p === 'Windows').length, 1);
   assert.equal(groups.filter(p => p === 'Linux').length, 1);
-  const listed = editions && !published.editions && Object.values(editions.packages).some(p => p.lite || p.full);
+  const listed = editions && !published.editions && Object.values(editions.packages).some(p => p.lite);
   const expectedCards = editions && Object.entries(editions.packages).flatMap(([machine, pair]) =>
-    ['lite','full'].filter(mode => !listed || pair[mode]).map(mode => machine + ':' + mode));
-  const macs = listed ? Object.entries(editions.packages).filter(([name, p]) => name.startsWith('macOS') && (p.lite || p.full)).length
+    ['lite'].filter(mode => !listed || pair[mode]).map(mode => machine + ':' + mode));
+  const macs = listed ? Object.entries(editions.packages).filter(([name, p]) => name.startsWith('macOS') && (p.lite)).length
     : (editions || published.macosIntelDownloadURL || published.macosIntelPreview ? 2 : 1);
   assert.equal(groups.filter(p => p === 'macOS').length, macs);
-  if (!listed) for (const edition of ['lite','full']) assert.equal(dialog.split('data-edition="' + edition + '"').length - 1, groups.length);
+  if (!listed) for (const edition of ['lite']) assert.equal(dialog.split('data-edition="' + edition + '"').length - 1, groups.length);
   assert.equal((html.match(/data-topic="/g) ?? []).length, 4);
   assert.ok(dialog.includes(`CCBox v${editions?.version ?? published.version}`), code + ': wrong version in download dialog');
   assert.doesNotMatch(html, /<section[^>]*id="download"|quick-flow|agent-prompt/);

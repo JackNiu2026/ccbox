@@ -64,6 +64,8 @@ func TestDesktopCallbackFocusAfterHandoff(t *testing.T) {
 			{"cli-login", "https://claude.ai/oauth/authorize?state=private-test-value", "/login-open", "1234567890abcdef", false, false},
 			{"finish-cli-login", "--finish-login", "/login-finish", "1234567890abcdef", false, false},
 			{"cli-login-argument", "https://claude.ai/oauth/authorize?state=private-test-value", "/login-open", strings.Repeat("a", 24), false, true},
+			{"saved-cli-login-argument", "https://claude.ai/oauth/authorize?state=private-test-value", "/login-open", strings.Repeat("c", 32), false, true},
+			{"finish-saved-cli-login-argument", "--finish-login", "/login-finish", strings.Repeat("c", 32), false, true},
 			{"finish-cli-login-argument", "--finish-login", "/login-finish", strings.Repeat("a", 24), false, true},
 		} {
 			t.Run(identity+"/"+tc.name, func(t *testing.T) {

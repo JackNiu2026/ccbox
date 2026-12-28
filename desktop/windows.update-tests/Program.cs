@@ -74,7 +74,14 @@ if (args.Length > 0 && args[0] == "prepare-update")
     Console.WriteLine("{\"status\":\"prepared\"}");
     return 0;
 }
-if (args is ["app-update", "download"])
+if (args is ["app-update", "check"])
+{
+    Console.WriteLine(JsonSerializer.Serialize(new {
+        phase = "available", currentVersion = AppUpdater.Version, latestVersion = "0.1.8", retryAt = "",
+    }));
+    return 0;
+}
+if (args is ["app-update", "download", "0.1.8"])
 {
     var job = Path.Combine(root, "updates", "download-" + Guid.NewGuid());
     Directory.CreateDirectory(job);
@@ -91,16 +98,25 @@ if (args is ["app-update", "download"])
 }
 if (args is ["--start-update"])
 {
+    var available = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
     using var updater = new AppUpdater(state => {
+        if (state.GetValueOrDefault("phase") as string == "available") available.TrySetResult();
         if (state.GetValueOrDefault("phase") as string == "failed")
         {
             Record("parent-failed", state);
             failed.TrySetResult();
         }
     }, () => Environment.Exit(0), () => {});
-    updater.Handle("install");
-    await failed.Task.WaitAsync(TimeSpan.FromMinutes(3));
+    using var deadline = new CancellationTokenSource(TimeSpan.FromMinutes(3));
+    updater.Handle("check");
+    await Task.WhenAny(available.Task, failed.Task).WaitAsync(deadline.Token);
+    // The check publishes "available" before its child exits. Install requests
+    // during that short interval are ignored by the production updater.
+    while (!failed.Task.IsCompleted &&
+           updater.Handle("install", "0.1.8")["phase"] as string == "available")
+        await Task.Delay(50, deadline.Token);
+    await failed.Task.WaitAsync(deadline.Token);
     return 1;
 }
 if (args.Length != 0) return 2;

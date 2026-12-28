@@ -139,7 +139,7 @@ func (s *Server) guestControl(ctx context.Context, script, diagnosticSource stri
 	}
 	return data, nil
 }
-func (s *Server) attach() error {
+func (s *Server) attach() (result error) {
 	if err := s.requireStorageReady(); err != nil {
 		return err
 	}
@@ -183,7 +183,12 @@ func (s *Server) attach() error {
 	} else if !s.vmRunning() {
 		return errors.New("环境尚未启动")
 	}
+	timing := diagnostics.NewStartupTiming("attach", "ssh")
+	if job := s.jobs.snapshot(); job.Running && (job.Kind == "start" || job.Kind == "setup") {
+		defer func() { timing.Finish(result) }()
+	}
 	b, err := s.guest(ctx, guestConnectionSnapshot+checkPendingCLI)
+	timing.Next("credentials")
 	if err != nil {
 		return errors.New("环境尚未准备好")
 	}
@@ -205,9 +210,11 @@ func (s *Server) attach() error {
 		}
 		return err
 	}
+	timing.Next("browser")
 	if _, err = s.guestAPI(ctx, credentials.Token, "GET", "/health", nil); err != nil {
 		return err
 	}
+	timing.Next("preferences")
 	s.mu.Lock()
 	prefs := s.preferences
 	s.mu.Unlock()
@@ -343,7 +350,9 @@ func (s *Server) runCage(args ...string) error {
 	}
 	return nil
 }
-func (s *Server) startEnvironment(syncTimezone bool) error {
+func (s *Server) startEnvironment(syncTimezone bool) (result error) {
+	timing := diagnostics.NewStartupTiming("environment", "preflight")
+	defer func() { timing.Finish(result) }()
 	job := s.jobs.snapshot()
 	if !job.Running || (job.Kind != "device-reset" && job.Kind != "device-reset-restore") {
 		if err := s.checkDeviceResetArchives(); err != nil {
@@ -365,9 +374,11 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		return err
 	}
 	if s.macosGuest != nil {
+		timing.Next("macos")
 		return s.startMacOSGuest()
 	}
 	if s.windowsGuest != nil {
+		timing.Next("windows")
 		return s.startWindowsGuest()
 	}
 	if err := s.requireCurrentLinuxTransferMount(); err != nil {
@@ -412,6 +423,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 	if err != nil {
 		return err
 	}
+	timing.Next("proxy")
 	s.startingService("proxy")
 	if err = cfg.RequireManagedProxy(s.profile); err != nil {
 		_ = s.closeProxyGate(err.Error())
@@ -443,6 +455,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		}
 	}
 
+	timing.Next("inspect")
 	s.startingService("inspect")
 	attachErr := s.attach()
 	startCommand := "up"
@@ -455,6 +468,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		}
 	}
 	if attachErr == nil {
+		timing.Next("reuse")
 		client, gateErr := s.gateClient()
 		if gateErr == nil {
 			state, e := client.Status(context.Background())
@@ -476,6 +490,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 	preferences := s.preferences
 	auto := preferences.AutoTimezone || preferences.AutoLanguage
 	s.mu.Unlock()
+	timing.Next("exit")
 	s.startingService("exit")
 	s.setMessage("正在验证代理出口…")
 	loc, probeErr := probeEnvironmentLocation(s.operationContext(), cfg, preferences)
@@ -520,6 +535,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		s.setMessage("代理出口无法通过检查，正在启动离线环境…")
 	}
 	if !containerenv.Configured(s.profile) && !s.environmentPrepared() {
+		timing.Next("setup")
 		s.startingService("setup")
 		s.setMessage("首次准备 Linux 环境与开发工具，可能需要数分钟…")
 		job := s.jobs.execution()
@@ -530,6 +546,7 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		job.setSetupProgress(&SetupProgress{Phase: "services", Label: "正在启动浏览器和编辑器"})
 		defer job.setSetupProgress(nil)
 	}
+	timing.Next("services")
 	s.startingService("services")
 	s.setMessage("正在启动浏览器、编辑器与共享文件…")
 	if err = s.runCage(startCommand); err != nil {
@@ -538,12 +555,14 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		}
 		return err
 	}
+	timing.Next("attach")
 	s.startingService("attach")
 	for i := 0; i < 8; i++ {
 		if s.operationContext().Err() != nil {
 			return s.operationContext().Err()
 		}
 		if err = s.attach(); err == nil {
+			timing.Next("network")
 			return s.checkNetworkIfWanted()
 		} else if startCommand == "up" && s.canResumeInterruptedProvision(job.Kind, err) {
 			// A stopped guest may report the interrupted transaction only
@@ -555,7 +574,11 @@ func (s *Server) startEnvironment(syncTimezone bool) error {
 		} else if errors.Is(err, errGuestUpdateRequired) {
 			return err
 		}
-		time.Sleep(time.Second)
+		select {
+		case <-s.operationContext().Done():
+			return context.Canceled
+		case <-time.After(time.Second):
+		}
 	}
 	return errors.New("环境已启动，但浏览器连接尚未就绪。请重试连接或查看操作详情。")
 }

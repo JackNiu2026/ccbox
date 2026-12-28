@@ -16,6 +16,7 @@ import { setCapture } from './util/events.js';
 import EventTargetMixin from './util/eventtarget.js';
 import Display from "./display.js";
 import CageBrowserDisplay from "./cage-browser-display.js";
+import { browserDisplay } from "./ccbox-direct-display.js";
 import CageWheel, { cageWheelCapability, cageWheelEncoding, cageWheelNotched, cageWheelPacket } from "./cage-wheel.js";
 import Inflator from "./inflator.js";
 import Deflator from "./deflator.js";
@@ -147,6 +148,8 @@ export default class RFB extends EventTargetMixin {
 
         this._supportsContinuousUpdates = false;
         this._enabledContinuousUpdates = false;
+        this._ccboxLocalBrowser = options.ccboxLocalBrowser === true;
+        this._ccboxDraining = false;
 
         this._supportsSetDesktopSize = false;
         this._screenID = 0;
@@ -272,8 +275,10 @@ export default class RFB extends EventTargetMixin {
         // NB: nothing that needs explicit teardown should be done
         // before this point, since this can throw an exception
         try {
-            const DisplayClass = options.cageBrowserDisplay ? CageBrowserDisplay : Display;
-            this._display = new DisplayClass(this._canvas, () => this._fail("Framebuffer decode failed"));
+            const fail = () => this._fail("Framebuffer decode failed");
+            this._display = options.cageBrowserDisplay
+                ? browserDisplay(this._canvas, fail, options.ccboxDirectDisplay)
+                : new Display(this._canvas, fail);
         } catch (exc) {
             Log.Error("Display exception: " + exc);
             throw exc;
@@ -1014,6 +1019,7 @@ export default class RFB extends EventTargetMixin {
             case 'connected':
                 while (true) {
                     if (this._flushing) {
+                        this._ccboxLimitPush();
                         break;
                     }
                     if (!this._normalMsg()) {
@@ -2701,9 +2707,12 @@ export default class RFB extends EventTargetMixin {
                     this._enabledContinuousUpdates = true;
                     this._updateContinuousUpdates();
                     Log.Info("Enabling continuous updates.");
-                } else {
-                    // FIXME: We need to send a framebufferupdaterequest here
-                    // if we add support for turning off continuous updates
+                } else if (this._ccboxDraining) {
+                    // The server has finished all previously pushed rectangles.
+                    // Resume ordinary incremental requests on this connection.
+                    this._ccboxDraining = false;
+                    RFB.messages.fbUpdateRequest(this._sock, true, 0, 0,
+                                                 this._fbWidth, this._fbHeight);
                 }
                 return true;
 
@@ -2720,16 +2729,34 @@ export default class RFB extends EventTargetMixin {
         }
     }
 
+    // During a long decode, stop a local browser's push stream before
+    // unread pixels fill the receive queue. Let TigerVNC coalesce later
+    // damage. In-flight rectangles must still be decoded in order until
+    // EndOfContinuousUpdates, including any resize in that interval.
+    _ccboxLimitPush() {
+        if (!this._ccboxLocalBrowser || !this._enabledContinuousUpdates ||
+            this._ccboxDraining || this._sock.rQwait("display backlog", 2 << 20)) return;
+        this._ccboxDraining = true;
+        RFB.messages.enableContinuousUpdates(this._sock, false, 0, 0,
+                                             this._fbWidth, this._fbHeight);
+        this.dispatchEvent(new CustomEvent("ccboxdisplaybacklog"));
+    }
+
     _framebufferUpdate() {
         if (this._FBU.rects === 0) {
             if (this._sock.rQwait("FBU header", 3, 1)) { return false; }
             this._sock.rQskipBytes(1);  // Padding
             this._FBU.rects = this._sock.rQshift16();
 
+            // Empty replies have no rectangle to resume after a flush. Complete
+            // them now so a pull-mode browser never waits for an unsent request.
+            if (this._ccboxLocalBrowser && this._FBU.rects === 0) return true;
+
             // Make sure the previous frame is fully rendered first
             // to avoid building up an excessive queue
             if (this._display.pending()) {
                 this._flushing = true;
+                this._ccboxLimitPush();
                 this._display.flush()
                     .then(() => {
                         this._flushing = false;
@@ -3100,7 +3127,7 @@ export default class RFB extends EventTargetMixin {
     }
 
     _updateContinuousUpdates() {
-        if (!this._enabledContinuousUpdates) { return; }
+        if (!this._enabledContinuousUpdates || this._ccboxDraining) { return; }
 
         RFB.messages.enableContinuousUpdates(this._sock, true, 0, 0,
                                              this._fbWidth, this._fbHeight);

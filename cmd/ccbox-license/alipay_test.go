@@ -25,7 +25,10 @@ import (
 	"github.com/sylvinus/agent-vm/internal/payment"
 )
 
-func TestAlipayPage(t *testing.T) {
+func TestAlipayPage(t *testing.T)         { testAlipayCheckout(t, false) }
+func TestAlipayEmbeddedPage(t *testing.T) { testAlipayCheckout(t, true) }
+
+func testAlipayCheckout(t *testing.T, scan bool) {
 	for k, want := range map[string]int{"39.00": 3900, "0.01": 1, "99": 9900, "0.1": 10, "1.001": -1, "1e4": -1, "-1": -1, "NaN": -1} {
 		if aliFen(k) != want {
 			t.Fatal(k)
@@ -123,11 +126,17 @@ func TestAlipayPage(t *testing.T) {
 	}
 	type response struct {
 		Orders  []license.Order
+		Frame   string `json:"alipay_frame_url"`
+		Embed   bool   `json:"alipay_embed"`
 		URL     string `json:"alipay_url"`
 		Expires int64  `json:"account_expires"`
 	}
 	call := func(action, target, channel string, status int) response {
-		raw, _ := json.Marshal(accountRequest{Device: device, Username: user.Username, Action: action, Target: target, Channel: channel, Revision: "1"})
+		mode := ""
+		if scan && action == "pay" && channel == "alipay" {
+			mode = "embed"
+		}
+		raw, _ := json.Marshal(accountRequest{Checkout: mode, Device: device, Username: user.Username, Action: action, Target: target, Channel: channel, Revision: "1"})
 		req := httptest.NewRequest("POST", "/v1/account/orders", bytes.NewReader(raw))
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
@@ -147,14 +156,51 @@ func TestAlipayPage(t *testing.T) {
 	call("pay", id, "mock", 501)
 	call("pay", id, "wechat", 501)
 	pay := call("pay", id, "alipay", 200)
-	if pay.Orders[0].PayChannel != "alipay" || pay.Expires != 0 || !strings.HasPrefix(pay.URL, aliEndpoint+"?") || call("pay", id, "alipay", 200).URL != pay.URL {
-		t.Fatal("page pay")
+	if !pay.Embed || pay.Orders[0].PayChannel != "alipay" || pay.Expires != 0 {
+		t.Fatal("wrong capability or early grant")
 	}
-	u, _ := url.Parse(pay.URL)
-	v := u.Query()
-	verify(v)
-	if !strings.Contains(v.Get("biz_content"), `"total_amount":"39.00"`) || v.Get("notify_url") != "https://ccbox.org"+aliNotifyPath {
-		t.Fatal("page parameters")
+	checkLink := func(raw string, embedded bool) {
+		t.Helper()
+		u, err := url.Parse(raw)
+		if err != nil || !strings.HasPrefix(raw, aliEndpoint+"?") {
+			t.Fatal("missing gateway link")
+		}
+		v := u.Query()
+		verify(v)
+		var biz map[string]any
+		if json.Unmarshal([]byte(v.Get("biz_content")), &biz) != nil || v.Get("method") != "alipay.trade.page.pay" || v.Get("notify_url") != "https://ccbox.org"+aliNotifyPath || biz["product_code"] != "FAST_INSTANT_TRADE_PAY" || biz["out_trade_no"] != id || biz["total_amount"] != "39.00" || biz["seller_id"] != g.merchant || biz["time_expire"] != time.Unix(pay.Orders[0].Expires, 0).In(aliZone).Format(aliTime) {
+			t.Fatal("checkout order binding")
+		}
+		if embedded {
+			if biz["qr_pay_mode"] != "4" || biz["qrcode_width"] != float64(208) {
+				t.Fatal("embedded checkout mode")
+			}
+		} else if biz["qr_pay_mode"] != nil || biz["qrcode_width"] != nil {
+			t.Fatal("browser mode changed")
+		}
+	}
+	if scan {
+		if pay.URL != "" {
+			t.Fatal("browser URL on embed")
+		}
+		checkLink(pay.Frame, true)
+	} else {
+		checkLink(pay.URL, false)
+		if pay.Frame != "" {
+			t.Fatal("unexpected frame")
+		}
+	}
+	scan = !scan
+	other := call("pay", id, "alipay", 200)
+	if scan {
+		checkLink(other.Frame, true)
+	} else {
+		checkLink(other.URL, false)
+	}
+	scan = !scan
+	list := call("list", "", "", 200)
+	if len(list.Orders) != 1 || list.Frame != "" || list.URL != "" {
+		t.Fatal("duplicate order or leaked cashier")
 	}
 	ctx := context.Background()
 	corrupt.Store(true)

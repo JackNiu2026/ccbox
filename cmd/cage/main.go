@@ -209,6 +209,9 @@ func run() int {
 	if err != nil {
 		return fail(err)
 	}
+	if len(args) == 1 && args[0] == "uninstall-debian" {
+		return uninstallDebian(filepath.Dir(path))
+	}
 	if args[0] == "migrate" {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()

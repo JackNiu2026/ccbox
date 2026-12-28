@@ -155,11 +155,23 @@ func aliUnix(value string) int64 {
 	}
 	return t.Unix()
 }
+func validAliQR(code string) bool {
+	u, err := url.Parse(code)
+	return err == nil && len(code) <= 512 && u.Scheme == "https" && u.Host == "qr.alipay.com" && u.User == nil && len(u.Path) > 1 && u.Fragment == "" && !strings.ContainsAny(code, " \\")
+}
+
 func (g *aliGateway) Create(_ context.Context, i payment.Intent) (payment.Checkout, error) {
 	if i.Channel != payment.Alipay || i.Merchant != g.merchant || i.Currency != "CNY" || !nativeOrderID.MatchString(i.Order) || i.AmountFen <= 0 || i.Expires <= time.Now().Unix() {
 		return payment.Checkout{}, errAli
 	}
-	v, e := g.params("alipay.trade.page.pay", map[string]any{"product_code": "FAST_INSTANT_TRADE_PAY", "out_trade_no": i.Order, "seller_id": g.merchant, "subject": i.Description, "total_amount": yuan(i.AmountFen), "time_expire": time.Unix(i.Expires, 0).In(aliZone).Format(aliTime)})
+	biz := map[string]any{"out_trade_no": i.Order, "seller_id": g.merchant, "subject": i.Description, "total_amount": yuan(i.AmountFen)}
+	if i.AlipayEmbed {
+		biz["qr_pay_mode"] = "4"
+		biz["qrcode_width"] = 208
+	}
+	biz["product_code"] = "FAST_INSTANT_TRADE_PAY"
+	biz["time_expire"] = time.Unix(i.Expires, 0).In(aliZone).Format(aliTime)
+	v, e := g.params("alipay.trade.page.pay", biz)
 	if e != nil {
 		return payment.Checkout{}, e
 	}

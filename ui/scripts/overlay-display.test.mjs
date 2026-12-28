@@ -18,6 +18,68 @@ const enabled = process.env.CAGE_BROWSER_TEST_PLAYWRIGHT && process.env.CAGE_BRO
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
   const browser = await chromium.launch({ executablePath: process.env.CAGE_BROWSER_TEST_CHROMIUM, headless: true });
   t.after(async () => { await browser.close(); await new Promise(resolve => server.close(resolve)); });
+  await t.test('a backed-up browser drains continuous updates before pulling fresh pixels', async () => {
+    const page = await browser.newPage();
+    try {
+      await page.goto(`http://127.0.0.1:${server.address().port}/`);
+      const runs = await page.evaluate(async () => {
+        const {default: RFB} = await import('/core/rfb.js');
+        const {default: Websock} = await import('/core/websock.js');
+        const {default: Raw} = await import('/core/decoders/raw.js');
+        async function run(local, count, disconnect = false) {
+          const sock = new Websock(), sent = [], painted = [];
+          sock.init();
+          sock._websocket = {readyState: 1, send: bytes => sent.push([...bytes])};
+          let finish, pending = true, pixel, backlogs = 0;
+          const wait = new Promise(resolve => { finish = resolve; });
+          const r = Object.assign(Object.create(RFB.prototype), {
+            _listeners: new Map(), _ccboxLocalBrowser: local, _rfbConnectionState: 'connected',
+            _fbWidth: 512, _fbHeight: 512, _fbDepth: 24, _FBU: {rects: 0, encoding: null},
+            _sock: sock, _decoders: {0: new Raw()}, _supportsContinuousUpdates: false,
+            _display: {pending: () => pending, flush: () => wait, resize() {},
+              blitImage(x, y, w, h, bytes) { if (!y) pixel = bytes[0]; },
+              flip() { painted.push(pixel); }},
+            _updateClip() {}, _updateScale() {}, _saveExpectedClientSize() {},
+          });
+          r.addEventListener('ccboxdisplaybacklog', () => backlogs++);
+          sock.on('message', () => r._handleMessage());
+          const receive = data => sock._recvMessage({data: data.buffer});
+          const end = Uint8Array.of(150);
+          receive(end); // initial server capability
+          const frame = new Uint8Array(16 + 512 * 512 * 4);
+          frame.set([0,0,0,1, 0,0,0,0, 2,0,2,0, 0,0,0,0]);
+          for (let i = 1; i <= count; i++) {
+            frame[16] = i;
+            receive(frame);
+          }
+          const beforeFlush = sent.length;
+          if (disconnect) r._rfbConnectionState = 'disconnected';
+          pending = false;
+          finish();
+          await wait;
+          if (local && count > 1 && !disconnect) {
+            r._resize(640, 480);
+            receive(end); // all pushed rectangles are now accounted for
+            receive(Uint8Array.of(0,0,0,1, 0,0,0,0, 0,1,0,1, 0,0,0,0, 99,0,0,0));
+            pending = true;
+            receive(Uint8Array.of(0,0,0,0)); // empty response during an outstanding decode
+            await Promise.resolve();
+          }
+          if (backlogs !== (local && count > 1 ? 1 : 0)) throw new Error('Unexpected backlog reports');
+          return {sent, painted, beforeFlush};
+        }
+        return [await run(true, 4), await run(true, 1), await run(false, 3), await run(true, 3, true)];
+      });
+      const push = [150,1,0,0,0,0,2,0,2,0], stop = [150,0,0,0,0,0,2,0,2,0];
+      const pull = [3,1,0,0,0,0,2,128,1,224];
+      assert.deepEqual(runs, [
+        {sent: [push,stop,pull,pull,pull], painted: [1,2,3,4,99], beforeFlush: 2},
+        {sent: [push], painted: [1], beforeFlush: 1},
+        {sent: [push], painted: [1,2,3], beforeFlush: 1},
+        {sent: [push,stop], painted: [], beforeFlush: 2},
+      ]);
+    } finally { await page.close(); }
+  });
   for (const dpr of [1, 1.5, 2]) {
     const context = await browser.newContext({ deviceScaleFactor: dpr });
     const page = await context.newPage();

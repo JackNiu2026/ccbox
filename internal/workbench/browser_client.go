@@ -89,7 +89,7 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 		timeout = 25 * time.Second
 	case "/audit", "/paste-image", "/tailnet":
 		timeout = 20 * time.Second
-	case "/editor-restart":
+	case "/editor", "/editor-restart":
 		timeout = 30 * time.Second
 	case "/extensions":
 		timeout = 25 * time.Second

@@ -2,6 +2,10 @@
 
 CCBox 以本仓库为准。Cage 的发布标签用来发现增量，按功能移植和验收。上游文件名相同也不代表可以直接覆盖。保留仓库 LICENSE 中 Claude Cage contributors 和 Sylvain Zimmer 的 MIT 许可及署名。
 
+## 额外参考分支
+
+从 CCBox 1.4.0 基线开始的逐项适配见 [Cage lite 功能对照和回归说明](ccbox-runtime-integration.md)。此项独立记录，不改变下述 Lee-xeo 同步起点或周检规则。
+
 ## 本轮移植范围
 
 - CCBox 起点为 1.2.2 的 `ee2241a522952179cd0968168bae5666a8152527`，保留已有的休眠唤醒、启动和目录共享修复。

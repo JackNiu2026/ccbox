@@ -56,6 +56,28 @@ func TestBrowserAssistApprovals(t *testing.T) {
 		t.Fatal("unexpected file content")
 	}
 }
+func TestBrowserAssistLegacyPollStaysWithOriginalGrant(t *testing.T) {
+	// A running helper can predate cancellation support. It only advertises
+	// one request at a time, and repeats it until claim, timeout or cancel.
+	terminal := newTerminalSession(nil)
+	a := &assistGrant{terminal: terminal}
+	b := &assistGrant{terminal: terminal}
+	id := "ffc3f3f1-cc44-4636-aa71-dcc62024b08b"
+	if !a.bindRequest(id) || !a.bindRequest(id) {
+		t.Fatal("a repeated poll on the original tab should work")
+	}
+	if b.bindRequest(id) || b.outstanding != "" {
+		t.Fatal("new grant inherited the previous tab's pending task")
+	}
+	a.outstanding = ""
+	if a.bindRequest(id) {
+		t.Fatal("completed task was accepted twice")
+	}
+	if !b.bindRequest("3851f86a-b773-4e15-b34b-f10347e8cff5") {
+		t.Fatal("new grant blocked a new task")
+	}
+}
+
 func TestBrowserAssistOptIn(t *testing.T) {
 	var in terminalRequest
 	if json.Unmarshal([]byte(`{"kind":"claude"}`), &in) != nil || in.BrowserAssist {
@@ -124,6 +146,10 @@ func TestBrowserAssistRespectsSharedFolderChanges(t *testing.T) {
 	}
 	changeGrant(t, s, fileChange{Action: "mode", Path: dir, Mode: shareRead})
 	check(true, false)
+	result, failed := s.assistSaveResult(dir, assistResult{Text: "sensitive page content"})
+	if !failed || strings.Contains(result.Text, "sensitive") {
+		t.Fatal("save completed after share write permission revoked")
+	}
 	changeGrant(t, s, fileChange{Action: "pause"})
 	check(false, false)
 	changeGrant(t, s, fileChange{Action: "resume"})

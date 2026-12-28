@@ -1,4 +1,5 @@
 import { translate as tr } from "./message-catalog.mjs";
+import { StartupStage } from "./startup-stage.jsx";
 import { VirtualizationNotice } from "./virtualization-notice";
 import { hostJobFailure, virtualizationBlock } from "./virtualization-state.mjs";
 import React, { useCallback, useEffect, useRef, useState } from "react";
@@ -84,9 +85,7 @@ export function InitializationGate({ children, renderFirstHome }) {
   }
   if (account?.initial_mac_setup) return <MacOSAccountGate><MacOSFirstSetup /></MacOSAccountGate>;
   if (error) return <InitializationFrame><section className="initialization-content"><h1>{tr("继续准备 CCBox")}</h1><p role="alert"><SafetyMessage message={error} /></p><button className="primary" onClick={() => retry(value => value + 1)}>{tr("重新连接")}</button><DiagnosticSettings /></section></InitializationFrame>;
-  if (!state) return <main className="environment-loading" role="status">
-    <LoaderCircle size={18} className="spin" />{tr("正在读取环境状态")}
-  </main>;
+  if (!state) return <StartupStage message="正在读取环境状态" />;
   if (state.storage_missing) return <MissingStorageSetup onReady={() => { setState(null); retry(value => value + 1); }} />;
   function requireLicense(selected) {
     if (selected !== undefined) setState(previous => ({ ...previous, cli_chosen: true, defer_cli: !selected }));

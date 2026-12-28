@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 
 // Compare rendered content with the resolved release, independently of guide generation.
 export function verifyLinuxGuide(catalog, downloads, guide, search) {
-  const modes = ['lite', 'full'].filter(mode => catalog?.packages.Linux?.[mode]);
+  const modes = ['lite'].filter(mode => catalog?.packages.Linux?.[mode]);
   const sections = [...guide.matchAll(/<section data-linux-install="([^"]+)">([\s\S]*?)<\/section>/g)];
   const cards = [...downloads.matchAll(/<article data-machine="Linux" data-edition="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)];
   assert.deepEqual(sections.map(m => m[1]), modes, 'Linux guide editions');
@@ -17,8 +17,7 @@ export function verifyLinuxGuide(catalog, downloads, guide, search) {
     commands.push(cmd);
     const body = sections.find(m => m[1] === mode)[2];
     assert.ok(body.includes('<code>' + cmd + '</code>'), mode + ' Linux install command');
-    const label = (mode === 'lite' ? '轻量版' : '完整版') + ' · ' +
-      (media.unsigned ? '未签名' : '已签名（Ed25519）');
+    const label = (media.unsigned ? '未签名' : '已签名（Ed25519）');
     assert.ok(body.includes(label) && search.includes(label), mode + ' Linux signature label');
     assert.equal(card.includes('未签名'), media.unsigned, mode + ' unsigned notice');
     assert.equal(card.includes('href="' + url + '.sig"'), !media.unsigned, mode + ' detached signature');

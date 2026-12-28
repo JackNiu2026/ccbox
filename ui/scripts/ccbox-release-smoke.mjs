@@ -5,6 +5,11 @@ for (const platform of ["linux", "windows", "darwin"]) {
   const calls = [];
   const { browser, page, errors } = await createWorkbench({
     clientContext: { mode:"local", connection_id:"fixture", client_platform:platform, server_platform:platform, connection:{state:"disconnected"} },
+    beforeNavigate: async page => {
+      if (platform === "windows") await page.addInitScript(() => {
+        Object.defineProperty(navigator, "userAgent", { value: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" });
+      });
+    },
     nativeRequest: async request => {
       const { action, operation } = request;
       calls.push(request);
@@ -13,7 +18,7 @@ for (const platform of ["linux", "windows", "darwin"]) {
         if (operation === "install") return {phase:"current", message:"已提交系统安装器"};
         return {phase:"manual", latestVersion:"1.2.9", verifiedLinux:platform === "linux"};
       }
-      if (action === "loginStart") return {enabled:operation==="enable",minimized:false};
+      if (action === "loginStart") return {enabled:["enable","minimized"].includes(operation),minimized:operation==="minimized"};
       return null;
     },
   });
@@ -27,6 +32,32 @@ for (const platform of ["linux", "windows", "darwin"]) {
     await page.evaluate(()=>window.dispatchEvent(new CustomEvent("ccbox-tray",{detail:"update"})));
     const about = page.getByRole("region",{name:"关于 CCBox"});
     const auto = about.getByRole("checkbox",{name:"自动检查新版本"});
+    if (platform === "windows") {
+      const login = about.getByRole("checkbox", { name: "登录系统时启动 CCBox" });
+      const tray = about.getByRole("checkbox", { name: "登录启动后最小化到托盘" });
+      await tray.waitFor();
+      assert.equal(await tray.isDisabled(), true);
+      for (const [width, height] of [[1280, 850], [820, 558]]) {
+        await page.setViewportSize({ width, height });
+        for (const option of [auto, login, tray]) {
+          const aligned = await option.evaluate(input => {
+            const box = input.getBoundingClientRect();
+            const text = document.createRange();
+            text.selectNodeContents(input.closest("label"));
+            text.setStartAfter(input);
+            const caption = text.getBoundingClientRect();
+            return Math.abs(box.y + box.height / 2 - caption.y - caption.height / 2) < 3 &&
+              caption.left >= box.right && caption.left - box.right < 16;
+          });
+          assert.ok(aligned, `Checkbox and caption must be on one line at ${width}px`);
+        }
+      }
+      await about.getByText("登录系统时启动 CCBox", { exact: true }).click();
+      // The native response drives the controlled checkbox asynchronously.
+      await tray.click();
+      await about.getByRole("checkbox", { name: "登录启动后最小化到托盘", checked: true }).waitFor();
+      assert.ok(calls.some(r => r.action === "loginStart" && r.operation === "minimized"));
+    }
     await auto.uncheck();
     assert.equal(await page.evaluate(()=>localStorage.getItem("ccbox:update-auto")),"off");
     const before = calls.filter(r=>r.operation==="check").length;

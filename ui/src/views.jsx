@@ -14,8 +14,10 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { claudeLoginLink, isClaudeLoginLink } from "./terminal-login-link.mjs";
 import { FitAddon } from "@xterm/addon-fit";
 import RFB from "../.generated/novnc/core/rfb.js";
-import { api, writeClipboard, nativeAvailable } from "./api";
-import { runtimeSocketURL } from "./client-context.mjs";
+import { api, writeClipboard, nativeAvailable, native } from "./api";
+import { runtimeSocketURL, getClientContext } from "./client-context.mjs";
+import { reportDiagnostic } from "./diagnostics.mjs";
+import { followDisplay } from "./native-display.mjs";
 import { readClipboardContent, transferFiles, hasFiles, imagePayload, prepareClipboardPaste, sendImage } from "./image-transfer";
 import { terminalClipboardText } from "./terminal-clipboard.mjs";
 import { sendFiles, shellFilePaths } from "./file-transfer";
@@ -74,6 +76,7 @@ export const RemoteView = forwardRef(function RemoteView(
       unwatchDensity,
       sizeSync,
       keys,
+      stopDisplay,
       reconnectTimer;
     setConnection("connecting");
     setSizeError(false);
@@ -97,6 +100,8 @@ export const RemoteView = forwardRef(function RemoteView(
           container,
           runtimeSocketURL(`${desktopPrefix}/vnc`),
           {
+            ccboxDirectDisplay: !desktop && guestPlatform === "linux" && window.ccboxDirectDisplay === true,
+            ccboxLocalBrowser: !desktop && guestPlatform === "linux" && getClientContext().mode === "local",
             credentials: { password }, cageBrowserDisplay: !desktop, cageCursorFallback: desktop && guestPlatform === "windows",
             // The Linux browser scrolls its page by the distance of a trackpad
             // gesture. A menu or a second pane declines it and gets wheel steps.
@@ -106,6 +111,9 @@ export const RemoteView = forwardRef(function RemoteView(
           },
         );
         rfb.current = client;
+        client.addEventListener("ccboxdisplaybacklog", () => {
+          if (!disposed) reportDiagnostic("frontend", "Local browser VNC decode backlog reached 2 MiB. Requested incremental updates.");
+        });
         if (!/^(windows|darwin|macos)/.test(guestPlatform || "")) {
           // A Linux guest takes key events as sent; see guest-keys.mjs. The
           // other systems arrive here as "macos" and "windows-11".
@@ -123,6 +131,13 @@ export const RemoteView = forwardRef(function RemoteView(
           if (disposed) return;
           failures.current = 0;
           setConnection("connected");
+          if (!desktop && guestPlatform === "linux" && nativeAvailable()) {
+            try {
+              stopDisplay = followDisplay(client, container, getClientContext, native, () => current.current.visible && !disposed);
+            } catch {
+              // Optional native composition cannot interrupt VNC setup.
+            }
+          }
           sizeSync = displaySizeSync(
             async (size) => {
               const reply = await api(desktop ? desktopPrefix + "/resize" : "/browser/resize", size);
@@ -245,6 +260,7 @@ export const RemoteView = forwardRef(function RemoteView(
           if (current.current.visible && !document.activeElement?.closest(".chrome")) client.focus();
         });
         client.addEventListener("disconnect", () => {
+          stopDisplay?.();
           keys?.stop();
           if (disposed) return;
           input.current?.dispose();
@@ -264,6 +280,7 @@ export const RemoteView = forwardRef(function RemoteView(
       });
     return () => {
       disposed = true;
+      stopDisplay?.();
       sizeSync?.dispose();
       displayResize.current = null;
       clearTimeout(reconnectTimer);

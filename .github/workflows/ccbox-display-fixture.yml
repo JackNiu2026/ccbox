@@ -1,0 +1,24 @@
+name: CCBox diskless graphics test fixture
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  fixture:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build ephemeral Debian graphics test root without host disks
+        run: |
+          mkdir -p _output/fixture
+          docker run --rm -v "$PWD/tests/gpu/build-fixture.sh:/build-fixture.sh:ro" -v "$PWD/_output/fixture:/out" debian:trixie-slim bash /build-fixture.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diskless-display-${{ github.sha }}
+          path: _output/fixture/
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error

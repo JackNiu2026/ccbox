@@ -1415,13 +1415,29 @@ static void complete_clicked(GtkButton *button, gpointer data) {
     gtk_widget_destroy(dialog);
     if (accepted) bootstrap("--complete-update");
 }
+static gboolean alipay_frame_uri(const char *uri) {
+    return uri && (g_str_has_prefix(uri, "https://openapi.alipay.com/") ||
+                   g_str_has_prefix(uri, "https://cashier.alipay.com/") ||
+                   g_str_has_prefix(uri, "https://excashier.alipay.com/") ||
+                   g_str_has_prefix(uri, "https://render.alipay.com/"));
+}
 static gboolean decide_policy(WebKitWebView *web, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, gpointer data) {
     (void)web; (void)data;
     if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) { webkit_policy_decision_ignore(decision); return TRUE; }
+    // WebKitGTK identifies the main resource at response time. Never commit
+    // an external document to the privileged top-level workbench.
+    if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) {
+        WebKitResponsePolicyDecision *response = WEBKIT_RESPONSE_POLICY_DECISION(decision);
+        if (webkit_response_policy_decision_is_main_frame_main_resource(response) &&
+            !valid_workbench(webkit_uri_response_get_uri(webkit_response_policy_decision_get_response(response)), app.port, FALSE)) {
+            webkit_policy_decision_ignore(decision);
+            return TRUE;
+        }
+    }
     if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
         WebKitNavigationAction *navigation = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
         const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(navigation));
-        if (!valid_workbench(uri, app.port, FALSE)) { webkit_policy_decision_ignore(decision); return TRUE; }
+        if (!valid_workbench(uri, app.port, FALSE) && !alipay_frame_uri(uri)) { webkit_policy_decision_ignore(decision); return TRUE; }
     }
     return FALSE;
 }

@@ -35,7 +35,9 @@ export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected, e
   const waitingForWindows = windows && operation === "oobe";
   const canContinue = failed || (waitingForWindows && !job.running);
   const meter = knownSize ? `${bytes(received)} / ${bytes(total)}` : hasBytes ? `已接收 ${bytes(received)}` : "";
-  const heading = tr(failed && booting ? "Linux 基础环境启动失败" : label || stage?.[1] || "正在准备环境");
+  const heading = operation === "package-lock" && job.setup_progress.lock_seconds > 0
+    ? tr("正在等待软件包锁，已等待 {0} 秒", job.setup_progress.lock_seconds)
+    : tr(failed && booting ? "Linux 基础环境启动失败" : label || stage?.[1] || "正在准备环境");
   const bootHelp = "请查看操作详情，或导出诊断包以确认启动失败的原因。";
   const localizedBootHelp = tr(bootHelp);
   const localizedError = setupFailureMessage(job.error, tr);

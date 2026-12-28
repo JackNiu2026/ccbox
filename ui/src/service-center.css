@@ -17,6 +17,36 @@
   gap: 8px;
 }
 .service-center button { justify-content: center; white-space: normal; height: auto; }
+.shop-license {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px 12px 18px;
+  margin-bottom: 14px;
+  background: var(--paper);
+  border-radius: 16px;
+}
+.shop-license > svg { flex: none; color: var(--shop-text); }
+.shop-license > div { flex: 1; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; min-width: 0; }
+.shop-license strong { color: var(--strong); font-size: 16px; }
+.shop-license small { color: var(--muted); font-size: 13px; }
+.shop-license button.shop-redeem {
+  flex: none;
+  background: #bd4615;
+  border: 0;
+  border-radius: 10px;
+  color: white;
+  padding: 10px 18px;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow: 0 2px 4px #94330722;
+}
+.shop-license button.shop-redeem:hover:not(:disabled) { background: #a83c10; }
+@container (max-width: 450px) {
+  .shop-license { padding: 10px; gap: 8px; }
+  .shop-license > svg { display: none; }
+  .shop-license button.shop-redeem { padding-inline: 10px; }
+}
 .shop-tools { flex-wrap: wrap; margin-bottom: 16px; }
 .shop-tools span { flex: 1; }
 .shop-tools button, .shop-cats button {
@@ -140,6 +170,7 @@
 .shop-ticket dl { display: grid; grid-template-columns: auto 1fr; gap: 10px; width: 100%; padding-top: 20px; margin: 20px 0; border-top: 1px dashed var(--line); }
 .shop-ticket dt { color: var(--muted); }
 .shop-ticket dd { margin: 0; text-align: right; }
+.shop-ticket dd, .shop-ticket > small { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .shop-checkout small { user-select: text; font-size: 12px; }
 .shop-ticket > small { margin-top: auto; }
 .shop-checkout .shop-methods { display: grid; gap: 12px; align-content: center; min-width: 0; }
@@ -147,11 +178,16 @@
 .shop-methods h3 small { color: var(--shop-text); font-weight: 600; }
 .shop-methods .shop-method { background: var(--shop-soft); border: 1px solid var(--shop-orange); padding: 12px 14px; border-radius: 10px; }
 .shop-methods .shop-reserved { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.shop-checkout .shop-wechat { display: grid; gap: 12px; text-align: center; }
-.shop-wechat img { justify-self: center; max-width: 100%; height: auto; background: white; border-radius: 10px; image-rendering: pixelated; }
+.shop-checkout .shop-wechat { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; text-align: center; }
+.shop-alipay-frame { justify-self: center; width: min(240px, 100%); height: 240px; background: #fff; border: 1px solid var(--line); border-radius: 10px; }
+.shop-methods .shop-browser-link { min-height: 32px; border: 0; background: transparent; color: var(--shop-text); font-size: 13px; }
+.shop-methods .shop-browser-link:hover { text-decoration: underline; }
+.shop-wechat img { border: 1px solid var(--line); justify-self: center; max-width: 100%; height: auto; background: white; border-radius: 10px; image-rendering: pixelated; }
 .shop-wechat p { margin: 0; color: var(--muted); line-height: 1.6; }
-.shop-methods button { min-height: 40px; }
-.shop-methods [role=status] { display: grid; gap: 10px; margin-bottom: 12px; }
+.shop-methods button { min-height: 40px; width: 100%; }
+.shop-methods > button:not(.primary) { border-color: transparent; background: transparent; color: var(--muted); }
+.shop-methods > button:not(.primary):hover { background: var(--hover); color: var(--strong); }
+.shop-methods > [role=status] { display: grid; gap: 10px; margin-bottom: 12px; }
 .shop-methods i { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: var(--shop-soft); color: var(--shop-text); }
 @container (max-width: 620px) {
   .service-center .shop-checkout { grid-template-columns: 1fr; margin: 12px auto; }
@@ -175,5 +211,5 @@
   .shop-filters label { width: 100%; }
 }
 
-.service-center .shop-methods { display: flex; gap: 8px; }
-.service-center .shop-methods button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
+.shop-channels { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.service-center .shop-channels button[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }

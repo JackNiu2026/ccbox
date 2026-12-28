@@ -1,5 +1,19 @@
 using Cage.Windows;
 
+#if WINDOWS
+if (args is ["display-live", var sessionId])
+{
+    GpuHeadsTests.Live(sessionId);
+    return;
+}
+if (args is ["display-only"])
+{
+    GpuHeadsTests.Run();
+    Console.WriteLine("CCBox native display geometry tests passed.");
+    return;
+}
+#endif
+
 if (args is ["smoke-wait", var smokeRelease])
 {
     File.WriteAllText(smokeRelease + ".ready", "");
@@ -121,6 +135,7 @@ Directory.CreateDirectory(integration);
 var savedProfile = Environment.GetEnvironmentVariable("CCBOX_CONFIG");
 try
 {
+    DeltaCacheTests.Run(integration);
     var selectedProfile = Path.Combine(integration, "selected profile", "config.json");
     Environment.SetEnvironmentVariable("CCBOX_CONFIG", Path.GetRelativePath(Environment.CurrentDirectory, selectedProfile));
     var backup = Path.Combine(integration, "old application");

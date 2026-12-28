@@ -105,21 +105,32 @@ func TestDownloadVerifiesSizeDigestAndPrivateFile(t *testing.T) {
 		})
 	}
 }
+func TestSupplementalDeltaChecksumNeverOverridesFull(t *testing.T) {
+	full, patch := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	for _, item := range []string{"", patch + "  update.delta\n", full + "  update.delta\n", strings.Repeat(patch+"  update.delta\n", 2)} {
+		c := candidate{Version: "1.5.0", Archive: asset{Name: "setup.exe", Digest: "sha256:" + full}, Delta: &asset{Name: "update.delta", Digest: "sha256:" + patch}, Checksums: asset{URL: catalog.DownloadBase("1.5.0") + "SHA256SUMS"}}
+		got, err := verifyReleaseDigests(context.Background(), responseClient(full+"  setup.exe\n"+item, 200), &c)
+		if err != nil || got != full || (c.Delta != nil) != (item == patch+"  update.delta\n") {
+			t.Fatalf("supplemental checksum %q: %v %q %v", item, err, got, c.Delta)
+		}
+	}
+}
+
 func TestChecksumListMustAgreeAndBelongToSameRelease(t *testing.T) {
 	r := fixtureRelease("0.2.0", false)
 	a := r.Assets[0]
 	c := candidate{Version: "0.2.0", Archive: a, Checksums: asset{Name: "SHA256SUMS", URL: catalog.DownloadBase("0.2.0") + "SHA256SUMS"}}
 	valid := strings.Repeat("a", 64) + "  " + a.Name + "\n"
-	if _, err := releaseDigest(context.Background(), responseClient(valid, 200), c); err != nil {
+	if _, err := verifyReleaseDigests(context.Background(), responseClient(valid, 200), &c); err != nil {
 		t.Fatal(err)
 	}
 	for _, body := range []string{strings.Repeat("b", 64) + "  " + a.Name, valid + valid, "invalid"} {
-		if _, err := releaseDigest(context.Background(), responseClient(body, 200), c); err == nil {
+		if _, err := verifyReleaseDigests(context.Background(), responseClient(body, 200), &c); err == nil {
 			t.Fatal("invalid list passed")
 		}
 	}
 	c.Checksums.URL = catalog.DownloadBase("0.1.0") + "SHA256SUMS"
-	if _, err := releaseDigest(context.Background(), responseClient(valid, 200), c); err == nil {
+	if _, err := verifyReleaseDigests(context.Background(), responseClient(valid, 200), &c); err == nil {
 		t.Fatal("cross-version list passed")
 	}
 }

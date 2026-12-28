@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, constants }
 import { open } from "node:fs/promises";
 import http from "node:http";
 import { auditBrowser } from "./browser-audit.mjs";
+import { AccountWindows } from "./browser-account.mjs";
 import { LoginBrowser } from "./browser-login.mjs";
 import { PrivateBrowser } from "./browser-private.mjs";
 import { browserCookies } from "./browser-cookies.mjs";
@@ -108,7 +109,16 @@ let navigation = { id: "", back: false, forward: false }, navigationSequence = 0
 const auditExclusions = new Set();
 const auditCreations = new Set(), deferredTargetInfo = new Map();
 let openingTab = false;
-const loginBrowser = new LoginBrowser(cdp);
+const accountWindows = new AccountWindows({
+  directory: "/home/cage-browser/account-profiles", binary: browserBinary,
+  spawn: (binary, args) => new AccountPipe(binary, args),
+  onExit: id => {
+    const context = targets.get(id)?.browserContextId;
+    if (context) void loginBrowser.close(context).catch(() => {});
+  },
+});
+let AccountPipe;
+const loginBrowser = new LoginBrowser(cdp, { accounts: accountWindows });
 const privateBrowser = new PrivateBrowser(cdp, downloadPath);
 const browserExtensions = new BrowserExtensions({ directory: "/home/cage-browser", cdp, control: splitController, protectedID: extensionId });
 const pending = new Map(),
@@ -340,6 +350,7 @@ chrome.stdio[4].on("data", (chunk) => {
       for (const [sid, tab] of uploadSessions) if (tab === p.targetId) uploadSessions.delete(sid);
       sessions.get(p.targetId)?.then(sid => browserWheel.forget(sid), () => {});
       sessions.delete(p.targetId);
+      if (closed.login && accountWindows.forTab(p.targetId)) void loginBrowser.close(closed.browserContextId).catch(() => {});
       if (closed.incognito) void mutate(() => privateBrowser.prune()).catch(() => {});
       if (activeId === p.targetId) {
         activeId = targetAfterClose(targets, closed);
@@ -525,6 +536,7 @@ async function activate(id, focus = false) {
   // Page.enable must not block the command that wakes that renderer.
   await visibility.activate(id);
   await session(id);
+  await accountWindows.activate(id);
   activeId = id;
   void refreshNavigation();
   rememberSelection();
@@ -593,7 +605,7 @@ async function editor(workspace = config.workspace, reload = false) {
     redirect: "manual",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({ password: config.editorPassword }),
-    signal: AbortSignal.timeout(5000),
+    signal: AbortSignal.timeout(22000),
   });
   const cookies = response.headers.getSetCookie().map((raw) => {
     const first = raw.split(";")[0],
@@ -658,7 +670,7 @@ async function refreshNavigation() {
 }
 function displayTitle(tab) {
   if (isSettingsTab(tab)) return "设置";
-  if (tab.login) return "账号授权";
+  if (tab.login) return accountWindows.forTab(tab.targetId)?.label || "账号授权";
   if (tab.url === "about:blank") return "新标签页";
   const title = tab.title;
   if (
@@ -921,14 +933,21 @@ const server = http.createServer(async (req, res) => {
         return assist((method, params) => cdp(method, params, sid),
           () => !splitView && activeId === input.id ? publicState().tabs.find(tab => tab.id === input.id) : null, input);
       }
+      if (req.url === "/login-profile") {
+        AccountPipe ??= (await import("./browser-phone.mjs")).BrowserPipe;
+        accountWindows.reserve(input.login, input.profile, input.number);
+        return { ok: true };
+      }
       if (req.url === "/login-open") {
         openingTab = true;
         try {
-          return await loginBrowser.open(input.login, input.url, async tab => {
+          const opened = await loginBrowser.open(input.login, input.url, async tab => {
             targets.set(tab.targetId, loginBrowser.tab({ ...targets.get(tab.targetId), ...tab }));
             await activate(tab.targetId, true);
             return session(tab.targetId);
           });
+          if (accountWindows.forTab(opened.id)) await activate(opened.id, true);
+          return opened;
         } finally {
           openingTab = false;
         }
@@ -1001,6 +1020,10 @@ const server = http.createServer(async (req, res) => {
       }
       const id = input.id || activeId;
       if (!targets.has(id)) throw new Error("Tab no longer exists");
+      const accountTab = accountWindows.forTab(id);
+      if (accountTab && !["/activate", "/close", "/copy-context", "/insert-text", "/paste-text"].includes(req.url)) {
+        throw new Error("账号授权页面仅支持切换与关闭");
+      }
       switch (req.url) {
         case "/cookies": return browserCookies(cdp, session, { ...targets.get(id), url: publicURL(targets.get(id)) }, input);
         case "/copy-context": {
@@ -1022,14 +1045,16 @@ const server = http.createServer(async (req, res) => {
             throw new Error("Input target or text is invalid");
           const field = await nativeInput({ target: "browser", mode: "status" });
           if (!field.available || field.context !== input.context || input.id !== activeId) throw new Error("Input target changed");
-          await cdp("Input.insertText", { text: input.text }, await session(id));
+          if (accountTab) await accountTab.pipe.send("Input.insertText", {text:input.text}, accountTab.session);
+          else await cdp("Input.insertText", { text: input.text }, await session(id));
           break;
         }
         case "/insert-text":
           if (input.id !== activeId || typeof input.text !== "string" ||
               !input.text || Buffer.byteLength(input.text, "utf8") > 8192)
             throw new Error("Input target or text is invalid");
-          await cdp("Input.insertText", { text: input.text }, await session(id));
+          if (accountTab) await accountTab.pipe.send("Input.insertText", {text:input.text}, accountTab.session);
+          else await cdp("Input.insertText", { text: input.text }, await session(id));
           break;
         case "/activate":
           await activate(id);
@@ -1134,6 +1159,7 @@ process.on("SIGTERM", () => {
   shuttingDown = true;
   server.close();
   void phoneBrowser?.dispose();
+  void accountWindows.shutdown();
   cdp("Browser.close").catch(() => {});
   setTimeout(() => process.exit(0), 2000).unref();
 });

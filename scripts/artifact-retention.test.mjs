@@ -21,6 +21,9 @@ const policy = {
   'cage-core-review': [7],
   'search-submission': [7],
   'ccbox-base-images': [90],
+  'ccbox-chromium-test': [1],
+  'ccbox-display-fixture': [2],
+  'ccbox-gpu': [3, 2],
   '../actions/desktop-media/action': [1],
 };
 

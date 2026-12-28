@@ -269,6 +269,13 @@ func (s *Server) discoverTerminalConversations(ctx context.Context, paths []stri
 				}
 			}
 		}
+		if s.windowsGuest == nil && s.macosGuest == nil {
+			name := discoveredWorktree(matched, item.Workspace)
+			if record.Worktree != "" && (record.Workspace != workspace || record.Worktree != name) {
+				continue
+			}
+			record.Worktree = name
+		}
 		record.Workspace = workspace
 		record.Active = item.Active
 		record.Title, record.GuestConfig, record.Connection = item.Title, item.Config, item.Connection
@@ -278,6 +285,7 @@ func (s *Server) discoverTerminalConversations(ctx context.Context, paths []stri
 				record.TerminalID = terminal.id
 				terminal.mu.Lock()
 				terminal.sharedID = record.ID
+				terminal.worktree = record.Worktree
 				terminal.mu.Unlock()
 			}
 		}
@@ -355,6 +363,9 @@ func (s *Server) terminalConversationView(ctx context.Context, id string) (mobil
 	}
 	if record.Deleted {
 		return mobileSession{}, os.ErrNotExist
+	}
+	if record.Worktree != "" && discoveredWorktree(root, current.Workspace) != record.Worktree {
+		return mobileSession{}, errTreeLost
 	}
 	before, _ := json.Marshal(record)
 	record.Turns = adoptedMobileTurns(record.LegacyTurns, current.Turns)
@@ -481,6 +492,13 @@ func (s *Server) terminalConversationAction(ctx context.Context, id string, inpu
 }
 
 func (s *Server) prepareTerminalConversation(workspace string, selection claudeSelection, existing string, autoHandoff *bool, browserAssist ...bool) (string, *mobileRecord, error) {
+	return s.prepareConversationInTree(workspace, selection, existing, autoHandoff, "", browserAssist...)
+}
+
+func (s *Server) prepareConversationInTree(workspace string, selection claudeSelection, existing string, autoHandoff *bool, tree string, browserAssist ...bool) (string, *mobileRecord, error) {
+	if tree != "" && (existing != "" || !validWorktreeName(tree)) {
+		return "", nil, errTreeLost
+	}
 	directories, err := s.projectAdditionalDirectories(workspace)
 	if err != nil {
 		return "", nil, err
@@ -538,6 +556,17 @@ func (s *Server) prepareTerminalConversation(workspace string, selection claudeS
 		record.Connection = record.Switch.ID
 	}
 	payload := map[string]any{"id": record.Connection, "session_id": record.CLIID, "prefix": prefix, "config": record.GuestConfig}
+	if tree != "" {
+		record.Worktree = tree
+		record.GuestWorkspace = strings.TrimRight(s.cliWorkspace(workspace), "/") + "/.claude/worktrees/" + tree
+		payload["new_worktree"] = true
+	}
+	if record.Worktree != "" {
+		if launcher != "claude" || s.windowsGuest != nil || s.macosGuest != nil || discoveredWorktree(s.cliWorkspace(workspace), record.GuestWorkspace) != record.Worktree {
+			return "", nil, errTreeLost
+		}
+		s.bindWorktree(record, payload)
+	}
 	if len(browserAssist) > 0 && browserAssist[0] {
 		payload["browser_assist"] = true
 	}
@@ -597,6 +626,9 @@ func (s *Server) prepareTerminalConversation(workspace string, selection claudeS
 		directory = s.cliWorkspace(workspace)
 	}
 	record.GuestWorkspace = directory
+	if tree != "" {
+		directory = s.cliWorkspace(workspace)
+	}
 	if err := writePrivate(mobileRecordPath(s.profile, id), record); err != nil {
 		return "", nil, err
 	}
@@ -605,6 +637,9 @@ func (s *Server) prepareTerminalConversation(workspace string, selection claudeS
 			return "cd -- " + shellescape.Quote(legacyWorkspace) + " && exec " + s.cliHelperCommand("macos-launch", string(data)), record, nil
 		}
 		return s.macOSClaudeLaunch(workspace, string(data)), record, nil
+	}
+	if m.catalog != nil {
+		m.catalog[id] = record.summary()
 	}
 	script := "cd " + shellescape.Quote(directory) + " && exec env TERM=xterm-256color COLORTERM=truecolor CAGE_WORKBENCH=1 bash -lic " + shellescape.Quote(body)
 	return script, record, nil

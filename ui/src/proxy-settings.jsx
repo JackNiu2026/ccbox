@@ -1,5 +1,6 @@
 import { clientStorageKey, getClientContext } from "./client-context.mjs";
 import { translate as tr } from "./message-catalog.mjs";
+import { measureNodes, timingSelection, orderByDelay } from "./proxy-measure.mjs";
 import { safeRoute, suggestRoute } from "./control-center.mjs";
 import { InlineSelect } from "./inline-select";
 import React, { useEffect, useRef, useState } from "react";
@@ -122,6 +123,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
     [pending, setPending] = useState(""),
     [notice, setNotice] = useState(""),
     [delays, setDelays] = useState({}),
+    [byDelay, setByDelay] = useState(false),
     [connections, setConnections] = useState({ connections: [] }),
     [logs, setLogs] = useState([]),
     [port, setPort] = useState("17896"),
@@ -165,7 +167,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
   const alive = useRef(true),
     loading = useRef(false),
     latest = useRef(null),
-    measuring = useRef(false),
+    measuring = useRef(null),
     portDirty = useRef(false);
   const reload = async () => {
     const value = await api("/proxy");
@@ -180,7 +182,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
   };
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; };
+    return () => { alive.current = false; measuring.current?.abort(); };
   }, []);
   useEffect(() => {
     if (!windowVisible) return;
@@ -241,6 +243,14 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
       latest.current = null;
     };
   }, [tab, windowVisible]);
+  useEffect(() => {
+    if (!showNodes || !windowVisible) measuring.current?.abort();
+  }, [showNodes, windowVisible]);
+  useEffect(() => {
+    measuring.current?.abort();
+    setDelays({});
+    setByDelay(false);
+  }, [proxy?.revision, proxy?.selected]);
   const busy = Boolean(pending) || Boolean(status.job?.running);
   const mutate = async (action, input = {}) => {
     const sourceFormAction = action === "import" || action === "edit";
@@ -332,30 +342,39 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
     await mutate("route", { node_ids: nodeIDs, port: Number(port) });
   };
   const measure = async (ids) => {
-    if (measuring.current) return;
-    measuring.current = true;
+    if (measuring.current) {
+      measuring.current.abort();
+      return;
+    }
+    if (!ids.length) return;
+    const controller = new AbortController();
+    measuring.current = controller;
     setPending("delay");
     setError("");
+    setDelays(old => {
+      const next = { ...old };
+      for (const id of ids) delete next[id];
+      return next;
+    });
+    const labels = {
+      timeout: tr("测速超时"),
+      connection: tr("连接失败"),
+      unloaded: tr("未载入"),
+      unknown: tr("不可用 / 未载入"),
+    };
     try {
-      // A small worker pool bounds probes without changing the selected group.
-      let index = 0;
-      await Promise.all(
-        Array.from({ length: Math.min(4, ids.length) }, async () => {
-          while (index < ids.length && alive.current) {
-            const id = ids[index++];
-            try {
-              const result = await api("/proxy/delay", { node_id: id });
-              if (alive.current)
-                setDelays((old) => ({ ...old, [id]: `${result.delay} ms` }));
-            } catch {
-              if (alive.current)
-                setDelays((old) => ({ ...old, [id]: "不可用 / 未载入" }));
-            }
-          }
-        }),
-      );
+      await measureNodes(api, ids, proxy.revision, controller.signal, rows => {
+        setDelays(old => {
+          const next = { ...old };
+          for (const row of rows)
+            next[row.node_id] = { delay: row.delay, label: row.failure ? labels[row.failure] : `${row.delay} ms`, target: row.target };
+          return next;
+        });
+      });
+    } catch (e) {
+      if (alive.current && !controller.signal.aborted) setError(tr(e.message));
     } finally {
-      measuring.current = false;
+      measuring.current = null;
       if (alive.current) setPending("");
     }
   };
@@ -472,9 +491,10 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
   const regions = initializing ? [] : groupNodesByRegion(sourceNodes);
   const selectedRegion = regions.find((item) => item.code === region);
   const query = search.toLowerCase();
-  const nodes = (selectedRegion?.nodes ?? sourceNodes).filter((node) =>
+  const filtered = (selectedRegion?.nodes ?? sourceNodes).filter((node) =>
     `${node.name} ${node.source} ${node.type}`.toLowerCase().includes(query),
   );
+  const nodes = byDelay && pending !== "delay" ? orderByDelay(filtered, delays) : filtered;
   const sourcesPanel = (
     <>
       {!initializing && <div className="section-title">
@@ -1200,9 +1220,13 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
             </InlineSelect>}
             <button
               className="proxy-test-all"
-              disabled={busy || !proxy.running || !nodes.length}
-              title={tr("检测 HTTP 往返延迟，通常不含建连开销，不代表网页首开耗时")}
-              onClick={() => measure(nodes.map((n) => n.id))}
+              disabled={pending !== "delay" && (busy || !proxy.running || !nodes.length)}
+              aria-label={pending === "delay" ? tr("停止测速") : undefined}
+              title={pending === "delay" ? tr("停止测速") : tr("检测 HTTP 往返延迟，通常不含建连开销，不代表网页首开耗时")}
+              onClick={event => {
+                if (event.altKey && !measuring.current) setByDelay(current => !current);
+                else measure(timingSelection(nodes, delays, event.shiftKey));
+              }}
             >
               <Activity size={16} />{tr(pending === "delay" ? "测速中…" : "全部测速")}</button>
           </div>
@@ -1244,8 +1268,8 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
                       {n.id === proxy.selected ? proxy.network_open ? "当前出口" : "已保存出口" : "当前中转"}
                     </span>
                   )}
-                  <span className="proxy-delay">
-                    {delays[n.id] || "未测速"}
+                  <span className="proxy-delay" title={delays[n.id]?.target ? tr("测速目标 {0}", delays[n.id].target) : undefined}>
+                    {delays[n.id]?.label || "未测速"}
                   </span>
                 </div>
                 <button

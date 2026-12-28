@@ -10,8 +10,8 @@ For a first installation, the default is D:\CCBox when D: is a local fixed
 drive, or %LOCALAPPDATA%\Programs\CCBox otherwise. Upgrades keep the existing
 installation folder. You can choose another location in the installer.
 No Go, Node.js, .NET SDK, QEMU, OpenSSH or Clash installation is required.
-Full setup includes the Microsoft WebView2 offline installer. Lite setup
-uses the installed runtime or downloads it from Microsoft with ccbox.org
+CCBox uses the installed Microsoft WebView2 runtime. If needed, the
+installer downloads the runtime from Microsoft with ccbox.org
 as a backup. To import the exact x64 installer, copy the Microsoft link in
 setup and transfer the downloaded file to this computer. Update packages
 require WebView2 to be installed already.
@@ -23,8 +23,8 @@ restart Windows if CCBox reports that the hypervisor is unavailable.
 Windows on ARM and 32-bit Windows are not supported by this package.
 
 In CCBox, choose an environment data folder before starting the environment if
-you want the Linux image, cache and virtual disks on another drive. Configure
-your own proxy and start the environment to download the Linux image and tools.
+you want the Linux image, cache and virtual disks on another drive. Follow the
+setup prompts to download the Linux image and configure your own proxy for tools.
 Proxy service and Claude account are not included. Changes to shared projects
 affect the original files.
 
@@ -46,7 +46,7 @@ attempts to restore the previous program and keeps the latest personal files.
 Unsigned development builds cannot install automatic updates.
 
 When upgrading from Windows v0.1.7 to a version containing the updater fix,
-install the full fixed package manually once. Save work, stop the environment,
+run the current CCBox installer manually once. Save work, stop the environment,
 and quit CCBox, then run the installer under the same Windows user and keep the
 existing installation folder. Accounts, configuration, credentials, projects
 and environment disks are preserved. After checking the reopened application,
@@ -55,7 +55,10 @@ before attempting another installation.
 
 Uninstall using Windows Settings > Apps > Installed apps (Windows 11) or
 Apps & features (Windows 10). Uninstall removes application files and shortcuts.
-It preserves user data in %USERPROFILE%\.ccbox and all shared projects.
+By default, CCBox keeps the Debian environment for reuse after reinstallation.
+To permanently delete its virtual disk, installed software and files, clear
+"Keep my Debian environment" and confirm deletion when prompted. Host projects,
+shared folders and account settings are kept in either case.
 If personal files remain inside the installation folder, the folder remains
 available for a later installation.
 Microsoft WebView2 is a shared runtime and is not removed by CCBox uninstall.

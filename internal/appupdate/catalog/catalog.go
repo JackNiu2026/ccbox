@@ -19,12 +19,13 @@ const ReleasesURL = SiteOrigin + "/downloads/updates.json"
 const MaxArchive = 2 << 30
 
 type Asset struct {
-	Name   string `json:"name"`
-	URL    string `json:"browser_download_url"`
-	Size   int64  `json:"size"`
-	Digest string `json:"digest"`
-	State  string `json:"state"`
-	Manual bool   `json:"manual,omitempty"`
+	BaseDigest string `json:"base_digest,omitempty"`
+	Name       string `json:"name"`
+	URL        string `json:"browser_download_url"`
+	Size       int64  `json:"size"`
+	Digest     string `json:"digest"`
+	State      string `json:"state"`
+	Manual     bool   `json:"manual,omitempty"`
 }
 type Release struct {
 	Tag        string  `json:"tag_name"`
@@ -33,6 +34,7 @@ type Release struct {
 	Assets     []Asset `json:"assets"`
 }
 type Candidate struct {
+	Delta     *Asset `json:"delta,omitempty"`
 	Version   string `json:"version"`
 	Archive   Asset  `json:"archive"`
 	Checksums Asset  `json:"checksums"`
@@ -68,7 +70,7 @@ func IsDownloadPath(path string) bool {
 	if !found || !semver.IsValid(tag) || semver.Canonical(tag) != tag {
 		return false
 	}
-	if name == "SHA256SUMS" || name == "CCBox-"+version+"-linux-amd64.deb.sig" {
+	if DeltaBase(version, name) != "" || name == "SHA256SUMS" || name == "CCBox-"+version+"-linux-amd64.deb.sig" {
 		return true
 	}
 	for _, suffix := range packageSuffixes {
@@ -122,6 +124,18 @@ func Select(releases []Release, current, goos, goarch string) (*Candidate, error
 		}
 		if c.Archive.Digest == "" && c.Checksums.URL == "" {
 			continue
+		}
+		if goos == "windows" && goarch == "amd64" && c.Checksums.URL != "" {
+			for _, patch := range r.Assets {
+				if DeltaBase(v, patch.Name) != current {
+					continue
+				}
+				if c.Delta != nil || !ValidDelta(v, c.Archive, patch) {
+					c.Delta = nil
+					break
+				}
+				c.Delta = &patch
+			}
 		}
 		best = &c
 	}

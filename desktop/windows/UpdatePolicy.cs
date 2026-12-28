@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 
@@ -79,6 +80,26 @@ internal static partial class UpdatePolicy
             !string.Equals(Path.GetFileName(path), "Cage-setup.exe", StringComparison.Ordinal))
             throw new InvalidDataException("更新安装包不属于 CCBox 的私有下载目录");
         return path;
+    }
+
+    // Only after native publisher checks and the new workbench's acknowledgement.
+    // Keep one inert base inside the private host updates directory. A failed
+    // cache rotation cannot turn a successful installation into a rollback.
+    internal static void CacheConfirmedSetup(string root, string archive, string digest)
+    {
+        try
+        {
+            var path = DownloadPath(archive, root);
+            var cache = Path.Combine(root, "delta-base.bin");
+            PlainPath(path);
+            PlainPath(cache);
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+            if (file.Length is <= 0 or > (512L << 20) ||
+                !string.Equals(Convert.ToHexString(SHA256.HashData(file)), digest, StringComparison.OrdinalIgnoreCase))
+                return;
+            File.Move(path, cache, true);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or CryptographicException) { }
     }
 
     public static void PlainPath(string path)

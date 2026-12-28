@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { createWorkbench, lockFixtureAccount, openAccountSettings } from "./workbench-fixture.mjs";
 
-const output = new URL("../../docs/test-reports/2026-11-08-remember-device/", import.meta.url);
+const output = new URL("../../_output/remember-device/", import.meta.url);
 await fs.mkdir(output, { recursive: true });
 
 for (const platform of ["windows", "darwin", "linux"]) {

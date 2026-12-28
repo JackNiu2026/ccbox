@@ -113,6 +113,8 @@ type assistGrant struct {
 	ctx          context.Context
 	cancel       context.CancelFunc
 	key          string
+	scope        string
+	outstanding  string
 	terminal     *terminalSession
 	target       assistTarget
 	runID        string
@@ -143,10 +145,55 @@ type assistResult struct {
 
 var errAssist = errors.New("浏览器协作不可用，请确认环境、授权页面和 Claude 终端状态")
 
+// A scope identifies the first grant to poll a request. It is not the
+// capability key used by the UI. Never send the latter to the guest.
+func (s *Server) activateAssist(epoch context.Context, g *assistGrant) {
+	g.scope = uuid.NewString()
+	s.mu.Lock()
+	if s.assist != nil {
+		s.assist.cancel()
+	}
+	s.assist = g
+	s.mu.Unlock()
+	context.AfterFunc(g.ctx, func() {
+		s.mu.Lock()
+		if s.assist == g {
+			s.assist = nil
+		}
+		s.mu.Unlock()
+
+		// Wait out any in-flight poll or delivery. The account epoch, not
+		// the revoked grant, bounds this cancellation-only notification.
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if g.outstanding == "" || epoch.Err() != nil {
+			return
+		}
+		ctx, cancel := context.WithTimeout(epoch, 5*time.Second)
+		defer cancel()
+		_, _ = s.assistExchange(ctx, g, "cancel", g.outstanding, assistResult{}, false)
+	})
+}
+
+// Older guest helpers ignore cancellation and repeat their single pending
+// request. Only its original, still outstanding grant may poll it again.
+// Keep the last UUID on this terminal, never the task or the page content.
+func (g *assistGrant) bindRequest(request string) bool {
+	t := g.terminal
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.lastAssistRequest == request && g.outstanding != request {
+		return false
+	}
+	t.lastAssistRequest = request
+	g.outstanding = request
+	return true
+}
+
 func (s *Server) assistExchange(ctx context.Context, g *assistGrant, step, request string, result assistResult, failed bool) (assistTask, error) {
 	t := g.terminal
 	t.mu.Lock()
-	input := map[string]any{"action": "browser", "cli_id": t.assistCLI, "connection": t.connectionID, "step": step, "request": request}
+	input := map[string]any{"action": "browser", "cli_id": t.assistCLI, "connection": t.connectionID, "step": step, "request": request, "scope": g.scope}
 	workspace := t.workspace
 	t.mu.Unlock()
 	if step == "finish" {
@@ -158,9 +205,23 @@ func (s *Server) assistExchange(ctx context.Context, g *assistGrant, step, reque
 	}
 	record := &mobileRecord{}
 	record.Workspace = workspace
-	if !g.alive() || s.windowsConversationInput(record, input) != nil ||
+	if step == "cancel" {
+		if g.ctx.Err() == nil || !t.ownsConversation() || g.scope == "" || request == "" || request != g.outstanding {
+			return assistTask{}, errAssist
+		}
+	} else if !g.alive() {
+		return assistTask{}, errAssist
+	}
+	if ctx.Err() != nil || s.windowsConversationInput(record, input) != nil ||
 		s.runCLIChannel(ctx, "rpc", input, &response) != nil || !response.OK {
 		return assistTask{}, errAssist
+	}
+	if step == "poll" && uuid.Validate(response.Task.Request) == nil {
+		if !g.bindRequest(response.Task.Request) {
+			return assistTask{}, nil
+		}
+	} else if step == "finish" || step == "cancel" {
+		g.outstanding = ""
 	}
 	return response.Task, nil
 }
@@ -180,6 +241,15 @@ func (s *Server) assistFileAllowed(workspace, op string) bool {
 	}
 	f := plan.find(workspace)
 	return f != nil && f.Project && !f.Internal && (f.Mode == shareWrite || op == "upload" && f.Mode == shareRead)
+}
+
+// Reading the page may outlive the write grant. Check again immediately
+// before returning any page text to the guest for exclusive creation.
+func (s *Server) assistSaveResult(workspace string, result assistResult) (assistResult, bool) {
+	if !s.assistFileAllowed(workspace, "save") {
+		return assistResult{Text: "Project write permission changed. Request fresh approval."}, true
+	}
+	return result, false
 }
 
 func (s *Server) assistPage(ctx context.Context, g *assistGrant, task assistTask) (assistResult, error) {
@@ -267,19 +337,7 @@ func (s *Server) browserAssist(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "请使用普通网页，并确认客机浏览器组件已更新", http.StatusConflict)
 			return
 		}
-		s.mu.Lock()
-		if s.assist != nil {
-			s.assist.cancel()
-		}
-		s.assist = g
-		s.mu.Unlock()
-		context.AfterFunc(lifetime, func() {
-			s.mu.Lock()
-			if s.assist == g {
-				s.assist = nil
-			}
-			s.mu.Unlock()
-		})
+		s.activateAssist(epoch, g)
 		jsonReply(w, map[string]string{"key": g.key})
 		return
 	}
@@ -371,6 +429,12 @@ func (s *Server) browserAssist(w http.ResponseWriter, r *http.Request) {
 		g.cancel()
 		fail()
 		return
+	}
+	if !failed && task.Op == "save" {
+		g.terminal.mu.Lock()
+		workspace := g.terminal.workspace
+		g.terminal.mu.Unlock()
+		result, failed = s.assistSaveResult(workspace, result)
 	}
 	if _, err = s.assistExchange(ctx, g, "finish", in.Request, result, failed); err != nil {
 		fail()

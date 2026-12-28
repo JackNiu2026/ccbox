@@ -17,6 +17,13 @@ apt-get -y --no-install-recommends install apt ca-certificates curl git jq zsh w
  python3 python3-pip python3-venv python3-dev chromium chromium-l10n fonts-liberation fonts-dejavu-core \
  xvfb xauth locales tzdata tigervnc-standalone-server openbox xdg-utils x11-xserver-utils tigervnc-tools \
  novnc websockify fonts-noto-cjk fonts-noto-color-emoji python3-xlib xsettingsd xdotool libgtk-3-0t64 ibus ibus-gtk3 gir1.2-ibus-1.0 gir1.2-gtk-3.0 python3-gi
+# No repository access is allowed when the packaged image starts. Include
+# the virtio GPU driver and display stack at image build time instead.
+if [[ $arch == amd64 ]]; then
+  read -ra graphics </tmp/ccbox-graphics-packages
+  apt-get -y --no-install-recommends --no-remove install linux-image-amd64 "${graphics[@]}"
+  test -n "$(find /lib/modules -name 'virtio-gpu.ko*' -print -quit)"
+fi
 fetch(){
  curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 "$1" -o "$2"
  if [ -n "$3" ]; then printf '%s  %s\n' "$3" "$2" | sha256sum -c -; fi

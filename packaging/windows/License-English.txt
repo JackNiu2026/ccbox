@@ -1,0 +1,121 @@
+CCBox Proprietary Commercial License
+
+All rights not expressly granted are reserved. This English translation
+corresponds to the license included in LICENSE.txt.
+
+1. Scope and ownership
+
+This agreement applies only to original CCBox materials accompanied by or
+expressly referring to it that the licensor may license on proprietary
+terms, including programs, source code, interface designs, graphics,
+documentation and other original materials. The licensor is the relevant
+rights holder or its lawfully authorized representative identified in the
+valid authorization documents or order. The licensee is the individual
+or organization receiving a trial or regular license under this agreement.
+No intellectual property rights are transferred.
+
+This agreement does not retroactively change earlier grants. Material
+obtained under the MIT License or another license remains subject to the
+license under which it was obtained. This agreement does not restrict
+rights that applicable law does not allow to be excluded or limited, or
+rights granted under third-party licenses. All terms below are subject
+to this section.
+
+2. Limited rights of use
+
+1. Trial. Users granted an official trial may install and run the official
+client to evaluate the software within the stated period and scope.
+Continued use of proprietary features after the trial requires a valid
+regular license.
+2. Regular license. The licensor grants a limited, nonexclusive,
+nontransferable, nonsublicensable right to install and run the official
+client for personal work or internal organizational business within the
+grant. Valid agreements, orders and license credentials determine the
+licensee, uses, term and numbers of devices and users. Installation,
+updates and backups necessary for normal use are included.
+3. Repository access, obtaining a copy, downloading, paying or holding
+activation credentials does not by itself grant source development,
+redistribution or external commercial operation rights. On-platform
+rights expressly granted by the platform's terms remain unaffected.
+CCBox licenses exclude third-party accounts, subscriptions, network
+services and operating system licenses.
+
+3. Restrictions
+
+Unless expressly permitted here or authorized in writing in advance by
+the licensor, no one may do any of the following with proprietary
+portions covered by this agreement, for a fee or free of charge, for
+profit or otherwise:
+
+1. Copy, extract, modify, translate, adapt, compile, merge, port, further
+develop or create derivative works.
+2. Publish, upload, mirror, disseminate, distribute, sell, rent, lend,
+transfer, sublicense, bundle or embed in other products, or supply them
+to third parties by private labeling, rebranding or preinstallation.
+3. Provide the software or its features to unauthorized third parties
+through shared accounts, remote access, managed operation, hosting,
+interfaces, cloud services or other means, or deploy or use them beyond
+the agreed scope.
+4. Reverse engineer, decompile, disassemble or otherwise attempt to
+recover proprietary source code.
+5. Circumvent, interfere with or defeat activation, license verification,
+trial periods or other license restrictions, forge, share or sell license
+credentials, or supply tools or services dedicated to these activities.
+6. Remove, obscure or alter rights notices, attribution or license
+information, misappropriate the CCBox name, marks or distribution
+identity, or imply unauthorized cooperation, certification or endorsement.
+
+4. Third-party components and earlier versions
+
+Appendix A preserves the upstream MIT license and copyright notices for
+Claude Cage and agent-vm in full. noVNC and its MPL-2.0 modifications,
+the separate Mihomo executable (GPL-3.0) and other third-party materials
+are provided under their respective licenses. Those licenses govern use,
+modification, redistribution and access to corresponding source code.
+See NOTICE, THIRD_PARTY_LICENSES, individual file notices and license
+materials in the distribution. This agreement adds no restrictions to
+those rights.
+
+5. Termination and liability
+
+On expiration, lawful rescission or termination, the licensee must cease
+unauthorized use and delete proprietary software copies it is no longer
+entitled to retain. This does not apply to the user's own files, projects
+or data, or affect lawfully retained copies, third-party components or
+other valid licenses. In the event of a breach, the licensor may lawfully
+demand cessation of infringement and remedial measures, terminate the
+relevant grant and pursue applicable liability.
+
+6. Other terms
+
+A specific written license validly concluded by both parties prevails
+where it provides otherwise on the same matter. Invalidity or
+unenforceability of any term does not affect the remaining independently
+performable terms. For source code use, customization, integration,
+resale or hosting rights, contact the licensor at https://ccbox.org/
+for specific written authorization before undertaking those activities.
+
+Appendix A - Upstream MIT notice for Claude Cage and agent-vm
+
+MIT License
+
+Copyright (c) 2026 Sylvain Zimmer
+Copyright (c) 2026 Claude Cage contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

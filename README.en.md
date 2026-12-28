@@ -14,7 +14,7 @@
 
 CCBox brings Claude on the web, Claude Desktop and Claude Code together in one workbench. Choose a separate network route for your environment, control access to local files and review startup checks.
 
-> **1.3.1 is available** · All four platforms offer a signed Lite installer and an unsigned Full installer. Choose Lite for a first installation or Full if you need the default Debian image in advance.
+> **1.3.1 is available** · Choose the installer for your operating system and processor. First-time setup requires internet access.
 
 ## Inside the workbench
 
@@ -39,26 +39,24 @@ The dashboard shows your route, exit IP and latency. When IP quality data is ava
 
 Browser bookmarks, private sessions, cookies, extensions, plus appearance, resources, storage and tool updates are covered in the [full user guide](./docs/guide/index.md).
 
-## Choose an edition
+## Before installing
 
-**Lite** is recommended for trials and routine upgrades. When creating the default environment, the wizard downloads and verifies the Debian 13 image. Software installation continues after you configure a route in the workbench. The Linux Lite package has a detached signature.
+When creating the default environment, the wizard downloads and verifies the Debian 13 image. Software installation continues after you configure a route in the workbench. The Linux package has a detached signature.
 
-**Full** includes the Debian 13 image, Chromium, the editor and essential tools. All Full installers are unsigned. Neither Mac DMG in this edition is notarized. If your system blocks installation, use the signed Lite edition.
-
-Both editions require network access for trials, sign-in, activation and online services. CCBox does not provide proxy services, Claude accounts, subscriptions or operating system licenses.
+CCBox requires network access for trials, sign-in, activation and online services. CCBox does not provide proxy services, Claude accounts, subscriptions or operating system licenses.
 
 ## Download and install
 
 **CCBox 1.3.1** · [Download center](https://ccbox.org/installers/) · [Release notes](https://ccbox.org/releases/#v1.3.1)
 
-| Host | Lite | Full | Requirements |
-| --- | --- | --- | --- |
-| Windows x64 | [EXE](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-windows-amd64-setup.exe) | [EXE](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-windows-amd64-setup.exe) | Windows 10 22H2 / 11 |
-| Mac · Apple Silicon | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-arm64.dmg) | [DMG](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-macos-arm64.dmg) | macOS 14+ |
-| Mac · Intel | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-amd64.dmg) | [DMG](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-macos-amd64.dmg) | macOS 14+ · VT-x |
-| Linux x86_64 | [DEB](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-linux-amd64.deb) | [DEB](https://ccbox.org/downloads/1.3.1/full/CCBox-1.3.1-full-unsigned-linux-amd64.deb) | Debian 12 / Ubuntu 22.04 / 24.04 · KVM |
+| Host | Installer | Requirements |
+| --- | --- | --- |
+| Windows x64 | [EXE](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-windows-amd64-setup.exe) | Windows 10 22H2 / 11 |
+| Mac · Apple Silicon | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-arm64.dmg) | macOS 14+ |
+| Mac · Intel | [DMG](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-macos-amd64.dmg) | macOS 14+ · VT-x |
+| Linux x86_64 | [DEB](https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-linux-amd64.deb) | Debian 12 / Ubuntu 22.04 / 24.04 · KVM |
 
-[Lite SHA-256](https://ccbox.org/downloads/1.3.1/lite/SHA256SUMS) · [Full SHA-256](https://ccbox.org/downloads/1.3.1/full/SHA256SUMS)
+[SHA-256](https://ccbox.org/downloads/1.3.1/lite/SHA256SUMS)
 
 Match the filename and SHA-256 digest before installing. See the [installation guide](docs/guide/installation.md) for signature checks. Windows and Linux on ARM64 are currently unsupported.
 
@@ -68,7 +66,7 @@ Match the filename and SHA-256 digest before installing. See the [installation g
 
 ### 1. Confirm the system and storage location
 
-In Lite, choose a folder in the wizard and enter the workbench after image verification. In Full, you can adjust the guest and storage location in the workbench. The app and environment data can reside on different drives. [Installation and first launch](docs/guide/installation.md)
+Choose a folder in the wizard and enter the workbench after image verification. The app and environment data can reside on different drives. [Installation and first launch](docs/guide/installation.md)
 
 ### 2. Choose a route in the workbench
 

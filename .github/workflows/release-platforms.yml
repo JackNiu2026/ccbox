@@ -12,31 +12,28 @@ on:
         required: true
         default: all
         options: [all, desktop, windows, macos, macos-intel, linux, android]
-      offline_media:
-        description: Use lite for online setup or supply full media (image run ID and two SHA-512 pins, same format as CI)
-        type: string
-        default: ''
+      update_only:
+        description: Build host-only updater assets instead of desktop installers
+        type: boolean
+        default: false
       macos_26:
         description: Use the macOS 26 native Apple Silicon pool when the default runners are busy
         type: boolean
         default: false
       macos_website_preview:
-        description: Include the unsigned Mac ZIPs as labelled full or lite manual previews
+        description: Include the unsigned Mac ZIPs as manual previews
         type: boolean
         default: false
       unsigned_preview:
         description: Build Windows without signing. Mac builds normally produce external-signing ZIPs.
         type: boolean
         default: false
-      unsigned_full:
-        description: Manual Full installers only (unsigned EXE, DEB and DMGs). Requires both image pins.
-        type: boolean
-        default: false
+
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: cage-local-assembly-platforms-${{ inputs.platform }}-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
+  group: cage-local-assembly-platforms-${{ inputs.platform }}-${{ inputs.update_only && 'update' || 'installer' }}
   cancel-in-progress: false
 jobs:
   validate:
@@ -61,15 +58,8 @@ jobs:
           MAINTAINER: ${{ vars.CCBOX_DEB_MAINTAINER || 'CCBox <niuchen160@gmail.com>' }}
           LICENSE_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
           PLATFORM: ${{ inputs.platform }}
-          MANUAL_FULL: ${{ inputs.unsigned_full }}
-          MEDIA: ${{ inputs.offline_media }}
-          ZIP_PREVIEW: ${{ inputs.macos_website_preview }}
         run: |
           set -euo pipefail
-          if [[ "$MANUAL_FULL" == true ]]; then
-            [[ "$MEDIA" =~ ^[1-9][0-9]{0,19}:[a-f0-9]{128}:[a-f0-9]{128}$ ]]
-            [[ "$PLATFORM" != all && "$PLATFORM" != android && "$ZIP_PREVIEW" != true ]]
-          fi
           node scripts/release-version.mjs source "$BUILD_REF"
           git merge-base --is-ancestor "$BUILD_REF" origin/main
           if [[ ! "$LICENSE_KEY" =~ ^[A-Za-z0-9_-]{43}$ ]]; then
@@ -87,33 +77,7 @@ jobs:
       - run: |
           node scripts/check-ccbox-brand.mjs
           node scripts/check-version.mjs
-      - name: Verify the offline image source before copying any artifacts
-        if: inputs.offline_media != 'lite' && inputs.offline_media != ''
-        env:
-          GH_TOKEN: ${{ github.token }}
-          MEDIA: ${{ inputs.offline_media }}
-          BUILD_REF: ${{ inputs.ref }}
-          PLATFORM: ${{ inputs.platform }}
-        run: |
-          set -euo pipefail
-          [[ "$PLATFORM" != android ]]
-          [[ "$MEDIA" =~ ^([1-9][0-9]{0,19}):[a-f0-9]{128}:[a-f0-9]{128}$ ]]
-          image_commit=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/${BASH_REMATCH[1]}" \
-            --jq 'select(.path == ".github/workflows/ccbox-base-images.yml" and .conclusion == "success" and .head_repository.full_name == .repository.full_name) | .head_sha')
-          [[ "$image_commit" =~ ^[0-9a-f]{40}$ ]]
-          git merge-base --is-ancestor "$image_commit" "$BUILD_REF"
-      - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != 'lite' && inputs.offline_media != '' && inputs.platform != 'macos'
-        with:
-          source: previous-run
-          arch: amd64
-          media: ${{ inputs.offline_media }}
-      - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != 'lite' && inputs.offline_media != '' && (inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos')
-        with:
-          source: previous-run
-          arch: arm64
-          media: ${{ inputs.offline_media }}
+
   windows:
     needs: validate
     if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'windows'
@@ -122,8 +86,8 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       release: true
-      unsigned_preview: ${{ inputs.unsigned_preview || inputs.unsigned_full }}
-      offline_media: ${{ inputs.offline_media }}
+      unsigned_preview: ${{ inputs.unsigned_preview }}
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
       artifact_name: release-windows
   linux:
     needs: validate
@@ -132,12 +96,11 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       release: true
-      offline_media: ${{ inputs.offline_media }}
-      artifact_name: ${{ inputs.unsigned_full && 'release-linux-full' || 'candidate-linux' }}
-      unsigned_full: ${{ inputs.unsigned_full }}
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
+      artifact_name: candidate-linux
   sign-linux:
     needs: linux
-    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.unsigned_full && needs.linux.result == 'success'
+    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.linux.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: linux-signing
@@ -146,7 +109,7 @@ jobs:
       contents: read
     env:
       BUILD_REF: ${{ inputs.ref }}
-      PACKAGE_MODE: ${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media != '' && 'full' || 'update' }}
+      PACKAGE_MODE: ${{ inputs.update_only && 'update' || 'lite' }}
     steps:
       # Run only the trusted main revision. Never execute anything from the candidate.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -192,11 +155,10 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       release: true
-      offline_media: ${{ inputs.offline_media }}
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
       website_preview: ${{ inputs.macos_website_preview }}
       artifact_name: release-macos
       macos_26: ${{ inputs.macos_26 }}
-      full_dmg: ${{ inputs.unsigned_full }}
   macos-intel:
     needs: validate
     if: inputs.platform == 'all' || inputs.platform == 'desktop' || inputs.platform == 'macos-intel'
@@ -204,10 +166,9 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       release: true
-      offline_media: ${{ inputs.offline_media }}
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
       website_preview: ${{ inputs.macos_website_preview }}
       artifact_name: release-macos-intel
-      full_dmg: ${{ inputs.unsigned_full }}
       architecture: amd64
   android:
     needs: validate

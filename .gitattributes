@@ -29,3 +29,6 @@
 /ui/vendor/** -text -whitespace
 # Build patches retain the upstream context whitespace required by patch(1).
 /scripts/guest-os/sshfs-openwith.patch -text -whitespace
+/scripts/gpu-display/**/*.patch -text -whitespace
+# Preserve third-party license notices byte-for-byte.
+/scripts/gpu-display/mesa-licenses/** -text -whitespace

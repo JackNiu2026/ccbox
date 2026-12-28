@@ -47,7 +47,7 @@ test('Linux guide follows upgraded filenames and signing changes, rejecting stal
     const catalog = installerCatalog({hosted:{}}, {version:'9.8.7', packages:{Linux: linux}});
     const html = linuxGuide(marker,catalog,true);
     const search = linuxGuide(marker,catalog,false);
-    const downloads = Object.entries(linux).map(([mode,file])=>{
+    const downloads = Object.entries(linux).filter(([mode]) => mode === 'lite').map(([mode,file])=>{
       const url = 'https://ccbox.org/downloads/9.8.7/' + file.path;
       return '<article data-machine="Linux" data-edition="'+mode+'"><a href="'+url+'"></a>' +
         (file.unsigned ? '未签名' : '<a href="'+url+'.sig"></a>ccbox-linux.pem') + '</article>';
@@ -56,10 +56,11 @@ test('Linux guide follows upgraded filenames and signing changes, rejecting stal
     return {catalog,downloads,html,search};
   };
   const {catalog,downloads,html,search} = render();
-  assert.match(html,/sudo apt install \.\/CCBox-9\.8\.7-full-unsigned-linux-amd64\.deb/);
+  assert.doesNotMatch(html+search,/full-unsigned|轻量版|完整版/);
+  assert.match(html,/CCBox-9\.8\.7-linux-amd64\.deb/);
   assert.throws(()=>verifyLinuxGuide(catalog,downloads,html.replace('9.8.7-linux','1.2.7-linux'),search));
   assert.throws(()=>verifyLinuxGuide(catalog,downloads.replace('9.8.7-linux','1.2.7-linux'),html,search));
-  assert.throws(()=>verifyLinuxGuide(catalog,downloads,html,search.replace('9.8.7-full','1.2.7-full')));
+  assert.throws(()=>verifyLinuxGuide(catalog,downloads,html,search.replace('9.8.7-linux','1.2.7-linux')));
   linux.full = pkg('full/CCBox-9.8.7-linux-amd64.deb');
   assert.doesNotMatch(render().html,/未签名|full-unsigned/);
   delete linux.full;

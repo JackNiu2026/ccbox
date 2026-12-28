@@ -30,6 +30,11 @@
 .desktop-license-form button { min-height: 40px; }
 .desktop-license-form details { max-width: 100%; margin-top: 8px; }
 .desktop-license-form summary { cursor: pointer; }
+.cc-redeem .desktop-license-state { border: 0; padding: 0; margin: 0 0 4px; line-height: 1.5; }
+.cc-redeem .desktop-license-form { max-width: none; grid-template-columns: minmax(0, 1fr); }
+.cc-redeem .desktop-license-form > button.primary { width: 100%; }
+.cc-redeem .desktop-license-form [role="status"] { color: var(--cc-green); }
+.cc-redeem .desktop-license-form [role="alert"] { color: var(--danger); }
 .desktop-license-form code { overflow-wrap: anywhere; user-select: all; }
 
 .status-bar .cc-trial-time { color: var(--ink); font-size: 12px; font-variant-numeric: tabular-nums; padding: 0 8px; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

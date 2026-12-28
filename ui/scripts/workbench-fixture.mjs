@@ -1,4 +1,5 @@
 // Isolated browser fixture. No request from this page reaches the running CCBox service.
+import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { defaultAppearance, presets } from "../src/appearance-state.mjs";
 const require = createRequire(import.meta.url);
@@ -419,4 +420,30 @@ export async function lockFixtureAccount(page, state) {
   Object.assign(state.account, { unlocked: false, require_authentication: true });
   await page.evaluate(() => window.dispatchEvent(new Event("cage-account-locked")));
   await page.getByRole("region", { name: "解锁 CCBox", exact: true }).waitFor();
+}
+
+export async function checkHomeScrolling(page) {
+  const home = page.locator(".cc-scroll");
+  const body = page.locator(".cc-assessment-body");
+  const positions = () => home.evaluate(root => {
+    const fixed = root.querySelectorAll(".cc-overview, .cc-apps, .cc-install-card, .cc-assessment header, .cc-tools, .cc-storage, .details-link");
+    return [window.scrollY, root.scrollTop, ...Array.from(fixed, node => node.getBoundingClientRect().top)];
+  });
+  const before = await positions();
+  assert.ok(await home.evaluate(el => el.scrollHeight <= el.clientHeight + 1), "Home must fit the window");
+  assert.ok(await body.evaluate(el => el.clientHeight >= el.querySelector(".cc-check").offsetHeight), "At least one check must fit");
+  await page.locator(".cc-overview h1").hover();
+  await page.mouse.wheel(0, 600);
+  await body.hover();
+  await page.mouse.wheel(0, 1500);
+  await page.waitForFunction(() => {
+    const el = document.querySelector(".cc-assessment-body");
+    return el.scrollTop > 0 && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+  });
+  assert.ok(await body.evaluate(el => {
+    const last = el.querySelector(".cc-check:last-child").getBoundingClientRect();
+    return last.bottom <= el.getBoundingClientRect().bottom + 1 && last.top >= el.getBoundingClientRect().top - 1;
+  }), "The final check must be reachable");
+  assert.deepEqual(await positions(), before, "Only environment checks may move");
+  await body.evaluate(el => { el.scrollTop = 0; });
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState, useCallback } from "react";
 import { api, native, nativeAvailable } from "./api";
 import { translate as tr } from "./message-catalog.mjs";
 import "./desktop-license.css";
+import { Modal } from "./modal";
 import { OnlineAccountSettings, useAccount } from "./account";
 import { claimRenewalReminder, remainingDays, renewalThreshold, termExpiry } from "./service-state.mjs";
 
@@ -45,7 +46,7 @@ export function useDesktopLicense(enabled = true) {
   return { license, error, retry:reload, setLicense };
 }
 
-export function DesktopLicenseForm({ license, onActivated }) {
+export function DesktopLicenseForm({ license, onActivated, onPending }) {
   const { account } = useAccount();
   const [linking, setLinking] = useState(false);
   const [code, setCode] = useState("");
@@ -65,6 +66,7 @@ export function DesktopLicenseForm({ license, onActivated }) {
     event.preventDefault();
     if (pending || !code.trim()) return;
     setPending(true);
+    onPending?.(true);
     setError("");
     setSuccess("");
     try {
@@ -77,6 +79,7 @@ export function DesktopLicenseForm({ license, onActivated }) {
       setError(error.message);
     } finally {
       setPending(false);
+      onPending?.(false);
     }
   }
 
@@ -99,7 +102,7 @@ export function DesktopLicenseForm({ license, onActivated }) {
     {account?.online_enabled && !license.account && <button type="button" className="quiet-button"
       disabled={pending} onClick={() => setLinking(true)}>{tr("登录或注册 CCBox 账户")}</button>}
     <label htmlFor="desktop-license-code">{tr("激活码（7 天或 30 天）")}</label>
-    <input id="desktop-license-code" type="text" value={code} maxLength={64} spellCheck={false}
+    <input id="desktop-license-code" autoFocus={Boolean(onPending)} type="text" value={code} maxLength={64} spellCheck={false}
       autoComplete="off" autoCapitalize="characters" disabled={pending}
       onChange={event => setCode(event.target.value)} />
     {error && <p role="alert">{error}</p>}
@@ -116,18 +119,55 @@ export function DesktopLicenseForm({ license, onActivated }) {
   </form>;
 }
 
-export function DesktopLicenseSettings({ onOpenStore }) {
+export function RedeemDialog({ onClose, onUpdated }) {
   const { license, error, retry, setLicense } = useDesktopLicense();
-  return <section aria-label={tr("授权")}>
-    <h3>{tr("授权")}</h3>
-    {error ? <><p role="alert">{error}</p><button onClick={retry}>{tr("重试")}</button></>
-      : !license ? <p role="status">{tr("正在读取授权状态…")}</p>
-      : license.state === "disabled" ? <p>{tr("当前构建无需激活。")}</p>
-      : <>
-        {onOpenStore && <button type="button" onClick={onOpenStore}>{tr("购买或续费")}</button>}
-        <DesktopLicenseForm license={license} onActivated={setLicense} />
-      </>}
-  </section>;
+  const [pending, setPending] = useState(false);
+  return <Modal title={tr("兑换激活码")} onClose={pending ? undefined : onClose}>
+    <div className="modal-body cc-redeem">
+      {error ? <><p role="alert">{error}</p><button onClick={retry}>{tr("重试")}</button></>
+        : !license ? <p role="status">{tr("正在读取授权状态…")}</p>
+        : license.state === "disabled" ? <p>{tr("当前构建无需激活。")}</p>
+        : <DesktopLicenseForm license={license} onPending={setPending} onActivated={updated => {
+          setLicense(updated);
+          onUpdated?.();
+        }} />}
+    </div>
+  </Modal>;
+}
+
+function useTrialSeconds(license) {
+  const [seconds, setSeconds] = useState(null);
+  useEffect(() => {
+    if (license?.state !== "trial") return;
+    const end = performance.now() + license.remaining * 1000;
+    const tick = () => setSeconds(Math.max(0, Math.ceil((end - performance.now()) / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [license]);
+  return seconds;
+}
+
+function trialClock(seconds) {
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
+}
+
+export function LicenseSummary({ license, accountExpiry, now }) {
+  const seconds = useTrialSeconds(license);
+  if (!license) return <strong>{tr("正在读取授权状态…")}</strong>;
+  if (license.state === "disabled") return <strong>{tr("当前构建无需激活。")}</strong>;
+  const expiry = accountExpiry ?? termExpiry(license);
+  if (expiry > now) {
+    const days = Math.ceil((expiry - now) / 86400);
+    return <>
+      <strong>{tr("授权剩余 {0} 天", days)}</strong>
+      <small>{tr("有效期至 {0}", new Date(expiry * 1000).toLocaleDateString())}</small>
+    </>;
+  }
+  if (license.state === "trial" && seconds !== null)
+    return <strong>{seconds ? tr("试用剩余 {0}", trialClock(seconds)) : tr("试用已结束")}</strong>;
+  if (license.state === "eligible") return <strong>{trialLabel(license.trial_minutes)}</strong>;
+  return <strong>{tr(expiry ? labels.expired : labels[license.state])}</strong>;
 }
 
 export function LicenseReminder({ onOpen }) {
@@ -169,7 +209,7 @@ export function LicenseReminder({ onOpen }) {
 
 export function TrialIndicator({first, onOpen}) {
   const {license, error, retry} = useDesktopLicense();
-  const [seconds, setSeconds] = useState(null);
+  const seconds = useTrialSeconds(license);
   useEffect(() => {
     window.addEventListener("ccbox-activated", retry);
     const refresh = () => { if (!document.hidden) retry(); };
@@ -181,21 +221,13 @@ export function TrialIndicator({first, onOpen}) {
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [retry]);
-  useEffect(() => {
-    if (license?.state !== "trial") return;
-    const end = performance.now() + license.remaining * 1000;
-    const tick = () => setSeconds(Math.max(0, Math.ceil((end - performance.now()) / 1000)));
-    tick();
-    const timer = setInterval(tick, 1000);
-    return () => clearInterval(timer);
-  }, [license]);
   if (license?.state === "trial_offline" || (first && error))
     return <button className="cc-trial-time urgent" onClick={retry}>{tr("试用资格暂时无法确认 · 重试")}</button>;
   if (!license) return null;
   if (license.state === "trial_expired" || license.state === "trial" && seconds === 0)
     return <button role="alert" className="cc-trial-time urgent" onClick={onOpen}>{tr("试用已结束 · 立即激活")}</button>;
   if (license.state === "trial" && seconds !== null) {
-    const time = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(n => String(n).padStart(2, "0")).join(":");
+    const time = trialClock(seconds);
     return <button className={"cc-trial-time" + (seconds <= 1800 ? " urgent" : "")} onClick={onOpen}>
       {seconds <= 600 ? tr("请保存工作 · 剩余 {0}",time) : tr("试用剩余 {0} · 激活",time)}
     </button>;

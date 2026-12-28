@@ -11,7 +11,6 @@ import {
   Check,
   Computer,
   Download,
-  LoaderCircle,
   Plus,
   Server,
   ShieldCheck,
@@ -22,6 +21,7 @@ import { Modal } from "./modal";
 import { HostForm } from "./remote-host-form";
 import { SSHConfigImport } from "./ssh-config-import";
 import logo from "./logo.svg";
+import { StartupStage } from "./startup-stage.jsx";
 import "./remote-hosts.css";
 
 const Navigation = createContext(null);
@@ -117,10 +117,7 @@ export function ClientRoot({ children }) {
         </Environment>
       ) : (
         !error && (
-          <div className="client-loading">
-            <LoaderCircle className="spin" size={18} />
-            正在连接 CCBox…
-          </div>
+          <StartupStage message="正在连接 CCBox…" />
         )
       )}
     </div>
@@ -749,7 +746,7 @@ function Environment({ context, refresh, children }) {
         {ready ? (
           <div className="client-workbench">{children}</div>
         ) : defaultLocal && !error && candidate?.connection?.state !== "failed" && !expanded ? (
-          <div className="client-loading" role="status">正在打开 CCBox 工作台…</div>
+          <div className="client-workbench"><StartupStage message="正在打开 CCBox 工作台…" /></div>
         ) : (
           <main className="environment-picker">
             <div>

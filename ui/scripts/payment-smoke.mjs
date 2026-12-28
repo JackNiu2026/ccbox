@@ -85,11 +85,11 @@ try {
     await button("查看订单").click();
     assert.equal(await page.locator(".shop-order").getByText("已支付", { exact: true }).count(), days === 7 ? 1 : 2);
     await button("服务商城").click();
-    await page.getByText(/账户授权有效至/).waitFor();
+    await page.locator(".shop-license").getByText(/剩余 \d+ 天/).waitFor();
     console.log("Activated", days, "days");
   }
   await button("刷新").click();
-  await page.getByText(/账户授权有效至/).waitFor();
+  await page.locator(".shop-license").getByText(/剩余 \d+ 天/).waitFor();
   await button("我的订单").click();
   await button("已支付").click();
   assert.equal(await page.locator(".shop-order").count(), 2);
@@ -128,8 +128,9 @@ try {
   await page.locator("#desktop-license-code").fill(codes[0]);
   await button("使用激活码续期").click();
   await page.getByText("授权已更新。", { exact: true }).waitFor();
-  await button("购买或续费").click();
-  await page.getByText(/账户授权有效至/).waitFor();
+  await page.getByRole("dialog", { name: "兑换激活码" }).getByRole("button", { name: "关闭面板" }).click();
+  await page.locator(".shop-license").getByText("授权剩余 14 天", { exact: true }).waitFor();
+  assert.equal(await button("我的订单").getAttribute("aria-pressed"), "true");
   assert.equal(expiry, firstExpiry + 7 * 86400);
   await button("我的服务").click();
   await page.getByText("激活码兑换", { exact: true }).first().waitFor();
@@ -178,7 +179,8 @@ try {
   assert.equal((await saved).status(), 200);
   await button("软件授权").click();
   await button("刷新").click();
-  await button("输入激活码").waitFor();
+  await page.locator(".shop-summary").getByText(/商城暂停下单/).waitFor();
+  assert.equal(await page.getByRole("button", { name: /激活码/ }).count(), 1);
   assert.equal(await button("立即续费").count(), 0);
   await page.locator(".shop-plans button").filter({ hasText: "7 天授权" }).getByText("推荐").waitFor();
   await publish("storefront", { recommended: "ccbox-30d", paused: false });

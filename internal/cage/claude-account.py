@@ -705,6 +705,8 @@ def shared_launch_arguments_locked(base, args, settings_fd):
 
 def main(args, *, mobile_settings_fd=None, verify_mobile=None):
     mode, account_id, *rest = args
+    if mode == "login" and rest and (len(rest) != 1 or not re.fullmatch("[0-9a-f]{32}", rest[0]) or not sys.platform.startswith("linux")):
+        raise ValueError("invalid browser login")
     if mode == "quotas":
         result = {}
         for candidate in [account_id, *rest]:
@@ -764,10 +766,11 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
         print(json.dumps(summary))
         return 0
     if mode == "login":
+        login_id = rest[0] if rest else account_id
         if os.name != "nt":
-            env["BROWSER"] = _runtime["launcher"](OPEN, executable=True, arguments=["--login-id", account_id])
+            env["BROWSER"] = _runtime["launcher"](OPEN, executable=True, arguments=["--login-id", login_id])
         # Set the handler before spawning so SSH/window closure also disposes
-        # the ephemeral browser and its cookies.
+        # the browser for this login only.
         def interrupted(_signum, _frame):
             raise KeyboardInterrupt()
         if hasattr(signal, "SIGHUP"):
@@ -778,7 +781,7 @@ def main(args, *, mobile_settings_fd=None, verify_mobile=None):
             return subprocess.call([_runtime["path"](binary), "auth", "login", *([] if os.name == "nt" else ["--claudeai"])], cwd=Path.home(), env=env)
         finally:
             if os.name != "nt":
-                subprocess.run([OPEN, "--login-id", account_id, "--finish-login"], env=os.environ, timeout=8, check=False,
+                subprocess.run([OPEN, "--login-id", login_id, "--finish-login"], env=os.environ, timeout=8, check=False,
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if mode == "run":
         shared_profile_resources(base)

@@ -15,7 +15,7 @@ const zh = {
   sample:'示例数据', users:'账号列表', quota:['5 小时用量','7 天用量'], mode:'均衡分配', order:'按列表顺序', assigned:'新终端分配给', history:'接续分组', same:'项目组 A', switch:'切换并恢复历史', switchNote:'新账号恢复历史前，先确认授权并等待工具结束。', plan:'工作订阅', spare:'备用订阅',
   privacy:['让 Claude 专注工作','让电脑保持原样'], host:'本机应用', desktop:'独立系统', share:'授权共享目录', permission:'共享指定项目', network:'独立网络与系统', identity:'账号与订阅由你管理',
   safety:['在独立系统中使用浏览器、终端和 Claude。时区、语言和线路都能单独设置。','只把需要的文件夹交给工作台。对共享文件的修改会写回本机，未共享的目录默认留在外面。','使用自己的 Claude 账号和代理。原有订阅可以继续使用，CCBox 不出售账号或代充值。'],
-  recommended:'推荐', formats:['完整版','轻量版'], historyLink:'更新日志', feedback:'大家怎样使用 CCBox', checkTitle:'11 项检测说明', sub:'一台电脑  两套环境'
+  recommended:'推荐', historyLink:'更新日志', feedback:'大家怎样使用 CCBox', checkTitle:'11 项检测说明', sub:'一台电脑  两套环境'
 };
 export const show: Record<CCBoxLocale, typeof zh> = {
   zh,
@@ -35,7 +35,7 @@ export const show: Record<CCBoxLocale, typeof zh> = {
     sample:'範例資料',users:'帳號清單',quota:['5 小時用量','7 天用量'],mode:'均衡分配',order:'按清單順序',assigned:'新終端機分配給',history:'接續群組',same:'專案群組 A',switch:'切換並還原歷史',switchNote:'新帳號還原歷史前，請確認授權並等待工具結束。',plan:'工作訂閱',spare:'備用訂閱',
     privacy:['讓 Claude 專注工作','讓電腦維持原樣'],host:'本機應用',desktop:'獨立系統',share:'授權共用目錄',permission:'共用指定專案',network:'獨立網路與系統',identity:'帳號與訂閱由你管理',
     safety:['在獨立系統中使用瀏覽器、終端機和 Claude。時區、語言和線路都能單獨設定。','只將需要的資料夾交給工作台。共用檔案的修改會寫回本機，未共用的目錄預設不會開放。','使用自己的 Claude 帳號和代理。可繼續使用原訂閱，CCBox 不出售帳號或代儲值。'],
-    recommended:'推薦', formats:['完整版','輕量版'], historyLink:'更新日誌', feedback:'大家怎麼使用 CCBox', checkTitle:'11 項檢測說明', sub:'一台電腦  兩套環境'
+    recommended:'推薦', historyLink:'更新日誌', feedback:'大家怎麼使用 CCBox', checkTitle:'11 項檢測說明', sub:'一台電腦  兩套環境'
   },
   en: {
     comparison: {
@@ -53,6 +53,6 @@ export const show: Record<CCBoxLocale, typeof zh> = {
     sample:'Sample data',users:'Accounts',quota:['5-hour usage','7-day usage'],mode:'Balanced',order:'List order',assigned:'Next terminal',history:'Handoff group',same:'Project A',switch:'Switch and restore history',switchNote:'Confirm access and wait for active tools to finish before handing off.',plan:'Work',spare:'Backup',
     privacy:['Let Claude focus','Keep your setup intact'],host:'Local apps',desktop:'Isolated OS',share:'Shared folder',permission:'Share selected projects',network:'Independent system and network',identity:'Use your own subscription',
     safety:['Run Claude, the browser and terminal in a separate OS with its own time zone, language and proxy.','Share only the folders you need. Changes to shared files apply on your computer. Other directories stay outside by default.','Bring your own Claude account and proxy. Keep your existing subscription. CCBox does not sell accounts or process top-ups.'],
-    recommended:'Recommended', formats:['Full','Lite'], historyLink:'Releases', feedback:'How people use CCBox', checkTitle:'All 11 checks', sub:'One computer. Two environments.'
+    recommended:'Recommended', historyLink:'Releases', feedback:'How people use CCBox', checkTitle:'All 11 checks', sub:'One computer. Two environments.'
   }
 };

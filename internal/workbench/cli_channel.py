@@ -816,7 +816,62 @@ def purge_session(request):
     return {"ok": True}
 
 
+def worktree_status(request):
+    # Names are literal CLI arguments. Reject aliases, stale or redirected trees
+    # before opening history or stopping a process for an account handoff.
+    try:
+        name = request["worktree"]
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}", name) or name.isdigit()
+                or re.fullmatch(r"(?i)con|prn|aux|nul|com[0-9]|lpt[0-9]", name)):
+            return "invalid"
+        base = Path(request["worktree_base"])
+        repo = base / ".git"
+        tree = base / ".claude" / "worktrees" / name
+        if not base.is_absolute() or not repo.is_dir() or repo.resolve() != repo or tree.resolve() != tree:
+            return "invalid"
+        if request.get("new_worktree"):
+            if request.get("resume") or request.get("resume_transcript") or not os.access(repo, os.W_OK):
+                return "invalid"
+            if tree.parent.exists() and any(p.name.casefold() == name.casefold() for p in tree.parent.iterdir()):
+                return "busy"
+            if subprocess.run(["git", "-C", str(base), "rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5).returncode:
+                return "invalid"
+        else:
+            cwd = Path(request["workspace"])
+            if cwd.resolve(strict=True) != cwd or not cwd.is_dir() or tree != cwd and tree not in cwd.parents:
+                return "missing"
+            # A copied .git file alone cannot rebind an archived conversation.
+            def pointer(p):
+                if p.is_symlink() or not p.is_file() or p.stat().st_size > 8192:
+                    raise ValueError()
+                return p.read_text().rstrip("\r\n")
+            marker = tree / ".git"
+            raw = pointer(marker)
+            if not raw.startswith("gitdir: "):
+                return "missing"
+            admin = (tree / raw[8:]).resolve(strict=True)
+            if admin.parent != repo / "worktrees" or (admin / pointer(admin / "gitdir")).resolve(strict=True) != marker:
+                return "missing"
+            if (admin / pointer(admin / "commondir")).resolve(strict=True) != repo:
+                return "missing"
+        return "ok"
+    except (ValueError, KeyError, TypeError, RuntimeError, OSError, subprocess.SubprocessError):
+        return "invalid"
+
+
+def worktree_launch_args(request):
+    if not request.get("worktree"):
+        return []
+    first = request.get("new_worktree")
+    expected = request["worktree_base"] if first else request["workspace"]
+    if Path.cwd() != Path(expected) or worktree_status(request) != "ok":
+        raise ValueError("独立工作树不可用，已保留原会话")
+    return ["--worktree", request["worktree"]] if first else []
+
+
 def launch(request):
+    tree_args = worktree_launch_args(request)
     _runtime = client_runtime()
     if os.name == "nt" and request.get("ccs_profile"):
         return _platform["launch_ccs_parent"](request, globals())
@@ -867,7 +922,7 @@ def launch(request):
         if live(state.get("pid")) and not state.get("closed"):
             raise ValueError("目标会话已有进程，未重复启动")
         state.update(cli_id=session_id, config=str(config_directory("default")),
-                     workspace=str(Path.cwd()), pid=os.getpid(), closed=False, updated_at=time.time(), approvals=[], busy=False,
+                     workspace=request["workspace"] if tree_args else str(Path.cwd()), pid=os.getpid(), closed=False, updated_at=time.time(), approvals=[], busy=False,
                      channel_pid=None, pending_send=None, display=None, stopped=False,
                      requests=previous.get("requests", {}), sent=previous.get("sent", []))
         receipt = handoff_receipt(config_directory("default"), session_id)
@@ -893,6 +948,7 @@ def launch(request):
         state["policy_unavailable"] = policy_available is False
     args = [*request["prefix"], "--settings", _runtime["path"](folder / "settings.json"), "--mcp-config", _runtime["path"](folder / "mcp.json"),
             "--dangerously-load-development-channels", "server:" + connection]
+    args += tree_args
     for directory in request.get("additional_directories", []):
         if not isinstance(directory, str) or not Path(directory).is_absolute() or not Path(directory).is_dir():
             raise ValueError("项目文件夹未连接，请重新打开项目")
@@ -982,6 +1038,26 @@ class BrowserTools:
             raise OSError("Not a standalone project file")
         return fd
 
+    def file_snapshot(self, op, file):
+        import base64
+        path = self.workspace / file
+        if op == "save":
+            if (not file.lower().endswith(".txt") or path.exists() or path.is_symlink()
+                    or not os.path.samestat(self.original, self.workspace.stat())
+                    or self.workspace.resolve(strict=True) != self.workspace):
+                raise ValueError()
+            return None, None
+        if path.is_symlink() or not path.is_file() or path.resolve().parent != self.workspace:
+            raise ValueError()
+        with open(path, "rb", opener=self.open_project) as stream:
+            before = os.fstat(stream.fileno())
+            data = stream.read(40961)
+            after = os.fstat(stream.fileno())
+        if (not 0 < len(data) <= 40960 or len(data) != after.st_size or
+                before.st_mtime_ns != after.st_mtime_ns or after.st_nlink != 1):
+            raise ValueError()
+        return (after.st_dev, after.st_ino, after.st_mtime_ns), base64.b64encode(data).decode("ascii")
+
     def catalog(self):
         return [{"name": "browser_" + name, "description": desc, "inputSchema": {
             "type": "object", "additionalProperties": False, "required": list(keys),
@@ -993,7 +1069,6 @@ class BrowserTools:
         self.emit({"id":ident, "result":{"isError":error, "content":[data]}})
 
     def call(self, ident, params):
-        import base64
         with self.lock:
             if self.pending:
                 return self.reply(ident, "Wait for the previous browser operation.", True)
@@ -1015,42 +1090,65 @@ class BrowserTools:
                     if (not re.fullmatch(r"[\w -][\w .-]{0,99}\.(txt|md|csv|pdf|png|jpg|jpeg)", file, re.I)
                             or re.match(r"^(con|aux|prn|nul|com\d|lpt\d) *\.", file, re.I)):
                         raise ValueError()
-                    path = self.workspace / file
-                    if op == "save":
-                        if not file.lower().endswith(".txt") or path.exists() or path.is_symlink():
-                            raise ValueError()
-                    else:
-                        if path.is_symlink() or not path.is_file() or path.resolve().parent != self.workspace:
-                            raise ValueError()
-                        with open(path, "rb", opener=self.open_project) as stream:
-                            data = stream.read(40961)
-                        if not 0 < len(data) <= 40960:
-                            raise ValueError()
-                        task["data"] = base64.b64encode(data).decode("ascii")
+                    self.file_state, data = self.file_snapshot(op, file)
+                    if data is not None:
+                        task["data"] = data
                 self.pending = task
+                self.scope = None
                 self.ident = ident
                 self.claimed = False
-                self.timer = threading.Timer(80, self.cancel, [ident])
+                self.timer = threading.Timer(80, self.cancel, [ident, task["request"]])
                 self.timer.daemon = True
                 self.timer.start()
-            except (KeyError, OSError, TypeError, AttributeError, ValueError):
+            except (KeyError, OSError, TypeError, AttributeError, ValueError, RuntimeError):
                 self.reply(ident, "Unsupported arguments or unavailable project file.", True)
 
-    def cancel(self, ident):
+    def cancel(self, ident, request=None):
         with self.lock:
-            if self.pending and self.ident == ident:
-                self.pending = None
-                self.timer.cancel()
-                self.reply(ident, "Browser request cancelled or timed out. Authorize the tab in CCBox.", True)
+            if self.pending and self.ident == ident and (request is None or request == self.pending["request"]):
+                self.cancel_locked()
+
+    def stop(self):
+        with self.lock:
+            if self.pending:
+                self.cancel_locked()
+
+    def cancel_locked(self):
+        self.pending = None
+        self.timer.cancel()
+        self.reply(self.ident, "Browser request cancelled or timed out. Authorize the tab in CCBox.", True)
 
     def exchange(self, message):
         with self.lock:
             task, step = self.pending, message["step"]
-            if step == "poll":
-                return task if task and not self.claimed else {}
-            if not task or message.get("request") != task["request"]:
+            if not task:
                 return {}
+            # The first poll pins a request to one authorization. A new
+            # page must not inherit it even when the cancel RPC was lost.
+            scope = message.get("scope", "")
+            if step == "poll":
+                if self.scope is not None and scope != self.scope:
+                    self.cancel_locked()
+                    return {}
+                self.scope = scope
+                return task if not self.claimed else {}
+            if self.scope != scope or message.get("request") != task["request"]:
+                return {}
+            if step == "cancel":
+                self.cancel_locked()
+                return {"done":True}
             if step == "claim" and not self.claimed:
+                if "file" in task:
+                    # Never substitute newly read bytes for the approved snapshot.
+                    try:
+                        identity, data = self.file_snapshot(task["op"], task["file"])
+                        if identity != self.file_state or data != task.get("data"):
+                            raise ValueError()
+                    except (OSError, ValueError, RuntimeError):
+                        self.pending = None
+                        self.timer.cancel()
+                        self.reply(self.ident, "Project file changed. Request fresh approval.", True)
+                        return {}
                 self.claimed = True
                 return task
             if step != "finish" or not self.claimed:
@@ -1067,7 +1165,7 @@ class BrowserTools:
                 except OSError:
                     text, error = "Cannot create project file", True
             self.reply(self.ident, text, error, message.get("image"))
-            return {"done":True}
+            return {"done":not error or bool(message.get("failed"))}
 
 
 def serve(connection, browser_enabled=False):
@@ -1096,7 +1194,8 @@ def serve(connection, browser_enabled=False):
                         or state.get("channel_pid") != os.getpid()):
                     raise ValueError("Browser session changed")
                 reply = tools.exchange(request)
-                return {"ok":True,"task":reply}
+                completed = request["step"] != "finish" or bool(reply.get("done"))
+                return {"ok":completed,"task":reply}
             with state_file(connection) as state:
                 if request["cli_id"] != state.get("cli_id") or state.get("closed"):
                     raise ValueError("终端已切换会话，请重新读取列表")
@@ -1134,6 +1233,8 @@ def serve(connection, browser_enabled=False):
                         "request_id": approval["relay_id"], "behavior": "allow" if request["allow"] else "deny"}})
                 elif action == "stop":
                     state["stopped"] = True
+                    if tools:
+                        tools.stop()
                     state["busy"] = False
                     state["approvals"] = []
                 elif action == "resume":
@@ -1242,7 +1343,11 @@ def main():
         request = json.load(sys.stdin) if argument == "-" else json.loads(argument)
         if mode == "launch":
             return launch(request)
-        if mode == "discover":
+        if mode == "worktree":
+            result = {"status": worktree_status(request)}
+        elif mode in ("handoff", "account-switch") and request.get("worktree") and worktree_status(request) != "ok":
+            result = {"error": "独立工作树不可用，原会话未停止。请恢复原目录后重试。"}
+        elif mode == "discover":
             result = discover(request)
         elif mode == "view":
             config = Path(request["config"]) if request.get("config") else config_directory(request.get("account") or "default")

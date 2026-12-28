@@ -1,7 +1,7 @@
 // Build reviewable files only. Publishing a package must not opt a platform
 // into in-place installation or advance the notification service by itself.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { installerCatalog } from "../src/lib/edition-routes.mjs";
+import { publicInstallerCatalog as installerCatalog } from "../src/lib/edition-routes.mjs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import assert from "node:assert/strict";

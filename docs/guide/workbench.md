@@ -7,7 +7,7 @@ keywords: 项目 Claude Code 编辑器 code-server Git 提交 推送 文件 复�
 ---
 ## 从工作台启动
 
-首次安装轻量版时，在「线路」页点选节点，返回工作台点击「开始安装」。首页顶部会显示出口 IP 的验证状态，验证通过后显示完整地址。已有环境可直接使用右上角的开关启动。软件安装结束后，向下滚动工作台右侧即可查看 11 项环境检测。点击「检查详情」查看结果。环境就绪后，可在首页选择「Claude 网页版」「Claude 桌面版」或「Claude Code」。
+首次安装时，在「线路」页点选节点，返回工作台点击「开始安装」。首页顶部会显示出口 IP 的验证状态，验证通过后显示完整地址。已有环境可直接使用右上角的开关启动。软件安装结束后，向下滚动工作台右侧即可查看 11 项环境检测。点击「检查详情」查看结果。环境就绪后，可在首页选择「Claude 网页版」「Claude 桌面版」或「Claude Code」。
 
 <figure class="guide-shot">
   <a href="../../www/public/workbench-preview.jpg" target="_blank" rel="noopener"><img src="../../www/public/workbench-preview.jpg" alt="CCBox 工作台首页，图中为示例数据。" width="1440" height="900" loading="lazy" decoding="async" /></a>
@@ -80,6 +80,14 @@ CCBox 的共享 Claude 会话会先显示“正在准备 Claude 会话…”，�
 也可创建普通终端，自行运行 shell 命令。在“设置 → 通用 → Claude 终端启动命令”添加参数，例如 `claude --continue`。只对以后新建的 Claude 终端生效，退出 Claude 后 shell 仍可使用。
 
 历史列表提示读取失败时，已经显示的历史继续保留，旧的活跃标记会清除。点击重试按钮核对最新状态；正在读取时按钮禁用，原因仍可复制。持续失败请按[会话读取故障](troubleshooting.md#claude-登录与账号异常)检查环境连接与诊断信息。
+
+### 为并行任务新建 Git 工作树
+
+在 Linux 客机中使用官方 `claude` 启动命令时，打开有提交记录、允许写入的 Git 主仓库根目录，按住 **Shift** 点击「Claude 终端」。如果先选择启动账号，在最后点击「创建 Claude 终端」时按住 Shift。普通点击仍使用原项目。此快捷操作要求 Claude Code 支持 `--worktree`。
+
+每个任务使用一个自动命名的 `.claude/worktrees/task-…` 目录。可在终端通过 `pwd` 和 `git worktree list` 核对。工作树隔开了文件修改，仍共享仓库、客机与项目授权。外部共享必须保持连接。Windows 主机与 Linux 客机的目录路径可能不同，请在原客机内管理工作树。
+
+关闭或归档会话时 CCBox 保留工作树。Claude Code 退出时如果询问是否保留，请选择保留，先提交或备份重要修改。重开会话或交接账号时会检查原工作树和所在子目录。如果目录已移动、丢失或不再属于原仓库，请恢复原目录及 Git 登记后再试。CCBox 会保留聊天记录。
 
 ## 管理标签与分屏
 

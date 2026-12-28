@@ -44,10 +44,12 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 		Outbounds yaml.Node        `yaml:"outbounds"`
 		Providers yaml.Node        `yaml:"proxy-providers"`
 	}
-	yamlErr := yaml.Unmarshal(data, &input)
-	var proxies []map[string]any
-	var presetReasons []string
-	if yamlErr == nil {
+	proxies, presetReasons, wgConf := wireGuardConfig(data)
+	var yamlErr error
+	if !wgConf {
+		yamlErr = yaml.Unmarshal(data, &input)
+	}
+	if !wgConf && yamlErr == nil {
 		proxies = input.Proxies
 		if len(proxies) == 0 {
 			proxies = input.Payload
@@ -73,7 +75,7 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 	if len(proxies) == 0 || len(proxies) > 3000 {
 		return nil, nil, errors.New("配置需要包含 1–3000 个 proxies 节点；仅含远程 provider 的配置请改为导入节点订阅链接")
 	}
-	types := map[string]bool{}
+	types := map[string]bool{"wireguard": wgConf}
 	for _, k := range strings.Fields("http socks5 ss ssr vmess vless trojan hysteria hysteria2 tuic anytls mieru ssh") {
 		types[k] = true
 	}
@@ -133,7 +135,7 @@ func parseNodes(data []byte, sourceID string) ([]Node, []NodeIssue, error) {
 				issue.Reason = err.Error()
 			} else if typ == "ssh" && sshPrivateKeyPath(p) {
 				issue.Reason = "SSH 节点的 private-key 必须直接填写私钥内容，不能引用本机文件"
-			} else if unsafeOption(withoutSSHPrivateKey(p)) {
+			} else if unsafeOption(withoutInlinePrivateKey(p, wgConf)) {
 				issue.Reason = "节点不能引用本机文件、网络接口或额外路由"
 			} else if typ == "hysteria2" {
 				if err := normalizeHysteria2(p); err != nil {
@@ -392,10 +394,11 @@ func sshPrivateKeyPath(p map[string]any) bool {
 	return !ok || !strings.Contains(key, "PRIVATE KEY")
 }
 
-// withoutSSHPrivateKey exempts only an SSH node's inline top-level key from the
+// Exempt only validated, inline SSH and WireGuard top-level keys from the
 // file checks; nested options and every other protocol keep the full checks.
-func withoutSSHPrivateKey(p map[string]any) map[string]any {
-	if p["type"] != "ssh" {
+func withoutInlinePrivateKey(p map[string]any, wgConf bool) map[string]any {
+	// Only the strict .conf decoder can supply a WireGuard key here.
+	if p["type"] != "ssh" && !(wgConf && p["type"] == "wireguard") {
 		return p
 	}
 	if _, exists := p["private-key"]; !exists {

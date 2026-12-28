@@ -461,6 +461,12 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         CageDiagnostics.record("WebKit content process terminated"); bootstrap()
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if navigationAction.targetFrame?.isMainFrame == false, let target = navigationAction.request.url,
+           target.scheme == "https", target.user == nil, target.password == nil, (target.port ?? 443) == 443,
+           ["openapi.alipay.com", "cashier.alipay.com", "excashier.alipay.com", "render.alipay.com"].contains(target.host ?? "") {
+            decisionHandler(.allow)
+            return
+        }
         guard let url = navigationAction.request.url, url.scheme == "http", url.host == "localhost", url.port == expectedPort else { decisionHandler(.cancel); return }
         decisionHandler(.allow)
     }

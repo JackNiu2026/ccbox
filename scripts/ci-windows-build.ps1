@@ -148,6 +148,10 @@ try {
     $version = Get-CageVersion $repository
     $suffix = if ($candidate) { '' } else { '-unsigned' }
     $installTests = @{ Installer = "$repository/_output/releases/$version/windows/CCBox-$version-windows-amd64-setup$suffix.exe" }
+    $installTests.PreviousLite = $false
+    if (!$candidate -and $env:CCBOX_PACKAGE_MODE -eq 'lite' -and $env:CCBOX_TEST_LITE_UPGRADE -eq 'true') {
+        $installTests.PreviousLite = $true
+    }
     if (!$candidate -and $env:CCBOX_PACKAGE_MODE -eq 'full') {
         Enter-CiPhase 'Build a separate lightweight upgrade for the installed full package'
         $image = $env:CCBOX_BASE_IMAGE_FILE

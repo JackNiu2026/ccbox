@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { createWorkbench } from "./workbench-fixture.mjs";
+import { checkHomeScrolling, createWorkbench } from "./workbench-fixture.mjs";
 
 const output = new URL(
   process.env.CAGE_ENVIRONMENT_REPORT || "../../docs/test-reports/2026-10-31-environment/",
@@ -26,6 +26,7 @@ try {
   );
   assert.equal(await page.locator(".cc-assessment .cc-shield").count(), 0);
   assert.equal(await page.locator(".recent-projects").count(), 0);
+  await checkHomeScrolling(page);
   await shot("stopped");
   await page
     .getByRole("button", { name: "启动 CCBox 环境", exact: true })
@@ -39,7 +40,7 @@ try {
   assert.equal(await list.getByRole("listitem").count(), 11);
   assert.equal(await checks.getByRole("button").count(), 1);
   assert.equal(await checks.getByRole("link").count(), 0);
-  assert.ok(await list.evaluate(node => node.scrollHeight <= node.clientHeight + 1));
+  await checkHomeScrolling(page);
   assert.equal(await checks.locator(".cc-shield").count(), 0, "no report yet");
   const source = await fs.readFile(new URL("../../internal/cage/safety.go", import.meta.url), "utf8");
   const ids = source.match(/var requiredSafetyChecks = [^{]+\{([^}]+)\}/)[1].match(/[a-z0-9_]+/g);
@@ -163,7 +164,14 @@ try {
   await page.getByRole("heading", { name: "先启动 CCBox 环境" }).waitFor();
   assert.equal(await checks.locator(".cc-shield").count(), 0);
   await page.setViewportSize({ width: 820, height: 558 });
+  await checkHomeScrolling(page);
   await shot("minimum");
+  state.status.project_error = "共享文件夹连接中断。".repeat(24);
+  const alert = page.getByRole("alert").filter({ hasText: "部分共享文件夹尚未连接" });
+  await alert.waitFor();
+  await checkHomeScrolling(page);
+  delete state.status.project_error;
+  await alert.waitFor({ state: "hidden" });
   assert.equal(
     await page.evaluate(
       () => document.documentElement.scrollWidth > innerWidth,
@@ -172,6 +180,7 @@ try {
   );
   await page.getByRole("button", { name: "收起侧栏" }).click();
   await page.setViewportSize({ width: 375, height: 812 });
+  await checkHomeScrolling(page);
   await shot("compact");
   assert.equal(
     await page.evaluate(

@@ -75,6 +75,97 @@ class BrowserTest(unittest.TestCase):
         self.assertTrue(self.result()["isError"])
         self.assertEqual((self.root/"demo.txt").read_text(),"example")
 
+    def test_approval_revalidates_file_before_claim(self):
+        path = self.root / "demo.txt"
+        for change in ("edit", "replace", "delete", "link"):
+            with self.subTest(change=change):
+                path.write_bytes(b"first")
+                info = path.stat()
+                self.call("upload", file=path.name, ref="1-ABC")
+                req = self.tools.exchange({"step":"poll"})["request"]
+                if change == "edit":
+                    path.write_bytes(b"other")
+                    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+                elif change == "replace":
+                    prior = self.root / "prior"
+                    path.rename(prior)
+                    path.write_bytes(prior.read_bytes())
+                    os.utime(path, ns=(info.st_atime_ns, info.st_mtime_ns))
+                elif change == "link":
+                    os.link(path, self.root / "alias")
+                else:
+                    path.unlink()
+                self.assertFalse(self.tools.exchange({"step":"claim","request":req}))
+                self.assertTrue(self.result()["isError"])
+                self.assertIsNone(self.tools.pending)
+                self.assertFalse(self.tools.exchange({"step":"claim","request":req}))
+
+    def test_save_rechecks_absence_and_cancel_after_claim(self):
+        path = self.root / "demo.txt"
+        for stage in ("claim", "finish", "cancel"):
+            with self.subTest(stage=stage):
+                self.call("save", file=path.name)
+                req = self.tools.exchange({"step":"poll"})["request"]
+                if stage == "claim":
+                    path.write_text("theirs")
+                claim = self.tools.exchange({"step":"claim","request":req})
+                self.assertEqual(bool(claim), stage != "claim")
+                if stage == "cancel":
+                    self.tools.cancel(1)
+                if stage == "finish":
+                    path.write_text("theirs")
+                self.tools.exchange({"step":"finish","request":req,"text":"mine"})
+                self.assertTrue(self.result()["isError"])
+                if stage == "cancel":
+                    self.assertFalse(path.exists())
+                else:
+                    self.assertEqual(path.read_text(), "theirs")
+                    path.unlink()
+
+    def test_new_grant_cannot_reuse_previous_tab_request(self):
+        for claimed in (False, True):
+            with self.subTest(claimed=claimed):
+                self.call("save", file="expired.txt")
+                first = {"scope": str(uuid.uuid4())}
+                other = {"scope": str(uuid.uuid4())}
+                req = self.tools.exchange({**first, "step":"poll"})["request"]
+                self.assertFalse(self.tools.exchange({**other, "step":"claim", "request":req}))
+                if claimed:
+                    self.assertTrue(self.tools.exchange({**first, "step":"claim", "request":req}))
+                self.assertFalse(self.tools.exchange({**other, "step":"poll"}))
+                self.assertTrue(self.result()["isError"])
+                self.assertFalse(self.tools.exchange({**first, "step":"finish", "request":req, "text":"old"}))
+                self.assertFalse((self.root / "expired.txt").exists())
+
+    def test_revoke_is_exact_and_does_not_block_a_new_tool(self):
+        first, second = str(uuid.uuid4()), str(uuid.uuid4())
+        self.call("save", file="expired.txt")
+        req = self.tools.exchange({"step":"poll", "scope":first})["request"]
+        self.assertTrue(self.tools.exchange({"step":"claim", "scope":first, "request":req}))
+        revoke = {"step":"cancel", "request":req, "scope":first}
+        self.assertFalse(self.tools.exchange({**revoke, "scope":second}))
+        self.assertFalse(self.tools.exchange({**revoke, "request":"stale"}))
+        self.assertTrue(self.tools.exchange(revoke))
+        self.assertTrue(self.result()["isError"])
+        self.assertFalse(self.tools.exchange({"step":"finish", "scope":first, "request":req, "text":"stale"}))
+        self.assertFalse((self.root / "expired.txt").exists())
+        self.call("snapshot")
+        task = self.tools.exchange({"step":"poll", "scope":second})
+        self.assertFalse(self.tools.exchange(revoke))
+        self.assertTrue(self.tools.exchange({"step":"claim", "scope":second, "request":task["request"]}))
+        self.assertTrue(self.tools.exchange({"step":"finish", "scope":second, "request":task["request"], "text":"fresh"}))
+        self.assertEqual(self.result()["content"][0]["text"], "fresh")
+
+    def test_old_timer_cannot_cancel_reused_rpc_id(self):
+        self.call("snapshot")
+        timer = self.tools.timer
+        self.tools.cancel(1)
+        self.assertTrue(self.result()["isError"])
+        self.call("snapshot")
+        timer.function(*timer.args)
+        self.assertTrue(self.tools.exchange({"step":"poll"}))
+        self.tools.cancel(1)
+
     def test_project_replacement_and_links(self):
         folder = self.root / "project"
         folder.mkdir()
@@ -114,7 +205,7 @@ class BrowserTest(unittest.TestCase):
             def reply():
                 return json.loads(child.stdout.readline())["result"]
             def exchange(step, **fields):
-                req = dict(action="browser",step=step,connection=connection,cli_id=cli,**fields)
+                req = dict(action=fields.pop("action","browser"),step=step,connection=connection,cli_id=cli,**fields)
                 result = subprocess.run(cmd+["rpc","-"],env=env,cwd=self.root,input=json.dumps(req),
                                         text=True,capture_output=True,check=True,timeout=8)
                 return json.loads(result.stdout)
@@ -130,6 +221,48 @@ class BrowserTest(unittest.TestCase):
                 self.assertFalse(exchange("claim",request=request)["task"])
                 self.assertTrue(exchange("finish",request=request,text="sample")["task"]["done"])
                 self.assertEqual(reply()["content"][0]["text"],"sample")
+                self.assertFalse(exchange("finish",request=request,text="stale")["ok"])
+                mcp("tools/call",3,{"name":"browser_save","arguments":{"file":"new.txt"}})
+                request = exchange("poll")["task"]["request"]
+                self.assertEqual(exchange("claim",request=request)["task"]["op"],"save")
+                path = self.root / "new.txt"
+                path.write_text("concurrent")
+                self.assertFalse(exchange("finish",request=request,text="mine")["ok"])
+                self.assertTrue(reply()["isError"])
+                self.assertEqual(path.read_text(),"concurrent")
+
+                # A second call cannot replace the first. Revoking a claimed
+                # save must release its slot and drop any late guest result.
+                scope = str(uuid.uuid4())
+                mcp("tools/call",4,{"name":"browser_save","arguments":{"file":"cancelled.txt"}})
+                mcp("tools/call",5,{"name":"browser_tabs","arguments":{}})
+                busy = json.loads(child.stdout.readline())
+                self.assertEqual(busy["id"],5)
+                self.assertTrue(busy["result"]["isError"])
+                request = exchange("poll",scope=scope)["task"]["request"]
+                self.assertEqual(exchange("claim",scope=scope,request=request)["task"]["op"],"save")
+                self.assertTrue(exchange("cancel",scope=scope,request=request)["task"]["done"])
+                self.assertTrue(reply()["isError"])
+                self.assertFalse(exchange("finish",scope=scope,request=request,text="late")["ok"])
+                self.assertFalse((self.root / "cancelled.txt").exists())
+                mcp("tools/call",6,{"name":"browser_extract","arguments":{}})
+                next_scope = str(uuid.uuid4())
+                fresh = exchange("poll",scope=next_scope)["task"]["request"]
+                self.assertFalse(exchange("cancel",scope=scope,request=request)["task"])
+                self.assertEqual(exchange("claim",scope=next_scope,request=fresh)["task"]["op"],"extract")
+                self.assertTrue(exchange("finish",scope=next_scope,request=fresh,text="fresh")["ok"])
+                self.assertEqual(reply()["content"][0]["text"],"fresh")
+
+                mcp("tools/call",7,{"name":"browser_save","arguments":{"file":"stopped.txt"}})
+                token = exchange("poll",scope=next_scope)["task"]["request"]
+                self.assertTrue(exchange("claim",scope=next_scope,request=token)["task"])
+                self.assertTrue(exchange("",action="stop")["ok"])
+                mcp("ping",8)
+                stopped = json.loads(child.stdout.readline())
+                self.assertEqual(stopped["id"],7)
+                self.assertTrue(stopped["result"]["isError"])
+                self.assertEqual(json.loads(child.stdout.readline())["id"],8)
+                self.assertFalse((self.root / "stopped.txt").exists())
             finally:
                 child.stdin.close()
                 try:

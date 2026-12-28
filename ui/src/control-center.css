@@ -30,15 +30,14 @@
   position: absolute;
   inset: 0;
   padding: clamp(14px, 2vw, 32px);
-  overflow: hidden auto;
+  overflow: clip;
   min-height: 0;
-  scrollbar-gutter: stable;
-  overscroll-behavior: contain;
   container-type: inline-size;
 }
-.cc-content { max-width: 1050px; margin: 0 auto; }
+.cc-content { max-width: 1050px; margin: 0 auto; height: 100%; display: flex; flex-direction: column; }
+.cc-content > .cc-home { flex: 1; min-height: 0; }
 .cc-home { --cc-pad: clamp(20px, 3.2cqi, 36px); --cc-gap: clamp(12px, 1.6cqi, 20px); }
-.cc-home-inner { display: flex; flex-direction: column; gap: var(--cc-gap); }
+.cc-home-inner { height: 100%; display: flex; flex-direction: column; gap: var(--cc-gap); }
 .cc-home-inner > .icon-button, .cc-home-inner > .cc-storage { align-self: flex-start; }
 .cc-home button { box-shadow: none; font-size: 1rem; background: transparent; color: var(--ink); border: 0; }
 .cc-home button:not(:disabled):hover { background: var(--hover); }
@@ -294,7 +293,16 @@
 .cc-app-link:disabled .cc-launch-arrow { display: none; }
 .cc-network-state, .cc-assessment h2 { display: flex; align-items: center; gap: 7px; }
 .cc-network-state { margin-inline-start: 5px; }
-.cc-assessment { --check-height: clamp(47px, 6.6vh, 66px); padding: 0 var(--cc-pad) 6px; }
+.cc-assessment {
+  --check-height: clamp(47px, 6.6vh, 66px);
+  padding: 0 var(--cc-pad) 6px;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+}
+.cc-assessment-body { overflow-y: auto; overscroll-behavior-y: contain; scrollbar-width: thin; }
+.cc-assessment-body > .start-error { margin: 0 0 8px; }
 .cc-assessment header { padding: 15px 0; }
 .cc-assessment h2 { margin: 0; font-size: 1.1rem; font-weight: 650; color: var(--strong); }
 .cc-assessment h2 small {
@@ -549,13 +557,26 @@
   .cc-assessment header { padding: 10px 0; }
   .cc-assessment { --check-height: 43px; }
 }
-@media (max-height: 640px) and (min-width: 780px) {
-  .cc-scroll { padding: 10px 14px; }
-  .cc-home { --cc-pad: 14px; --cc-gap: 9px; }
+@media (max-height: 700px) {
+  .cc-install-card { padding-block: 10px; }
+  .cc-install-steps { margin-top: 8px; padding-top: 8px; }
+  .cc-install-total { margin-top: 8px; }
+  .cc-scroll { padding: 8px 14px; }
+  .cc-home { --cc-pad: 14px; --cc-gap: 8px; }
+  .cc-home .cc-hero { padding-block: 10px; }
+  .cc-progress ol, .cc-service-status { min-height: 24px; }
   .cc-hero button.cc-power { padding-block: 10px; gap: 8px; }
   .cc-path { padding-block: 5px; }
-  .cc-apps button.cc-app-link { min-height: 74px; padding-block: 7px; }
-  .cc-launcher-art { width: 52px; }
+  .cc-apps button.cc-app-link { min-height: 68px; padding-block: 7px; gap: 4px; }
+  .cc-app-link small { margin-top: 0; }
+  .cc-launcher-art { width: 40px; }
+  .cc-content > .details-link { margin-block: 3px; }
+  @container (min-width: 560px) and (max-width: 810px) {
+    .cc-apps button.cc-app-link { flex-direction: row; text-align: left; gap: 8px; padding-inline: 10px 18px; }
+    .cc-app-link strong { font-size: 1rem; }
+    .cc-launch-arrow { top: 6px; right: 6px; }
+  }
+  .cc-lead h1 { margin-block: 5px 8px; font-size: clamp(1.42rem, 4.5cqi, 2rem); }
   .cc-assessment header { padding: 6px 0; }
   .cc-assessment { --check-height: 36px; }
 }

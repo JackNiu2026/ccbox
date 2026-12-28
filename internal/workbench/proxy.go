@@ -97,7 +97,7 @@ func (s *Server) proxyStatus(w http.ResponseWriter, r *http.Request) {
 	if routeErr != nil && selected {
 		routeError = routeErr.Error()
 	}
-	jsonReply(w, map[string]any{"route": route, "route_error": routeError, "sources": sources, "selected": p.Selected, "port": p.Port, "running": running, "active": active, "state": state, "state_label": label, "network_open": state == "ready", "core_available": coreErr == nil, "version": version.Version, "revision": p.Revision, "bootstrap_dns": strings.Join(managedproxy.BootstrapDNSURLs(), "、"), "udp_blocked": true, "ipv6_blocked": true})
+	jsonReply(w, map[string]any{"route": route, "route_error": routeError, "sources": sources, "selected": p.Selected, "port": p.Port, "running": running, "active": active, "state": state, "state_label": label, "network_open": state == "ready", "core_available": coreErr == nil, "version": version.Version, "revision": delayRevision(p), "bootstrap_dns": strings.Join(managedproxy.BootstrapDNSURLs(), "、"), "udp_blocked": true, "ipv6_blocked": true})
 }
 func (s *Server) proxyMutation(w http.ResponseWriter, r *http.Request) {
 	var input proxyInput
@@ -343,6 +343,12 @@ func (s *Server) activateProxy(p managedproxy.Store, old cage.Config) (returned 
 }
 
 func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion *uint64, selectExit bool) (returned error) {
+	s.mu.Lock()
+	pinned := s.accountBrowserCount > 0
+	s.mu.Unlock()
+	if pinned {
+		return errAccountBrowserBusy
+	}
 	ctx := s.operationContext()
 	previous, err := managedproxy.Load(s.profile)
 	if err != nil {
@@ -427,36 +433,6 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	return nil
 }
 
-func (s *Server) proxyDelay(w http.ResponseWriter, r *http.Request) {
-	var in proxyInput
-	if !readJSON(w, r, &in) {
-		return
-	}
-	p, err := managedproxy.Load(s.profile)
-	if err != nil {
-		requestError(w, err)
-		return
-	}
-	if _, ok := p.Find(in.NodeID); !ok {
-		requestError(w, errors.New("节点不存在"))
-		return
-	}
-	if cfg, err := loadConfig(s.configPath); err == nil {
-		if err := s.ensureProxyInterfaceBeforeUse(r.Context(), cfg); err != nil {
-			requestError(w, err)
-			return
-		}
-	}
-	var v struct {
-		Delay int `json:"delay"`
-	}
-	err = managedproxy.API(r.Context(), s.profile, "GET", "/proxies/"+url.PathEscape(in.NodeID)+"/delay?timeout=5000&url="+url.QueryEscape("https://www.gstatic.com/generate_204"), nil, &v)
-	if err != nil {
-		requestError(w, errors.New("节点未载入核心或测速失败；请先应用节点以载入当前列表"))
-		return
-	}
-	jsonReply(w, v)
-}
 func (s *Server) proxyConnections(w http.ResponseWriter, r *http.Request) {
 	var response struct {
 		Upload      int64 `json:"uploadTotal"`

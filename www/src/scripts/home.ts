@@ -90,7 +90,7 @@ function choosePlatform(system = preferred || 'Windows') {
   downloads.querySelector<HTMLElement>('[data-system]')!.textContent = '· ' + system;
   for (const pair of pairs) pair.hidden = pair.dataset.group !== system;
   // Keep the default explicit even when both Mac architectures are visible.
-  selectCard(cards.find(card => card.dataset.edition === 'lite' && !card.closest('[hidden]')));
+  selectCard(cards.find(card => !card.closest('[hidden]')));
   downloads.showModal();
   document.dispatchEvent(new CustomEvent('ccbox:chooser',{detail:system}));
   downloads.scrollTop = 0;

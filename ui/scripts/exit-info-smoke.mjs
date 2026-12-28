@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createWorkbench } from "./workbench-fixture.mjs";
+import { checkHomeScrolling, createWorkbench } from "./workbench-fixture.mjs";
 
 const proxy = {
   sources: [
@@ -192,6 +192,12 @@ try {
   assert.equal(await launchers.locator(".cc-launcher-art").count(), 3);
   await fits();
   await shot("home-compact");
+  const previousJob = state.status.job;
+  state.status.job = { id: "started", kind: "start", running: false, log: "started" };
+  await page.locator(".details-link").waitFor();
+  await page.setViewportSize({ width: 820, height: 520 });
+  await checkHomeScrolling(page);
+  state.status.job = previousJob;
   await page.setViewportSize({ width: 1280, height: 850 });
   await page.getByText("128 ms").first().waitFor();
   await shot("home");

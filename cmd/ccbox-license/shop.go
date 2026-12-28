@@ -243,6 +243,14 @@ func (a *adminServer) storefront(r *http.Request, _ string) (any, error) {
 	return map[string]bool{"ok": true}, nil
 }
 
+func checkoutPNG(code string) (string, error) {
+	png, err := qrcode.Encode(code, qrcode.Medium, 256)
+	if err != nil {
+		return "", err
+	}
+	return base64.StdEncoding.EncodeToString(png), nil
+}
+
 func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (any, error) {
 	now := a.now()
 	if !a.limiter.allow("orders:"+clientAddress(r), 90, time.Minute, now) {
@@ -283,7 +291,8 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			}
 		}
 	}
-	var qr, cashier string
+	var qr, aliQR, cashier, frame string
+	var pageOnly bool
 	action := in.Action
 	if action == "cancel" && a.store.PaymentsEnabled() {
 		err = a.store.CancelNative(r.Context(), account.ID, in.Target, now)
@@ -295,16 +304,41 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 	}
 	if action == "pay" {
 		if in.Channel == "alipay" && alipay {
-			cashier, err = a.store.Provider("alipay").NativeQR(r.Context(), account.ID, in.Target, now)
+			provider := a.store.Provider("alipay")
+			switch in.Checkout {
+			case "embed", "qr":
+				var code string
+				if in.Checkout == "embed" {
+					code, err = provider.AlipayFrame(r.Context(), account.ID, in.Target, now)
+				} else {
+					code, err = provider.NativeQR(r.Context(), account.ID, in.Target, now)
+				}
+				if err == nil {
+					if validAliQR(code) {
+						aliQR, err = checkoutPNG(code)
+					} else if strings.HasPrefix(code, aliEndpoint+"?") {
+						if in.Checkout == "embed" {
+							frame = code
+						} else {
+							pageOnly = true
+						}
+					} else {
+						err = license.ErrPaymentUnavailable
+					}
+				}
+			case "":
+				cashier, err = provider.NativeQR(r.Context(), account.ID, in.Target, now)
+				if err == nil && !strings.HasPrefix(cashier, aliEndpoint+"?") {
+					err = license.ErrPaymentUnavailable
+				}
+			default:
+				err = license.ErrShopRequest
+			}
 		} else if in.Channel == "wechat" && wechat {
 			var code string
 			code, err = a.store.NativeQR(r.Context(), account.ID, in.Target, now)
 			if err == nil {
-				var png []byte
-				png, err = qrcode.Encode(code, qrcode.Medium, 256)
-				if err == nil {
-					qr = base64.StdEncoding.EncodeToString(png)
-				}
+				qr, err = checkoutPNG(code)
 			}
 		} else {
 			err = a.store.PayLicense(token, in.Device, account.ID, in.Target, in.Channel, a.now())
@@ -336,5 +370,5 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			items[i].RefundPreview = items[i].RefundEstimate(expires, at)
 		}
 	}
-	return map[string]any{"orders": items, "alipay_payments": alipay, "alipay_url": cashier, "wechat_qr": qr, "account_expires": expires, "wechat_payments": wechat, "mock_payments": a.store.MockPayments(), "events": events, "server_time": a.now().Unix()}, err
+	return map[string]any{"orders": items, "alipay_payments": alipay, "alipay_url": cashier, "alipay_embed": alipay, "alipay_frame_url": frame, "alipay_qr": aliQR, "alipay_page_only": pageOnly, "wechat_qr": qr, "account_expires": expires, "wechat_payments": wechat, "mock_payments": a.store.MockPayments(), "events": events, "server_time": a.now().Unix()}, err
 }

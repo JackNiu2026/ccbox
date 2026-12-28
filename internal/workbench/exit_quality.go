@@ -55,6 +55,10 @@ func queryIPPure(ctx context.Context, client *http.Client, ip string) (*ipQualit
 }
 
 func (s *Server) exitQuality(w http.ResponseWriter, r *http.Request) {
+	s.exitQualityUsing(w, r, queryIPPure)
+}
+
+func (s *Server) exitQualityUsing(w http.ResponseWriter, r *http.Request, lookup func(context.Context, *http.Client, string) (*ipQuality, error)) {
 	w.Header().Set("Cache-Control", "no-store")
 	if !s.hasTrustedView(r) {
 		http.Error(w, "请在本机 CCBox 窗口查询出口", 403)
@@ -86,7 +90,7 @@ func (s *Server) exitQuality(w http.ResponseWriter, r *http.Request) {
 	s.exits.nextLookup = time.Now().Add(30 * time.Second)
 	version := s.safety.pauseVersion
 	s.mu.Unlock()
-	q, err := queryIPPure(ctx, client, observed.IP)
+	q, err := lookup(ctx, client, observed.IP)
 	if err != nil {
 		http.Error(w, err.Error(), 502)
 		return

@@ -8,7 +8,7 @@ if systemctl is-active --quiet cage-webvnc; then
   sudo systemctl stop cage-webvnc
 fi
 if ! command -v Xtigervnc >/dev/null || ! command -v openbox >/dev/null || ! command -v xrandr >/dev/null || ! command -v xdotool >/dev/null || ! command -v ibus-daemon >/dev/null || ! /usr/bin/python3 -c 'import gi; gi.require_version("IBus", "1.0"); gi.require_version("Gtk", "3.0")' 2>/dev/null; then
-  sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils xdotool libgtk-3-0 ibus ibus-gtk3 gir1.2-ibus-1.0 gir1.2-gtk-3.0 python3-gi python3-xlib xsettingsd
+  ccbox_required_package install sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends tigervnc-standalone-server tigervnc-tools openbox x11-xserver-utils xdotool libgtk-3-0 ibus ibus-gtk3 gir1.2-ibus-1.0 gir1.2-gtk-3.0 python3-gi python3-xlib xsettingsd
 fi
 cage_novnc_root=/usr/share/novnc
 if cage_is_ubuntu; then
@@ -29,7 +29,7 @@ printf '%s\n' '{"PasswordManagerEnabled":false}' | sudo tee "$cage_browser_polic
 sudo chmod 0644 "$cage_browser_policy_dir/cage-password-vault.json"
 # Resolve Tailscale application links in the workbench browser's user session.
 if ! command -v xdg-mime >/dev/null; then
-  sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends xdg-utils </dev/null
+  ccbox_required_package install sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends xdg-utils </dev/null
 fi
 sudo install -d -m 0755 /usr/local/share/applications
 printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Tailscale' 'NoDisplay=true' 'Exec=/usr/local/bin/cage-open %u' 'MimeType=x-scheme-handler/tailscale;' | sudo tee /usr/local/share/applications/tailnet-login.desktop >/dev/null
@@ -38,10 +38,10 @@ sudo tee /usr/local/bin/cage-editor-start >/dev/null <<'SCRIPT'
 #!/bin/sh
 set -eu
 workspace=$(cat /home/cage/.config/claude-cage/editor-workspace)
-exec /usr/bin/code-server --bind-addr 127.0.0.1:18080 --config /home/cage/.config/claude-cage/code-server.yaml --disable-telemetry --disable-update-check --disable-workspace-trust --disable-proxy "$workspace"
+exec /usr/bin/code-server --socket /run/cage-editor/http.sock --config /home/cage/.config/claude-cage/code-server.yaml --disable-telemetry --disable-update-check --disable-workspace-trust --disable-proxy "$workspace"
 SCRIPT
 sudo chmod 0755 /usr/local/bin/cage-editor-start
-sudo tee /etc/systemd/system/cage-editor.service >/dev/null <<'UNIT'
+ccbox_unit cage-editor.service <<'UNIT'
 [Unit]
 Description=CCBox file editor
 [Service]
@@ -49,11 +49,35 @@ User=cage
 WorkingDirectory=/home/cage
 Environment=HOME=/home/cage
 EnvironmentFile=/etc/claude-cage/environment
+RuntimeDirectory=cage-editor
+RuntimeDirectoryMode=0700
 ExecStart=/usr/local/bin/cage-log-run /usr/local/bin/cage-editor-start
+TimeoutStartSec=20
+ExecStartPost=/bin/sh -ec 'until /usr/bin/curl -fs --noproxy "*" --unix-socket /run/cage-editor/http.sock --max-time 1 http://localhost/healthz >/dev/null; do sleep 0.2; done'
 LogNamespace=cage
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=15
+UNIT
+# Keep the original loopback address for existing tabs. The listener queues
+# concurrent connections while the first code-server process becomes healthy.
+ccbox_unit cage-editor.socket <<'UNIT'
+[Unit]
+Description=CCBox editor local endpoint
+[Socket]
+ListenStream=127.0.0.1:18080
+Service=cage-editor-forward.service
+UNIT
+ccbox_unit cage-editor-forward.service <<'UNIT'
+[Unit]
+Description=CCBox editor socket relay
+Requires=cage-editor.service
+After=cage-editor.service
+PartOf=cage-editor.socket
+[Service]
+User=cage
+NoNewPrivileges=yes
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd /run/cage-editor/http.sock
 UNIT
 printf 'cage-browser ALL=(root) NOPASSWD: /usr/bin/systemctl restart cage-editor.service\n' | sudo tee /etc/sudoers.d/cage-editor >/dev/null
 sudo chmod 0440 /etc/sudoers.d/cage-editor
@@ -83,7 +107,7 @@ SCRIPT
 if ! grep -q '/etc/profile.d/claude-cage.sh' /etc/zsh/zshenv; then
   echo '. /etc/profile.d/claude-cage.sh' | sudo tee -a /etc/zsh/zshenv >/dev/null
 fi
-sudo tee /etc/systemd/system/cage-display.service >/dev/null <<'UNIT'
+ccbox_unit cage-display.service <<'UNIT'
 [Unit]
 Description=CCBox virtual browser display
 Wants=cage-display-governor.service
@@ -103,7 +127,7 @@ sudo tee /etc/claude-cage/openbox.xml >/dev/null <<'WINDOW_CONFIG'
 <applications><application type="normal"><decor>no</decor><maximized>yes</maximized></application></applications>
 </openbox_config>
 WINDOW_CONFIG
-sudo tee /etc/systemd/system/cage-window-manager.service >/dev/null <<'UNIT'
+ccbox_unit cage-window-manager.service <<'UNIT'
 [Unit]
 Description=CCBox window geometry and focus (no desktop shell)
 Requires=cage-display.service
@@ -115,7 +139,7 @@ ExecStart=/usr/local/bin/cage-log-run /usr/bin/openbox --config-file /etc/claude
 LogNamespace=cage
 Restart=on-failure
 UNIT
-sudo tee /etc/systemd/system/cage-browser.service >/dev/null <<'UNIT'
+ccbox_unit cage-browser.service <<'UNIT'
 [Unit]
 Description=CCBox persistent browser
 Requires=cage-display.service cage-window-manager.service
@@ -134,7 +158,7 @@ RestartSec=2
 UNIT
 # Starts, restarts and stops with the display it paces. The display only
 # wants it: a guest without python3-xlib keeps its full refresh rate.
-sudo tee /etc/systemd/system/cage-display-governor.service >/dev/null <<'UNIT'
+ccbox_unit cage-display-governor.service <<'UNIT'
 [Unit]
 Description=CCBox browser display pacing
 PartOf=cage-display.service
@@ -153,9 +177,10 @@ UNIT
 # that copied the screen for them; it holds the same port until stopped.
 if [ -e /etc/systemd/system/cage-vnc.service ]; then
   sudo systemctl stop cage-vnc 2>/dev/null || true
+  sudo rm -f "$ccbox_synced"
   sudo rm -f /etc/systemd/system/cage-vnc.service
 fi
-sudo tee /etc/systemd/system/cage-webvnc.service >/dev/null <<'UNIT'
+ccbox_unit cage-webvnc.service <<'UNIT'
 [Unit]
 Description=CCBox browser web access
 Requires=cage-display.service
@@ -166,7 +191,9 @@ ExecStart=/usr/local/bin/cage-log-run /usr/bin/websockify --web=/usr/local/share
 LogNamespace=cage
 Restart=on-failure
 UNIT
-sudo systemctl daemon-reload
+ccbox_reload_units
+if declare -F ccbox_start_memory >/dev/null; then ccbox_start_memory; fi
+ccbox_start_audio
 
 if ! grep -q 'CAGE_WORKBENCH_PROMPT' /home/cage/.bashrc; then
   sudo tee -a /home/cage/.bashrc >/dev/null <<'PROMPT'

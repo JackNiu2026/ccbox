@@ -267,7 +267,18 @@ func (s *Store) appendEvents(events []Event) error {
 					}
 					f = nil
 				}
-				next := filepath.Join(s.dir, fmt.Sprintf("events-%d-%d.jsonl", s.now().UnixNano(), os.Getpid()))
+				// Coarse clocks can return the same timestamp for consecutive
+				// rotations. Rename would replace an earlier batch. All writers
+				// hold the directory lock while selecting and consuming this name.
+				var next string
+				for stamp := s.now().UnixNano(); ; stamp++ {
+					next = filepath.Join(s.dir, fmt.Sprintf("events-%d-%d.jsonl", stamp, os.Getpid()))
+					if _, err := os.Lstat(next); os.IsNotExist(err) {
+						break
+					} else if err != nil {
+						return err
+					}
+				}
 				if err := os.Rename(path, next); err != nil {
 					return err
 				}

@@ -5,14 +5,18 @@ on:
       platform:
         description: Test package target
         type: choice
-        options: [all, windows, macos, linux]
+        options: [all, windows, macos, linux, windows-update, acceptance]
         default: all
-      offline_media:
-        description: Use lite for online setup or supply full media (image run ID:amd64 SHA512:arm64 SHA512). Leave empty for lightweight updates.
-        type: string
-        default: ''
+      update_only:
+        description: Build host-only updater assets instead of desktop installers
+        type: boolean
+        default: false
       upload_macos_zip:
         description: Also retain the extra MacSign test ZIP
+        type: boolean
+        default: false
+      macos_26:
+        description: Use the alternate macOS 26 runner for Apple Silicon tests
         type: boolean
         default: false
       macos_intel:
@@ -23,9 +27,81 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: ccbox-pack-${{ github.ref }}-${{ inputs.platform }}-${{ inputs.macos_intel }}-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
+  group: ccbox-pack-${{ github.ref }}-${{ inputs.platform }}-${{ inputs.macos_intel }}-${{ inputs.update_only && 'update' || 'installer' }}
   cancel-in-progress: true
 jobs:
+  browser-soak:
+    if: inputs.platform == 'acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Exercise scrolling through TigerVNC for 31 minutes
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tigervnc-standalone-server tigervnc-tools websockify x11-utils
+          npm install --prefix "$RUNNER_TEMP/check" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          npm --prefix ui run prepare-vnc
+          export NODE_PATH="$RUNNER_TEMP/check/node_modules"
+          export DISPLAY=:77
+          umask 077
+          pass=$(openssl rand -hex 4)
+          printf '%s\n' "$pass" | tigervncpasswd -f > "$RUNNER_TEMP/vnc.pass"
+          Xtigervnc :77 -geometry 1024x768 -depth 24 -localhost -nolisten tcp -SecurityTypes VncAuth -PasswordFile "$RUNNER_TEMP/vnc.pass" -rfbport 15900 &
+          vnc=$!
+          websockify --web=ui/.generated/novnc 127.0.0.1:16080 127.0.0.1:15900 &
+          relay=$!
+          trap 'kill "$relay" "$vnc" 2>/dev/null || true' EXIT
+          for _ in {1..30}; do
+            if xdpyinfo >/dev/null 2>&1 && curl -fsS http://127.0.0.1:16080/core/rfb.js >/dev/null; then break; fi
+            sleep 1
+          done
+          CCBOX_FIXTURE_PASSWORD="$pass" node tests/gpu/browser-soak.mjs
+
+  regression:
+    if: inputs.platform == 'acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends zsh qemu-utils
+          npm ci --prefix ui --no-audit --no-fund
+          npm --prefix ui run build
+          # Same embedded Debian definitions as the desktop build's assets target.
+          cp -R third_party/lima/templates internal/limaembed/assets/templates
+      - name: Test backend and guest bootstrap
+        run: |
+          go test -count=1 -timeout 15m ./...
+          go vet ./internal/managedproxy ./internal/workbench ./cmd/cage
+          (cd tools/tailnet && go test ./...)
+      - name: Test browser, packaging and website scripts
+        run: |
+          node --test scripts/*.test.mjs scripts/gpu-display/*.test.mjs www/scripts/*.test.mjs internal/cage/*.test.mjs
+          python3 internal/cage/display-governor.test.py
+          python3 internal/cage/desktop-downloads.test.py
+
   workflow-checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -55,58 +131,7 @@ jobs:
       - name: Validate workflow syntax
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 -color
       - run: node --test scripts/offline-install.test.mjs www/scripts/stage-webview2.test.mjs
-      - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != '' && inputs.offline_media != 'lite'
-        with:
-          media: ${{ inputs.offline_media }}
-          arch: amd64
-          source: previous-run
-      - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != '' && inputs.offline_media != 'lite'
-        with:
-          media: ${{ inputs.offline_media }}
-          arch: arm64
-          source: previous-run
-  boot-offline:
-    if: github.event_name == 'workflow_dispatch' && inputs.offline_media != '' && inputs.offline_media != 'lite'
-    needs: workflow-checks
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            os: ubuntu-24.04
-            packages: qemu-system-x86 seabios
-          - arch: arm64
-            os: ubuntu-24.04-arm
-            packages: qemu-system-arm qemu-efi-aarch64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 115
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: ./.github/actions/desktop-media
-        with:
-          arch: ${{ matrix.arch }}
-          media: ${{ inputs.offline_media }}
-      - name: Boot two temporary guests without a network device
-        env:
-          SYSTEM_PACKAGES: ${{ matrix.packages }}
-        run: |
-          sudo apt-get update
-          read -ra packages <<< "$SYSTEM_PACKAGES"
-          sudo apt-get install -y --no-install-recommends acl genisoimage qemu-utils "${packages[@]}"
-          # Go's workbench embed requires a nonempty local web directory.
-          mkdir -p internal/workbench/web
-          touch internal/workbench/web/README
-          bash scripts/base-image/offline-boot.sh
+
   macos:
     if: inputs.platform == 'all' || inputs.platform == 'macos'
     needs: workflow-checks
@@ -114,9 +139,10 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      offline_media: ${{ inputs.offline_media || '' }}
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
       upload_macos_zip: ${{ inputs.upload_macos_zip }}
-      artifact_name: ccbox-macos-arm64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
+      macos_26: ${{ inputs.macos_26 }}
+      artifact_name: ccbox-macos-arm64-${{ inputs.update_only && 'update' || 'installer' }}-test
   macos-intel:
     if: inputs.macos_intel && (inputs.platform == 'all' || inputs.platform == 'macos')
     needs: workflow-checks
@@ -124,9 +150,9 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      offline_media: ${{ inputs.offline_media || '' }}
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
       upload_macos_zip: ${{ inputs.upload_macos_zip }}
-      artifact_name: ccbox-macos-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
+      artifact_name: ccbox-macos-amd64-${{ inputs.update_only && 'update' || 'installer' }}-test
       architecture: amd64
   windows:
     if: inputs.platform == 'all' || inputs.platform == 'windows'
@@ -135,8 +161,26 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      offline_media: ${{ inputs.offline_media || '' }}
-      artifact_name: ccbox-windows-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
+      artifact_name: ccbox-windows-amd64-${{ inputs.update_only && 'update' || 'installer' }}-test
+  windows-update:
+    if: inputs.platform == 'acceptance' || inputs.platform == 'windows-update' || (!inputs.update_only && (inputs.platform == 'all' || inputs.platform == 'windows'))
+    needs: workflow-checks
+    runs-on: windows-2025
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.403
+      - name: Exercise signed update and rollback with disposable fixtures
+        shell: pwsh
+        run: |
+          ./scripts/install-nsis.ps1 -Destination $env:RUNNER_TEMP
+          $env:PATH = (Join-Path $env:RUNNER_TEMP 'nsis-3.13') + [IO.Path]::PathSeparator + $env:PATH
+          ./scripts/test-windows-update-flow.ps1
   linux:
     if: inputs.platform == 'all' || inputs.platform == 'linux'
     needs: workflow-checks
@@ -144,5 +188,5 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      offline_media: ${{ inputs.offline_media || '' }}
-      artifact_name: ccbox-linux-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
+      artifact_name: ccbox-linux-amd64-${{ inputs.update_only && 'update' || 'installer' }}-test

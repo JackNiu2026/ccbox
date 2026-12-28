@@ -1,8 +1,8 @@
 # Virtual output and an on-demand PCM source. Guest audio never opens the
 # host's hardware directly, and the PulseAudio protocol is Unix-socket only.
 if ! command -v pulseaudio >/dev/null || ! command -v parec >/dev/null; then
-  sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get -o DPkg::Lock::Timeout=60 update </dev/null
-  sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get -o DPkg::Lock::Timeout=60 install -y --no-install-recommends pulseaudio pulseaudio-utils </dev/null
+  ccbox_required_package update sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get -o DPkg::Lock::Timeout=0 update </dev/null
+  ccbox_required_package install sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get -o DPkg::Lock::Timeout=0 install -y --no-install-recommends pulseaudio pulseaudio-utils </dev/null
 fi
 getent group cage-audio >/dev/null || sudo groupadd --system cage-audio
 sudo usermod -a -G cage-audio cage
@@ -30,7 +30,7 @@ if cage_is_ubuntu; then
   sudo install -d -m 0750 -o cage -g cage-audio /var/snap/chromium/common/audio
   printf '%s\n' 'load-module module-native-protocol-unix socket=/var/snap/chromium/common/audio/native auth-anonymous=0 auth-cookie-enabled=0 auth-group-enable=1 auth-group=cage-audio' | sudo tee -a /etc/claude-cage/audio.pa >/dev/null
 fi
-sudo tee /etc/systemd/system/cage-audio.service >/dev/null <<'UNIT'
+ccbox_unit cage-audio.service <<'UNIT'
 [Unit]
 Description=CCBox virtual audio output
 [Service]
@@ -51,11 +51,12 @@ TimeoutStopSec=5
 NoNewPrivileges=true
 UNIT
 sudo chmod 0644 /etc/claude-cage/audio.pa /etc/pulse/client.conf.d/99-cage.conf /etc/systemd/system/cage-audio.service
-sudo systemctl daemon-reload
-sudo systemctl reset-failed cage-audio 2>/dev/null || true
-sudo systemctl restart cage-audio
-for i in $(seq 1 50); do
-  if pactl --server=unix:/run/cage-audio/native info >/dev/null 2>&1; then break; fi
-  sleep .1
-done
-pactl --server=unix:/run/cage-audio/native info >/dev/null
+ccbox_start_audio() {
+  sudo systemctl reset-failed cage-audio 2>/dev/null || true
+  sudo systemctl restart cage-audio
+  for i in $(seq 1 50); do
+    if pactl --server=unix:/run/cage-audio/native info >/dev/null 2>&1; then break; fi
+    sleep .1
+  done
+  pactl --server=unix:/run/cage-audio/native info >/dev/null
+}

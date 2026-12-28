@@ -136,7 +136,7 @@ func Run(configPath string, args []string, output io.Writer) int {
 		emit()
 		return 0
 	}
-	digest, err := releaseDigest(metadata, client, *c)
+	digest, err := verifyReleaseDigests(metadata, client, c)
 	if err != nil {
 		return fail(err)
 	}
@@ -171,13 +171,14 @@ func Run(configPath string, args []string, output io.Writer) int {
 	}
 	state.Phase, state.Message, state.TotalBytes = "downloading", "正在下载更新", c.Archive.Size
 	progress()
-	err = download(ctx, client, c.Archive, digest, archive, func(n int64) {
+	err = downloadRelease(ctx, client, *c, digest, archive, func(n, total int64) {
+		state.TotalBytes = total
 		state.ReceivedBytes, state.Message = n, "正在下载更新"
 		progress()
 	}, func() {
 		state.Message = "连接中断，正在从已下载的位置继续"
 		progress()
-	})
+	}, updateSpace)
 	if err != nil {
 		return fail(err)
 	}
@@ -314,7 +315,7 @@ func requestFrom(ctx context.Context, client *http.Client, raw string, offset in
 			if strings.Contains(u.Path, "/compare/") {
 				return nil, errors.New("当前构建提交未被源码仓库收录，无法核对提交关系")
 			}
-			return nil, errors.New("更新源找不到请求的版本或安装包（HTTP 404）。请稍后检查更新；需要手动安装时，请核对 CCBox 官网中的对应平台文件。")
+			return nil, errUpdateMissing
 		case 403, 429:
 			return nil, updateSourceError(resp, time.Now())
 		default:
@@ -356,7 +357,7 @@ func findRelease(ctx context.Context, client *http.Client, current string) (*can
 	return catalog.Select(releases, current, runtime.GOOS, runtime.GOARCH)
 }
 
-func releaseDigest(ctx context.Context, client *http.Client, c candidate) (string, error) {
+func verifyReleaseDigests(ctx context.Context, client *http.Client, c *candidate) (string, error) {
 	if c.Checksums.URL == "" {
 		return c.SHA256(nil)
 	}
@@ -370,6 +371,12 @@ func releaseDigest(ctx context.Context, client *http.Client, c candidate) (strin
 	b, err := limitedBody(resp, 64<<10)
 	if err != nil {
 		return "", err
+	}
+	if c.Delta != nil {
+		companion := candidate{Archive: *c.Delta, Checksums: c.Checksums}
+		if _, err := companion.SHA256(b); err != nil {
+			c.Delta = nil
+		}
 	}
 	return c.SHA256(b)
 }
@@ -432,7 +439,7 @@ func download(ctx context.Context, client *http.Client, a asset, digest, path st
 	if entries, err := os.ReadDir(filepath.Dir(path)); err == nil {
 		for _, entry := range entries {
 			other := filepath.Join(filepath.Dir(path), entry.Name())
-			if strings.HasSuffix(other, ".part") && other != partial {
+			if strings.HasPrefix(other, path+".") && strings.HasSuffix(other, ".part") && other != partial {
 				_ = os.Remove(other)
 			}
 		}
@@ -512,7 +519,7 @@ func download(ctx context.Context, client *http.Client, a asset, digest, path st
 				err = restart()
 			}
 			if err == nil && resp.ContentLength > 0 && resp.ContentLength != expected {
-				err = errors.New("发行包大小与发布信息不一致")
+				err = errUpdateSize
 			}
 			if err != nil {
 				resp.Body.Close()
@@ -529,6 +536,11 @@ func download(ctx context.Context, client *http.Client, a asset, digest, path st
 			n, err = io.Copy(w, io.LimitReader(resp.Body, a.Size-offset+1))
 			resp.Body.Close()
 			offset += n
+			if diskFull(err) {
+				watchdog.Stop()
+				cancel()
+				return errUpdateSpace
+			}
 			if err != nil || offset < a.Size {
 				err = &transientError{errors.New("发行包下载中断或实际大小不匹配")}
 			}
@@ -554,9 +566,12 @@ func download(ctx context.Context, client *http.Client, a asset, digest, path st
 	}
 	if offset != a.Size || hex.EncodeToString(hash.Sum(nil)) != digest {
 		discard = true
-		return errors.New("发行包 SHA-256 校验失败，请重新下载")
+		return errUpdateDigest
 	}
 	if err := f.Sync(); err != nil {
+		if diskFull(err) {
+			return errUpdateSpace
+		}
 		return errors.New("无法保存更新文件")
 	}
 	if err := f.Close(); err != nil {

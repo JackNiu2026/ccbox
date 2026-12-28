@@ -152,6 +152,23 @@ func apiOnSocket(ctx context.Context, socketPath, method, path string, body any,
 	return nil
 }
 
+// DelayFailure classifies only HTTP replies known to describe the requested
+// node. Transport, malformed replies and unexpected statuses are core errors.
+func DelayFailure(err error) string {
+	var core *coreError
+	if errors.As(err, &core) {
+		switch core.status {
+		case http.StatusNotFound:
+			return "unloaded"
+		case http.StatusGatewayTimeout, http.StatusRequestTimeout:
+			return "timeout"
+		case http.StatusServiceUnavailable:
+			return "connection"
+		}
+	}
+	return "core"
+}
+
 // DelayError explains a failed /proxies/{id}/delay call. Checked against the
 // bundled mihomo v1.19.33 hub/route: 404 when the node is not loaded
 // (findProxyByName), 504 when the test timed out, 503 when the node failed to

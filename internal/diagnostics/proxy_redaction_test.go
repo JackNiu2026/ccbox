@@ -18,6 +18,17 @@ import (
 
 const proxyFailure = `time="2026-11-14T10:20:30+08:00" level=warning msg="[TCP] dial CAGE (match Match/) 192.0.2.8:63839 --> api.github.com:443 error: static.example-provider.io:1337 connect error: dns resolve failed: context deadline exceeded"`
 
+func TestRedactWireGuardKeys(t *testing.T) {
+	const value = "sample+value/that+must+stay+private="
+	for _, field := range []string{"PrivateKey", "PresharedKey", "private-key", "pre-shared-key", "private_key", "preshared_key"} {
+		for _, line := range []string{field + " = " + value, field + ": " + value, `{"` + field + `":"` + value + `"}`} {
+			if got := Redact(line); strings.Contains(got, "sample") || !strings.Contains(got, "[redacted]") {
+				t.Errorf("unredacted %s", field)
+			}
+		}
+	}
+}
+
 func TestRedactProxyAddresses(t *testing.T) {
 	for _, tc := range []struct{ input, want string }{
 		{"static.example-provider.io:1337 api.github.com", "[host] [host]"},

@@ -19,9 +19,9 @@
 ## 测试与发行
 
 1. **测试单个平台**。在 Three-platform checks and test packages 中选择 `windows`、`macos`、`linux` 或 `all`。需要 Intel Mac 时选择 `macos` 或 `all` 并勾选 `macos_intel`。Windows 在 2022 和 2025 两个环境验证，成功包仅上传 2025 的一份。Mac 仍验证签名 ZIP，需要额外下载这份测试 ZIP 时才勾选 `upload_macos_zip`。
-2. **选择介质**。`offline_media` 留空用于更新包，填 `lite` 用于轻量首装，完整版填 `运行编号:amd64的SHA512:arm64的SHA512`。两个摘要各为 128 位小写十六进制，取自审核过的磁盘文件。Actions 返回的附件摘要不能代替磁盘摘要。完整包仍需双架构介质校验与启动验证。详见[首次运行验收](../first-run.md)。
-3. **发布前验收**。日常检查只覆盖部分模块。按目标版本验证各平台、已有用户环境升级和恢复，核对安装包、签名状态、摘要、对应源码及许可文件。只将正式流程中已验收的文件交给发布者。见[完整包发布](../desktop-full-release.md)、[Linux 签名](../ccbox-linux-signing.md)和[网站部署](../../deploy/website/README.md)。
-4. **区分下载与更新**。`www/src/data/editions.json` 记录手动下载的轻量版和完整版，`www/src/data/release.json` 管理独立的更新清单等信息。两处版本可能不同。不得用测试包或未签名完整包推进自动更新。
+2. **生成安装包**。默认生成用于在线安装的 CCBox 安装包。仅制作应用更新时勾选 `update_only`。详见[首次运行验收](../first-run.md)。
+3. **发布前验收**。日常检查只覆盖部分模块。按目标版本验证各平台、已有用户环境升级和恢复，核对安装包、签名状态、摘要、对应源码及许可文件。只将正式流程中已验收的文件交给发布者。见[Linux 签名](../ccbox-linux-signing.md)和[网站部署](../../deploy/website/README.md)。
+4. **区分下载与更新**。`www/src/data/editions.json` 记录按平台提供的安装包，`www/src/data/release.json` 管理独立的更新清单等信息。两处版本可能不同。不得用测试包或未签名安装包推进自动更新。
 
 ## 清理前检查
 

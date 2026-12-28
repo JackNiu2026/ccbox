@@ -30,6 +30,7 @@ import { restoreInterfaceLanguage, useInterfaceLanguage } from "./interface-lang
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { useCLISessions, sessionsChanged } from "./cli-sessions";
 import { TerminalMenu } from "./terminal-menu";
+import { worktreeChoice, accountBrowserChoice } from "./terminal-menu-state.mjs";
 import { useTerminalNotifications } from "./terminal-notifications";
 import { InitializationGate } from "./initialization";
 import { MacOSLogin } from "./macos-login";
@@ -70,50 +71,14 @@ import { stopAndExit } from "./quit";
 import { guestCapability } from "./guest-capabilities.mjs";
 // Loaded last: the visual refresh layers over every component stylesheet.
 import "./refresh.css";
-import { TrialIndicator, LicenseReminder } from "./desktop-license";
+import { TrialIndicator, LicenseReminder, RedeemDialog } from "./desktop-license";
 import { ServiceCenter } from "./service-center";
 import { connectionView, startObservation, trayStatus } from "./control-center.mjs";
 import { ControlCenter } from "./control-center.jsx";
 import { useExitInfo } from "./exit-info.jsx";
 import { useSSHNavigation } from "./remote-hosts";
-import { DiagnosticSettings } from "./diagnostics.jsx";
+import { StartupStage } from "./startup-stage.jsx";
 import "./control-center.css";
-
-function StartupConnection({ fatal, retrying }) {
-  const [slow, setSlow] = useState(false);
-  const [diagnostics, setDiagnostics] = useState(false);
-  const [reconnecting, setReconnecting] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setSlow(true), 8000);
-    return () => clearTimeout(timer);
-  }, []);
-
-  const reconnect = async () => {
-    if (reconnecting) return;
-    setReconnecting(true);
-    try {
-      if (nativeAvailable()) await native("reconnect");
-      else location.reload();
-    } catch {
-      location.reload();
-    } finally {
-      setReconnecting(false);
-    }
-  };
-  const problem = fatal || retrying || slow;
-  return <div className="boot-screen">
-    <img className="brand-mark" src={logo} alt="" />
-    <h1>{problem ? tr("连接 CCBox 工作台") : "CCBox"}</h1>
-    {problem ? <>
-      <p role="status">{fatal || (retrying ? tr("暂时无法连接 CCBox，正在自动重试。") : tr("连接时间较长，请检查 CCBox 是否正在运行。"))}</p>
-      <button className="primary" onClick={reconnect} disabled={reconnecting}>{tr("重新连接")}</button>
-      <details className="cc-diagnostic-help" onToggle={event => setDiagnostics(event.currentTarget.open)}>
-        <summary>{tr("日志与诊断")}</summary>
-        {diagnostics && <DiagnosticSettings />}
-      </details>
-    </> : <p role="status"><LoaderCircle size={16} className="spin" />{tr("正在连接工作区…")}</p>}
-  </div>;
-}
 
 function App({ firstLaunch }) {
   const { account } = useAccount();
@@ -185,6 +150,8 @@ function App({ firstLaunch }) {
     [connectionError, setConnectionError] = useState(""),
     [browserError, setBrowserError] = useState(""),
     [dialog, setDialog] = useState(null),
+    [redeeming, setRedeeming] = useState(false),
+    [licenseRevision, setLicenseRevision] = useState(0),
     [transfer, setTransfer] = useState(null),
     [details, setDetails] = useState(false),
     [safetyOpen, setSafetyOpen] = useState(false),
@@ -438,7 +405,16 @@ function App({ firstLaunch }) {
     }
     return callback(...args);
   };
+  // A restore can complete after the user has returned to a live tab. Keep
+  // the new terminal, but do not take focus back from that newer selection.
+  React.useLayoutEffect(() => {
+    const pending = sessionOpenRequest.current;
+    if (pending && (active !== pending.active || (!pending.home && home) ||
+        (!pending.desktopOpen && desktopOpen) || (!pending.settingsOpen && settingsOpen) ||
+        (managementPage && pending.managementPage !== managementPage))) pending.background = true;
+  }, [active, home, desktopOpen, settingsOpen, managementPage]);
   const select = async (id, focusContent = true) => {
+    if (sessionOpenRequest.current) sessionOpenRequest.current.background = true;
     setTailnetLogin(null);
     setManagementPage("");
     const tab = tabs.find((t) => t.id === id);
@@ -516,11 +492,12 @@ function App({ firstLaunch }) {
       return true;
     },
   };
+  const openRedemption = () => setRedeeming(true);
   const action = async (path, body = {}, signal) => {
     try {
       return await api(path, body, undefined, {}, { signal });
     } catch (e) {
-      if (e.status === 402 && path === "/start" && !isRemoteClient()) openSettings("license");
+      if (e.status === 402 && path === "/start" && !isRemoteClient()) openRedemption();
       notify(e.message);
       return null;
     }
@@ -538,9 +515,10 @@ function App({ firstLaunch }) {
       starting.current = false;
     }
   };
+  const browserHome = status?.guest_system === "windows-remote" && !guestCapability(status, "network")
+    ? "about:blank" : settings?.browser_home_url || "https://www.google.com/";
   const openBrowserPage = async (
-    url = status?.guest_system === "windows-remote" && !guestCapability(status, "network")
-      ? "about:blank" : settings?.browser_home_url || "https://www.google.com/",
+    url = browserHome,
     incognito = Boolean(current?.incognito),
   ) => {
     if (!browserAvailable) {
@@ -592,14 +570,22 @@ function App({ firstLaunch }) {
     if (result) showBrowserResult(result);
   };
   const openSettingsPageResult = result => result.id ? showBrowserResult(result) : openBrowserPage(result.url, false);
-  const openBrowser = () => {
+  const openBrowser = async () => {
     const tab =
       tabs.find(
         (t) => t.id === lastBrowserTab.current && t.kind !== "terminal",
       ) ||
       tabs.find((t) => t.id === browser.active && t.kind !== "terminal") ||
       tabs.find((t) => t.kind !== "terminal");
-    return tab ? select(tab.id) : newPage();
+    if (!tab) return newPage();
+    await select(tab.id);
+    // A restored Chromium session can contain only its startup placeholder.
+    // Resolve it on explicit open, never on a background popup or login.
+    if (tab.kind === "web" && tab.url === "about:blank" && !tab.incognito && !tab.login &&
+        !tabs.some(t => t.id !== tab.id && t.kind !== "terminal") &&
+        network.mode === "open" && browserHome !== "about:blank") {
+      await navigate(tab.id, browserHome);
+    }
   };
   const newTerminal = (path = workspace, anchor = terminalTrigger.current) => {
     if (system === "windows-remote" && !guestCapability(status, "claude-cli")) {
@@ -611,10 +597,18 @@ function App({ firstLaunch }) {
       previous?.anchor === anchor ? null : { path, anchor },
     );
   };
-  const createTerminal = async (path, kind, accountId, autoHandoff) => {
+  const createTerminal = async (path, kind, accountId, autoHandoff, independent, accountBrowser) => {
+    const saved = accountBrowserChoice(kind, accountId, accountBrowser);
+    if (saved.account_browser && !await confirm({
+      title: "使用独立账号浏览器？",
+      body: "此账号的网页登录数据会保存在 Linux 客机内，移除账号后仍保留。登录期间沿用当前线路。普通点击可使用临时浏览器。",
+      confirm: "使用独立浏览器",
+    })) return;
     setTerminalChoice(null);
     const result = await api("/terminals", {
       workspace: path, kind,
+      ...worktreeChoice(kind, independent),
+      ...saved,
       ...(kind === "claude" && assistSupported && browserAssist && { browser_assist:true }),
       ...(accountId && { claude_account_id: accountId }),
       ...(typeof autoHandoff === "boolean" && { auto_handoff: autoHandoff }),
@@ -626,14 +620,15 @@ function App({ firstLaunch }) {
       claudeProfiles.load();
     }
   };
-  const showTerminal = result => {
-    setTailnetLogin(null);
-    setManagementPage("");
+  const showTerminal = (result, background = false) => {
     const tab = {
       ...result, id: "terminal:" + result.id, sessionId: result.id,
       terminalKind: result.kind, kind: "terminal",
     };
     setTabs((list) => [...list.filter((t) => t.id !== tab.id && (!tab.cli_session_id || t.cli_session_id !== tab.cli_session_id)), tab]);
+    if (background) return;
+    setTailnetLogin(null);
+    setManagementPage("");
     setSelectedProject(result.workspace);
     setDesktopOpen(false);
     setHome(false);
@@ -644,7 +639,7 @@ function App({ firstLaunch }) {
     // Aborting the request cannot undo a terminal already started by the controller.
     if (sessionOpenRequest.current) return;
     const controller = new AbortController();
-    const request = { id: session.id, controller };
+    const request = { id: session.id, controller, active, home, desktopOpen, settingsOpen, managementPage };
     sessionOpenRequest.current = request;
     setOpeningSession(session.id);
     setSessionOpenError(null);
@@ -655,7 +650,7 @@ function App({ firstLaunch }) {
       if (sessionOpenRequest.current !== request) return;
       const terminal = terminals.find(item => item.id === view.desktop_terminal_id && item.cli_session_id === session.id);
       if (!terminal) throw new Error("终端状态已变化，请重新打开会话");
-      showTerminal(terminal);
+      showTerminal(terminal, request.background);
       sessionsChanged();
     } catch (error) {
       if (sessionOpenRequest.current === request && error.code !== "connection_changed") {
@@ -695,7 +690,7 @@ function App({ firstLaunch }) {
       profiles={!isRemoteClient() && system !== "windows-remote" &&
         (settings?.claude_terminal_command?.trim() || "claude") === "claude" ? claudeProfiles : null}
       onClose={() => setTerminalChoice(null)}
-      onSelect={(kind, accountId, autoHandoff) => createTerminal(terminalChoice.path, kind, accountId, autoHandoff).catch((e) => notify(e.message))} />
+      onSelect={(kind, accountId, autoHandoff, independent) => createTerminal(terminalChoice.path, kind, accountId, autoHandoff, independent).catch((e) => notify(e.message))} />
   );
   const openEditor = async (path = workspace) => {
     if (!browserAvailable || !editorAvailable) {
@@ -1229,7 +1224,7 @@ function App({ firstLaunch }) {
       window.dispatchEvent(new Event("cage-input-interrupted"));
       if (document.querySelector("[data-environment-dialog]") || !primaryModifier(event)) return;
       const k = event.key.toLowerCase();
-      if (document.querySelector("[data-browser-dialog], .mac-login-fullscreen")) {
+      if (redeeming || document.querySelector("[data-browser-dialog], .mac-login-fullscreen")) {
         if (k === "w") {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -1325,6 +1320,7 @@ function App({ firstLaunch }) {
         managementPage ||
         transfer ||
         dialog ||
+        redeeming ||
         details ||
         safetyOpen ||
         projectDialog ||
@@ -1343,7 +1339,7 @@ function App({ firstLaunch }) {
         if (command === "closeTab" || command === "quit") document.dispatchEvent(new Event("cage-close-modal"));
         if (command !== "quit") return;
       }
-      if (document.querySelector("[data-environment-dialog]")) {
+      if (redeeming || document.querySelector("[data-environment-dialog]")) {
         if (command === "closeTab") document.dispatchEvent(new Event("cage-close-modal"));
         return;
       }
@@ -1448,6 +1444,7 @@ function App({ firstLaunch }) {
     details,
     transfer,
     dialog,
+    redeeming,
     current,
     tabs,
     busy,
@@ -1621,6 +1618,7 @@ function App({ firstLaunch }) {
     onRecover={() => recoverEditor(tab)} />;
   const dialogs = (
     <>
+      {redeeming && <RedeemDialog onUpdated={() => setLicenseRevision(n => n + 1)} onClose={() => setRedeeming(false)} />}
       {dialog && (
         <Modal
           title={dialog.title}
@@ -1686,7 +1684,7 @@ function App({ firstLaunch }) {
   );
   if (fatal || !status || !settings)
     return <>
-      <StartupConnection fatal={fatal} retrying={Boolean(connectionError)} />
+      <StartupStage fatal={fatal} retrying={Boolean(connectionError)} />
       {dialogs}
     </>;
   const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };
@@ -1695,6 +1693,40 @@ function App({ firstLaunch }) {
   const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": "Claude 账号管理", store: "产品订购" };
   const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
   const openStore = storeAvailable ? fromSidebar(() => setManagementPage("store")) : undefined;
+  const homeAlerts = showHome && !page && <>
+    {status.project_error && (
+      <div className="start-error" role="alert">
+        <strong>{tr("部分共享文件夹尚未连接")}</strong>
+        <p>{tr("环境和浏览器可继续使用。")}</p>
+        {status.project_errors?.length ? (
+          <ul className="project-connection-errors">
+            {status.project_errors.map(({ path, message, recovery }) => (
+              <li key={path}>
+                <strong>{projectName(path, groups)}</strong>
+                <span className="project-error-path">{path}</span>
+                <p>{message}</p>
+                <ProjectRecovery recovery={recovery} disabled={!status.ready || busy}
+                  onRetry={() => status.local_vm_storage && !isRemoteClient() && !groups.some(group => group.folders.includes(path))
+                    ? setManagementPage("shares") : setProjectDialog({ path })} onSettings={() => openSettings("project")} />
+              </li>
+            ))}
+          </ul>
+        ) : <p>{status.project_error}</p>}
+      </div>
+    )}
+    {!storageRecovery && !setupProgress && !installJob && status.job?.error && (
+      <div className="start-error" role="alert">
+        <strong>{status.job.message || "本次操作未完成"}</strong>
+        <p><SafetyMessage message={status.job.error} /></p>
+        {status.can_restore && (
+          <button
+            className="text-button"
+            onClick={() => openSettings("project")}
+          >{tr("查看恢复选项")}</button>
+        )}
+      </div>
+    )}
+  </>;
   const safetyProps = {
     status: connectionError ? {
       ...status, safety: { ...status.safety, gate: null, error: "控制服务连接中断，无法确认当前外网状态" },
@@ -1794,7 +1826,7 @@ function App({ firstLaunch }) {
             </div>
           )}
           {settingsOpen && (
-            <SettingsPanel onOpenStore={openStore} exitInfo={exitInfo} updates={appUpdates} key={settingsSection} current={settings} status={status}
+            <SettingsPanel exitInfo={exitInfo} updates={appUpdates} key={settingsSection} current={settings} status={status}
               migrationJob={migrationJob} onMigrationJob={setMigrationJob}
               assistEnabled={browserAssist}
               onAssistChange={assistSupported ? value => persist("ccbox-browser-assist", value, setBrowserAssist) : undefined}
@@ -1813,7 +1845,7 @@ function App({ firstLaunch }) {
                 expandSidebar={sidebarButton()} onBack={() => setManagementPage("")}
                 disabled={sshActive && ssh.busy} />
               <div className="management-content">
-                {managementPage === "store" && storeAvailable && <ServiceCenter onLicense={() => openSettings("license")} onConfirm={confirm} />}
+                {managementPage === "store" && storeAvailable && <ServiceCenter licenseRevision={licenseRevision} onLicense={openRedemption} onConfirm={confirm} />}
                 {managementPage === "shares" && <FileShares status={status} groups={groups}
                   disabled={busy || Boolean(connectionError)} dialogOpen={Boolean(projectDialog)}
                   onProject={setProjectDialog} canManage={canManageProjects}
@@ -1833,7 +1865,7 @@ function App({ firstLaunch }) {
                   }} />}
                 {managementPage === "claude-accounts" && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
                   running={status.vm_running} environmentBusy={busy || storageRecovery}
-                  login={(id) => createTerminal(workspace, "claude-login", id)} />}
+                  login={(id, saved) => createTerminal(workspace, "claude-login", id, undefined, false, saved)} />}
               </div>
             </main>
           )}
@@ -1952,7 +1984,7 @@ function App({ firstLaunch }) {
                     <h1>{status.job.error ? "环境安装未完成" : "正在安装 CCBox 环境"}</h1>
                     <SetupProgress job={status.job} onDetails={() => setDetails(true)}
                       onStop={stop} onRetry={() => startEnvironment(status.job.kind === "guest-install" ? { guest_system: status.job.setup_progress.system } : {})} disconnected={Boolean(connectionError)} />
-                  </> : <ControlCenter exitInfo={exitInfo} status={status} proxy={proxy} settings={settings}
+                  </> : <ControlCenter alerts={homeAlerts} exitInfo={exitInfo} status={status} proxy={proxy} settings={settings}
                     guest={guestSystem} view={connection} options={connectionOptions}
                     homeInstall={homeInstall} installJob={firstLaunch?.job || status.job}
                     onInstallDetails={firstLaunch?.details || (() => setDetails(true))}
@@ -1965,7 +1997,7 @@ function App({ firstLaunch }) {
                     onDesktop={openClaudeDesktop} onCode={() => openClaudeCode()}
                     expandSidebar={sidebarButton()}>
                     {firstLaunch?.content}
-                    {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={openStore || (() => openSettings("license"))} />}
+                    {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={openStore || openRedemption} />}
                     {!firstLaunch && !busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
                       <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} initializing={homeInstall} />}
                     {running && <div className="cc-tools">
@@ -1981,38 +2013,7 @@ function App({ firstLaunch }) {
                     {!firstLaunch && !homeInstall && !running && !nativeGuestLabel && status.local_vm_storage && !isRemoteClient() &&
                       <button disabled={busy} className="cc-storage" onClick={() => openSettings("project")}>{tr("选择环境存储位置")}</button>}
                   </ControlCenter>}
-                  {status.project_error && (
-                    <div className="start-error" role="alert">
-                      <strong>{tr("部分共享文件夹尚未连接")}</strong>
-                      <p>{tr("环境和浏览器可继续使用。")}</p>
-                      {status.project_errors?.length ? (
-                        <ul className="project-connection-errors">
-                          {status.project_errors.map(({ path, message, recovery }) => (
-                            <li key={path}>
-                              <strong>{projectName(path, groups)}</strong>
-                              <span className="project-error-path">{path}</span>
-                              <p>{message}</p>
-                              <ProjectRecovery recovery={recovery} disabled={!status.ready || busy}
-                                onRetry={() => status.local_vm_storage && !isRemoteClient() && !groups.some(group => group.folders.includes(path))
-                                  ? setManagementPage("shares") : setProjectDialog({ path })} onSettings={() => openSettings("project")} />
-                            </li>
-                          ))}
-                        </ul>
-                      ) : <p>{status.project_error}</p>}
-                    </div>
-                  )}
-                  {!storageRecovery && !setupProgress && !installJob && status.job?.error && (
-                    <div className="start-error" role="alert">
-                      <strong>{status.job.message || "本次操作未完成"}</strong>
-                      <p><SafetyMessage message={status.job.error} /></p>
-                      {status.can_restore && (
-                        <button
-                          className="text-button"
-                          onClick={() => openSettings("project")}
-                        >{tr("查看恢复选项")}</button>
-                      )}
-                    </div>
-                  )}
+                  {!dashboard && homeAlerts}
                   {!setupProgress && !installJob && status.job?.log && (
                     <button
                       className="text-button details-link"
@@ -2024,7 +2025,7 @@ function App({ firstLaunch }) {
             )}
           </main>
           <footer className="status-bar">
-            {!isRemoteClient() && <TrialIndicator key={firstLaunch ? "first" : "normal"} first={Boolean(firstLaunch)} onOpen={() => openSettings("license")} />}
+            {!isRemoteClient() && <TrialIndicator key={firstLaunch ? "first" : "normal"} first={Boolean(firstLaunch)} onOpen={openRedemption} />}
             {sidebarCollapsed && <AppUpdateButton updates={appUpdates} />}
             {dashboard ? <span className="cc-network-state">
               <EnvironmentShield size={14} healthy={connection.ready} />

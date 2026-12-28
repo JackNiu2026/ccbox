@@ -1,0 +1,934 @@
+diff --git a/pkg/driver/qemu/ccbox_adapter_windows.go b/pkg/driver/qemu/ccbox_adapter_windows.go
+new file mode 100644
+index 0000000..3b2ce4b
+--- /dev/null
++++ b/pkg/driver/qemu/ccbox_adapter_windows.go
+@@ -0,0 +1,136 @@
++//go:build windows
++
++// Adapted from Claude Cage a2410145 internal/vm/hostgpu_windows.go.
++// Copyright (c) 2026 Claude Cage contributors, Sylvain Zimmer (MIT, see NOTICE).
++package qemu
++
++import (
++	"errors"
++	"fmt"
++	"syscall"
++	"unsafe"
++
++	"golang.org/x/sys/windows"
++)
++
++var (
++	iidDXCoreFactory = windows.GUID{Data1: 0x78ee5945, Data2: 0xc36e, Data3: 0x4b13, Data4: [8]byte{0xa6, 0x69, 0x00, 0x5d, 0xd1, 0x1c, 0x0f, 0x06}}
++	iidDXCoreAdapter = windows.GUID{Data1: 0xf0db4c7f, Data2: 0xfe5a, Data3: 0x42a2, Data4: [8]byte{0xbd, 0x62, 0xf2, 0xa6, 0xcf, 0x6f, 0xc8, 0x3e}}
++	iidIDXGIFactory1 = windows.GUID{Data1: 0x770aae78, Data2: 0xf26f, Data3: 0x4dba, Data4: [8]byte{0xa8, 0x29, 0x25, 0x3c, 0x83, 0xd1, 0xb3, 0x87}}
++	iidID3D12Device  = windows.GUID{Data1: 0x189819f1, Data2: 0x1db6, Data3: 0x4b57, Data4: [8]byte{0xbe, 0x54, 0x18, 0x21, 0x33, 0x9b, 0x85, 0xf7}}
++)
++
++const (
++	dxgiErrorNotFound          = 0x887A0002
++	dxgiAdapterFlagSoftware    = 2
++	d3dFeatureLevel11_0        = 0xb000
++	vtblRelease                = 2
++	vtblFactoryEnumAdapters1   = 12
++	vtblAdapterGetDesc1        = 10
++	vtblDXCoreGetAdapterByLuid = 4
++	vtblDXCoreGetProperty      = 6
++	dxcoreIsIntegrated         = 12
++	maxAdaptersProbed          = 16
++	adapterDescriptionCapacity = 128
++)
++
++type dxgiAdapterDesc1 struct {
++	Description           [adapterDescriptionCapacity]uint16
++	VendorID              uint32
++	DeviceID              uint32
++	SubSysID              uint32
++	Revision              uint32
++	DedicatedVideoMemory  uintptr
++	DedicatedSystemMemory uintptr
++	SharedSystemMemory    uintptr
++	AdapterLuid           windows.LUID
++	Flags                 uint32
++}
++
++// comObject is a COM interface pointer's target: its method table first.
++type comObject struct{ vtbl *[16]uintptr }
++
++//go:uintptrescapes
++func comCall(object *comObject, slot int, args ...uintptr) uintptr {
++	r, _, _ := syscall.SyscallN(object.vtbl[slot], append([]uintptr{uintptr(unsafe.Pointer(object))}, args...)...)
++	return r
++}
++
++// adapterIntegrated: whether DXCore reads the adapter as the processor's own
++// graphics (Intel, AMD), matched by LUID so that a hybrid laptop's adapters
++// stay apart. Intel sells both integrated and discrete Arc GPUs. Unknown
++// hardware reads as discrete.
++func adapterIntegrated(luid windows.LUID) bool {
++	create := windows.NewLazySystemDLL("dxcore.dll").NewProc("DXCoreCreateAdapterFactory")
++	if create.Find() != nil {
++		return false
++	}
++	var factory, adapter *comObject
++	hr, _, _ := create.Call(uintptr(unsafe.Pointer(&iidDXCoreFactory)), uintptr(unsafe.Pointer(&factory)))
++	if int32(hr) < 0 || factory == nil {
++		return false
++	}
++	defer comCall(factory, vtblRelease)
++	hr = comCall(factory, vtblDXCoreGetAdapterByLuid, uintptr(unsafe.Pointer(&luid)), uintptr(unsafe.Pointer(&iidDXCoreAdapter)), uintptr(unsafe.Pointer(&adapter)))
++	if int32(hr) < 0 || adapter == nil {
++		return false
++	}
++	defer comCall(adapter, vtblRelease)
++	var integrated uint8 // DXCoreAdapterProperty::IsIntegrated is a C++ bool.
++	hr = comCall(adapter, vtblDXCoreGetProperty, dxcoreIsIntegrated, unsafe.Sizeof(integrated), uintptr(unsafe.Pointer(&integrated)))
++	return int32(hr) >= 0 && integrated != 0
++}
++
++// ProbeHostGPU returns the first hardware adapter, in DXGI's order (the one
++// Mesa's d3d12 driver takes by default), that can create a Direct3D 12
++// feature level 11.0 device. Software adapters (WARP, the basic render
++// driver) never qualify: OpenGL on them costs more host CPU than the guest's
++// own software rendering.
++func ProbeHostGPU() (HostGPU, error) {
++	dxgi := windows.NewLazySystemDLL("dxgi.dll")
++	d3d12 := windows.NewLazySystemDLL("d3d12.dll")
++	createFactory := dxgi.NewProc("CreateDXGIFactory1")
++	createDevice := d3d12.NewProc("D3D12CreateDevice")
++	if err := createFactory.Find(); err != nil {
++		return HostGPU{}, fmt.Errorf("dxgi.dll: %w", err)
++	}
++	if err := createDevice.Find(); err != nil {
++		return HostGPU{}, fmt.Errorf("d3d12.dll: %w", err)
++	}
++	var factory *comObject
++	if hr, _, _ := createFactory.Call(uintptr(unsafe.Pointer(&iidIDXGIFactory1)), uintptr(unsafe.Pointer(&factory))); int32(hr) < 0 || factory == nil {
++		return HostGPU{}, fmt.Errorf("CreateDXGIFactory1 0x%08X", uint32(hr))
++	}
++	defer comCall(factory, vtblRelease)
++	var skipped []string
++	for i := uintptr(0); i < maxAdaptersProbed; i++ {
++		var adapter *comObject
++		hr := comCall(factory, vtblFactoryEnumAdapters1, i, uintptr(unsafe.Pointer(&adapter)))
++		if uint32(hr) == dxgiErrorNotFound {
++			break
++		}
++		if int32(hr) < 0 || adapter == nil {
++			return HostGPU{}, fmt.Errorf("IDXGIFactory1::EnumAdapters1(%d) 0x%08X", i, uint32(hr))
++		}
++		var desc dxgiAdapterDesc1
++		hr = comCall(adapter, vtblAdapterGetDesc1, uintptr(unsafe.Pointer(&desc)))
++		name := windows.UTF16ToString(desc.Description[:])
++		usable := int32(hr) >= 0 && desc.Flags&dxgiAdapterFlagSoftware == 0
++		if usable {
++			// A null device pointer only asks whether creation would succeed.
++			r, _, _ := createDevice.Call(uintptr(unsafe.Pointer(adapter)), d3dFeatureLevel11_0, uintptr(unsafe.Pointer(&iidID3D12Device)), 0)
++			usable = int32(r) >= 0
++		}
++		comCall(adapter, vtblRelease)
++		if usable {
++			gpu := HostGPU{Name: name, VendorID: desc.VendorID, DedicatedMiB: uint64(desc.DedicatedVideoMemory) >> 20}
++			gpu.Integrated = adapterIntegrated(desc.AdapterLuid)
++			return gpu, nil
++		}
++		skipped = append(skipped, name)
++	}
++	if len(skipped) == 0 {
++		return HostGPU{}, errors.New("no display adapter")
++	}
++	return HostGPU{}, fmt.Errorf("no Direct3D 12 hardware adapter among %q", skipped)
++}
+diff --git a/pkg/driver/qemu/ccbox_display.go b/pkg/driver/qemu/ccbox_display.go
+new file mode 100644
+index 0000000..cc86cd4
+--- /dev/null
++++ b/pkg/driver/qemu/ccbox_display.go
+@@ -0,0 +1,102 @@
++// SPDX-License-Identifier: Apache-2.0
++// CCBox Windows graphics adapter. Device and renderer selection informed by
++// Claude Cage a2410145 (MIT, see NOTICE). This never edits the instance YAML.
++package qemu
++
++import (
++	"context"
++	"crypto/rand"
++	"encoding/hex"
++	"slices"
++	"strconv"
++	"strings"
++)
++
++type HostGPU struct {
++	Name         string
++	VendorID     uint32
++	DedicatedMiB uint64
++	Integrated   bool
++	Blob         bool
++}
++
++type displayPlan struct {
++	args, env []string
++	renderer  string
++}
++
++func (p displayPlan) enabled() bool { return p.renderer != "" }
++
++const ccboxDevice = "virtio-gpu-gl-pci,id=cage-gpu,max_outputs=1,xres=2880,yres=1800"
++const ccboxSDL = "sdl,gl=core,window-close=off"
++
++func blobFits(args []string, available uint64) bool {
++	machine, memory := slices.Index(args, "-machine"), slices.Index(args, "-m")
++	if machine < 0 || machine+1 >= len(args) || memory < 0 || memory+1 >= len(args) ||
++		!slices.Contains(strings.Split(args[machine+1], ","), "accel=whpx") {
++		return false
++	}
++	guest, err := strconv.ParseUint(args[memory+1], 10, 32)
++	// Lima passes the guest memory in MiB. Reserve 1 GiB each for the
++	// Windows host and the optional virtio-gpu host-visible aperture.
++	return err == nil && guest > 0 && (guest+2048)<<20 <= available
++}
++
++func (p displayPlan) device() string {
++	if p.renderer == "zink-blob" {
++		return ccboxDevice + ",blob=on,hostmem=1024M"
++	}
++	return ccboxDevice
++}
++
++func (p displayPlan) probeArgs() []string {
++	// Never give a probe the instance disk, firmware variables, networking, or control sockets.
++	return []string{"-S", "-machine", "q35,accel=tcg", "-nodefaults", "-no-user-config", "-nic", "none", "-vga", "none", "-display", ccboxSDL, "-device", p.device(), "-qmp", "stdio"}
++}
++func selectDisplay(ctx context.Context, args []string, gpu HostGPU, probe func(context.Context, displayPlan) bool) displayPlan {
++	plain := displayPlan{args: args}
++	display, vga := slices.Index(args, "-display"), slices.Index(args, "-vga")
++	if ctx.Err() != nil || gpu.Name == "" || gpu.VendorID == 0 || display < 0 || display+1 >= len(args) || args[display+1] != "none" || vga < 0 || vga+1 >= len(args) || args[vga+1] != "none" {
++		return plain
++	}
++	for i, arg := range args {
++		if arg == "-display" && i != display || arg == "-vnc" || strings.HasPrefix(arg, "virtio-gpu") || strings.HasPrefix(arg, "virtio-vga") {
++			return plain
++		}
++	}
++	// Integrated adapters prefer D3D12. Do not change
++	// guest MTRRs. A discrete GPU can try Vulkan via Zink first.
++	modes := []string{"d3d12"}
++	if !gpu.Integrated && gpu.VendorID != 0x8086 {
++		modes = []string{"zink", "d3d12"}
++		if gpu.Blob {
++			modes = []string{"zink-blob", "zink", "d3d12"}
++		}
++	}
++	var id [16]byte
++	if _, err := rand.Read(id[:]); err != nil {
++		return plain
++	}
++	token := hex.EncodeToString(id[:])
++	for _, mode := range modes {
++		if ctx.Err() != nil {
++			break
++		}
++		driver := strings.TrimSuffix(mode, "-blob")
++		p := displayPlan{args: slices.Clone(args), renderer: mode, env: []string{"CAGE_SDL_EMBED=1", "SDL_WINDOWS_DPI_AWARENESS=permonitorv2", "SDL_VIDEO_MINIMIZE_ON_FOCUS_LOSS=0", "GALLIUM_DRIVER=" + driver, "CCBOX_DISPLAY_ID=" + token}}
++		if mode == "zink-blob" {
++			p.env = append(p.env, "VIRGL_WIN32_MEASURE_MAP_CACHE=1")
++		}
++		if driver == "zink" {
++			p.env = append(p.env, "CAGE_SDL_CLOAK=1")
++		} else {
++			p.env = append(p.env, "MESA_D3D12_DEFAULT_ADAPTER_NAME="+gpu.Name)
++		}
++		p.args[display+1] = ccboxSDL
++		p.args = append(p.args, "-device", p.device(), "-fw_cfg", "name=opt/org.ccbox/display,string="+token)
++		if probe(ctx, p) && ctx.Err() == nil {
++			return p
++		}
++	}
++	return plain
++}
+diff --git a/pkg/driver/qemu/ccbox_display_test.go b/pkg/driver/qemu/ccbox_display_test.go
+new file mode 100644
+index 0000000..ecf7cba
+--- /dev/null
++++ b/pkg/driver/qemu/ccbox_display_test.go
+@@ -0,0 +1,80 @@
++// SPDX-License-Identifier: Apache-2.0
++package qemu
++
++import (
++	"context"
++	"reflect"
++	"slices"
++	"strings"
++	"testing"
++)
++
++func TestCCBoxDisplayPlan(t *testing.T) {
++	args := []string{"-display", "none", "-vga", "none", "-drive", "disk-placeholder", "-accel", "whpx"}
++	original := slices.Clone(args)
++	for _, test := range []struct {
++		vendor     uint32
++		integrated bool
++		want       string
++	}{
++		{0x10de, false, "zink,d3d12"}, {0x1002, false, "zink,d3d12"}, {0x8086, true, "d3d12"}, {0x1002, true, "d3d12"}, {0x8086, false, "d3d12"},
++	} {
++		gpu := HostGPU{Name: "hardware", VendorID: test.vendor, Integrated: test.integrated}
++		var tried []string
++		plan := selectDisplay(context.Background(), args, gpu, func(_ context.Context, p displayPlan) bool {
++			tried = append(tried, p.renderer)
++			if strings.Contains(strings.Join(p.probeArgs(), " "), "disk-placeholder") {
++				t.Fatal("probe touched disk")
++			}
++			return p.renderer == "d3d12"
++		})
++		if strings.Join(tried, ",") != test.want || !plan.enabled() || !slices.Contains(plan.args, "disk-placeholder") || !slices.Contains(plan.args, "sdl,gl=core,window-close=off") || !strings.Contains(strings.Join(plan.args, " "), "virtio-gpu-gl-pci") || !slices.Contains(plan.env, "GALLIUM_DRIVER=d3d12") {
++			t.Fatalf("wrong mode: %v %+v", tried, plan)
++		}
++		if !reflect.DeepEqual(args, original) {
++			t.Fatal("mutated ordinary QEMU command")
++		}
++	}
++}
++func TestCCBoxBlobGuardAndDowngrade(t *testing.T) {
++	args := []string{"-machine", "q35,accel=whpx,kernel-irqchip=off", "-m", "4096", "-display", "none", "-vga", "none"}
++	if !blobFits(args, 6<<30) || blobFits(args, (6<<30)-1) || blobFits(args[2:], 8<<30) || blobFits(nil, 8<<30) {
++		t.Fatal("expected WHPX and room for the whole VM, host reserve and blob aperture")
++	}
++	var attempts []string
++	got := selectDisplay(t.Context(), args, HostGPU{Name: "discrete", VendorID: 0x10de, Blob: true}, func(_ context.Context, p displayPlan) bool {
++		attempts = append(attempts, p.renderer)
++		blob := p.renderer == "zink-blob"
++		if strings.Contains(strings.Join(p.probeArgs(), " "), "blob=on,hostmem=1024M") != blob ||
++			strings.Contains(strings.Join(p.args, " "), "blob=on,hostmem=1024M") != blob ||
++			slices.Contains(p.env, "VIRGL_WIN32_MEASURE_MAP_CACHE=1") != blob ||
++			slices.Contains(p.env, "GALLIUM_DRIVER=zink-blob") {
++			t.Fatal("probe and boot mismatch")
++		}
++		return !blob
++	})
++	if got.renderer != "zink" || strings.Join(attempts, ",") != "zink-blob,zink" {
++		t.Fatal(attempts)
++	}
++}
++func TestCCBoxNeverBreakVNC(t *testing.T) {
++	args := []string{"-display", "none", "-vga", "none"}
++	gpu := HostGPU{Name: "discrete", VendorID: 0x10de}
++	failures := 0
++	p := selectDisplay(t.Context(), args, gpu, func(context.Context, displayPlan) bool { failures++; return false })
++	if p.enabled() || !slices.Equal(p.args, args) || len(p.env) != 0 || failures != 2 {
++		t.Fatalf("failed probes did not restore VNC: %+v", p)
++	}
++	cancelled, cancel := context.WithCancel(t.Context())
++	cancel()
++	for _, row := range []struct {
++		ctx  context.Context
++		args []string
++		gpu  HostGPU
++	}{{cancelled, args, gpu}, {t.Context(), []string{"-display", "vnc"}, gpu}, {t.Context(), args, HostGPU{}}, {t.Context(), append(slices.Clone(args), "-device", "virtio-gpu"), gpu}} {
++		got := selectDisplay(row.ctx, row.args, row.gpu, func(context.Context, displayPlan) bool { t.Fatal("unexpected probe"); return true })
++		if got.enabled() || !slices.Equal(got.args, row.args) {
++			t.Fatal("unexpected override")
++		}
++	}
++}
+diff --git a/pkg/driver/qemu/ccbox_guest_windows_amd64_test.go b/pkg/driver/qemu/ccbox_guest_windows_amd64_test.go
+new file mode 100644
+index 0000000..d0aae1b
+--- /dev/null
++++ b/pkg/driver/qemu/ccbox_guest_windows_amd64_test.go
+@@ -0,0 +1,137 @@
++// SPDX-License-Identifier: Apache-2.0
++package qemu
++
++import (
++	"context"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"slices"
++	"strings"
++	"testing"
++	"time"
++
++	"golang.org/x/sys/windows"
++)
++
++// No disks, no network and no user profile. The same Linux image must pass
++// with an actual virgl renderer and with the stock headless VNC runtime.
++func TestCCBoxDisklessGraphics(t *testing.T) {
++	fixture := os.Getenv("CCBOX_TEST_GRAPHICS_FIXTURE")
++	src := os.Getenv("CCBOX_TEST_SOURCE")
++	root := os.Getenv("CCBOX_TEST_HEADLESS")
++	if fixture == "" || src == "" || root == "" {
++		t.Skip("requires CCBox diskless graphics fixture")
++	}
++	for _, mode := range []string{"VNC", "Auto", "NoSeat", "D3D12"} {
++		t.Run(mode, func(t *testing.T) {
++			ctx, cancel := context.WithTimeout(t.Context(), 100*time.Second)
++			defer cancel()
++			dir := t.TempDir()
++			log := filepath.Join(dir, "guest.log")
++			args := []string{"-machine", "q35,accel=whpx,kernel-irqchip=off", "-cpu", whpxQEMU64(), "-m", "3072", "-smp", "2", "-no-reboot", "-nodefaults", "-no-user-config", "-display", "none", "-vga", "none", "-nic", "none", "-monitor", "none", "-serial", "file:" + log,
++				"-kernel", filepath.Join(fixture, "vmlinuz"), "-initrd", filepath.Join(fixture, "initrd.gz"), "-append", "console=ttyS0 panic=1 quiet"}
++			for key, file := range map[string]string{"launcher": "scripts/gpu-display/display.py", "test": "tests/gpu/guest.sh", "check": "tests/gpu/check.py"} {
++				args = append(args, "-fw_cfg", "name=opt/org.ccbox/"+key+",file="+strings.ReplaceAll(filepath.Join(src, file), ",", ",,"))
++			}
++			t.Setenv("CCBOX_GPU_DISPLAY", "")
++			root := root
++			if mode == "NoSeat" {
++				args[slices.Index(args, "-append")+1] += " ccbox_no_seat"
++			}
++			if mode != "VNC" {
++				root = os.Getenv("CCBOX_TEST_GPU_RUNTIME")
++				if root == "" {
++					t.Skip("requires graphics runtime")
++				}
++			}
++			exe := filepath.Join(root, "qemu-system-x86_64.exe")
++			side, p := prepareDisplay(ctx, exe, args, dir)
++			if mode == "D3D12" && p.enabled() {
++				gpu, err := ProbeHostGPU()
++				if err != nil {
++					t.Fatal(err)
++				}
++				// Simulate an unavailable Vulkan backend, then probe the real
++				// hardware via D3D12, using the production fallback ordering.
++				p = selectDisplay(ctx, args, gpu, func(ctx context.Context, opt displayPlan) bool {
++					return opt.renderer == "d3d12" && probeDisplay(ctx, side, root, opt)
++				})
++				p.args = append([]string{"-L", filepath.Join(root, "share")}, p.args...)
++			}
++			if p.enabled() != (mode != "VNC") {
++				t.Fatal("unexpected display selection", p.renderer)
++			}
++			if !p.enabled() {
++				p.args = append([]string{"-L", filepath.Join(root, "share")}, p.args...)
++			}
++			t.Log("renderer", p.renderer)
++			cmd := exec.CommandContext(ctx, side, p.args...)
++			cmd.Dir = filepath.Dir(side)
++			cmd.Env = append(cmd.Environ(), p.env...)
++			cmd.SysProcAttr = &windows.SysProcAttr{HideWindow: true}
++			var diagnostic chan string
++			if helper := os.Getenv("CCBOX_TEST_DWM_APP"); (mode == "Auto" || mode == "D3D12") && helper != "" {
++				diagnostic = make(chan string, 1)
++				go func() {
++					timer := time.NewTicker(100 * time.Millisecond)
++					defer timer.Stop()
++					defer close(diagnostic)
++					for {
++						select {
++						case <-ctx.Done():
++							return
++						case <-timer.C:
++							data, _ := os.ReadFile(log)
++							if !strings.Contains(string(data), "CCBOX_GPU_RENDERING") {
++								continue
++							}
++							for _, item := range p.env {
++								if session, ok := strings.CutPrefix(item, "CCBOX_DISPLAY_ID="); ok {
++									helperCmd := exec.CommandContext(ctx, helper, "display-live", session)
++									buf, e := helperCmd.CombinedOutput()
++									if e != nil {
++										diagnostic <- "DWM failed: " + e.Error() + " " + string(buf)
++									} else {
++										diagnostic <- string(buf)
++									}
++									return
++								}
++							}
++							return
++						}
++					}
++				}()
++			}
++			out, err := cmd.CombinedOutput()
++			cancel()
++			if diagnostic != nil {
++				reply := <-diagnostic
++				t.Log("DWM:", reply)
++				if strings.TrimSpace(reply) != "CCBOX_DWM_BOUND_AND_RELEASED" {
++					t.Error("DWM did not bind and drop the current QEMU surface")
++				}
++			}
++			data, _ := os.ReadFile(log)
++			if len(data) > 14000 {
++				data = data[len(data)-14000:]
++			}
++			t.Logf("QEMU %v: %s\nGuest: %s", err, out, data)
++			want := "CCBOX_STANDARD_VNC"
++			if mode == "Auto" || mode == "D3D12" {
++				want = "CCBOX_GPU_RENDERING"
++			}
++			if mode == "NoSeat" && !strings.Contains(string(data), "CCBOX_NO_SEAT") {
++				t.Error("did not exercise missing seat")
++			}
++			for _, marker := range []string{"CCBOX_RFB_PIXELS", "CCBOX_RFB_KEY", want, "CCBOX_FIXTURE_OK"} {
++				if !strings.Contains(string(data), marker) {
++					t.Errorf("missing %s", marker)
++				}
++			}
++			if err != nil {
++				t.Fatal(err)
++			}
++		})
++	}
++}
+diff --git a/pkg/driver/qemu/ccbox_probe_other.go b/pkg/driver/qemu/ccbox_probe_other.go
+new file mode 100644
+index 0000000..9bca55e
+--- /dev/null
++++ b/pkg/driver/qemu/ccbox_probe_other.go
+@@ -0,0 +1,10 @@
++// SPDX-License-Identifier: Apache-2.0
++//go:build !windows
++
++package qemu
++
++import "context"
++
++func prepareDisplay(_ context.Context, exe string, args []string, _ string) (string, displayPlan) {
++	return exe, displayPlan{args: args}
++}
+diff --git a/pkg/driver/qemu/ccbox_probe_windows.go b/pkg/driver/qemu/ccbox_probe_windows.go
+new file mode 100644
+index 0000000..3432dfd
+--- /dev/null
++++ b/pkg/driver/qemu/ccbox_probe_windows.go
+@@ -0,0 +1,230 @@
++// SPDX-License-Identifier: Apache-2.0
++package qemu
++
++import (
++	"bytes"
++	"context"
++	"crypto/sha256"
++	"encoding/hex"
++	"encoding/json"
++	"io"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"strings"
++	"time"
++	"unsafe"
++
++	"github.com/sirupsen/logrus"
++	"golang.org/x/sys/windows"
++)
++
++// Mirrors internal/host/commit_windows.go. Lima is a separate Go module.
++var ccboxPerformanceInfo = windows.NewLazySystemDLL("psapi.dll").NewProc("GetPerformanceInfo")
++
++// displayCommitAvailable measures system-wide commit, including the page
++// file. It is advisory: a missing sample must never prevent an existing boot.
++func displayCommitAvailable() (uint64, bool) {
++	var info struct {
++		Size                              uint32
++		Total, Limit, Peak                uintptr
++		Physical, Available, Cache        uintptr
++		Kernel, Paged, NonPaged, PageSize uintptr
++		Handles, Processes, Threads       uint32
++	}
++	info.Size = uint32(unsafe.Sizeof(info))
++	if ccboxPerformanceInfo.Find() != nil {
++		return 0, false
++	}
++	if ok, _, _ := ccboxPerformanceInfo.Call(uintptr(unsafe.Pointer(&info)), uintptr(info.Size)); ok == 0 {
++		return 0, false
++	}
++	return displayCommitHeadroom(uint64(info.Limit), uint64(info.Total), uint64(info.PageSize))
++}
++func displayCommitHeadroom(limit, total, page uint64) (uint64, bool) {
++	if page == 0 || limit == 0 || total > limit || limit-total > ^uint64(0)/page {
++		return 0, false
++	}
++	return (limit - total) * page, true
++}
++
++func displayRuntime(exe string) (string, bool) {
++	// Only a sibling included by the CCBox builder. Never search PATH for
++	// a graphics driver, use the working directory, or load its DLLs here.
++	if !filepath.IsAbs(exe) || !strings.EqualFold(filepath.Base(exe), "qemu-system-x86_64.exe") {
++		return "", false
++	}
++	root := filepath.Join(filepath.Dir(exe), "ccbox-gpu")
++	info, e := os.Lstat(root)
++	if e != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
++		return "", false
++	}
++	manifest, e := os.ReadFile(filepath.Join(root, "display.json"))
++	var manifestFiles map[string]string
++	if e != nil || len(manifest) > 65536 || json.Unmarshal(manifest, &manifestFiles) != nil {
++		return "", false
++	}
++	hashes := make(map[string]string, len(manifestFiles))
++	for name, digest := range manifestFiles {
++		key := strings.ToLower(name)
++		if _, duplicate := hashes[key]; duplicate {
++			return "", false
++		}
++		hashes[key] = digest
++	}
++	for _, name := range []string{"qemu-system-x86_64.exe", "opengl32.dll", "libgallium_wgl.dll", "libegl.dll", "libglesv2.dll", "dxil.dll", "sdl2.dll"} {
++		if len(hashes[name]) != 64 {
++			return "", false
++		}
++	}
++	entries, e := os.ReadDir(root)
++	if e != nil {
++		return "", false
++	}
++	seen := 0
++	for _, entry := range entries {
++		name := entry.Name()
++		if !strings.EqualFold(filepath.Ext(name), ".dll") && !strings.EqualFold(filepath.Ext(name), ".exe") {
++			continue
++		}
++		if !entry.Type().IsRegular() {
++			return "", false
++		}
++		f, e := os.Open(filepath.Join(root, name))
++		if e != nil {
++			return "", false
++		}
++		h := sha256.New()
++		n, e := io.Copy(h, f)
++		f.Close()
++		if e != nil || n == 0 || !strings.EqualFold(hashes[strings.ToLower(name)], hex.EncodeToString(h.Sum(nil))) {
++			return "", false
++		}
++		seen++
++	}
++	return filepath.Join(root, "qemu-system-x86_64.exe"), seen == len(hashes)
++}
++
++func qmpReady(data []byte) bool {
++	for _, line := range bytes.Split(data, []byte("\n")) {
++		var resp struct {
++			ID     int
++			Result struct {
++				Status  string
++				Running bool
++			} `json:"return"`
++		}
++		if json.Unmarshal(line, &resp) == nil && resp.ID == 2 && resp.Result.Status == "prelaunch" && !resp.Result.Running {
++			return true
++		}
++	}
++	return false
++}
++
++func probeDisplay(parent context.Context, exe, root string, p displayPlan) bool {
++	ctx, cancel := context.WithTimeout(parent, 6*time.Second)
++	defer cancel()
++	return probePrelaunch(ctx, exe, root, p.probeArgs(), p.env)
++}
++
++func probePrelaunch(ctx context.Context, exe, root string, options, env []string) bool {
++	args := append([]string{"-L", filepath.Join(root, "share")}, options...)
++	cmd := exec.CommandContext(ctx, exe, args...)
++	cmd.Dir = filepath.Dir(exe)
++	cmd.Env = append(cmd.Environ(), env...)
++	cmd.SysProcAttr = &windows.SysProcAttr{HideWindow: true}
++	// Windows stdio can discard part of a pipelined command at the QMP
++	// capabilities transition. Send one request per reply, ignoring events.
++	input, err := cmd.StdinPipe()
++	if err != nil {
++		return false
++	}
++	defer input.Close()
++	output, err := cmd.StdoutPipe()
++	if err != nil {
++		return false
++	}
++	defer output.Close()
++	if cmd.Start() != nil {
++		return false
++	}
++	defer func() {
++		if cmd.ProcessState == nil {
++			_ = cmd.Process.Kill()
++			_ = cmd.Wait()
++		}
++	}()
++	dec := json.NewDecoder(output)
++	var greeting struct{ QMP json.RawMessage }
++	if dec.Decode(&greeting) != nil || len(greeting.QMP) == 0 {
++		return false
++	}
++	for i, name := range []string{"qmp_capabilities", "query-status", "quit"} {
++		if json.NewEncoder(input).Encode(map[string]any{"execute": name, "id": i + 1}) != nil {
++			return false
++		}
++		for {
++			var reply json.RawMessage
++			if dec.Decode(&reply) != nil {
++				return false
++			}
++			var result struct {
++				ID    int
++				Event string
++				Value json.RawMessage `json:"return"`
++			}
++			if json.Unmarshal(reply, &result) != nil {
++				return false
++			}
++			if result.Event != "" {
++				continue
++			}
++			if result.ID != i+1 || result.Value == nil || (i == 1 && !qmpReady(reply)) {
++				return false
++			}
++			break
++		}
++	}
++	_ = input.Close()
++	return cmd.Wait() == nil
++}
++
++func displayAllowed() bool {
++	flag := os.Getenv("CCBOX_GPU_DISPLAY")
++	return flag == "" || flag == "1"
++}
++
++func prepareDisplay(ctx context.Context, exe string, args []string, instance string) (string, displayPlan) {
++	plain := displayPlan{args: args}
++	if !displayAllowed() || instance == "" {
++		return exe, plain
++	}
++	remote, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("GetSystemMetrics").Call(0x1000)
++	if remote != 0 {
++		return exe, plain
++	}
++	if _, err := os.Lstat(filepath.Join(instance, "ccbox-gpu-failed")); !os.IsNotExist(err) {
++		return exe, plain
++	}
++	side, ok := displayRuntime(exe)
++	if !ok {
++		return exe, plain
++	}
++	gpu, err := ProbeHostGPU()
++	if err != nil {
++		return exe, plain
++	}
++	if os.Getenv("CCBOX_GPU_BLOB") == "1" {
++		available, known := displayCommitAvailable()
++		gpu.Blob = known && blobFits(args, available)
++	}
++	root := filepath.Dir(exe)
++	plan := selectDisplay(ctx, args, gpu, func(ctx context.Context, p displayPlan) bool { return probeDisplay(ctx, side, root, p) })
++	if !plan.enabled() {
++		logrus.Info("CCBox GPU probe failed; retaining VNC")
++		return exe, plain
++	}
++	plan.args = append([]string{"-L", filepath.Join(root, "share")}, plan.args...)
++	logrus.Infof("CCBox GPU: %s, SDL with VNC standby", plan.renderer)
++	return side, plan
++}
+diff --git a/pkg/driver/qemu/ccbox_probe_windows_test.go b/pkg/driver/qemu/ccbox_probe_windows_test.go
+new file mode 100644
+index 0000000..5d5fa3f
+--- /dev/null
++++ b/pkg/driver/qemu/ccbox_probe_windows_test.go
+@@ -0,0 +1,132 @@
++// SPDX-License-Identifier: Apache-2.0
++package qemu
++
++import (
++	"context"
++	"crypto/sha256"
++	"encoding/json"
++	"fmt"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func TestCCBoxProbeRequiresPausedMachine(t *testing.T) {
++	if qmpReady([]byte("{\"QMP\":{}}\n")) || qmpReady([]byte("{\"id\":2,\"return\":{\"running\":true}}")) {
++		t.Fatal("false ready")
++	}
++	if !qmpReady([]byte("{\"id\":2,\"return\":{\"running\":false,\"status\":\"prelaunch\"}}\r\n")) {
++		t.Fatal("missing prelaunch")
++	}
++	if _, ok := displayRuntime(filepath.Join(t.TempDir(), "qemu-system-x86_64.exe")); ok {
++		t.Fatal("unbundled executable")
++	}
++}
++func TestCCBoxDisplayManifest(t *testing.T) {
++	root := t.TempDir()
++	dir := filepath.Join(root, "ccbox-gpu")
++	if err := os.Mkdir(dir, 0700); err != nil {
++		t.Fatal(err)
++	}
++	data := []byte("test image")
++	hashes := map[string]string{}
++	for _, name := range []string{"qemu-system-x86_64.exe", "opengl32.dll", "libgallium_wgl.dll", "libEGL.dll", "libGLESv2.dll", "dxil.dll", "SDL2.DLL"} {
++		hashes[name] = fmt.Sprintf("%x", sha256.Sum256(data))
++		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	write := func() {
++		m, err := json.Marshal(hashes)
++		if err != nil {
++			t.Fatal(err)
++		}
++		if err := os.WriteFile(filepath.Join(dir, "display.json"), m, 0600); err != nil {
++			t.Fatal(err)
++		}
++	}
++	write()
++	exe := filepath.Join(root, "qemu-system-x86_64.exe")
++	if _, ok := displayRuntime(exe); !ok {
++		t.Fatal("Windows DLL case mismatch")
++	}
++	hashes["sdl2.dll"] = hashes["SDL2.DLL"]
++	write()
++	if _, ok := displayRuntime(exe); ok {
++		t.Fatal("ambiguous manifest")
++	}
++	delete(hashes, "sdl2.dll")
++	write()
++	if err := os.WriteFile(filepath.Join(dir, "SDL2.DLL"), []byte("changed"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	if _, ok := displayRuntime(exe); ok {
++		t.Fatal("changed DLL accepted")
++	}
++}
++
++func TestCCBoxGPUDefault(t *testing.T) {
++	for _, c := range []struct {
++		flag string
++		want bool
++	}{{"", true}, {"1", true}, {"0", false}, {"no", false}} {
++		t.Setenv("CCBOX_GPU_DISPLAY", c.flag)
++		if displayAllowed() != c.want {
++			t.Fatal("unexpected graphics policy for", c.flag)
++		}
++	}
++}
++func TestCCBoxExistingHeadlessRuntime(t *testing.T) {
++	root := os.Getenv("CCBOX_TEST_HEADLESS")
++	if root == "" {
++		t.Skip("supply CCBOX_TEST_HEADLESS")
++	}
++	exe := filepath.Join(root, "qemu-system-x86_64.exe")
++	if _, e := os.Stat(exe); e != nil {
++		t.Fatal(e)
++	}
++	if _, ok := displayRuntime(exe); ok {
++		t.Fatal("unmodified runtime enabled GPU")
++	}
++	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
++	defer cancel()
++	if !probePrelaunch(ctx, exe, root, []string{"-S", "-machine", "q35,accel=tcg", "-nodefaults", "-no-user-config", "-nic", "none", "-vga", "none", "-display", "none", "-qmp", "stdio"}, nil) {
++		t.Fatal("standard diskless QMP handshake failed")
++	}
++	if probeDisplay(t.Context(), exe, root, displayPlan{}) {
++		t.Fatal("headless runtime cannot serve SDL")
++	}
++}
++
++// Explicit hardware check for a fresh developer build. No guest disk or network.
++func TestCCBoxHardwarePreflight(t *testing.T) {
++	root := os.Getenv("CCBOX_TEST_GPU_RUNTIME")
++	if root == "" {
++		t.Skip("supply CCBOX_TEST_GPU_RUNTIME on a graphics runner")
++	}
++	t.Setenv("CCBOX_GPU_DISPLAY", "")
++	gpu, err := ProbeHostGPU()
++	if err != nil {
++		t.Fatal(err)
++	}
++	t.Logf("DXGI hardware %s, %d MiB, integrated=%v", gpu.Name, gpu.DedicatedMiB, gpu.Integrated)
++	exe := filepath.Join(root, "qemu-system-x86_64.exe")
++	side, p := prepareDisplay(t.Context(), exe, []string{"-display", "none", "-vga", "none"}, t.TempDir())
++	if side == exe || !p.enabled() {
++		t.Fatal("no usable hardware path, falling back to VNC")
++	}
++	t.Logf("QEMU prelaunch passed with %s", p.renderer)
++	dir := t.TempDir()
++	if err := os.WriteFile(filepath.Join(dir, "ccbox-gpu-failed"), nil, 0600); err != nil {
++		t.Fatal(err)
++	}
++	for _, d := range []string{dir, t.TempDir()} {
++		if d != dir {
++			t.Setenv("CCBOX_GPU_DISPLAY", "0")
++		}
++		if file, p := prepareDisplay(t.Context(), exe, []string{"-display", "none", "-vga", "none"}, d); file != exe || p.enabled() {
++			t.Fatal("VNC override ignored")
++		}
++	}
++}
+diff --git a/pkg/driver/qemu/qemu_driver.go b/pkg/driver/qemu/qemu_driver.go
+index d246756..3ee54e8 100644
+--- a/pkg/driver/qemu/qemu_driver.go
++++ b/pkg/driver/qemu/qemu_driver.go
+@@ -497,7 +497,16 @@ func (l *LimaQemuDriver) Start(ctx context.Context) (chan error, error) {
+ 		}
+ 		qArgsFinal = append(qArgsFinal, applied)
+ 	}
++	ordinaryExe, ordinaryArgs := qExe, qArgsFinal
++	var graphics displayPlan
++	if y := qCfg.LimaYAML; runtime.GOOS == "windows" && *y.Arch == limatype.X8664 && *y.OS == limatype.LINUX && *y.Video.Display == "none" {
++		qExe, graphics = prepareDisplay(ctx, qExe, qArgsFinal, qCfg.InstanceDir)
++		qArgsFinal = graphics.args
++	}
+ 	qCmd := exec.CommandContext(ctx, qExe, qArgsFinal...)
++	if graphics.enabled() {
++		qCmd.Env = append(qCmd.Environ(), graphics.env...)
++	}
+ 	qCmd.Dir = workingDir
+ 	qCmd.ExtraFiles = append(qCmd.ExtraFiles, applier.files...)
+ 	qCmd.SysProcAttr = executil.BackgroundSysProcAttr
+@@ -579,12 +588,41 @@ func (l *LimaQemuDriver) Start(ctx context.Context) (chan error, error) {
+ 	logrus.Infof("Starting QEMU (hint: to watch the boot progress, see %#q)", filepath.Join(qCfg.InstanceDir, "serial*.log"))
+ 	logrus.Debugf("qCmd.Args: %v", qCmd.Args)
+ 	if err := qCmd.Start(); err != nil {
+-		return nil, err
++		if !graphics.enabled() || ctx.Err() != nil {
++			return nil, err
++		}
++		// CreateProcess failed: the sidecar never owned the disk.
++		logrus.Warn("CCBox GPU runtime unavailable, starting the original VNC runtime")
++		graphics = displayPlan{}
++		qCmd = exec.CommandContext(ctx, ordinaryExe, ordinaryArgs...)
++		qCmd.Dir = workingDir
++		qCmd.SysProcAttr = executil.BackgroundSysProcAttr
++		qCmd.ExtraFiles = append(qCmd.ExtraFiles, applier.files...)
++		qCmd.Stdout = os.Stderr
++		qCmd.Stderr = os.Stderr
++		if err := qCmd.Start(); err != nil {
++			return nil, err
++		}
+ 	}
+ 	l.qCmd = qCmd
+ 	l.qDone = make(chan struct{})
+ 	l.vhostCmds = vhostCmds
+-	l.qWaitCh = watchQEMU(qCmd.Wait, func() error {
++	wait := qCmd.Wait
++	if graphics.enabled() {
++		wait = func() error {
++			err := qCmd.Wait()
++			if err != nil && ctx.Err() == nil {
++				// Never restart a crashed guest behind the user's back. Quarantine
++				// this optional renderer for the next ordinary start.
++				f, e := os.OpenFile(filepath.Join(qCfg.InstanceDir, "ccbox-gpu-failed"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
++				if e == nil {
++					f.Close()
++				}
++			}
++			return err
++		}
++	}
++	l.qWaitCh = watchQEMU(wait, func() error {
+ 		client := l.usernetClient
+ 		if usernetIndex := limayaml.FirstUsernetIndex(l.Instance.Config); usernetIndex != -1 {
+ 			client = usernet.NewClientByName(l.Instance.Config.Networks[usernetIndex].Lima)

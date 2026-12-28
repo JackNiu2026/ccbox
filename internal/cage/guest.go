@@ -11,6 +11,7 @@ import (
 
 	"github.com/sylvinus/agent-vm/internal/diagnostics"
 	"github.com/sylvinus/agent-vm/internal/version"
+	gpudisplay "github.com/sylvinus/agent-vm/scripts/gpu-display"
 )
 
 //go:embed guest-setup.sh
@@ -64,6 +65,9 @@ func guestAudioScript() string {
 	return "sudo tee /usr/local/bin/cage-audio-input >/dev/null <<'CAGE_AUDIO_INPUT'\n" + guestAudioInput +
 		"\nCAGE_AUDIO_INPUT\nsudo chmod 0755 /usr/local/bin/cage-audio-input\n" + guestAudio
 }
+
+//go:embed guest-units.sh
+var guestUnits string
 
 //go:embed guest-memory.sh
 var guestMemory string
@@ -218,7 +222,7 @@ func browserHistoryScript() string {
 }
 
 func browserServices() string {
-	return deviceObservationScript() + browserHistoryScript() + "sudo tee /usr/local/lib/cage-wait-services.py >/dev/null <<'CAGE_WAIT_SERVICES'\n" + guestWaitServices + "\nCAGE_WAIT_SERVICES\n" + toolInstallFunctions() + "\n" + tailnetClientScript() + "sudo tee /usr/local/lib/browser-visibility.mjs >/dev/null <<'CAGE_BROWSER_VISIBILITY'\n" + browserVisibility + "\nCAGE_BROWSER_VISIBILITY\nsudo tee /usr/local/lib/browser-wheel.mjs >/dev/null <<'CAGE_BROWSER_WHEEL'\n" + browserWheel + "\nCAGE_BROWSER_WHEEL\nsudo tee /usr/local/lib/display-density.mjs >/dev/null <<'CAGE_DISPLAY_DENSITY'\n" + displayDensity + "\nCAGE_DISPLAY_DENSITY\n" + displayGovernorScript() + PhoneDesktopProvisionScript() + phoneBrowserScript() + "\nsudo tee /usr/local/lib/browser-extensions.mjs >/dev/null <<'CAGE_BROWSER_EXTENSIONS'\n" + browserExtensions + "\nCAGE_BROWSER_EXTENSIONS\n" + "\nsudo tee /usr/local/lib/browser-extension-archive.py >/dev/null <<'CAGE_EXTENSION_ARCHIVE'\n" + browserExtensionArchive + "\nCAGE_EXTENSION_ARCHIVE\n" + "\nsudo tee /usr/local/lib/browser-private.mjs >/dev/null <<'CAGE_BROWSER_PRIVATE'\n" + browserPrivate + "\nCAGE_BROWSER_PRIVATE\n" + "\nsudo tee /usr/local/lib/browser-cookies.mjs >/dev/null <<'CAGE_BROWSER_COOKIES'\n" + browserCookies + "\nCAGE_BROWSER_COOKIES\n" + "\nsudo tee /usr/local/lib/browser-vault.mjs >/dev/null <<'CAGE_BROWSER_VAULT'\n" + browserVault + "\nCAGE_BROWSER_VAULT\n" + guestMemory + "\n" + guestDiagnostics() + guestAudioScript() + "\n" + guestOpenScript() + splitExtensionScript() + browserClipboardScript() + imageInputScript() + "\nsudo tee /usr/local/lib/browser-uploads.mjs >/dev/null <<'CAGE_BROWSER_UPLOADS'\n" + browserUploads + "\nCAGE_BROWSER_UPLOADS\n" + guestServices + "\nsudo tee /usr/local/lib/browser-downloads.mjs >/dev/null <<'CAGE_BROWSER_DOWNLOADS'\n" + browserDownloads + "\nCAGE_BROWSER_DOWNLOADS\n" + "\nsudo tee /usr/local/bin/cage-editor-migrate >/dev/null <<'CAGE_EDITOR_MIGRATE'\n" + editorMigrate + "\nCAGE_EDITOR_MIGRATE\nsudo chmod 0755 /usr/local/bin/cage-editor-migrate\n" + "\nsudo tee /usr/local/lib/browser-audit.mjs >/dev/null <<'CAGE_BROWSER_AUDIT'\n" + browserAudit + "\nCAGE_BROWSER_AUDIT\n" + "\nsudo tee /usr/local/lib/cage-browser-agent.mjs >/dev/null <<'CAGE_BROWSER_AGENT'\n" + browserAgent + "\nCAGE_BROWSER_AGENT\n" + "sudo tee /usr/local/bin/cage-save-download >/dev/null <<'CAGE_DOWNLOAD_HELPER'\n" + saveDownload + "\nCAGE_DOWNLOAD_HELPER\nsudo chmod 0755 /usr/local/bin/cage-save-download\nprintf 'cage-browser ALL=(root) NOPASSWD: /usr/local/bin/cage-save-download *\\n' | sudo tee /etc/sudoers.d/cage-download >/dev/null\nsudo chmod 0440 /etc/sudoers.d/cage-download\n" + "\nsudo python3 - \"$cage_novnc_root\" <<'CAGE_NOVNC_PATCH'\n" + novncPatch + "\nCAGE_NOVNC_PATCH\n" + "\nsudo tee \"$cage_novnc_root/cage-clipboard.js\" >/dev/null <<'CAGE_CLIPBOARD_JS'\n" + clipboardJS + "\nCAGE_CLIPBOARD_JS\n" + `sudo python3 - <<'PYCODE'
+	return deviceObservationScript() + browserHistoryScript() + "sudo tee /usr/local/lib/cage-wait-services.py >/dev/null <<'CAGE_WAIT_SERVICES'\n" + guestWaitServices + "\nCAGE_WAIT_SERVICES\n" + toolInstallFunctions() + "\n" + tailnetClientScript() + "sudo tee /usr/local/lib/browser-visibility.mjs >/dev/null <<'CAGE_BROWSER_VISIBILITY'\n" + browserVisibility + "\nCAGE_BROWSER_VISIBILITY\nsudo tee /usr/local/lib/browser-wheel.mjs >/dev/null <<'CAGE_BROWSER_WHEEL'\n" + browserWheel + "\nCAGE_BROWSER_WHEEL\nsudo tee /usr/local/lib/display-density.mjs >/dev/null <<'CAGE_DISPLAY_DENSITY'\n" + displayDensity + "\nCAGE_DISPLAY_DENSITY\n" + displayGovernorScript() + PhoneDesktopProvisionScript() + phoneBrowserScript() + "\nsudo tee /usr/local/lib/browser-extensions.mjs >/dev/null <<'CAGE_BROWSER_EXTENSIONS'\n" + browserExtensions + "\nCAGE_BROWSER_EXTENSIONS\n" + "\nsudo tee /usr/local/lib/browser-extension-archive.py >/dev/null <<'CAGE_EXTENSION_ARCHIVE'\n" + browserExtensionArchive + "\nCAGE_EXTENSION_ARCHIVE\n" + "\nsudo tee /usr/local/lib/browser-private.mjs >/dev/null <<'CAGE_BROWSER_PRIVATE'\n" + browserPrivate + "\nCAGE_BROWSER_PRIVATE\n" + "\nsudo tee /usr/local/lib/browser-cookies.mjs >/dev/null <<'CAGE_BROWSER_COOKIES'\n" + browserCookies + "\nCAGE_BROWSER_COOKIES\n" + "\nsudo tee /usr/local/lib/browser-vault.mjs >/dev/null <<'CAGE_BROWSER_VAULT'\n" + browserVault + "\nCAGE_BROWSER_VAULT\n" + guestUnits + "\n" + guestMemory + "\n" + guestDiagnostics() + guestAudioScript() + "\n" + guestOpenScript() + splitExtensionScript() + browserClipboardScript() + imageInputScript() + "\nsudo tee /usr/local/lib/browser-uploads.mjs >/dev/null <<'CAGE_BROWSER_UPLOADS'\n" + browserUploads + "\nCAGE_BROWSER_UPLOADS\n" + guestServices + "\nsudo tee /usr/local/lib/browser-downloads.mjs >/dev/null <<'CAGE_BROWSER_DOWNLOADS'\n" + browserDownloads + "\nCAGE_BROWSER_DOWNLOADS\n" + "\nsudo tee /usr/local/bin/cage-editor-migrate >/dev/null <<'CAGE_EDITOR_MIGRATE'\n" + editorMigrate + "\nCAGE_EDITOR_MIGRATE\nsudo chmod 0755 /usr/local/bin/cage-editor-migrate\n" + "\nsudo tee /usr/local/lib/browser-audit.mjs >/dev/null <<'CAGE_BROWSER_AUDIT'\n" + browserAudit + "\nCAGE_BROWSER_AUDIT\n" + "\nsudo tee /usr/local/lib/cage-browser-agent.mjs >/dev/null <<'CAGE_BROWSER_AGENT'\n" + browserAgent + "\nCAGE_BROWSER_AGENT\n" + "sudo tee /usr/local/bin/cage-save-download >/dev/null <<'CAGE_DOWNLOAD_HELPER'\n" + saveDownload + "\nCAGE_DOWNLOAD_HELPER\nsudo chmod 0755 /usr/local/bin/cage-save-download\nprintf 'cage-browser ALL=(root) NOPASSWD: /usr/local/bin/cage-save-download *\\n' | sudo tee /etc/sudoers.d/cage-download >/dev/null\nsudo chmod 0440 /etc/sudoers.d/cage-download\n" + "\nsudo python3 - \"$cage_novnc_root\" <<'CAGE_NOVNC_PATCH'\n" + novncPatch + "\nCAGE_NOVNC_PATCH\n" + "\nsudo tee \"$cage_novnc_root/cage-clipboard.js\" >/dev/null <<'CAGE_CLIPBOARD_JS'\n" + clipboardJS + "\nCAGE_CLIPBOARD_JS\n" + `sudo python3 - <<'PYCODE'
 from pathlib import Path
 import re
 p = Path("/usr/share/novnc/vnc.html")
@@ -244,7 +248,7 @@ func initialDependencies() string {
 			lines[i] = "if [ -f /usr/local/share/ccbox/offline-v1 ]; then\n" +
 				"  for package in " + packages + "; do\n" +
 				"    dpkg-query -W -f='${Status}' \"$package\" | grep -qx 'install ok installed' || { echo \"Incomplete CCBox image: $package\" >&2; exit 1; }\n" +
-				"  done\nelse\n" + line + "\nfi"
+				"  done\nelse\nccbox_required_package install " + strings.Replace(line, "sudo env ", "sudo env LC_ALL=C ", 1) + "\nfi"
 		}
 	}
 	// xdg-mime needs the browser user's config directory before Chromium
@@ -290,11 +294,14 @@ var guestTools string
 //go:embed debian-mirrors.sh
 var DebianMirrorsScript string
 
+//go:embed apt-wait.sh
+var packageWait string
+
 //go:embed apt-bootstrap.sh
 var aptBootstrap string
 
 // APTBootstrapScript preserves the temporary maintenance proxy through sudo.
-var APTBootstrapScript = "set -e\nsudo env APT_CONFIG=\"${CAGE_APT_CONFIG:-/dev/null}\" sh -se <<'CAGE_APT_BOOTSTRAP'\n" + aptBootstrap + "\nCAGE_APT_BOOTSTRAP\n"
+var APTBootstrapScript = "set -e\nsudo env APT_CONFIG=\"${CAGE_APT_CONFIG:-/dev/null}\" sh -se <<'CAGE_APT_BOOTSTRAP'\n" + packageWait + "\n" + aptBootstrap + "\nCAGE_APT_BOOTSTRAP\n" + packageWait + "\n"
 
 // DebianPrepareScript runs before Lima's own dependency installation as well
 // as Cage setup. Its version check also covers previously created guests.
@@ -347,13 +354,17 @@ func RequiredToolVersions() map[string]string {
 }
 
 func ToolsUpdateScript() string {
-	return "set -euo pipefail\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + `
-sudo env DEBIAN_FRONTEND=noninteractive dpkg --configure -a </dev/null
+	return "set -euo pipefail\nexport PATH=\"$HOME/.local/bin:$PATH\"\n" + packageWait + `
+ccbox_wait_package sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive dpkg --configure -a </dev/null || {
+  status=$?
+  printf 'APT_FAILED exit=%s command=dpkg --configure -a\n' "$status" >&2
+  exit "$status"
+}
 ` + APTBootstrapScript + ToolInstallPrelude() + `
-sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get update </dev/null
+ccbox_required_package update sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get update </dev/null
 cage_install_chromium
-sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends python3-xlib </dev/null || echo 'python3-xlib is unavailable; displays keep their full refresh rate.' >&2
-sudo env DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends xsettingsd </dev/null || echo 'xsettingsd is unavailable; displays keep their configured density.' >&2
+ccbox_wait_package sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends python3-xlib </dev/null || echo 'python3-xlib is unavailable; displays keep their full refresh rate.' >&2
+ccbox_wait_package sudo env LC_ALL=C DEBIAN_FRONTEND=noninteractive APT_CONFIG="${CAGE_APT_CONFIG:-/dev/null}" apt-get install -y --no-install-recommends xsettingsd </dev/null || echo 'xsettingsd is unavailable; displays keep their configured density.' >&2
 cage_install_tool mise
 cage_install_tool gh
 cage_install_tool code-server
@@ -381,10 +392,25 @@ func (c Config) StartScript() string {
     if [[ "$ccbox_health_attempt" == 3 ]]; then exit 1; fi
   done
 else
-  ` + probe + `
+  ` + probe + ` --cold
 fi`
 	body := c.EnvironmentScript() + "\n" + strings.Replace(componentStartScript(), "\n"+probe+"\n", "\n"+initialProbe+"\n", 1)
-	return c.GuestProfile.Linux(markGuestStart(body))
+	script := c.GuestProfile.Linux(markGuestStart(body))
+	const start = "sudo systemctl restart cage-display cage-window-manager cage-browser cage-webvnc"
+	return strings.Replace(script, start, c.displayPrelude()+start, 1)
+}
+
+// A saved, explicit rendering policy wins over automatic selection.
+func (c Config) automaticDisplay() bool {
+	p := c.GuestProfile
+	return p == nil || (p.GPUBackend != "virgl" && p.GraphicsBackend != "software" && p.WebGL != "disabled")
+}
+
+func (c Config) displayPrelude() string {
+	if !c.automaticDisplay() {
+		return ""
+	}
+	return gpudisplay.Prelude()
 }
 
 // ResumeScript starts only the installed units and applies changed regional
@@ -398,16 +424,28 @@ if ! grep -Fxq "TZ=$CAGE_TZ" "$region_file" ||
    ! grep -Fxq "CAGE_LANGUAGE=$CAGE_LANGUAGE" "$region_file"; then
 ` + region + `
 fi
-sudo systemctl reset-failed cage-display cage-window-manager cage-browser cage-webvnc cage-editor 2>/dev/null || true
-sudo systemctl start cage-display cage-window-manager cage-browser cage-webvnc cage-editor
+` + c.displayPrelude() + `sudo systemctl reset-failed cage-display cage-window-manager cage-browser cage-webvnc cage-editor 2>/dev/null || true
+if [ -f /etc/systemd/system/cage-editor.socket ]; then
+  sudo systemctl reset-failed cage-editor.socket cage-editor-forward.service 2>/dev/null || true
+  sudo systemctl start cage-editor.socket
+  sudo systemctl start cage-display cage-window-manager cage-browser cage-webvnc
+else
+  sudo systemctl start cage-display cage-window-manager cage-browser cage-webvnc cage-editor
+fi
 sudo python3 /usr/local/lib/cage-wait-services.py
 `
 }
 
-func (c Config) SetupScript() string { return c.GuestProfile.Linux(GuestSetup) }
+func (c Config) SetupScript() string {
+	script := c.GuestProfile.Linux(GuestSetup)
+	if c.automaticDisplay() {
+		script += gpudisplay.Provision()
+	}
+	return script
+}
 
 func componentStartScript() string {
-	return APTBootstrapScript + "\n" + claudeAccountScript() + browserServices() + "\nsudo tee /etc/claude-cage/editor-theme.json >/dev/null <<'CAGE_EDITOR_THEME'\n" + editorTheme + "\nCAGE_EDITOR_THEME\nif systemctl is-active --quiet cage-editor.service; then sudo systemctl stop cage-editor.service; fi\n" + guestStart
+	return APTBootstrapScript + "\n" + claudeAccountScript() + browserServices() + "\nsudo tee /etc/claude-cage/editor-theme.json >/dev/null <<'CAGE_EDITOR_THEME'\n" + editorTheme + "\nCAGE_EDITOR_THEME\nif systemctl is-active --quiet cage-editor.socket; then sudo systemctl stop cage-editor.socket; fi\nif systemctl is-active --quiet cage-editor.service; then sudo systemctl stop cage-editor.service; fi\n" + guestStart
 }
 
 func markGuestStart(body string) string {
@@ -473,12 +511,17 @@ func (m GuestManifest) Current() bool {
 	return !m.Updating && m.Protocol == required.Protocol && m.Revision == required.Revision
 }
 
-// The previous 1.3.0 helper and installer have the same wire protocol and
-// tool prerequisites. Keep explicit tool updates available without marking
-// its older guest scripts as current or installing them during attachment.
+// These published guests use compatible helpers and tool prerequisites.
+// Never install their replacements implicitly when attaching.
 func (m GuestManifest) CanUpdateTools() bool {
 	const shipped130 = "ceb8027396f595e159ad72f245fc5ba9e6b1017e97b6b819367dd29586d16baf"
-	return m.Current() || (!m.Updating && m.Protocol == 1 && m.AppVersion == "1.3.0" && m.Revision == shipped130)
+	const shipped131 = "00680e4cbf0ed4a7f4262ec366cf4bcdd5b3a5d4db01fe75276f5c1bbd681575"
+	const shipped140 = "6a488a73d64228a411dce3a6f75d9b05c7bf1a9c3afad1985ad9bd979569683d"
+	const liteGPU140 = "6e6deb69f6bdebd3d71d49fa077ad5117653727bebb003b775d8cb71b4839a99"
+	return m.Current() || (!m.Updating && m.Protocol == 1 &&
+		((m.AppVersion == "1.3.0" && m.Revision == shipped130) ||
+			(m.AppVersion == "1.3.1" && m.Revision == shipped131) ||
+			(m.AppVersion == "1.4.0" && (m.Revision == shipped140 || m.Revision == liteGPU140))))
 }
 
 // These 0.20.0 builds use the same control protocol. Their existing disks can

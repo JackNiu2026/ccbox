@@ -30,6 +30,34 @@ internal sealed class MainWindow : Form
 
     protected override bool ShowWithoutActivation => Program.SmokeOutput != null || base.ShowWithoutActivation;
 
+    private GpuHeads? gpu;
+    private string gpuSession = "";
+    private void ReleaseDisplay()
+    {
+        gpu?.Release();
+        gpu = null;
+        gpuSession = "";
+    }
+
+    private bool DisplayReport(JsonElement request)
+    {
+        if (Backend.ClientOnly || SystemInformation.TerminalServerSession ||
+            Environment.GetEnvironmentVariable("CCBOX_GPU_DISPLAY") is not (null or "" or "1") ||
+            string.IsNullOrEmpty(request.Text("connection_id"))) { ReleaseDisplay(); return false; }
+        var token = request.Text("session");
+        if (!GpuHeads.ValidSession(token)) return false;
+        if (gpuSession != token)
+        {
+            if (request.TryGetProperty("hide", out _)) return false;
+            ReleaseDisplay();
+            gpu = new GpuHeads(token, this, () => web, () => Visible && web.Visible && !webFailed &&
+                WindowState != FormWindowState.Minimized && !SystemInformation.TerminalServerSession);
+            gpuSession = token;
+        }
+        try { return gpu!.Handle(request, web.ZoomFactor); }
+        catch { ReleaseDisplay(); return false; }
+    }
+
     public MainWindow()
     {
         // The isolated smoke profile loads a fresh setup page. Keep WebView2
@@ -101,7 +129,9 @@ internal sealed class MainWindow : Form
             // The workbench still owns stop, memory backup and account cleanup.
             else if (choice == CloseChoice.Quit) BeginInvoke(RequestQuit);
         };
-        FormClosed += (_, _) => { lifetime.Cancel(); updater.Dispose(); tray.Dispose(); trayMenu.Dispose(); web.Dispose(); };
+        VisibleChanged += (_, _) => { if (!Visible) gpu?.HideAll(); };
+        Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) gpu?.HideAll(); };
+        FormClosed += (_, _) => { ReleaseDisplay(); lifetime.Cancel(); updater.Dispose(); tray.Dispose(); trayMenu.Dispose(); web.Dispose(); };
     }
 
     protected override void OnLoad(EventArgs e)
@@ -203,6 +233,7 @@ internal sealed class MainWindow : Form
     }
     private void Error(string text)
     {
+        ReleaseDisplay();
         _ = Backend.Report(text);
         message.Text = text; status.Show(); status.BringToFront(); retry.Show(); web.Hide();
     }
@@ -227,7 +258,7 @@ internal sealed class MainWindow : Form
             core.Settings.IsStatusBarEnabled = false; core.Settings.IsZoomControlEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false; core.Settings.IsGeneralAutofillEnabled = false;
-            core.NavigationStarting += (_, e) => { if (!UpdatePolicy.IsWorkbench(e.Uri, expectedPort)) e.Cancel = true; };
+            core.NavigationStarting += (_, e) => { ReleaseDisplay(); if (!UpdatePolicy.IsWorkbench(e.Uri, expectedPort)) e.Cancel = true; };
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.DownloadStarting += (_, e) => e.Cancel = true;
             core.PermissionRequested += (_, e) =>
@@ -254,6 +285,10 @@ internal sealed class MainWindow : Form
                 if (Program.SmokeOutput == null) web.Focus();
                 PublishVisibility();
             };
+            if (Environment.GetEnvironmentVariable("CCBOX_EXPERIMENTAL_DIRECT_DISPLAY") == "1"
+                && !SystemInformation.TerminalServerSession)
+                await core.AddScriptToExecuteOnDocumentCreatedAsync(
+                    "if (window === window.top) Object.defineProperty(window, 'ccboxDirectDisplay', {value:true});");
             await core.AddScriptToExecuteOnDocumentCreatedAsync(BridgeScript);
             if (Program.SmokeOutput != null) await core.AddScriptToExecuteOnDocumentCreatedAsync(SmokeDiagnosticsScript);
             webFailed = false;
@@ -421,6 +456,9 @@ internal sealed class MainWindow : Form
             object? result;
             switch (request.Text("action"))
             {
+                case "ccboxDisplay":
+                    result = message.Length <= 8192 && DisplayReport(request);
+                    break;
                 case "remoteInput":
                     var accepted = nativeInput.ProcessRequest(request, web, web.ZoomFactor, out var returnedFocus);
                     result = request.TryGetProperty("returnFocus", out var restore) && restore.ValueKind == JsonValueKind.True

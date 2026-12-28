@@ -134,7 +134,7 @@ const descriptions = {
   unknown: "未确认", stale: "待复检",
 };
 
-function Assessment({ status, options, timezone, onDetails, onLines, onRetry, recovery }) {
+function Assessment({ alerts, status, options, timezone, onDetails, onLines, onRetry, recovery }) {
   const { rows, checking, healthy, run, duration } = assessment(status, options);
   // A poll may deliver several results together. Reveal only confirmed passes,
   // one at a time. Failures are always shown immediately.
@@ -178,34 +178,37 @@ function Assessment({ status, options, timezone, onDetails, onLines, onRetry, re
         <ClipboardList size={15}/>{tr("检查详情")}
       </button>
     </header>
-    {recovery && (!blocked || recovery !== "check") &&
-      <button type="button" className="cc-inspect" onClick={onRetry}>{tr(actions[recovery])}</button>}
-    {blocked && !checking && !options.disconnected && <div className="cc-recovery" role="alert">
-      <div><strong>{problem ? tr(problem.title) + " · " + tr("未通过") : tr("网络需要检查")}</strong>
-        <p>{problem?.remedy ? <SafetyMessage message={problem.remedy} /> : tr("请查看检查详情，处理后重新检测。")}</p></div>
-      {recovery === "check" && <button type="button" onClick={onRetry}>{tr("重新检测")}</button>}
-      {(!problem || ["proxy_transport", "dns_transport", "exit_consistency", "fail_closed"].includes(problem.id)) &&
-        <button type="button" onClick={onLines}>{tr("更换线路")}</button>}
-    </div>}
-    <ol className="cc-check-list" aria-label={tr("环境检测清单")}>
-      {rows.map(({ id, title, state, remedy, checkedAt }) => {
-        const result = id === current ? "active" :
-          checking && state === "passed" && !shownIds.includes(id) ? "waiting" : state;
-        const Icon = result === "passed" ? ShieldCheck : result === "failed" ? CircleAlert :
-          result === "active" ? LoaderCircle : CircleDashed;
-        return <li key={id} title={remedy || tr(checkHelp[id] || title)} className="cc-check" data-result={result}>
-          <span>{tr(title)}</span>
-          <span>{id === "guest_settings" && timezone && <small>{timezone}</small>}
-            {result === "passed" && Number.isFinite(Date.parse(checkedAt)) && <small title={tr("检查时间")}>{new Date(checkedAt).toLocaleTimeString()}</small>}
-            {tr(descriptions[result])}<Icon className={result === "active" ? "spin" : ""} size={17} aria-hidden="true"/>
-          </span>
-        </li>;
-      })}
-    </ol>
+    <div className="cc-assessment-body" tabIndex={0} role="group" aria-labelledby="cc-assessment-title">
+      {alerts}
+      {recovery && (!blocked || recovery !== "check") &&
+        <button type="button" className="cc-inspect" onClick={onRetry}>{tr(actions[recovery])}</button>}
+      {blocked && !checking && !options.disconnected && <div className="cc-recovery" role="alert">
+        <div><strong>{problem ? tr(problem.title) + " · " + tr("未通过") : tr("网络需要检查")}</strong>
+          <p>{problem?.remedy ? <SafetyMessage message={problem.remedy} /> : tr("请查看检查详情，处理后重新检测。")}</p></div>
+        {recovery === "check" && <button type="button" onClick={onRetry}>{tr("重新检测")}</button>}
+        {(!problem || ["proxy_transport", "dns_transport", "exit_consistency", "fail_closed"].includes(problem.id)) &&
+          <button type="button" onClick={onLines}>{tr("更换线路")}</button>}
+      </div>}
+      <ol className="cc-check-list" aria-label={tr("环境检测清单")}>
+        {rows.map(({ id, title, state, remedy, checkedAt }) => {
+          const result = id === current ? "active" :
+            checking && state === "passed" && !shownIds.includes(id) ? "waiting" : state;
+          const Icon = result === "passed" ? ShieldCheck : result === "failed" ? CircleAlert :
+            result === "active" ? LoaderCircle : CircleDashed;
+          return <li key={id} title={remedy || tr(checkHelp[id] || title)} className="cc-check" data-result={result}>
+            <span>{tr(title)}</span>
+            <span>{id === "guest_settings" && timezone && <small>{timezone}</small>}
+              {result === "passed" && Number.isFinite(Date.parse(checkedAt)) && <small title={tr("检查时间")}>{new Date(checkedAt).toLocaleTimeString()}</small>}
+              {tr(descriptions[result])}<Icon className={result === "active" ? "spin" : ""} size={17} aria-hidden="true"/>
+            </span>
+          </li>;
+        })}
+      </ol>
+    </div>
   </section>;
 }
 
-export function ControlCenter({ status, proxy, settings, view, options, guest, exitInfo,
+export function ControlCenter({ alerts, status, proxy, settings, view, options, guest, exitInfo,
   startDisabled, installing, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode,
   browserAvailable, codeAvailable, desktopAvailable, linuxDesktop,
   homeInstall, installJob, onInstallDetails, expandSidebar, children }) {
@@ -336,8 +339,8 @@ export function ControlCenter({ status, proxy, settings, view, options, guest, e
           disabled={!canWork || !codeAvailable} disabledReason={waiting || "暂不可用"} />
       </div>}
       {children}
-      {(!homeInstall || checkingInstall) && <Assessment onLines={onLines} onRetry={() => toggle(recovery)} recovery={recovery} status={status} timezone={settings.timezone} onDetails={onSafety}
-        options={{ disconnected, starting: pending && action === "start" }} />}
+      {(!homeInstall || checkingInstall) ? <Assessment alerts={alerts} onLines={onLines} onRetry={() => toggle(recovery)} recovery={recovery} status={status} timezone={settings.timezone} onDetails={onSafety}
+        options={{ disconnected, starting: pending && action === "start" }} /> : alerts}
     </div>
   </section>;
 }

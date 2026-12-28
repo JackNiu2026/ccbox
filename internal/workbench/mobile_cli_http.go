@@ -89,6 +89,7 @@ func (s *Server) mobileOpenTerminal(w http.ResponseWriter, r *http.Request) {
 			mode = "handoff"
 		}
 		query := map[string]any{"cli_id": record.CLIID, "config": record.GuestConfig, "workspace": record.GuestWorkspace}
+		s.bindWorktree(record, query)
 		if err := s.windowsConversationInput(record, query); err != nil {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return

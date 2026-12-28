@@ -59,7 +59,9 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            make patch diffutils git findutils curl
+            make patch diffutils git findutils curl tar gzip
+            mingw-w64-ucrt-x86_64-libepoxy
+            mingw-w64-ucrt-x86_64-virglrenderer
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-glib2
             mingw-w64-ucrt-x86_64-pixman
@@ -90,8 +92,14 @@ jobs:
         with:
           arch: amd64
           media: ${{ inputs.offline_media }}
+      - name: Build GPU companion in the disposable Windows toolchain
+        env:
+          CAGE_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+          CCBOX_RUNNER_KIND: ${{ runner.environment }}
+        run: ./scripts/gpu-display/ci-build.ps1
       - name: Build, test and install the unsigned development package
         env:
+          CCBOX_TEST_LITE_UPGRADE: ${{ matrix.os == 'windows-2025' && inputs.offline_media == 'lite' && runner.environment == 'github-hosted' }}
           CCBOX_LICENSE_PUBLIC_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
           CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
           CCBOX_BASE_IMAGE_FILE: ${{ steps.media.outputs.image }}
@@ -164,7 +172,9 @@ jobs:
           msystem: UCRT64
           update: true
           install: >-
-            make patch diffutils git findutils curl
+            make patch diffutils git findutils curl tar gzip
+            mingw-w64-ucrt-x86_64-libepoxy
+            mingw-w64-ucrt-x86_64-virglrenderer
             mingw-w64-ucrt-x86_64-gcc
             mingw-w64-ucrt-x86_64-glib2
             mingw-w64-ucrt-x86_64-pixman
@@ -179,6 +189,11 @@ jobs:
           path: _output/windows-deps
           restore-keys: cage-windows-deps-
           key: cage-windows-deps-${{ hashFiles('packaging/windows/dependencies.json', 'patches/qemu/**', 'scripts/build-qemu-windows.*') }}
+      - name: Build GPU companion in the disposable Windows toolchain
+        env:
+          CAGE_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
+          CCBOX_RUNNER_KIND: ${{ runner.environment }}
+        run: ./scripts/gpu-display/ci-build.ps1
       - name: Build and verify QEMU runtime and package identity
         id: qemu_build
         env:
@@ -189,6 +204,7 @@ jobs:
           "fingerprint=$($identity.fingerprint)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "manifest=$((Get-FileHash '_output/windows-deps/qemu-cage/cage-build.json' -Algorithm SHA256).Hash)" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           $collectorHash = (Get-FileHash 'scripts/bundle-qemu-sources.sh' -Algorithm SHA256).Hash + (Get-FileHash 'scripts/prepare-qemu-release.ps1' -Algorithm SHA256).Hash
+          $collectorHash += $env:CCBOX_GPU_MANIFEST_SHA256
           "collector=$collectorHash" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
       - name: Preserve only the completed verified runtime cache
         if: steps.qemu_cache.outputs.cache-hit != 'true'

@@ -19,7 +19,7 @@ func TestBrowserLanguagePackageMigration(t *testing.T) {
 	if end < 0 {
 		t.Fatal("unterminated migration")
 	}
-	script := "set -euo pipefail\ncage_is_ubuntu() { [ \"$MODE\" = ubuntu ]; }\n" + guestStart[start:start+end+4] + "\nprintf continued\n"
+	script := packageWait + "\nset -euo pipefail\ncage_is_ubuntu() { [ \"$MODE\" = ubuntu ]; }\n" + guestStart[start:start+end+4] + "\nprintf continued\n"
 	script = strings.ReplaceAll(script, "/var/lib/apt/lists", `"$FIXTURE/lists"`)
 	for _, mode := range []string{"installed", "ubuntu", "missing", "update-failure", "install-failure"} {
 		t.Run(mode, func(t *testing.T) {

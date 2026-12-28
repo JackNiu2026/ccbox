@@ -20,10 +20,10 @@ export function homeContext(locale: CCBoxLocale) {
   const copy = ccboxCopy[locale];
   const editions = editionCatalog(published);
   // Manual releases may be newer than the desktop notification channel.
-  const available = editions && Object.values(editions.packages).some(pair => pair.full || pair.lite);
+  const available = editions && Object.values(editions.packages).some(pair => pair.lite);
   const listedOnly = Boolean(available && !published.editions);
   const platforms = platformsFor(locale, copy.unsignedLabel, base).filter(platform =>
-    !listedOnly || editions?.packages[platform.name]?.lite || editions?.packages[platform.name]?.full);
+    !listedOnly || editions?.packages[platform.name]?.lite);
   const story = homeStory[locale];
   return {
     locale, base, copy, published, editions, available, show: show[locale],

@@ -39,6 +39,21 @@ include modifications by agent-vm and Cage contributors. Their original
 license headers and notices are retained. The patch files carry the code
 changes used for the bundled components.
 
+CCBox adapts the local Windows SSHFS guest-link and execution metadata
+changes and tests from gege-tlph/Claude-Cage through commit 36f0031ae.
+Copyright (c) 2026 Claude Cage contributors. See LICENSE Appendix A,
+third_party/sshocker/LICENSE and patches/sshocker/0015-windows-guest-metadata.patch.
+The mount probe in patch 0016 adapts a827e3434 from the same repository.
+CCBox retains its project transport, owner checks and relocation handling.
+
+The optional Windows graphics path adapts selected DXGI, SDL/DWM, guest
+display, build and test code from gege-tlph/Claude-Cage at a2410145b66190dae2da225223a2874c53948905.
+Copyright (c) 2026 Sylvain Zimmer
+Copyright (c) 2026 Claude Cage contributors
+See LICENSE Appendix A (MIT). Changes to QEMU and virglrenderer are kept
+as source patches under scripts/gpu-display. Their respective GPL and MIT
+terms apply. See docs/windows-gpu-display.md for build and distribution notes.
+
 The NOTICE of Lima is reproduced in THIRD_PARTY_LICENSES, as section 4(d) of
 the Apache License 2.0 asks.
 

@@ -46,6 +46,21 @@ keymap_url=$("$node_command" -p "JSON.parse(require('fs').readFileSync(process.a
 keymap_hash=$("$node_command" -p "JSON.parse(require('fs').readFileSync(process.argv[1])).qemuKeycodemap.hash" "$repository/packaging/windows/dependencies.json")
 curl --fail --location --retry 3 -o "$stage/source/keycodemapdb.tar.gz" "$keymap_url"
 printf '%s  %s\n' "$keymap_hash" "$stage/source/keycodemapdb.tar.gz" | sha256sum -c -
+packages="$runtime/build-source-packages.txt"
+if [[ -n ${CCBOX_GPU_RUNTIME:-} ]]; then
+    gpu=$(cygpath -u "$CCBOX_GPU_RUNTIME")
+    dir="$stage/source/cage/gpu"
+    mkdir -p "$dir"
+    cp "$gpu/display.json" "$gpu/build-packages.txt" "$gpu/build-source-packages.txt" "$dir/"
+    cp -R "$repository/scripts/gpu-display" "$dir/"
+    pin="$repository/scripts/gpu-display/dependencies.json"
+    name=$("$node_command" -p "JSON.parse(require('fs').readFileSync(process.argv[1])).virglrendererSource.file" "$pin")
+    digest=$("$node_command" -p "JSON.parse(require('fs').readFileSync(process.argv[1])).virglrendererSource.hash" "$pin")
+    cp "$repository/_output/windows-deps/$name" "$dir/"
+    printf '%s  %s\n' "$digest" "$dir/$name" | sha256sum -c -
+    sort -u "$packages" "$gpu/build-source-packages.txt" > "$stage/packages.txt"
+    packages="$stage/packages.txt"
+fi
 while read -r base version; do
     [[ $base =~ ^[a-zA-Z0-9+_.-]+$ && $version =~ ^[a-zA-Z0-9+_.:-]+$ ]] || exit 1
     found=false
@@ -60,7 +75,7 @@ while read -r base version; do
         fi
     done
     $found || { echo "No verified corresponding source for $base $version" >&2; exit 1; }
-done < "$runtime/build-source-packages.txt"
+done < "$packages"
 # Firmware sources remain unmodified; the Cage patch and reproducible build
 # commands travel beside them. The manifest covers every distributed source.
 find "$stage/source" -name .git -type d -prune -exec rm -rf {} +

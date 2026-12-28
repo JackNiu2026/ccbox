@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Runs only on a disposable Windows test user. Does not start a VM.
 [CmdletBinding()]
-param([Parameter(Mandatory)][string]$Installer, [string]$UpdateInstaller)
+param([Parameter(Mandatory)][string]$Installer, [string]$UpdateInstaller, [switch]$PreviousLite)
 . (Join-Path $PSScriptRoot 'windows-common.ps1')
 if (-not $IsWindows) { throw 'Installation smoke tests must run on Windows.' }
 $target = Join-Path $env:LOCALAPPDATA ('Programs/Cage-test-' + [guid]::NewGuid().ToString('N'))
@@ -63,7 +63,61 @@ function Assert-Shortcuts {
 }
 # Cover the directory-picker path where the user creates an empty folder first.
 New-Item -ItemType Directory -Path $target | Out-Null
-Run-Installer
+if ($PreviousLite) {
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:CCBOX_PACKAGE_MODE -ne 'lite' -or $UpdateInstaller) {
+        throw 'Historical upgrades require an isolated Lite CI job.'
+    }
+    $candidatePath = $Installer
+    $Installer = Get-VerifiedDependency @{
+        file = 'CCBox-1.3.1-windows-amd64-setup.exe'
+        url = 'https://ccbox.org/downloads/1.3.1/lite/CCBox-1.3.1-windows-amd64-setup.exe'
+        algorithm = 'SHA256'
+        hash = '64644cd4dfbdb04c837460e37ba7e76a0540261e0b57ff78f64c159bbb5022d3'
+    } (Join-Path $env:RUNNER_TEMP 'previous-lite')
+    Run-Installer
+    Assert-PersonalData
+    $Installer = $candidatePath
+    $exe = Join-Path $target 'CCBox.exe'
+    if ((Get-ItemProperty -LiteralPath $savedKey).DisplayVersion -ne '1.3.1') { throw 'Wrong baseline' }
+    $oldHash = (Get-FileHash -LiteralPath $exe).Hash
+    $markers = foreach ($folder in @("$target/BoxData", "$target/CageData", "$env:RUNNER_TEMP/custom-storage")) {
+        New-Item -ItemType Directory -Path $folder | Out-Null
+        $path = Join-Path $folder 'disk-marker'
+        [IO.File]::WriteAllBytes($path, [guid]::NewGuid().ToByteArray())
+        Get-FileHash -LiteralPath $path
+    }
+    function Assert-PreviousData {
+        Assert-PersonalData
+        foreach ($marker in $markers) {
+            if ((Get-FileHash -LiteralPath $marker.Path).Hash -ne $marker.Hash) { throw 'Storage marker changed' }
+        }
+    }
+    $lock = [IO.File]::Open($exe, 'Open', 'Read', 'Read')
+    try { Run-Installer -Update -ExpectedExitCode 2 } finally { $lock.Dispose() }
+    if ((Get-FileHash -LiteralPath $exe).Hash -ne $oldHash) { throw 'Failed upgrade changed 1.3.1' }
+    Assert-PreviousData
+    Run-Installer -Update -ShortcutOptions @('/DESKTOPSHORTCUT=1', '/STARTMENUSHORTCUT=1')
+    Assert-PreviousData
+    if ((Get-FileHash -LiteralPath $exe).Hash -ne (Get-FileHash "$PSScriptRoot/../_output/windows-amd64/app/CCBox.exe").Hash) {
+        throw 'Candidate was not installed'
+    }
+    foreach ($marker in $markers) {
+        [IO.File]::Delete($marker.Path)
+        [IO.Directory]::Delete((Split-Path -Parent $marker.Path))
+    }
+    Write-Host 'Verified 1.3.1 Lite, locked-file failure, retry, candidate binary and preserved storage markers.'
+} else {
+    Run-Installer
+}
+if ($env:CCBOX_PACKAGE_MODE -eq 'lite' -and $env:CCBOX_GPU_MANIFEST_SHA256) {
+    $gpu = Join-Path $target 'resources/runtime/qemu/ccbox-gpu'
+    if ((Get-FileHash "$gpu/display.json").Hash -ne $env:CCBOX_GPU_MANIFEST_SHA256) { throw 'Installed GPU manifest mismatch' }
+    $files = Get-Content "$gpu/display.json" -Raw | ConvertFrom-Json -AsHashtable
+    foreach ($name in $files.Keys) {
+        if ((Get-FileHash -LiteralPath (Join-Path $gpu $name)).Hash -ne $files[$name]) { throw "Installed GPU mismatch: $name" }
+    }
+    Write-Host "Verified $($files.Count) installed GPU binaries."
+}
 Assert-PersonalData
 Assert-Shortcuts $true $true
 $registration = Get-ItemProperty -LiteralPath $savedKey

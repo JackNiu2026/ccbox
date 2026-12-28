@@ -73,6 +73,32 @@ func TestStreamCoalescingKeepsProgressAndDistinctSecrets(t *testing.T) {
 	}
 }
 
+func TestStreamRotationWithCoarseClock(t *testing.T) {
+	s := New(t.TempDir())
+	fixed := time.Now()
+	s.now = func() time.Time { return fixed }
+	s.fileBytes = 300
+	s.maxBytes = 100000
+	for batch := 0; batch < 3; batch++ {
+		events := make([]Event, 10)
+		for i := range events {
+			events[i] = Event{Level: "info", Source: "setup", Message: fmt.Sprintf("package %d installed", 10*batch+i)}
+		}
+		if err := s.appendEvents(events); err != nil {
+			t.Fatal(err)
+		}
+	}
+	seen := map[string]int{}
+	for _, event := range readEvents(t, s) {
+		seen[event.Message]++
+	}
+	for i := 0; i < 30; i++ {
+		if seen[fmt.Sprintf("package %d installed", i)] != 1 {
+			t.Fatalf("missing or duplicate event %d, %d distinct retained", i, len(seen))
+		}
+	}
+}
+
 func TestStreamBatchRotationPreservesEvents(t *testing.T) {
 	s := New(t.TempDir())
 	s.fileBytes = 1200

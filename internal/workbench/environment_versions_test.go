@@ -90,31 +90,38 @@ func TestGuestConnectionKeepsShipped0200GuestUsable(t *testing.T) {
 	}
 }
 
-func TestShipped130GuestPreservesExplicitToolUpdates(t *testing.T) {
-	shipped := cage.GuestManifest{Protocol: 1, AppVersion: "1.3.0", Revision: "ceb8027396f595e159ad72f245fc5ba9e6b1017e97b6b819367dd29586d16baf"}
-	for _, name := range []string{"shipped", "updating", "protocol", "version", "revision"} {
-		t.Run(name, func(t *testing.T) {
-			m := shipped
-			switch name {
-			case "updating":
-				m.Updating = true
-			case "protocol":
-				m.Protocol++
-			case "version":
-				m.AppVersion = "0.20.0"
-			case "revision":
-				m.Revision = strings.Repeat("a", 64)
-			}
-			encoded, _ := json.Marshal(m)
-			credentials, _, err := parseGuestConnection(append([]byte("{\"token\":\"existing\"}\npassword\n"), encoded...))
-			if name == "shipped" {
-				if err != nil || credentials.Token != "existing" || credentials.VNCPassword != "password" || m.Current() || !m.CanUpdateTools() {
-					t.Fatalf("compatible manifest rejected or treated as updated: %v", err)
+func TestShippedGuestsPreserveExplicitToolUpdates(t *testing.T) {
+	// RequiredGuestManifest from the published sources, including ccbox-v1.3.1-build.7.
+	for _, shipped := range []cage.GuestManifest{
+		{Protocol: 1, AppVersion: "1.3.0", Revision: "ceb8027396f595e159ad72f245fc5ba9e6b1017e97b6b819367dd29586d16baf"},
+		{Protocol: 1, AppVersion: "1.3.1", Revision: "00680e4cbf0ed4a7f4262ec366cf4bcdd5b3a5d4db01fe75276f5c1bbd681575"},
+		// First GPU-enabled Lite candidate, before the Bash 3.2 fix.
+		{Protocol: 1, AppVersion: "1.4.0", Revision: "6e6deb69f6bdebd3d71d49fa077ad5117653727bebb003b775d8cb71b4839a99"},
+	} {
+		for _, name := range []string{"shipped", "updating", "protocol", "version", "revision"} {
+			t.Run(shipped.AppVersion+"/"+name, func(t *testing.T) {
+				m := shipped
+				switch name {
+				case "updating":
+					m.Updating = true
+				case "protocol":
+					m.Protocol++
+				case "version":
+					m.AppVersion = "0.20.0"
+				case "revision":
+					m.Revision = strings.Repeat("a", 64)
 				}
-			} else if !errors.Is(err, errGuestUpdateRequired) || m.CanUpdateTools() {
-				t.Fatal("accepted unknown or incomplete manifest")
-			}
-		})
+				encoded, _ := json.Marshal(m)
+				credentials, parsed, err := parseGuestConnection(append([]byte("{\"token\":\"existing\"}\npassword\n"), encoded...))
+				if name == "shipped" {
+					if err != nil || credentials.Token != "existing" || credentials.VNCPassword != "password" || parsed == nil || *parsed != shipped || parsed.Current() || !parsed.CanUpdateTools() {
+						t.Fatalf("compatible manifest rejected or treated as updated: %v", err)
+					}
+				} else if !errors.Is(err, errGuestUpdateRequired) || m.CanAttach() || m.CanUpdateTools() {
+					t.Fatal("accepted unknown or incomplete manifest")
+				}
+			})
+		}
 	}
 }
 

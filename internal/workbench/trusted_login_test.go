@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -258,7 +259,20 @@ func TestTrustedLocalDesktopEntryAndWorkload(t *testing.T) {
 	if read.Code != 200 || json.Unmarshal(read.Body.Bytes(), &view) != nil || !view.Unlocked || !view.TrustedLocal {
 		t.Fatalf("local gateway cannot see unlocked account: %s", read.Body.String())
 	}
+	epoch, _ := workload.account.accessFor(true, false)
+	ticket := workload.aliFrame.issue(epoch, testAlipayFrameURL(), "ali-order", "store-buyer", 1800)
+	path := aliFramePath + ticket + "?connection=" + d.generation
+	frame := gatewayRequest(gateway, path, "")
+	if frame.Code != 200 || !strings.Contains(frame.Body.String(), "https://openapi.alipay.com/gateway.do?") || !strings.Contains(frame.Header().Get("Content-Security-Policy"), "frame-ancestors 'self'") || frame.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Fatalf("local payment frame rejected or unsafe: %d %v", frame.Code, frame.Header())
+	}
+	if stale := gatewayRequest(gateway, aliFramePath+ticket+"?connection=stale", ""); stale.Code != 409 {
+		t.Fatalf("stale connection %d", stale.Code)
+	}
 	workload.account.lock()
+	if locked := gatewayRequest(gateway, path, ""); locked.Code == 200 {
+		t.Fatal("payment frame survived lock")
+	}
 	body, _ = json.Marshal(trustedLoginRequest{Action: "resume", ConnectionID: d.generation})
 	w = request(gateway, "POST", "/api/client/trusted-login", gateway.origin, string(body), true)
 	if w.Code != http.StatusOK || !workload.account.view().Unlocked {

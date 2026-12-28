@@ -30,8 +30,9 @@ sed -n -e '/^schema_url_resolve() {$/,/^}$/p' -e '/^code_server_schemas() {$/,/^
 virt-customize --format qcow2 -a "$dir/prepared" --network \
   --upload "$dir/schemas":/tmp/ccbox-editor-schemas \
   --upload internal/cage/tool-versions.env:/tmp/versions \
+  --upload scripts/gpu-display/debian-packages.txt:/tmp/ccbox-graphics-packages \
   --upload scripts/base-image/provision.sh:/tmp/prepare \
-  --run-command 'bash /tmp/prepare' --delete /tmp/versions --delete /tmp/prepare --delete /tmp/ccbox-editor-schemas
+  --run-command 'bash /tmp/prepare' --delete /tmp/versions --delete /tmp/prepare --delete /tmp/ccbox-editor-schemas --delete /tmp/ccbox-graphics-packages
 virt-sysprep --format qcow2 -a "$dir/prepared" \
   --operations machine-id,ssh-hostkeys,ssh-userdir,logfiles,tmp-files,bash-history,dhcp-client-state,udev-persistent-net
 virt-customize --format qcow2 -a "$dir/prepared" --no-network \

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/sylvinus/agent-vm/internal/payment"
@@ -70,8 +71,37 @@ func (s Provider) nativeIntent(o Order) payment.Intent {
 	return payment.Intent{Channel: s.channel, Merchant: m, Order: o.ID, Currency: "CNY", AmountFen: o.Product.Price, Expires: o.Expires, Description: fmt.Sprintf("CCBox %d 天软件授权", o.Product.Days)}
 }
 
-// Record the attempt BEFORE contacting WeChat. Even if the process dies
-// before saving code_url, a callback or scheduled query can recover it.
+// AlipayFrame signs a second presentation of the same persisted page-pay
+// order. Keep the original browser link intact for old clients and retries.
+func (s Provider) AlipayFrame(ctx context.Context, account, id string, now time.Time) (string, error) {
+	if s.channel != payment.Alipay {
+		return "", ErrPaymentUnavailable
+	}
+	saved, err := s.NativeQR(ctx, account, id, now)
+	if err != nil {
+		return "", err
+	}
+	// Never convert an already issued precreate QR to a page checkout.
+	if !strings.HasPrefix(saved, "https://openapi.alipay.com/gateway.do?") {
+		return saved, nil
+	}
+	o, err := s.order(account, id)
+	if err != nil {
+		return "", err
+	}
+	if o.Status != "pending" || o.ID != id {
+		return "", ErrShopRequest
+	}
+	intent := s.nativeIntent(o)
+	intent.AlipayEmbed = true
+	checkout, err := s.gateway.Create(ctx, intent)
+	if err != nil || checkout.CashierURL == "" {
+		return "", ErrPaymentUnavailable
+	}
+	return checkout.CashierURL, nil
+}
+
+// Persist the attempt before calling the gateway and reuse the original checkout.
 func (s Provider) NativeQR(ctx context.Context, account, id string, now time.Time) (string, error) {
 	if s.gateway == nil {
 		return "", ErrPaymentUnavailable

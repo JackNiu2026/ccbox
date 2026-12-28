@@ -19,7 +19,7 @@ function dimensions({ width, height }) {
   return { width, height };
 }
 
-class BrowserPipe {
+export class BrowserPipe {
   constructor(binary, args) {
     this.calls = new Map();
     this.sequence = 0;

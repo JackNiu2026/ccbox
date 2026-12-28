@@ -45,7 +45,12 @@ apt_get() {
     retries=1
     timeout=15
   fi
-  if sudo env DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries="$retries" -o Acquire::http::Timeout="$timeout" -o Acquire::https::Timeout="$timeout" "$@" </dev/null; then
+  # Bash 3.2 treats expansion of an empty array as unbound under set -u.
+  local -a apt_runner=(sudo)
+  if [[ "${CLAUDE_CAGE:-}" == 1 ]] && declare -F ccbox_wait_package >/dev/null; then
+    apt_runner=(ccbox_wait_package sudo)
+  fi
+  if "${apt_runner[@]}" env LC_ALL=C DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries="$retries" -o Acquire::http::Timeout="$timeout" -o Acquire::https::Timeout="$timeout" "$@" </dev/null; then
     return 0
   else
     status=$?
