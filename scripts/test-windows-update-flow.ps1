@@ -8,7 +8,7 @@ $ErrorActionPreference = 'Stop'
 if (!$IsWindows) { throw 'Complete updater transactions require Windows.' }
 if ($env:GITHUB_ACTIONS -ne 'true' -and !$DisposableMachine) { throw 'Use -DisposableMachine only on an isolated Windows test machine.' }
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-try { $administrator = [Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+try { $userSid = $identity.User; $administrator = [Security.Principal.WindowsPrincipal]::new($identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
 finally { $identity.Dispose() }
 if (!$administrator) { throw 'Use an elevated disposable Windows runner for temporary test certificate trust.' }
 $repository = Split-Path $PSScriptRoot -Parent
@@ -59,7 +59,7 @@ function Start-Fixture([string]$Executable, [string]$Profile, [string[]]$Argumen
     foreach ($argument in $Arguments) { $start.ArgumentList.Add($argument) }
     return [Diagnostics.Process]::Start($start)
 }
-function Run-Installer([string]$Installer, [string]$Target, [string]$Diagnostic) {
+function Run-Installer([string]$Installer, [string]$Target, [string]$Diagnostic, [int]$ExpectedExit = 0) {
     $start = [Diagnostics.ProcessStartInfo]::new($Installer)
     $start.UseShellExecute = $false
     $start.WorkingDirectory = $root
@@ -67,7 +67,7 @@ function Run-Installer([string]$Installer, [string]$Target, [string]$Diagnostic)
     $process = [Diagnostics.Process]::Start($start)
     try {
         Check ($process.WaitForExit(180000)) 'The fixture installer timed out.'
-        Check ($process.ExitCode -eq 0) "The fixture installer exited $($process.ExitCode)."
+        Check ($process.ExitCode -eq $ExpectedExit) "The fixture installer exited $($process.ExitCode), expected $ExpectedExit."
     } finally { $process.Dispose() }
 }
 function Read-InstallerDiagnostic([string]$Path) {
@@ -121,6 +121,21 @@ try {
     Write-Host 'Building signed old and new fixture packages.'
     $old = Build-Package '0.1.7'
     $new = Build-Package '0.1.8'
+
+    # The staging file is a sibling of the target. Deny file creation only in this fixture.
+    $blocked = [IO.Directory]::CreateDirectory((Join-Path $root 'blocked parent')).FullName
+    $original = Get-Acl -LiteralPath $blocked
+    $acl = Get-Acl -LiteralPath $blocked
+    $acl.AddAccessRule([Security.AccessControl.FileSystemAccessRule]::new($userSid, 'CreateFiles', 'Deny'))
+    $diagnostic = Join-Path $root 'blocked.json'
+    try {
+        Set-Acl -LiteralPath $blocked -AclObject $acl
+        Run-Installer $old.setup (Join-Path $blocked 'CCBox') $diagnostic -ExpectedExit 2
+        $failed = Read-InstallerDiagnostic $diagnostic
+        Check ($failed.phase -eq 'preparing_staging_directory' -and $failed.status -eq 'failed') 'Setup did not stop before extraction.'
+        Check (!(Test-Path $registration) -and !(Get-ChildItem -LiteralPath $blocked -Force)) 'Failed setup left application files or registration.'
+    } finally { Set-Acl -LiteralPath $blocked -AclObject $original }
+    Write-Host 'Unwritable staging parent rejected before extraction.'
     Run-Tool (Join-Path $old.app 'CCBox.exe') @('--test-program-backup', (Join-Path $root 'program-backup-fixture'))
     foreach ($mode in @('success','installer-failure','startup-failure','signature-failure','digest-failure')) {
         Write-Host "Running Windows update transaction: $mode"

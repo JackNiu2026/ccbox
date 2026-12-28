@@ -93,6 +93,8 @@ LangString CageFilesReviewPending ${LANG_ENGLISH} "Some files still need review.
 
 LangString CagePendingTransaction ${LANG_ENGLISH} "An installation transaction is pending: $TransactionRecord. Restore the folders listed there and try again."
 
+LangString CageStageFailed ${LANG_ENGLISH} "CCBox could not create a writable temporary folder next to $INSTDIR. Check the parent folder permissions and free disk space, then try again."
+
 LangString CageUnpackFailed ${LANG_ENGLISH} "Could not unpack CCBox. Check free disk space and folder permissions."
 
 LangString CageInstallingWebView ${LANG_ENGLISH} "Installing the bundled Microsoft WebView2 runtime..."
@@ -522,13 +524,36 @@ Section "CCBox" Main
   ${EndIf}
   !insertmacro InstallPhase "checking_destination"
   Call CheckDestination
+  !insertmacro InstallPhase "preparing_staging_directory"
   ${GetParent} "$INSTDIR" $0
-  CreateDirectory "$0"
-  GetTempFileName $StageDir "$0"
+  StrCmp $0 "" stage_failed
+  ClearErrors
+  CreateDirectory "$0\"
+  IfErrors stage_failed
+  GetTempFileName $StageDir "$0\"
+  IfErrors stage_failed
+  StrCmp $StageDir "" stage_failed
   Delete "$StageDir"
-  CreateDirectory "$StageDir"
-  !insertmacro InstallPhase "unpacking_application"
+  IfErrors stage_failed
+  ; Only clean up a directory created by this run. Never reuse an existing path.
+  System::Call 'kernel32::CreateDirectoryW(w "$StageDir", p 0) i .r1'
+  StrCmp $1 0 stage_failed
   SetOutPath "$StageDir"
+  IfErrors stage_cleanup
+  GetTempFileName $1 "$StageDir"
+  IfErrors stage_cleanup
+  StrCmp $1 "" stage_cleanup
+  Delete "$1"
+  IfErrors stage_cleanup stage_ready
+  stage_cleanup:
+    SetOutPath "$TEMP"
+    RMDir "$StageDir"
+  stage_failed:
+    SetErrorLevel 2
+    MessageBox MB_OK|MB_ICONSTOP "$(CageStageFailed)" /SD IDOK
+    Abort "$(CageStageFailed)"
+  stage_ready:
+  !insertmacro InstallPhase "unpacking_application"
   SetDetailsPrint textonly
   DetailPrint "Installing CCBox components..."
   SetDetailsPrint listonly
