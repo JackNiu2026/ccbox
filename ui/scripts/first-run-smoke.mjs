@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { createWorkbench } from "./workbench-fixture.mjs";
+import { checkHomeScrolling, createWorkbench } from "./workbench-fixture.mjs";
 import { assessment } from "../src/control-center.mjs";
 
 const calls=[];
@@ -289,12 +289,9 @@ try{
  assert.equal(await apps.count(),0);
  assert.equal(await p.locator(".initialization-wizard").count(),0);
  await p.setViewportSize({width:940,height:610});
- const scroll=p.locator(".cc-scroll");
- assert.ok(await scroll.evaluate(el=>el.scrollHeight>el.clientHeight));
- assert.ok(await p.locator(".cc-check-list").evaluate(el=>el.scrollHeight<=el.clientHeight+1));
- await scroll.hover();
- await p.mouse.wheel(0,500);
- await p.waitForFunction(()=>document.querySelector(".cc-scroll")?.scrollTop>10);
+ await checkHomeScrolling(p);
+ await p.setViewportSize({width:820,height:520});
+ await checkHomeScrolling(p);
  await p.setViewportSize({width:1280,height:850});
  Object.assign(lite.state.status,{ready:true,vm_running:true,job:{id:"install-3",kind:"start",running:false}});
  await apps.waitFor();

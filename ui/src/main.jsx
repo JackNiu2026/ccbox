@@ -1687,6 +1687,40 @@ function App({ firstLaunch }) {
   const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": "Claude 账号管理", store: "产品订购" };
   const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
   const openStore = storeAvailable ? fromSidebar(() => setManagementPage("store")) : undefined;
+  const homeAlerts = showHome && !page && <>
+    {status.project_error && (
+      <div className="start-error" role="alert">
+        <strong>{tr("部分共享文件夹尚未连接")}</strong>
+        <p>{tr("环境和浏览器可继续使用。")}</p>
+        {status.project_errors?.length ? (
+          <ul className="project-connection-errors">
+            {status.project_errors.map(({ path, message, recovery }) => (
+              <li key={path}>
+                <strong>{projectName(path, groups)}</strong>
+                <span className="project-error-path">{path}</span>
+                <p>{message}</p>
+                <ProjectRecovery recovery={recovery} disabled={!status.ready || busy}
+                  onRetry={() => status.local_vm_storage && !isRemoteClient() && !groups.some(group => group.folders.includes(path))
+                    ? setManagementPage("shares") : setProjectDialog({ path })} onSettings={() => openSettings("project")} />
+              </li>
+            ))}
+          </ul>
+        ) : <p>{status.project_error}</p>}
+      </div>
+    )}
+    {!storageRecovery && !setupProgress && !installJob && status.job?.error && (
+      <div className="start-error" role="alert">
+        <strong>{status.job.message || "本次操作未完成"}</strong>
+        <p><SafetyMessage message={status.job.error} /></p>
+        {status.can_restore && (
+          <button
+            className="text-button"
+            onClick={() => openSettings("project")}
+          >{tr("查看恢复选项")}</button>
+        )}
+      </div>
+    )}
+  </>;
   const safetyProps = {
     status: connectionError ? {
       ...status, safety: { ...status.safety, gate: null, error: "控制服务连接中断，无法确认当前外网状态" },
@@ -1944,7 +1978,7 @@ function App({ firstLaunch }) {
                     <h1>{status.job.error ? "环境安装未完成" : "正在安装 CCBox 环境"}</h1>
                     <SetupProgress job={status.job} onDetails={() => setDetails(true)}
                       onStop={stop} onRetry={() => startEnvironment(status.job.kind === "guest-install" ? { guest_system: status.job.setup_progress.system } : {})} disconnected={Boolean(connectionError)} />
-                  </> : <ControlCenter exitInfo={exitInfo} status={status} proxy={proxy} settings={settings}
+                  </> : <ControlCenter alerts={homeAlerts} exitInfo={exitInfo} status={status} proxy={proxy} settings={settings}
                     guest={guestSystem} view={connection} options={connectionOptions}
                     homeInstall={homeInstall} installJob={firstLaunch?.job || status.job}
                     onInstallDetails={firstLaunch?.details || (() => setDetails(true))}
@@ -1973,38 +2007,7 @@ function App({ firstLaunch }) {
                     {!firstLaunch && !homeInstall && !running && !nativeGuestLabel && status.local_vm_storage && !isRemoteClient() &&
                       <button disabled={busy} className="cc-storage" onClick={() => openSettings("project")}>{tr("选择环境存储位置")}</button>}
                   </ControlCenter>}
-                  {status.project_error && (
-                    <div className="start-error" role="alert">
-                      <strong>{tr("部分共享文件夹尚未连接")}</strong>
-                      <p>{tr("环境和浏览器可继续使用。")}</p>
-                      {status.project_errors?.length ? (
-                        <ul className="project-connection-errors">
-                          {status.project_errors.map(({ path, message, recovery }) => (
-                            <li key={path}>
-                              <strong>{projectName(path, groups)}</strong>
-                              <span className="project-error-path">{path}</span>
-                              <p>{message}</p>
-                              <ProjectRecovery recovery={recovery} disabled={!status.ready || busy}
-                                onRetry={() => status.local_vm_storage && !isRemoteClient() && !groups.some(group => group.folders.includes(path))
-                                  ? setManagementPage("shares") : setProjectDialog({ path })} onSettings={() => openSettings("project")} />
-                            </li>
-                          ))}
-                        </ul>
-                      ) : <p>{status.project_error}</p>}
-                    </div>
-                  )}
-                  {!storageRecovery && !setupProgress && !installJob && status.job?.error && (
-                    <div className="start-error" role="alert">
-                      <strong>{status.job.message || "本次操作未完成"}</strong>
-                      <p><SafetyMessage message={status.job.error} /></p>
-                      {status.can_restore && (
-                        <button
-                          className="text-button"
-                          onClick={() => openSettings("project")}
-                        >{tr("查看恢复选项")}</button>
-                      )}
-                    </div>
-                  )}
+                  {!dashboard && homeAlerts}
                   {!setupProgress && !installJob && status.job?.log && (
                     <button
                       className="text-button details-link"
