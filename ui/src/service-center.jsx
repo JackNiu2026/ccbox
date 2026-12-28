@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { api } from "./api";
 import { runtimeURL } from "./client-context.mjs";
+import { LicenseSummary } from "./desktop-license";
 import { OnlineAccountSettings } from "./account";
 import { translate as tr } from "./message-catalog.mjs";
 import art from "./store-art.svg";
@@ -43,7 +44,7 @@ const labels = {
 const activationLabel = (expiry, now) => (expiry > now ? "立即续费" : expiry ? "恢复授权" : "立即开通");
 const serverOffset = (seconds) => (seconds ? seconds - Date.now() / 1000 : 0);
 
-async function loadStore(signal, showCatalog) {
+async function loadStore(signal, showCatalog, showLicense) {
   const get = (path, body) => api(path, body, undefined, {}, { signal });
   const catalog = get(endpoint).then((result) => {
     const data = {
@@ -65,6 +66,7 @@ async function loadStore(signal, showCatalog) {
   const account = {};
   try {
     const license = await get("/desktop-license");
+    if (!signal.aborted) showLicense(license);
     account.disabled = license.state === "disabled";
     account.username = license.account;
     if (account.username && !signal.aborted) {
@@ -368,15 +370,11 @@ function Services({ state, now, onBuy }) {
   );
 }
 
-function Help({ onLicense, mock, wechat, alipay }) {
+function Help({ mock, wechat, alipay }) {
   return (
     <section className="shop-panel shop-help">
       <h3>{tr("购买与激活")}</h3>
       <p>{tr(alipay ? "授权支持支付宝付款或激活码兑换。售后请联系 QQ 客服 40369953，仅提供订单号。" : wechat ? "授权支持微信扫码支付，也可使用激活码兑换。微信订单售后请联系 QQ 客服 40369953，仅提供订单号。" : "在线支付暂未开放。请联系 QQ 客服 40369953 购买激活码，在购买账户中兑换。")}</p>
-      <button onClick={onLicense}>
-        <KeyRound size={15} />
-        {tr("输入激活码")}
-      </button>
       <h3>{tr("续费与售后")}</h3>
       <p>{tr("提前续费将累加时长。已过期的授权从开通当天重新计算。")}</p>
       <p>
@@ -388,13 +386,14 @@ function Help({ onLicense, mock, wechat, alipay }) {
   );
 }
 
-export function ServiceCenter({ onLicense, onConfirm }) {
+export function ServiceCenter({ licenseRevision, onLicense, onConfirm }) {
   const [tab, setTab] = useState("shop");
   const [selected, select] = useState("");
   const [checkoutId, checkout] = useState("");
   const [category, setCategory] = useState("");
   const [search, setSearch] = useState("");
   const [generation, reload] = useState(0);
+  const [license, setLicense] = useState(null);
   const [state, setState] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -412,17 +411,23 @@ export function ServiceCenter({ onLicense, onConfirm }) {
   }, []);
   useEffect(() => {
     const controller = new AbortController();
+    setLinking(false);
+    setLicense(null);
+    setState(null);
     const publish = data => {
-      if (!controller.signal.aborted) setState(data);
+      if (controller.signal.aborted) return;
+      setNow(Date.now() / 1000);
+      setState(data);
     };
-    loadStore(controller.signal, publish).then(publish);
+    loadStore(controller.signal, publish, current => {
+      setNow(Date.now() / 1000);
+      setLicense(current);
+    }).then(publish);
     return () => controller.abort();
-  }, [generation]);
+  }, [generation, licenseRevision]);
 
   function refresh(message = "") {
     checkout("");
-    setLinking(false);
-    setState(null);
     setError(message);
     reload((n) => n + 1);
   }
@@ -567,6 +572,19 @@ export function ServiceCenter({ onLicense, onConfirm }) {
   const unavailable = disabled ? <p>{tr("当前构建无需激活。")}</p> : state?.error ? retry : !username ? login : null;
   return (
     <div className="service-center">
+      <div className="shop-license">
+        <BadgeCheck size={21} aria-hidden="true" />
+        <div>
+          {state?.error && !license ? <strong>{tr("授权无法验证")}</strong> :
+            <LicenseSummary license={license} accountExpiry={expiry} now={now} />}
+        </div>
+        {!disabled && license?.state !== "disabled" && (
+          <button type="button" className="shop-redeem" aria-haspopup="dialog" disabled={busy} onClick={onLicense}>
+            <KeyRound size={17} />
+            {tr("兑换激活码")}
+          </button>
+        )}
+      </div>
       <div className="shop-tools">
         <button aria-pressed={tab === "shop"} disabled={busy} onClick={() => showTab("shop")}>
           <Store size={16} />
@@ -586,10 +604,6 @@ export function ServiceCenter({ onLicense, onConfirm }) {
           {tr("帮助与售后")}
         </button>
         <span />
-        <button onClick={onLicense}>
-          <KeyRound size={16} />
-          {tr("兑换激活码")}
-        </button>
         <button aria-label={tr("刷新")} title={tr("刷新")} disabled={busy || !state} onClick={() => refresh()}>
           <RefreshCw size={16} />
         </button>
@@ -599,7 +613,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
         <div className="shop-hero">
           <div>
             <h2>{tr("CCBox 服务商城")}</h2>
-            <p>{active ? tr("账户授权有效至 {0}，续费时长将自动叠加。", date(expiry)) : tr("选购 CCBox 授权与数字服务")}</p>
+            <p>{tr("选购 CCBox 授权与数字服务")}</p>
           </div>
           <img alt="" src={art} />
         </div>
@@ -615,7 +629,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
           <OnlineAccountSettings onLinked={() => refresh()} />
         </div>
       ) : tab === "help" ? (
-        <Help alipay={alipay} wechat={wechat} onLicense={onLicense} mock={state.mock_payments} />
+        <Help alipay={alipay} wechat={wechat} mock={state.mock_payments} />
       ) : tab === "services" ? (
         unavailable || (
           <Services
@@ -784,11 +798,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
                                 : tr(alipay ? "支付宝付款后，授权将自动发放到当前账户。" : wechat ? "微信扫码付款，授权将自动发放到当前账户。" : "仅用于测试，不会扣款。授权仅在本次测试环境有效。")}
                         </p>
                         {!payable ? (
-                          plan.days ? (
-                            <button className="primary" onClick={onLicense}>
-                              {tr("输入激活码")}
-                            </button>
-                          ) : (
+                          !plan.days && (
                             <button onClick={() => showTab("help")}>{tr("联系客服")}</button>
                           )
                         ) : (

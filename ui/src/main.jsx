@@ -71,7 +71,7 @@ import { stopAndExit } from "./quit";
 import { guestCapability } from "./guest-capabilities.mjs";
 // Loaded last: the visual refresh layers over every component stylesheet.
 import "./refresh.css";
-import { TrialIndicator, LicenseReminder } from "./desktop-license";
+import { TrialIndicator, LicenseReminder, RedeemDialog } from "./desktop-license";
 import { ServiceCenter } from "./service-center";
 import { connectionView, startObservation, trayStatus } from "./control-center.mjs";
 import { ControlCenter } from "./control-center.jsx";
@@ -150,6 +150,8 @@ function App({ firstLaunch }) {
     [connectionError, setConnectionError] = useState(""),
     [browserError, setBrowserError] = useState(""),
     [dialog, setDialog] = useState(null),
+    [redeeming, setRedeeming] = useState(false),
+    [licenseRevision, setLicenseRevision] = useState(0),
     [transfer, setTransfer] = useState(null),
     [details, setDetails] = useState(false),
     [safetyOpen, setSafetyOpen] = useState(false),
@@ -490,11 +492,12 @@ function App({ firstLaunch }) {
       return true;
     },
   };
+  const openRedemption = () => setRedeeming(true);
   const action = async (path, body = {}, signal) => {
     try {
       return await api(path, body, undefined, {}, { signal });
     } catch (e) {
-      if (e.status === 402 && path === "/start" && !isRemoteClient()) openSettings("license");
+      if (e.status === 402 && path === "/start" && !isRemoteClient()) openRedemption();
       notify(e.message);
       return null;
     }
@@ -1221,7 +1224,7 @@ function App({ firstLaunch }) {
       window.dispatchEvent(new Event("cage-input-interrupted"));
       if (document.querySelector("[data-environment-dialog]") || !primaryModifier(event)) return;
       const k = event.key.toLowerCase();
-      if (document.querySelector("[data-browser-dialog], .mac-login-fullscreen")) {
+      if (redeeming || document.querySelector("[data-browser-dialog], .mac-login-fullscreen")) {
         if (k === "w") {
           event.preventDefault();
           event.stopImmediatePropagation();
@@ -1317,6 +1320,7 @@ function App({ firstLaunch }) {
         managementPage ||
         transfer ||
         dialog ||
+        redeeming ||
         details ||
         safetyOpen ||
         projectDialog ||
@@ -1335,7 +1339,7 @@ function App({ firstLaunch }) {
         if (command === "closeTab" || command === "quit") document.dispatchEvent(new Event("cage-close-modal"));
         if (command !== "quit") return;
       }
-      if (document.querySelector("[data-environment-dialog]")) {
+      if (redeeming || document.querySelector("[data-environment-dialog]")) {
         if (command === "closeTab") document.dispatchEvent(new Event("cage-close-modal"));
         return;
       }
@@ -1440,6 +1444,7 @@ function App({ firstLaunch }) {
     details,
     transfer,
     dialog,
+    redeeming,
     current,
     tabs,
     busy,
@@ -1613,6 +1618,7 @@ function App({ firstLaunch }) {
     onRecover={() => recoverEditor(tab)} />;
   const dialogs = (
     <>
+      {redeeming && <RedeemDialog onUpdated={() => setLicenseRevision(n => n + 1)} onClose={() => setRedeeming(false)} />}
       {dialog && (
         <Modal
           title={dialog.title}
@@ -1820,7 +1826,7 @@ function App({ firstLaunch }) {
             </div>
           )}
           {settingsOpen && (
-            <SettingsPanel onOpenStore={openStore} exitInfo={exitInfo} updates={appUpdates} key={settingsSection} current={settings} status={status}
+            <SettingsPanel exitInfo={exitInfo} updates={appUpdates} key={settingsSection} current={settings} status={status}
               migrationJob={migrationJob} onMigrationJob={setMigrationJob}
               assistEnabled={browserAssist}
               onAssistChange={assistSupported ? value => persist("ccbox-browser-assist", value, setBrowserAssist) : undefined}
@@ -1839,7 +1845,7 @@ function App({ firstLaunch }) {
                 expandSidebar={sidebarButton()} onBack={() => setManagementPage("")}
                 disabled={sshActive && ssh.busy} />
               <div className="management-content">
-                {managementPage === "store" && storeAvailable && <ServiceCenter onLicense={() => openSettings("license")} onConfirm={confirm} />}
+                {managementPage === "store" && storeAvailable && <ServiceCenter licenseRevision={licenseRevision} onLicense={openRedemption} onConfirm={confirm} />}
                 {managementPage === "shares" && <FileShares status={status} groups={groups}
                   disabled={busy || Boolean(connectionError)} dialogOpen={Boolean(projectDialog)}
                   onProject={setProjectDialog} canManage={canManageProjects}
@@ -1991,7 +1997,7 @@ function App({ firstLaunch }) {
                     onDesktop={openClaudeDesktop} onCode={() => openClaudeCode()}
                     expandSidebar={sidebarButton()}>
                     {firstLaunch?.content}
-                    {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={openStore || (() => openSettings("license"))} />}
+                    {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={openStore || openRedemption} />}
                     {!firstLaunch && !busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
                       <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} initializing={homeInstall} />}
                     {running && <div className="cc-tools">
@@ -2019,7 +2025,7 @@ function App({ firstLaunch }) {
             )}
           </main>
           <footer className="status-bar">
-            {!isRemoteClient() && <TrialIndicator key={firstLaunch ? "first" : "normal"} first={Boolean(firstLaunch)} onOpen={() => openSettings("license")} />}
+            {!isRemoteClient() && <TrialIndicator key={firstLaunch ? "first" : "normal"} first={Boolean(firstLaunch)} onOpen={openRedemption} />}
             {sidebarCollapsed && <AppUpdateButton updates={appUpdates} />}
             {dashboard ? <span className="cc-network-state">
               <EnvironmentShield size={14} healthy={connection.ready} />

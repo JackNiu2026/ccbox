@@ -10,6 +10,7 @@ const categories = [{ id: "licenses", name: "软件授权", enabled: true, revis
 for (const p of products) Object.assign(p, { kind: "license", category: "licenses" });
 const orders = [];
 let signedIn = true;
+let trial = false;
 let mock = true;
 let releaseCatalog, releaseOrders;
 const catalogReady = new Promise(resolve => { releaseCatalog = resolve; });
@@ -19,7 +20,7 @@ const { page, browser, context, errors } = await createWorkbench({
   beforeNavigate: async (page, state) => {
     state.status.local_vm_storage = true;
     await page.route("**/api/desktop-license", route => route.fulfill({
-      json: signedIn ? { state: "active", account: "buyer" } : { state: "inactive" },
+      json: trial ? { state: "trial", remaining: 3661 } : signedIn ? { state: "active", account: "buyer", account_expires: Date.now() / 1000 + 7 * 86400 } : { state: "inactive" },
     }));
     await page.route("**/api/account/online", route => route.fulfill({ json: { enabled: true, linked: false } }));
     await page.route("**/api/account/store", async route => {
@@ -43,18 +44,31 @@ const { page, browser, context, errors } = await createWorkbench({
 try {
   page.setDefaultTimeout(6000);
   const button = name => page.getByRole("button", { name, exact: true });
+  await button("设置").click();
+  await page.getByRole("navigation", { name: "设置分组" }).waitFor();
+  assert.equal(await button("授权").count(), 0);
+  await button("返回工作台").first().click();
   await button("产品订购").click();
   await page.locator(".shop-hero").waitFor();
+  const summary = page.locator(".shop-license");
+  await summary.getByText("剩余 7 天").waitFor();
+  await button("兑换激活码").click();
+  const dialog = page.getByRole("dialog", { name: "兑换激活码" });
+  await dialog.locator("#desktop-license-code").waitFor();
+  await page.keyboard.press("Escape");
+  await dialog.waitFor({ state: "hidden" });
+  assert.equal(await page.locator(".settings-page").count(), 0);
   releaseCatalog();
   await page.getByText("¥99", { exact: true }).waitFor();
   assert.equal(await page.locator(".shop-summary button.primary").count(), 0);
   releaseOrders();
   await button("立即续费").waitFor();
+  await summary.getByText("剩余 1 天").waitFor();
   assert.equal(await page.locator(".shop-total b").textContent(), "¥39");
   await page.locator(".shop-plans button").last().click();
   assert.equal(await page.locator(".shop-total b").textContent(), "¥99");
   const capture = async (screen, name) => {
-    if (process.env.SHOP_SCREENSHOT) await screen.screenshot({ path: process.env.SHOP_SCREENSHOT.replace(".png", "-" + name + ".png") });
+    if (process.env.SHOP_SCREENSHOT) await screen.screenshot({ animations: "disabled", path: process.env.SHOP_SCREENSHOT.replace(".png", "-" + name + ".png") });
   };
   await page.mouse.move(0, 0);
   await capture(page, "home");
@@ -160,10 +174,17 @@ try {
   await button("软件授权").click();
   mock=false;
   await button("刷新").click();
-  await button("输入激活码").waitFor();
+  await page.locator(".shop-summary").getByText(/在线支付暂未开放/).waitFor();
+  assert.equal(await page.getByRole("button", { name: /激活码/ }).count(), 1);
   assert.equal(await button("立即续费").count(),0);
   await button("帮助与售后").click();
   await page.getByText(/外部购买请联系原渠道/).waitFor();
+  assert.equal(await page.getByRole("button", { name: /激活码/ }).count(), 1);
+  await button("兑换激活码").click();
+  await dialog.locator("#desktop-license-code").waitFor();
+  await capture(page, "redeem");
+  await dialog.getByRole("button", { name: "关闭面板" }).click();
+  assert.equal(await button("帮助与售后").getAttribute("aria-pressed"), "true");
   assert.equal(await page.locator(".shop-help").getByText(/模拟/).count(), 0);
   await button("服务商城").click();
   mock=true;
@@ -180,7 +201,13 @@ try {
   await page.getByText("暂无在售商品").waitFor();
   assert.equal(await page.locator(".shop-plans").count(), 0);
   await button("兑换激活码").click();
-  await button("购买或续费").click();
+  await dialog.locator("#desktop-license-code").waitFor();
+  await page.keyboard.press("Escape");
+  trial = true;
+  await button("刷新").click();
+  await summary.getByText(/试用剩余 01:0[01]:/).waitFor();
+  const initial = await summary.innerText();
+  await page.waitForFunction(text => document.querySelector(".shop-license").innerText !== text, initial);
   await page.getByText("暂无在售商品").waitFor();
   assert.deepEqual(errors, []);
   console.log("Product ordering and admin pricing passed");

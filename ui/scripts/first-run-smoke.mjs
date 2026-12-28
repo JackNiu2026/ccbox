@@ -85,7 +85,7 @@ try {
   await page.locator(".cc-trial-time").filter({hasText:"请保存工作"}).waitFor();
   trial={state:"trial_expired"};
   await page.locator(".cc-trial-time").filter({hasText:"试用已结束"}).click();
-  await page.locator("#desktop-license-code").waitFor();
+  await page.getByRole("dialog",{name:"兑换激活码"}).locator("#desktop-license-code").waitFor();
   await page.getByRole("button",{name:"登录或注册 CCBox 账户"}).click();
   await page.getByRole("button",{name:"没有账户？注册"}).click();
   await page.getByLabel("确认账户密码",{exact:true}).waitFor();

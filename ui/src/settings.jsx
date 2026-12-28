@@ -1,6 +1,5 @@
 import { translate as tr } from "./message-catalog.mjs";
 import { ArchivedSessions } from "./cli-sessions";
-import { KeyRound } from "lucide-react";
 import { InlineSelect } from "./inline-select";
 import { clientKeyboard, isRemoteClient, saveClientKeyboard } from "./client-context.mjs";
 import { shortcut, usesControl } from "./platform.mjs";
@@ -44,13 +43,11 @@ import { DiagnosticSettings } from "./diagnostics.jsx";
 import { MacOSLogin } from "./macos-login";
 import { ScreenSharingChecks } from "./macos-screen-sharing";
 import { AccountSettings } from "./account";
-import { DesktopLicenseSettings } from "./desktop-license";
 import { AboutSettings } from "./about-settings";
 import { bindDetectedMacOSExit } from "./safety";
 import { TerminalNotificationSettings } from "./terminal-notifications";
 const sections = [
   ["account", "账户", UserRound],
-  ["license", "授权", KeyRound],
   ["archived-sessions", "已归档会话", Archive],
   ["keyboard", "通用", Settings],
   ["appearance", "外观", Palette],
@@ -64,7 +61,7 @@ const sections = [
 ];
 // Display grouping only; every section keeps its id and content.
 const sectionGroups = [
-  ["个人", ["account", "license", "archived-sessions"]],
+  ["个人", ["account", "archived-sessions"]],
   ["工作台", ["keyboard", "appearance", "terminal-notifications"]],
   ["网络", ["network"]],
   ["系统", ["region", "project", "cold-migration", "memory", "about"]],
@@ -79,7 +76,6 @@ export function PanelHeader({ title, headingId, backId, expandSidebar, onBack, d
 }
 
 export function SettingsPanel({
-  onOpenStore,
   exitInfo,
   migrationJob,
   onMigrationJob,
@@ -274,7 +270,7 @@ export function SettingsPanel({
         </label>
         <nav aria-label={tr("设置分组")}>
           {sectionGroups.map(([group, ids]) => {
-            const items = sections.filter(([id, label]) => ids.includes(id) && (id !== "license" || !isRemoteClient()) &&
+            const items = sections.filter(([id, label]) => ids.includes(id) &&
               (id !== "cold-migration" || migrationAvailable) &&
               (id !== "memory" || memoryAvailable(status, isRemoteClient())) &&
               (!sectionQuery.trim() || tr(label).toLowerCase().includes(sectionQuery.trim().toLowerCase()) || tr(group).toLowerCase().includes(sectionQuery.trim().toLowerCase())));
@@ -311,7 +307,6 @@ export function SettingsPanel({
           {section === "terminal-notifications" && <TerminalNotificationSettings />}
           {section === "archived-sessions" && <ArchivedSessions ready={status.ready && !busy} />}
           {section === "account" && <AccountSettings busy={busy} onDirty={setAccountDirty} onConfirm={onConfirm} />}
-          {section === "license" && <DesktopLicenseSettings onOpenStore={onOpenStore} />}
           {section === "memory" && memoryAvailable(status, isRemoteClient()) &&
             <MemoryBackup ready={status.ready && !busy} onConfirm={onConfirm} />}
           {section === "cold-migration" && migrationAvailable &&

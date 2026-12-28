@@ -864,7 +864,7 @@ export function OnlineAccountSettings({ onLinked, afterTrial = false }) {
     <h4>CCBox 线上账户</h4>
     {view.linked ? <>
       <p className="field-help">{tr("已登录") + " "}<strong>{view.username}</strong>。
-        {info ? info.active ? `授权有效至 ${onlineDate(info.expires)}。` : tr("请在「设置 → 授权」查看试用状态或兑换激活码。") : view.error || ""}
+        {info ? info.active ? `授权有效至 ${onlineDate(info.expires)}。` : tr("请在「产品订购」查看剩余时间或兑换激活码。") : view.error || ""}
       </p>
       {info?.devices?.length > 0 && <ul className="account-online-devices">
         {info.devices.map((device) => <li key={device.id}>
