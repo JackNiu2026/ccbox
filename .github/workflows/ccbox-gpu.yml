@@ -1,0 +1,70 @@
+name: CCBox Windows GPU runtime
+on:
+  push:
+    branches: [feat/ccbox-runtime-integration]
+    paths:
+      - .github/workflows/ccbox-gpu.yml
+      - scripts/gpu-display/**
+      - packaging/windows/dependencies.json
+      - patches/qemu/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          node scripts/check-ccbox-brand.mjs
+          node --test scripts/gpu-display/runtime.test.mjs
+      - name: Prepare UCRT64 compiler and build dependencies
+        id: msys
+        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            make patch diffutils git tar gzip findutils curl
+            mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-pixman mingw-w64-ucrt-x86_64-libslirp
+            mingw-w64-ucrt-x86_64-libepoxy mingw-w64-ucrt-x86_64-virglrenderer
+            mingw-w64-ucrt-x86_64-dtc mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-pkgconf
+      - name: Install checksum-pinned native SDL2 in disposable UCRT64
+        env:
+          CAGE_MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}
+          MSYSTEM: UCRT64
+          CHERE_INVOKING: '1'
+        run: |
+          . ./scripts/windows-common.ps1
+          $pin = (Get-Content scripts/gpu-display/dependencies.json -Raw | ConvertFrom-Json).msys2SDL2
+          $sdl = Get-VerifiedDependency $pin "$PWD/_output/windows-deps"
+          & "$env:CAGE_MSYS2_ROOT/usr/bin/bash.exe" -lc "pacman -U --noconfirm --needed '$($sdl.Replace('\','/'))'"
+      - name: Compile and verify VirGL, WHPX, Mesa and SDL
+        id: build
+        env:
+          CAGE_MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}
+        run: ./scripts/gpu-display/build.ps1 -RuntimeOnly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ccbox-gpu-${{ github.sha }}
+          path: ${{ steps.build.outputs.runtime }}/
+          if-no-files-found: error
+          retention-days: 3
+      - name: Retain build diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gpu-config-${{ github.run_id }}
+          path: |
+            _output/gpu-build-*/build/config.log
+            _output/gpu-build-*/**/meson-logs/meson-log.txt
+          if-no-files-found: ignore
+          retention-days: 2

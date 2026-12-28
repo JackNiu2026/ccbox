@@ -1,7 +1,7 @@
 #requires -Version 7.0
 # Build into a fresh developer tree. Never modify an installed application.
 [CmdletBinding()]
-param([string]$MsysDirectory = $env:CAGE_MSYS2_ROOT)
+param([string]$MsysDirectory = $env:CAGE_MSYS2_ROOT, [switch]$RuntimeOnly)
 . (Join-Path $PSScriptRoot '../windows-common.ps1')
 $repo = (Resolve-Path "$PSScriptRoot/../..").Path
 if (!$IsWindows) { throw 'Requires Windows x64 with MSYS2 UCRT64' }
@@ -29,10 +29,11 @@ foreach ($wheel in $deps.qemuPythonWheels) { [void](Get-VerifiedDependency $whee
 $priorPath, $priorSystem = $env:PATH, $env:MSYSTEM
 try {
     $env:MSYSTEM = 'UCRT64'
+    $env:CHERE_INVOKING = '1'
     $env:PATH = "$bin;$MsysDirectory/usr/bin;$priorPath"
     $shell = @('--noprofile','--norc',"$PSScriptRoot/runtime.sh")
     $sdl = $deps.msys2SDL2
-    $installed = & $bash --noprofile --norc -c 'pacman -Q mingw-w64-ucrt-x86_64-SDL2'
+    $installed = & $bash --noprofile --norc -c '/usr/bin/pacman -Q mingw-w64-ucrt-x86_64-SDL2'
     if ($installed -ne "$($sdl.name) $($sdl.version)") { throw 'The original pinned SDL2 package is required.' }
     Invoke-BuildTool $bash ($shell + @('virglrenderer',$stage,$virgl,"$PSScriptRoot/virglrenderer",$yaml,$archive))
     Invoke-BuildTool $bash ($shell + @('configure',$stage,$archive,$keymap,"$repo/patches/qemu",$wheels))
@@ -65,6 +66,15 @@ foreach ($required in @('SDL2.dll','opengl32.dll','libgallium_wgl.dll','libEGL.d
     if (!$hashes.Contains($required)) { throw "Missing $required" }
 }
 $hashes | ConvertTo-Json | Set-Content "$gpu/display.json" -Encoding utf8NoBOM
+if ($RuntimeOnly) {
+    $features = & "$gpu/qemu-system-x86_64.exe" -display help
+    $devices = & "$gpu/qemu-system-x86_64.exe" -device help
+    if (!($features -match 'sdl')) { throw 'Missing SDL' }
+    if (!($devices -match 'virtio-gpu-gl-pci')) { throw 'Missing VirGL' }
+    if ($env:GITHUB_OUTPUT) { "runtime=$gpu" >> $env:GITHUB_OUTPUT }
+    Write-Host "Verified CCBox GPU runtime: $gpu"
+    return
+}
 & "$repo/scripts/build-windows.ps1" -OutputDirectory "$stage/app" -DependencyCache $cache
 $target = "$stage/app/resources/runtime/qemu/ccbox-gpu"
 if (Test-Path -LiteralPath $target) { throw 'Unexpected existing graphics runtime' }
