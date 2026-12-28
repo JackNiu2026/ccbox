@@ -7,6 +7,37 @@ using Box = Cage.Windows.GpuHeads.Box;
 // without the page's layers over it, in window pixels.
 internal static class GpuHeadsTests
 {
+    internal static void Live(string session)
+    {
+        if (!GpuHeads.ValidSession(session)) throw new ArgumentException("session");
+        using var owner = new Form {
+            FormBorderStyle = FormBorderStyle.None, ShowInTaskbar = false,
+            StartPosition = FormStartPosition.Manual, Bounds = new Rectangle(-8000,-8000,640,400),
+        };
+        // Only a DWM destination handle is needed. Keep the diagnostic host hidden.
+        _ = owner.Handle;
+        var heads = new GpuHeads(session, owner, () => owner, () => true);
+        var area = new { x=0, y=0, w=640, h=400 };
+        var request = System.Text.Json.JsonSerializer.SerializeToElement(new {
+            session, head=0, dpr=1, rect=area, clip=area, holes=Array.Empty<object>()
+        });
+        try
+        {
+            var deadline = Environment.TickCount64 + 4500;
+            while (Environment.TickCount64 < deadline && !heads.HasLiveThumbnail)
+            {
+                heads.Handle(request, 1);
+                Application.DoEvents();
+                Thread.Sleep(30);
+            }
+            if (!heads.HasLiveThumbnail) throw new Exception("No DWM thumbnail for current QEMU session");
+            heads.HideAll();
+            if (heads.HasLiveThumbnail) throw new Exception("Native layer retained on fallback");
+            Console.WriteLine("CCBOX_DWM_BOUND_AND_RELEASED");
+        }
+        finally { heads.Release(); }
+    }
+
     internal static void Run()
     {
         static void Check(bool condition, string message) { if (!condition) throw new Exception("GPU heads: " + message); }

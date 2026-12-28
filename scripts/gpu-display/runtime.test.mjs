@@ -8,6 +8,12 @@ test("optional build uses the repository's QEMU and isolated SDL/Mesa", async ()
   assert.match(script,/build-windows\.ps1/);
   assert.match(script,/Get-VerifiedGitArchive \$base.qemuSource/);
   assert.match(script,/display\.json/);
+  const windows = await file("../build-windows.ps1");
+  assert.match(windows,/CCBOX_GPU_RUNTIME/);
+  const workflow = await file("../../.github/workflows/windows-build.yml");
+  assert.equal(workflow.match(/scripts\/gpu-display\/ci-build.ps1/g)?.length,2);
+  const collector = await file("../bundle-qemu-sources.sh");
+  assert.match(collector,/CCBOX_GPU_RUNTIME/);
   const sdl = await file("qemu/0005-sdl-embedded-windows.patch");
   assert.match(sdl,/CCBOX_DISPLAY_ID/);
   assert.match(sdl,/ccbox-%s-%d/);

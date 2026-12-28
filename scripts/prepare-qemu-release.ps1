@@ -13,6 +13,10 @@ $runtime = Join-Path $repository '_output/windows-deps/qemu-cage'
 $runtimeIdentity = Get-Content (Join-Path $runtime 'cage-build.json') -Raw | ConvertFrom-Json
 $runtimeManifestHash = (Get-FileHash -LiteralPath (Join-Path $runtime 'cage-build.json') -Algorithm SHA256).Hash
 $collectorHash = (Get-FileHash -LiteralPath (Join-Path $PSScriptRoot 'bundle-qemu-sources.sh') -Algorithm SHA256).Hash + (Get-FileHash -LiteralPath $PSCommandPath -Algorithm SHA256).Hash
+if ($env:CCBOX_GPU_RUNTIME) {
+    if ((Get-FileHash "$env:CCBOX_GPU_RUNTIME/display.json").Hash -ne $env:CCBOX_GPU_MANIFEST_SHA256) { throw 'GPU manifest changed before source collection' }
+    $collectorHash += $env:CCBOX_GPU_MANIFEST_SHA256
+}
 $directory = Join-Path $repository '_output/windows-qemu-sources'
 $archive = Join-Path $directory 'full-source.tar.gz'
 $record = Join-Path $directory 'source-identity.json'

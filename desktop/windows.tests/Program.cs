@@ -1,6 +1,11 @@
 using Cage.Windows;
 
 #if WINDOWS
+if (args is ["display-live", var sessionId])
+{
+    GpuHeadsTests.Live(sessionId);
+    return;
+}
 if (args is ["display-only"])
 {
     GpuHeadsTests.Run();

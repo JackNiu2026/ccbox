@@ -15,7 +15,7 @@
 | 账号浏览器 | `internal/workbench/account_browser.go` 与同名测试 | `account_browser.go`、`browser-account.mjs` 为确认过身份的 Linux 独立账号提供显式选择。管理当前线路和登录窗口生命周期，复核锁定、重入、取消与身份。独立资料仍受同一客机权限约束。详见[账号](guide/accounts.md) |
 | 节点导入 | `internal/managedproxy/wireguard_conf.go` | 限定标准配置字段，保留代理核心和联网规则，测试多对端、私钥脱敏和核心配置解析。详见[网络](guide/network.md) |
 | 更新 | `internal/appupdate/patch/patch.go`、`patch_update.go` | 重新实现 Windows 官方整包的有界差分，沿用签名和回滚检查，未签名预览包只可手动安装。见[增量更新](windows-delta-updates.md) |
-| 显示 | `internal/vm/gpu_display.go`、`desktop/windows/GpuHeads.cs` | 保留 [WebGL2 直绘实验](windows-direct-display.md)，另有 [Windows 本地浏览器 GPU 输出](windows-gpu-display.md) 的独立构建和客机维护入口。标准安装继续使用原 QEMU 和 VNC。GPU 路径尚需硬件验收 |
+| 显示 | `internal/vm/gpu_display.go`、`desktop/windows/GpuHeads.cs` | 保留 [WebGL2 直绘实验](windows-direct-display.md)，另有 [Windows 本地浏览器 GPU 输出](windows-gpu-display.md) 。支持时自动选择 GPU，否则使用 VNC。已在 GTX 1660 Ti 上验证 Zink 和 D3D12 |
 | MCP | `internal/hostbridge/files_wait_test.go` | 沿用已授权浏览器协作入口。在确认时复核文件身份和内容，写入前再次校验项目权限，仅允许独占创建。测试替换、编辑、删除、链接、取消和重复回执 |
 
 其余改动包括 CCBox 本地发现的日志轮转重名和 noVNC 队列偏移问题。保留原 MIT、Apache-2.0 与各依赖许可。noVNC 的修改与新增直绘模块继续按其 MPL-2.0 文件许可提供源码。

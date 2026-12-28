@@ -1,12 +1,5 @@
 name: CCBox Windows GPU runtime
 on:
-  push:
-    branches: [feat/ccbox-runtime-integration]
-    paths:
-      - .github/workflows/ccbox-gpu.yml
-      - scripts/gpu-display/**
-      - packaging/windows/dependencies.json
-      - patches/qemu/**
   workflow_dispatch:
 permissions:
   contents: read
@@ -37,21 +30,12 @@ jobs:
             mingw-w64-ucrt-x86_64-libepoxy mingw-w64-ucrt-x86_64-virglrenderer
             mingw-w64-ucrt-x86_64-dtc mingw-w64-ucrt-x86_64-ninja
             mingw-w64-ucrt-x86_64-python mingw-w64-ucrt-x86_64-pkgconf
-      - name: Install checksum-pinned native SDL2 in disposable UCRT64
-        env:
-          CAGE_MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}
-          MSYSTEM: UCRT64
-          CHERE_INVOKING: '1'
-        run: |
-          . ./scripts/windows-common.ps1
-          $pin = (Get-Content scripts/gpu-display/dependencies.json -Raw | ConvertFrom-Json).msys2SDL2
-          $sdl = Get-VerifiedDependency $pin "$PWD/_output/windows-deps"
-          & "$env:CAGE_MSYS2_ROOT/usr/bin/bash.exe" -lc "pacman -U --noconfirm --needed '$($sdl.Replace('\','/'))'"
       - name: Compile and verify VirGL, WHPX, Mesa and SDL
         id: build
         env:
           CAGE_MSYS2_ROOT: ${{ steps.msys.outputs.msys2-location }}
-        run: ./scripts/gpu-display/build.ps1 -RuntimeOnly
+          CCBOX_RUNNER_KIND: ${{ runner.environment }}
+        run: ./scripts/gpu-display/ci-build.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: ccbox-gpu-${{ github.sha }}

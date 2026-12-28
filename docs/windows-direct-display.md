@@ -2,7 +2,7 @@
 
 此原型用于验证 CCBox 的显示路径。保留随包 QEMU、现有客机 Xtigervnc、认证、VNC 传输、解码、输入、剪贴板和原有页面布局。参考 [Cage lite 的设备降级](https://github.com/gege-tlph/Claude-Cage/blob/a2410145b66190dae2da225223a2874c53948905/internal/vm/gpu_display.go) 与 [窗口合成](https://github.com/gege-tlph/Claude-Cage/blob/a2410145b66190dae2da225223a2874c53948905/desktop/windows/GpuHeads.cs) 的取舍，CCBox 现有 Windows 运行时只有 headless 显示后端。本实现不提供客机 VirGL、QEMU SDL 或独立 DWM 窗口。
 
-本文只描述 WebGL2 直绘。另有独立构建、默认关闭的 [Windows 客机 GPU 输出](windows-gpu-display.md)，两项开关独立。
+本文只描述 WebGL2 直绘。另有支持时默认启用的 [Windows 客机 GPU 输出](windows-gpu-display.md)，两项开关独立。
 
 ## 启用范围
 

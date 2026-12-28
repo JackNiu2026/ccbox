@@ -189,9 +189,14 @@ func probePrelaunch(ctx context.Context, exe, root string, options, env []string
 	return cmd.Wait() == nil
 }
 
+func displayAllowed() bool {
+	flag := os.Getenv("CCBOX_GPU_DISPLAY")
+	return flag == "" || flag == "1"
+}
+
 func prepareDisplay(ctx context.Context, exe string, args []string, instance string) (string, displayPlan) {
 	plain := displayPlan{args: args}
-	if os.Getenv("CCBOX_GPU_DISPLAY") != "1" || instance == "" {
+	if !displayAllowed() || instance == "" {
 		return exe, plain
 	}
 	remote, _, _ := windows.NewLazySystemDLL("user32.dll").NewProc("GetSystemMetrics").Call(0x1000)

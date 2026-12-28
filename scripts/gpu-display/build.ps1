@@ -72,11 +72,19 @@ if ($RuntimeOnly) {
     if (!($features -match 'sdl')) { throw 'Missing SDL' }
     if (!($devices -match 'virtio-gpu-gl-pci')) { throw 'Missing VirGL' }
     if ($env:GITHUB_OUTPUT) { "runtime=$gpu" >> $env:GITHUB_OUTPUT }
+    if ($env:GITHUB_ENV) {
+        "CCBOX_GPU_RUNTIME=$gpu" >> $env:GITHUB_ENV
+        "CCBOX_GPU_MANIFEST_SHA256=$((Get-FileHash "$gpu/display.json").Hash)" >> $env:GITHUB_ENV
+    }
     Write-Host "Verified CCBox GPU runtime: $gpu"
     return
 }
-& "$repo/scripts/build-windows.ps1" -OutputDirectory "$stage/app" -DependencyCache $cache
-$target = "$stage/app/resources/runtime/qemu/ccbox-gpu"
-if (Test-Path -LiteralPath $target) { throw 'Unexpected existing graphics runtime' }
-Copy-Item -LiteralPath $gpu -Destination $target -Recurse
+$oldRoot, $oldHash = $env:CCBOX_GPU_RUNTIME, $env:CCBOX_GPU_MANIFEST_SHA256
+try {
+    $env:CCBOX_GPU_RUNTIME = $gpu
+    $env:CCBOX_GPU_MANIFEST_SHA256 = (Get-FileHash "$gpu/display.json").Hash
+    & "$repo/scripts/build-windows.ps1" -OutputDirectory "$stage/app" -DependencyCache $cache
+} finally {
+    $env:CCBOX_GPU_RUNTIME, $env:CCBOX_GPU_MANIFEST_SHA256 = $oldRoot, $oldHash
+}
 Write-Host "CCBox graphics development build: $stage/app"

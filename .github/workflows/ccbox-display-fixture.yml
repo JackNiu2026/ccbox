@@ -1,10 +1,5 @@
 name: CCBox diskless graphics test fixture
 on:
-  push:
-    branches: [feat/ccbox-runtime-integration]
-    paths:
-      - .github/workflows/ccbox-display-fixture.yml
-      - tests/gpu/build-fixture.sh
   workflow_dispatch:
 permissions:
   contents: read

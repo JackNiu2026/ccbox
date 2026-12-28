@@ -27,6 +27,7 @@ internal sealed class GpuHeads
     // Manager draws over every control, wait for it.
     private readonly Func<bool> pageShown;
     private readonly Dictionary<int, Head> heads = [];
+    internal bool HasLiveThumbnail => heads.Values.Any(h => h.Shown && h.Thumbnails.Count > 0 && !h.Source.IsEmpty);
     // The page is to report its heads again: this side dropped what it had
     // (HideAll), or a window that was missing or not answering is now taken.
     // The page sends only reports that differ from its last.

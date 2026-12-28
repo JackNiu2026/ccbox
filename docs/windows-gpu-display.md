@@ -1,6 +1,6 @@
 # Windows 本地浏览器 GPU 输出
 
-这是独立开发构建，默认关闭。常规 CCBox 仍使用原 QEMU、Xtigervnc 和 VNC。已有的 [WebGL2 直绘](windows-direct-display.md) 只改变浏览器画布的绘制方式，与此功能独立。不要在安装目录添加 DLL，不要为验证显卡重建、覆盖、克隆或迁移用户的环境。
+配套 Windows x64 构建默认自动选择 GPU。设置进程环境变量 `CCBOX_GPU_DISPLAY=0` 可强制使用原 VNC 路径。已有的 [WebGL2 直绘](windows-direct-display.md) 只改变浏览器画布绘制，两项设置独立。不要在安装目录添加 DLL，不要为验证显卡重建、覆盖、克隆或迁移用户的环境。
 
 ## 工作方式
 
@@ -10,28 +10,39 @@
 - 同一次启动的随机 ID 通过 fw_cfg 进入客机。显示服务只在 virtio-gpu 支持 3D 且仅有 Virtual-1 时启动 Sway 和根窗口模式的 [Xwayland](https://manpages.debian.org/trixie/xwayland/Xwayland.1.en.html)。[X0tigervnc](https://manpages.debian.org/trixie/tigervnc-scraping-server/X0tigervnc.1.en.html) 共享同一 X11 屏幕，沿用原回环端口 15900、VncAuth 和密码文件。保留像素传输及输入，仍有编码和传输开销。
 - Windows 端仅接管对应 ID、窗口类型和当前应用配套进程路径均匹配的 SDL 窗口。DWM 按 WebView 的缩放和可见区域合成。调整分辨率时保留前一帧，页面被遮挡、失去可见性、心跳超时、连接切换、窗口挂起时撤掉缩略图，底层 VNC 继续工作。没有新增可操作的原生控件。
 
-## 开发与撤回
+## 构建和默认选择
 
-使用独立 Windows x64 图形测试机和一次性测试环境。开发构建依赖原 CCBox Windows 工具链，以及 MSYS2 UCRT64、GCC、Ninja、pkg-config、Python、GLib、Pixman、libslirp、OpenGL、EGL 和 dependencies.json 中指定的原版 SDL2。可用 CAGE_MSYS2_ROOT 指定 MSYS2 路径。运行时构建使用 CCBox 固定版本的 QEMU 和现有补丁，附加此目录的补丁。脚本不安装系统依赖。
+GitHub 的 Windows 工作流在临时 UCRT64 环境安装固定版本原生 SDL2，按 CCBox 锁定的 QEMU 源码和补丁构建 GPU 运行时。开发和发布构建使用同一份校验逻辑，将它放在 `resources/runtime/qemu/ccbox-gpu`，原 QEMU 仍位于上级目录。安装入口、产品标识和更新方式保持原样。单独的 ccbox-gpu.yml 和 ccbox-display-fixture.yml 工作流供手动构建测试材料，未发布正式安装包。
+
+本机可在准备好 UCRT64 工具链、Python、Ninja、pkg-config、GLib、Pixman、libslirp、libepoxy、virglrenderer 开发依赖和指定 SDL2 后运行以下命令。可用 CAGE_MSYS2_ROOT 指定 MSYS2 目录。
 
 ```powershell
 ./scripts/dev-local.ps1 { ./scripts/gpu-display/build.ps1 }
 ```
 
-输出位于新建的 `_output/gpu-build-*/app`。保留原 QEMU，配套程序位于 `resources/runtime/qemu/ccbox-gpu`。在隔离的测试会话中将 `CCBOX_TEST_GPU_RUNTIME` 设为该应用的绝对路径 `resources/runtime/qemu`，运行以下探测。未指定路径会跳过硬件项。
+若已从可信构建取得 GPU 目录，先核对 GitHub Actions 压缩包摘要，再给标准构建传入 `CCBOX_GPU_RUNTIME` 目录和对应 `display.json` 的 SHA-256 值 `CCBOX_GPU_MANIFEST_SHA256`。开发机未提供 GPU 文件时仍可以构建原 VNC 应用。没有独立运行时、远程桌面、显卡不支持、校验或探测失败时使用原始 QEMU。自动判断不需要用户设置任何环境变量。
+
+客机侧要求有 virtio_gpu、qemu_fw_cfg、Mesa 的 DRI 和 EGL、正在工作的 seatd、sway、swaymsg、xwayland、xrandr、python3-xlib、tigervnc-scraping-server 以及原 Xtigervnc。推荐 xcompmgr。Windows 在正常启动和恢复时检查这些能力，在支持的环境中用 `/run` 下的临时配置接入原服务。下次冷启动会重新评估。已有显示服务覆盖配置和用户显式选择的软件渲染优先。仅缺少客机能力、启动 ID、Sway 或 Xwayland 时仍使用原 Xtigervnc。镜像单独退出会先重试两次。X 服务退出可能导致浏览器重连。
+
+此功能不会在应用升级中安装软件包、更换云内核或修改系统引导参数。未具备这些依赖的现有客机仍用 VNC。此前使用 maintain.sh enable 的测试环境保留原显式配置，可在原客机中用 `sudo bash maintain.sh disable` 撤回持久配置。若要完全禁用自动选择，应在启动应用之前设置 `CCBOX_GPU_DISPLAY=0`。
+
+## 无磁盘实机验收
+
+参见 [Windows 运行时构建](https://github.com/JackNiu2026/ccbox/actions/runs/52228786519) 和 [Debian 测试环境构建](https://github.com/JackNiu2026/ccbox/actions/runs/52229051132)。专用测试机使用 WHPX 与 NVIDIA GeForce GTX 1660 Ti。未设置启用变量时，客机 glxinfo 返回 virgl、Zink 和 NVIDIA。模拟 Vulkan 不可用后，D3D12 也返回这块物理显卡。两条路径分别通过 OpenGL 连续绘制、DWM 绑定和撤下、VncAuth、像素读回及键盘输入。没有 GPU 运行时和未启动 seatd 两种情况均回退到原 VNC。测试镜像不连接网络和用户磁盘。测试直接启动显示服务程序，没有运行完整用户工作台的 systemd 启动和真实浏览器负载，帧数不能代表实际应用加速比。
+
+将测试材料放入工作区的 _output 目录。CCBOX_TEST_GRAPHICS_FIXTURE 指向含 vmlinuz 和 initrd.gz 的目录，CCBOX_TEST_HEADLESS 指向原 QEMU 的目录，CCBOX_TEST_GPU_RUNTIME 指向含 share 和 ccbox-gpu 子目录的 QEMU 目录。CCBOX_TEST_DWM_APP 指向在同一应用根目录编译的 CCBox.Windows.Tests.exe，以便核对源窗口来自当前应用。设置这些测试变量后运行以下命令。
 
 ```powershell
 ./scripts/dev-local.ps1 -Test {
+    $env:CCBOX_TEST_SOURCE = $PWD.Path
     Push-Location third_party/lima/pkg/driver/qemu
     try {
-        go test -count=1 -v -run TestCCBoxHardwarePreflight graphics.go (Get-ChildItem ccbox_*.go | Where-Object Name -NotMatch other | ForEach-Object Name)
+        go test -count=1 -v graphics.go graphics_test.go cpu_windows_amd64.go (Get-ChildItem ccbox_*.go | Where-Object Name -NotMatch other | ForEach-Object Name)
     } finally { Pop-Location }
 }
 ```
 
-客机维护是单独显式的操作。仅在已准备好的 Debian 测试客机内执行。要求支持 virtio_gpu 和 qemu_fw_cfg 的内核、Mesa 的 DRI 和 EGL、seatd、sway、swaymsg、xwayland、xrandr、python3-xlib、tigervnc-scraping-server 及原 Xtigervnc。推荐 xcompmgr。保留 display.py 与 maintain.sh 在同一目录，由维护人员在客机中运行 `sudo bash maintain.sh enable`。它检查现有显示服务和凭据，只为下一次正常启动准备 systemd 配置，不下载软件包、不自动更换内核或重启服务。撤回时在同一客机运行 `sudo bash maintain.sh disable`，删除本功能标记的配置并在下次正常启动恢复原服务，保留未被引用的辅助程序。
-
-只在该开发应用进程及其后代中设置 `CCBOX_GPU_DISPLAY=1`。撤回时清除此进程环境变量，下次启动用普通 QEMU。没有配套程序、没有显卡、处于远程桌面会话、校验或探测失败时走原 VNC。未准备客机、没有启动 ID、Sway 或 Xwayland 启动失败时也使用 Xtigervnc。镜像进程单独退出时先重试两次。X 服务本身退出会导致浏览器重连，未保存的页面状态可能丢失。
+## 异常退出
 
 QEMU 已打开磁盘后发生异常退出，不能在线切回 VNC。仅在实例目录记录 `ccbox-gpu-failed`，下一次启动退回原 QEMU，绝不自动重启虚拟机或同时打开磁盘。该标记会持续禁用可选路径。
 

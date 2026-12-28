@@ -66,6 +66,17 @@ func TestCCBoxDisplayManifest(t *testing.T) {
 	}
 }
 
+func TestCCBoxGPUDefault(t *testing.T) {
+	for _, c := range []struct {
+		flag string
+		want bool
+	}{{"", true}, {"1", true}, {"0", false}, {"no", false}} {
+		t.Setenv("CCBOX_GPU_DISPLAY", c.flag)
+		if displayAllowed() != c.want {
+			t.Fatal("unexpected graphics policy for", c.flag)
+		}
+	}
+}
 func TestCCBoxExistingHeadlessRuntime(t *testing.T) {
 	root := os.Getenv("CCBOX_TEST_HEADLESS")
 	if root == "" {
@@ -94,11 +105,28 @@ func TestCCBoxHardwarePreflight(t *testing.T) {
 	if root == "" {
 		t.Skip("supply CCBOX_TEST_GPU_RUNTIME on a graphics runner")
 	}
-	t.Setenv("CCBOX_GPU_DISPLAY", "1")
+	t.Setenv("CCBOX_GPU_DISPLAY", "")
+	gpu, err := ProbeHostGPU()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("DXGI hardware %s, %d MiB, integrated=%v", gpu.Name, gpu.DedicatedMiB, gpu.Integrated)
 	exe := filepath.Join(root, "qemu-system-x86_64.exe")
 	side, p := prepareDisplay(t.Context(), exe, []string{"-display", "none", "-vga", "none"}, t.TempDir())
 	if side == exe || !p.enabled() {
 		t.Fatal("no usable hardware path, falling back to VNC")
 	}
 	t.Logf("QEMU prelaunch passed with %s", p.renderer)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "ccbox-gpu-failed"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{dir, t.TempDir()} {
+		if d != dir {
+			t.Setenv("CCBOX_GPU_DISPLAY", "0")
+		}
+		if file, p := prepareDisplay(t.Context(), exe, []string{"-display", "none", "-vga", "none"}, d); file != exe || p.enabled() {
+			t.Fatal("VNC override ignored")
+		}
+	}
 }

@@ -42,7 +42,7 @@ internal sealed class MainWindow : Form
     private bool DisplayReport(JsonElement request)
     {
         if (Backend.ClientOnly || SystemInformation.TerminalServerSession ||
-            Environment.GetEnvironmentVariable("CCBOX_GPU_DISPLAY") != "1" ||
+            Environment.GetEnvironmentVariable("CCBOX_GPU_DISPLAY") is not (null or "" or "1") ||
             string.IsNullOrEmpty(request.Text("connection_id"))) { ReleaseDisplay(); return false; }
         var token = request.Text("session");
         if (!GpuHeads.ValidSession(token)) return false;

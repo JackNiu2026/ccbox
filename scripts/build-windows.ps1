@@ -158,6 +158,9 @@ try {
     }
     Remove-Item -LiteralPath (Join-Path $qemuTarget '$PLUGINSDIR') -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath (Join-Path $qemuTarget 'qemu-uninstall.exe') -Force -ErrorAction SilentlyContinue
+    if ($env:CCBOX_GPU_RUNTIME) {
+        & "$PSScriptRoot/gpu-display/stage.ps1" -Source $env:CCBOX_GPU_RUNTIME -Digest $env:CCBOX_GPU_MANIFEST_SHA256 -QemuDirectory $qemuTarget
+    }
     if ($env:CCBOX_PACKAGE_MODE -notin @('update', 'lite')) {
         $webviewArchive = Get-VerifiedDependency $dependencies.webview2 $DependencyCache
         Copy-Item -LiteralPath $webviewArchive -Destination (Join-Path $resources 'runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')

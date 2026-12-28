@@ -300,7 +300,7 @@ def ready():
         return False
 
 
-def run_gpu(children):
+def run_gpu(children, geometry):
     token = session()
     outputs = connectors()
     if not token or outputs != ["Virtual-1"] or not accelerated() or not Path("/run/seatd.sock").is_socket():
@@ -323,9 +323,9 @@ def run_gpu(children):
     def mode(size):
         subprocess.run(["/usr/bin/swaymsg", "-s", str(ipc), "--", "output", outputs[0],
                         "enable", "mode", "--custom", size], env=env, timeout=3, check=True)
-    mode("2880x1800")
+    mode(geometry)
     launch(["/usr/bin/Xwayland", ":77", "-fullscreen", "-output", outputs[0], "-geometry",
-            "2880x1800", "-nolisten", "tcp", "-noreset"])
+            geometry, "-nolisten", "tcp", "-noreset"])
     env["DISPLAY"] = ":77"
     wait_for(lambda: Path("/tmp/.X11-unix/X77").is_socket(), children)
     def query():
@@ -372,7 +372,9 @@ def run_gpu(children):
 def start(argv):
     children = []
     try:
-        run_gpu(children)
+        geometry = argv[argv.index("-geometry")+1] if "-geometry" in argv else "2880x1800"
+        if re.fullmatch(r"[0-9]{3,4}x[0-9]{3,4}", geometry):
+            run_gpu(children, geometry)
     except Exception as exc:
         print("CCBox display: using VNC:", type(exc).__name__, file=sys.stderr, flush=True)
     finally:

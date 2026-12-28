@@ -11,6 +11,7 @@ import (
 
 	"github.com/sylvinus/agent-vm/internal/diagnostics"
 	"github.com/sylvinus/agent-vm/internal/version"
+	gpudisplay "github.com/sylvinus/agent-vm/scripts/gpu-display"
 )
 
 //go:embed guest-setup.sh
@@ -394,7 +395,17 @@ else
   ` + probe + ` --cold
 fi`
 	body := c.EnvironmentScript() + "\n" + strings.Replace(componentStartScript(), "\n"+probe+"\n", "\n"+initialProbe+"\n", 1)
-	return c.GuestProfile.Linux(markGuestStart(body))
+	script := c.GuestProfile.Linux(markGuestStart(body))
+	const start = "sudo systemctl restart cage-display cage-window-manager cage-browser cage-webvnc"
+	return strings.Replace(script, start, c.displayPrelude()+start, 1)
+}
+
+// A saved, explicit rendering policy wins over automatic selection.
+func (c Config) displayPrelude() string {
+	if p := c.GuestProfile; p != nil && (p.GPUBackend == "virgl" || p.GraphicsBackend == "software" || p.WebGL == "disabled") {
+		return ""
+	}
+	return gpudisplay.Prelude()
 }
 
 // ResumeScript starts only the installed units and applies changed regional
@@ -408,7 +419,7 @@ if ! grep -Fxq "TZ=$CAGE_TZ" "$region_file" ||
    ! grep -Fxq "CAGE_LANGUAGE=$CAGE_LANGUAGE" "$region_file"; then
 ` + region + `
 fi
-sudo systemctl reset-failed cage-display cage-window-manager cage-browser cage-webvnc cage-editor 2>/dev/null || true
+` + c.displayPrelude() + `sudo systemctl reset-failed cage-display cage-window-manager cage-browser cage-webvnc cage-editor 2>/dev/null || true
 if [ -f /etc/systemd/system/cage-editor.socket ]; then
   sudo systemctl reset-failed cage-editor.socket cage-editor-forward.service 2>/dev/null || true
   sudo systemctl start cage-editor.socket
