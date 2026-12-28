@@ -1,0 +1,27 @@
+name: CCBox Debian Chromium test media
+on:
+  push:
+    branches: [feat/ccbox-runtime-integration]
+    paths: [.github/workflows/ccbox-chromium-test.yml, tests/gpu/download-test-packages.sh]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prepare offline repository for a disposable Debian guest
+        run: |
+          mkdir -p _output/media
+          docker run --rm -v "$PWD/tests/gpu/download-test-packages.sh:/prepare:ro" -v "$PWD/_output/media:/out" debian:trixie-slim bash /prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ccbox-chromium-test-media
+          path: _output/media/packages.iso
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
