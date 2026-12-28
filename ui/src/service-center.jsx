@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Boxes,
@@ -16,6 +16,7 @@ import {
   CircleHelp,
 } from "lucide-react";
 import { api } from "./api";
+import { runtimeURL } from "./client-context.mjs";
 import { OnlineAccountSettings } from "./account";
 import { translate as tr } from "./message-catalog.mjs";
 import art from "./store-art.svg";
@@ -52,7 +53,7 @@ async function loadStore(signal, showCatalog) {
       paused: result.paused,
       mock_payments: result.mock_payments,
       alipay_payments: result.alipay_payments,
-      alipay_scan: result.alipay_scan,
+      alipay_embed: result.alipay_embed,
       wechat_payments: result.wechat_payments,
       offset: serverOffset(result.server_time),
     };
@@ -72,7 +73,7 @@ async function loadStore(signal, showCatalog) {
       account.account_expires = result.account_expires;
       account.mock_payments = result.mock_payments;
       account.alipay_payments = result.alipay_payments;
-      account.alipay_scan = result.alipay_scan;
+      account.alipay_embed = result.alipay_embed;
       account.wechat_payments = result.wechat_payments;
       account.sync_pending = result.sync_pending;
       account.events = result.events || [];
@@ -112,12 +113,12 @@ function ProductCard({ product: p, active, busy, onClick, recommended, weekly })
 
 const canSimulate = (enabled, p) => enabled && ["own", "partner", "license"].includes(p.kind);
 
-function Checkout({ alipay, scan, wechat, qr, order, username, busy, expiry, pendingSync, onBack, onPay, onSync, offset }) {
+function Checkout({ alipay, embed, wechat, qr, frame, order, username, busy, expiry, pendingSync, onBack, onPay, onSync, offset }) {
   const paid = order.status === "paid";
   const [choice, choose] = useState("");
   const channel = order.payment?.channel || order.pay_channel || (choice === "wechat" && wechat ? choice : alipay ? "alipay" : wechat ? "wechat" : "mock");
   const isAli = channel === "alipay";
-  const browserOnly = isAli && !scan && !qr;
+  const browserOnly = isAli && !embed && !qr && !frame;
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
     if (paid) return;
@@ -125,6 +126,14 @@ function Checkout({ alipay, scan, wechat, qr, order, username, busy, expiry, pen
     return () => clearInterval(timer);
   }, [paid]);
   const remaining = Math.max(0, order.expires - Math.floor(Math.max(order.created || 0, clock / 1000 + offset)));
+  // Do not bind a new order until the buyer has chosen between enabled providers.
+  const requested = useRef(false);
+  useEffect(() => {
+    if (requested.current || busy || !embed || !isAli || !alipay || qr || frame || remaining < 65 ||
+        order.status !== "pending" || (wechat && order.pay_channel !== "alipay")) return;
+    requested.current = true;
+    onPay("alipay", "embed");
+  }, [busy, embed, isAli, alipay, wechat, qr, frame, remaining, order.status, order.pay_channel, onPay]);
   const countdown = [Math.floor(remaining / 60), remaining % 60].map((n) => String(n).padStart(2, "0")).join(":");
   return (
     <section className="shop-panel shop-checkout">
@@ -160,7 +169,7 @@ function Checkout({ alipay, scan, wechat, qr, order, username, busy, expiry, pen
           </div>
         ) : wechat || alipay ? (
           <div className="shop-wechat">
-            {wechat && alipay && !order.native_started && !qr && (
+            {wechat && alipay && !order.native_started && !qr && !frame && (
               <div className="shop-channels">
                 <button disabled={busy} aria-pressed={isAli} onClick={() => choose("alipay")}>{tr("支付宝")}</button>
                 <button disabled={busy} aria-pressed={!isAli} onClick={() => choose("wechat")}>{tr("微信支付")}</button>
@@ -177,6 +186,13 @@ function Checkout({ alipay, scan, wechat, qr, order, username, busy, expiry, pen
                 </button>
                 <button disabled={busy} onClick={onSync}>{tr("刷新支付状态")}</button>
               </>
+            ) : frame && isAli ? (
+              <>
+                <iframe className="shop-alipay-frame" title={tr("支付宝付款二维码")}
+                  src={runtimeURL("/account/alipay-frame/" + frame)} referrerPolicy="no-referrer" />
+                <p role="status">{tr("打开支付宝扫一扫，付款后将自动更新授权。")}</p>
+                <button disabled={busy} onClick={onSync}>{tr("刷新支付状态")}</button>
+              </>
             ) : qr ? (
               <>
                 <img width="208" height="208" alt={tr(isAli ? "支付宝付款二维码" : "微信付款二维码")} src={"data:image/png;base64," + qr} />
@@ -186,10 +202,15 @@ function Checkout({ alipay, scan, wechat, qr, order, username, busy, expiry, pen
             ) : (
               <>
                 <p>{tr("请核对购买账户和金额。付款后授权将发放到该账户。")}</p>
-                <button className="primary" disabled={busy || !(isAli ? alipay : wechat) || remaining < 65} onClick={() => onPay(channel, isAli ? "qr" : undefined)}>
+                <button className="primary" disabled={busy || !(isAli ? alipay : wechat) || remaining < 65} onClick={() => onPay(channel, isAli ? "embed" : undefined)}>
                   {tr(busy ? "正在生成…" : remaining < 65 ? "订单即将过期，请返回订单" : isAli ? "生成支付宝付款码" : "生成微信付款码")}
                 </button>
               </>
+            )}
+            {isAli && alipay && !browserOnly && !qr && order.status === "pending" && remaining >= 65 && (
+              <button className="shop-browser-link" disabled={busy} onClick={() => onPay("alipay", "browser")}>
+                {tr("在浏览器中打开支付宝")}
+              </button>
             )}
           </div>
         ) : (
@@ -445,7 +466,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
           sync_pending: result.sync_pending,
           events: result.events || [],
           alipay_payments: result.alipay_payments,
-          alipay_scan: result.alipay_scan,
+          alipay_embed: result.alipay_embed,
           wechat_payments: result.wechat_payments,
           offset: serverOffset(result.server_time),
         }));
@@ -515,11 +536,11 @@ export function ServiceCenter({ onLicense, onConfirm }) {
         account_expires: result.account_expires,
         mock_payments: result.mock_payments,
         alipay_payments: result.alipay_payments,
-        alipay_scan: result.alipay_scan,
+        alipay_embed: result.alipay_embed,
         wechat_payments: result.wechat_payments,
-        qr: action === "pay" && (result.alipay_qr || result.wechat_qr || result.alipay_page_only)
-          ? { id: target, png: result.alipay_qr || result.wechat_qr, pageOnly: result.alipay_page_only }
-          : action === "list" ? state.qr : null,
+        qr: action === "pay" && (result.alipay_qr || result.wechat_qr || result.alipay_frame)
+          ? { id: target, png: result.alipay_qr || result.wechat_qr, frame: result.alipay_frame }
+          : action === "list" || mode === "browser" ? state.qr : null,
         sync_pending: result.sync_pending,
         events: result.events || [],
         offset: serverOffset(result.server_time),
@@ -530,6 +551,7 @@ export function ServiceCenter({ onLicense, onConfirm }) {
       setTab("orders");
     } catch (e) {
       if (e.status === 409) refresh(tr("商品或账户已变更，请重新确认订单。"));
+      else if (action === "pay" && mode === "embed") setError(tr("二维码暂不可用，请刷新订单或手动打开支付宝收银台。"));
       else if (action === "pay") refresh(tr("支付结果待核对，请查看订单状态后再操作。"));
       else setError(e.message);
     } finally {
@@ -615,7 +637,8 @@ export function ServiceCenter({ onLicense, onConfirm }) {
             key={paying.id}
             alipay={alipay}
             wechat={wechat}
-            scan={state.alipay_scan && !(state.qr?.id === paying.id && state.qr.pageOnly)}
+            embed={state.alipay_embed}
+            frame={state.qr?.id === paying.id && /^[a-f0-9]{64}$/.test(state.qr.frame || "") ? state.qr.frame : ""}
             qr={state.qr?.id === paying.id ? state.qr.png : ""}
             order={paying}
             username={username}

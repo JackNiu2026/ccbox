@@ -80,7 +80,7 @@ type Checkout struct {
 
 // Intent is taken exclusively from the persisted order and merchant config.
 type Intent struct {
-	AlipayQR                           bool
+	AlipayEmbed                        bool
 	Description                        string
 	Channel, Merchant, Order, Currency string
 	AmountFen                          int

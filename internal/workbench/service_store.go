@@ -15,7 +15,8 @@ import (
 func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	trusted := s.hasTrustedView(r)
-	if _, ok := s.account.accessFor(trusted, false); !trusted || !ok || !s.localVMStorage() || s.desktopEntry || s.clientOnly {
+	epoch, ok := s.account.accessFor(trusted, false)
+	if !trusted || !ok || !s.localVMStorage() || s.desktopEntry || s.clientOnly {
 		http.Error(w, "请在本机 CCBox 窗口解锁后打开产品订购", http.StatusForbidden)
 		return
 	}
@@ -25,9 +26,10 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		Orders         []license.Order            `json:"orders"`
 		Expires        *int64                     `json:"account_expires"`
 		AlipayPayments bool                       `json:"alipay_payments,omitempty"`
-		AlipayScan     bool                       `json:"alipay_scan,omitempty"`
+		AlipayEmbed    bool                       `json:"alipay_embed,omitempty"`
+		AlipayFrameURL string                     `json:"alipay_frame_url,omitempty"`
+		AlipayFrame    string                     `json:"alipay_frame,omitempty"`
 		AlipayQR       string                     `json:"alipay_qr,omitempty"`
-		AlipayPageOnly bool                       `json:"alipay_page_only,omitempty"`
 		AlipayURL      string                     `json:"alipay_url,omitempty"`
 		WechatPayments bool                       `json:"wechat_payments,omitempty"`
 		WechatQR       string                     `json:"wechat_qr,omitempty"`
@@ -44,6 +46,8 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		reply.AlipayURL = ""
+		reply.AlipayFrameURL = ""
+		reply.AlipayFrame = ""
 		reply.AlipayQR = ""
 		jsonReply(w, reply)
 		return
@@ -69,8 +73,8 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Action == "pay" && in.Channel == "alipay" {
 		switch in.Checkout {
-		case "qr":
-			body["checkout"] = "qr"
+		case "embed":
+			body["checkout"] = "embed"
 		case "browser": // Omit the field for older servers.
 		default:
 			requestError(w, errors.New("请选择支付宝付款方式"))
@@ -108,26 +112,34 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	onlineMu.Unlock()
-	if reply.AlipayURL != "" || reply.AlipayQR != "" || reply.AlipayPageOnly {
-		// Never return signed checkout URLs to the WebView or launch on a list response.
-		target := reply.AlipayURL
-		reply.AlipayURL = ""
-		if in.Action != "pay" || in.Channel != "alipay" || !reply.AlipayPayments || reply.MockPayments ||
-			!slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
-				return o.ID == in.Target && o.PayChannel == "alipay" && o.Status == "pending" && o.Product.Kind == license.LicenseProduct
-			}) {
+	// Only the host issues frame tickets. Signed gateway URLs never enter store JSON.
+	reply.AlipayFrame = ""
+	target, frame := reply.AlipayURL, reply.AlipayFrameURL
+	reply.AlipayURL, reply.AlipayFrameURL = "", ""
+	if target != "" || frame != "" || reply.AlipayQR != "" {
+		idx := slices.IndexFunc(reply.Orders, func(o license.Order) bool {
+			return o.ID == in.Target && o.PayChannel == "alipay" && o.Status == "pending" && o.Product.Kind == license.LicenseProduct
+		})
+		if in.Action != "pay" || in.Channel != "alipay" || !reply.AlipayPayments || reply.MockPayments || idx < 0 {
 			requestError(w, errors.New("订单状态已变化，请刷新订单"))
 			return
 		}
-		if target == "" {
-			if in.Checkout != "qr" || !reply.AlipayScan || reply.AlipayPageOnly == (reply.AlipayQR != "") {
-				requestError(w, errors.New("请刷新订单后重试"))
+		order := reply.Orders[idx]
+		switch {
+		case in.Checkout == "embed" && target == "" && reply.AlipayEmbed && frame != "" && reply.AlipayQR == "" && validPageMode(frame, in.Target, true, order.Product.Price) && order.Expires > reply.ServerTime && reply.ServerTime > 0:
+			reply.AlipayFrame = s.aliFrame.issue(epoch, frame, order.ID, in.Username, order.Expires-reply.ServerTime)
+		case in.Checkout == "embed" && reply.AlipayEmbed && target == "" && frame == "" && reply.AlipayQR != "":
+			// A pre-existing QR from an earlier build cannot be converted.
+		case in.Checkout == "browser" && frame == "" && reply.AlipayQR == "" && validPageMode(target, in.Target, false, order.Product.Price):
+			if launchPagePay(target, in.Target) != nil {
+				requestError(w, errors.New("未能确认支付宝收银台已打开，请检查默认浏览器。若已付款请刷新状态，未付款请在原订单重试"))
 				return
 			}
-		} else if in.Checkout != "browser" || reply.AlipayQR != "" || reply.AlipayPageOnly || launchPagePay(target, in.Target) != nil {
-			requestError(w, errors.New("未能确认支付宝收银台已打开，请检查默认浏览器。若已付款请刷新状态，未付款请在原订单重试"))
+		default:
+			requestError(w, errors.New("支付宝收银台与订单不匹配，请刷新订单"))
 			return
 		}
 	}
+	s.aliFrame.reconcile(in.Username, reply.Orders)
 	jsonReply(w, reply)
 }

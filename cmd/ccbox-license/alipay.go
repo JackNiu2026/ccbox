@@ -125,7 +125,7 @@ func (g *aliGateway) params(method string, biz map[string]any) (url.Values, erro
 		return nil, e
 	}
 	v := url.Values{"method": {method}, "app_id": {g.app}, "charset": {"utf-8"}, "sign_type": {"RSA2"}, "format": {"JSON"}, "version": {"1.0"}, "timestamp": {time.Now().In(aliZone).Format(aliTime)}, "biz_content": {string(raw)}}
-	if method == "alipay.trade.page.pay" || method == "alipay.trade.precreate" {
+	if method == "alipay.trade.page.pay" {
 		v.Set("notify_url", "https://ccbox.org"+aliNotifyPath)
 	}
 	hash := sha256.Sum256([]byte(aliCanonical(v, false)))
@@ -160,22 +160,14 @@ func validAliQR(code string) bool {
 	return err == nil && len(code) <= 512 && u.Scheme == "https" && u.Host == "qr.alipay.com" && u.User == nil && len(u.Path) > 1 && u.Fragment == "" && !strings.ContainsAny(code, " \\")
 }
 
-func (g *aliGateway) Create(ctx context.Context, i payment.Intent) (payment.Checkout, error) {
+func (g *aliGateway) Create(_ context.Context, i payment.Intent) (payment.Checkout, error) {
 	if i.Channel != payment.Alipay || i.Merchant != g.merchant || i.Currency != "CNY" || !nativeOrderID.MatchString(i.Order) || i.AmountFen <= 0 || i.Expires <= time.Now().Unix() {
 		return payment.Checkout{}, errAli
 	}
 	biz := map[string]any{"out_trade_no": i.Order, "seller_id": g.merchant, "subject": i.Description, "total_amount": yuan(i.AmountFen)}
-	if i.AlipayQR {
-		minutes := (i.Expires - time.Now().Unix()) / 60
-		if minutes < 1 {
-			return payment.Checkout{}, errAli
-		}
-		biz["timeout_express"] = strconv.FormatInt(minutes, 10) + "m"
-		r, err := g.call(ctx, "alipay.trade.precreate", biz)
-		if err != nil || r["out_trade_no"] != i.Order || !validAliQR(r["qr_code"]) {
-			return payment.Checkout{}, errAli
-		}
-		return payment.Checkout{QRCodeURL: r["qr_code"]}, nil
+	if i.AlipayEmbed {
+		biz["qr_pay_mode"] = "4"
+		biz["qrcode_width"] = 208
 	}
 	biz["product_code"] = "FAST_INSTANT_TRADE_PAY"
 	biz["time_expire"] = time.Unix(i.Expires, 0).In(aliZone).Format(aliTime)

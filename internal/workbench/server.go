@@ -43,6 +43,7 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
+	aliFrame                   alipayFrame
 	proxyBatchMu               sync.Mutex
 	delayProbe                 func(context.Context, string, string, string) (int, string)
 	grantChecked               time.Time // guarded by onlineMu
@@ -417,6 +418,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/account/online", s.onlineAccountRoute)
 	mux.HandleFunc("POST /api/account/promotions", s.servicePromotions)
 	mux.HandleFunc("GET /api/account/store", s.serviceStore)
+	mux.HandleFunc("GET "+aliFramePath+"{ticket}", s.serveAlipayFrame)
 	mux.HandleFunc("POST /api/account/store", s.serviceStore)
 	mux.HandleFunc("GET /api/desktop-license", s.desktopLicense)
 	mux.HandleFunc("POST /api/desktop-license", s.desktopLicense)
@@ -566,7 +568,11 @@ func (s *Server) handler() http.Handler {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://"+origin.Host+"; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+		frameSource := "'none'"
+		if r.Method == "GET" && (r.URL.Path == "/" || r.URL.Path == "/index.html") && !s.clientOnly {
+			frameSource = s.origin + aliFramePath
+		}
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ws://"+origin.Host+"; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; object-src 'none'; frame-src "+frameSource+"; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
 		if (r.Method != "GET" && r.Method != "HEAD") || strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 			if r.Header.Get("Origin") != s.origin {
 				http.Error(w, "Origin refused", 403)

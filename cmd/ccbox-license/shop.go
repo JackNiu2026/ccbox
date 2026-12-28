@@ -291,7 +291,7 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			}
 		}
 	}
-	var qr, aliQR, cashier string
+	var qr, aliQR, cashier, frame string
 	var pageOnly bool
 	action := in.Action
 	if action == "cancel" && a.store.PaymentsEnabled() {
@@ -306,14 +306,22 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 		if in.Channel == "alipay" && alipay {
 			provider := a.store.Provider("alipay")
 			switch in.Checkout {
-			case "qr":
+			case "embed", "qr":
 				var code string
-				code, err = provider.AlipayQR(r.Context(), account.ID, in.Target, now)
+				if in.Checkout == "embed" {
+					code, err = provider.AlipayFrame(r.Context(), account.ID, in.Target, now)
+				} else {
+					code, err = provider.NativeQR(r.Context(), account.ID, in.Target, now)
+				}
 				if err == nil {
 					if validAliQR(code) {
 						aliQR, err = checkoutPNG(code)
 					} else if strings.HasPrefix(code, aliEndpoint+"?") {
-						pageOnly = true
+						if in.Checkout == "embed" {
+							frame = code
+						} else {
+							pageOnly = true
+						}
 					} else {
 						err = license.ErrPaymentUnavailable
 					}
@@ -362,5 +370,5 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			items[i].RefundPreview = items[i].RefundEstimate(expires, at)
 		}
 	}
-	return map[string]any{"orders": items, "alipay_payments": alipay, "alipay_url": cashier, "alipay_scan": alipay, "alipay_qr": aliQR, "alipay_page_only": pageOnly, "wechat_qr": qr, "account_expires": expires, "wechat_payments": wechat, "mock_payments": a.store.MockPayments(), "events": events, "server_time": a.now().Unix()}, err
+	return map[string]any{"orders": items, "alipay_payments": alipay, "alipay_url": cashier, "alipay_embed": alipay, "alipay_frame_url": frame, "alipay_qr": aliQR, "alipay_page_only": pageOnly, "wechat_qr": qr, "account_expires": expires, "wechat_payments": wechat, "mock_payments": a.store.MockPayments(), "events": events, "server_time": a.now().Unix()}, err
 }
