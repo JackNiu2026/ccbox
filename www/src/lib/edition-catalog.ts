@@ -1,5 +1,5 @@
 import catalog from '../data/editions.json';
-import { installerCatalog } from './edition-routes.mjs';
+import { publicInstallerCatalog as installerCatalog } from './edition-routes.mjs';
 import type { ReleaseMetadata } from './release';
 
 const unsignedMacLabel = {

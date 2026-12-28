@@ -7,10 +7,10 @@ on:
         type: choice
         options: [all, windows, macos, linux, windows-update]
         default: all
-      offline_media:
-        description: Use lite for online setup or supply full media (image run ID:amd64 SHA512:arm64 SHA512). Leave empty for lightweight updates.
-        type: string
-        default: ''
+      update_only:
+        description: Build host-only updater assets instead of desktop installers
+        type: boolean
+        default: false
       upload_macos_zip:
         description: Also retain the extra MacSign test ZIP
         type: boolean
@@ -27,7 +27,7 @@ permissions:
   contents: read
   actions: read
 concurrency:
-  group: ccbox-pack-${{ github.ref }}-${{ inputs.platform }}-${{ inputs.macos_intel }}-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}
+  group: ccbox-pack-${{ github.ref }}-${{ inputs.platform }}-${{ inputs.macos_intel }}-${{ inputs.update_only && 'update' || 'installer' }}
   cancel-in-progress: true
 jobs:
   workflow-checks:
@@ -59,58 +59,7 @@ jobs:
       - name: Validate workflow syntax
         run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.11 -color
       - run: node --test scripts/offline-install.test.mjs www/scripts/stage-webview2.test.mjs
-      - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != '' && inputs.offline_media != 'lite'
-        with:
-          media: ${{ inputs.offline_media }}
-          arch: amd64
-          source: previous-run
-      - uses: ./.github/actions/desktop-media
-        if: inputs.offline_media != '' && inputs.offline_media != 'lite'
-        with:
-          media: ${{ inputs.offline_media }}
-          arch: arm64
-          source: previous-run
-  boot-offline:
-    if: github.event_name == 'workflow_dispatch' && inputs.offline_media != '' && inputs.offline_media != 'lite'
-    needs: workflow-checks
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: amd64
-            os: ubuntu-24.04
-            packages: qemu-system-x86 seabios
-          - arch: arm64
-            os: ubuntu-24.04-arm
-            packages: qemu-system-arm qemu-efi-aarch64
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 115
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: ./.github/actions/desktop-media
-        with:
-          arch: ${{ matrix.arch }}
-          media: ${{ inputs.offline_media }}
-      - name: Boot two temporary guests without a network device
-        env:
-          SYSTEM_PACKAGES: ${{ matrix.packages }}
-        run: |
-          sudo apt-get update
-          read -ra packages <<< "$SYSTEM_PACKAGES"
-          sudo apt-get install -y --no-install-recommends acl genisoimage qemu-utils "${packages[@]}"
-          # Go's workbench embed requires a nonempty local web directory.
-          mkdir -p internal/workbench/web
-          touch internal/workbench/web/README
-          bash scripts/base-image/offline-boot.sh
+
   macos:
     if: inputs.platform == 'all' || inputs.platform == 'macos'
     needs: workflow-checks
@@ -118,10 +67,10 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      offline_media: ${{ inputs.offline_media || '' }}
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
       upload_macos_zip: ${{ inputs.upload_macos_zip }}
       macos_26: ${{ inputs.macos_26 }}
-      artifact_name: ccbox-macos-arm64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
+      artifact_name: ccbox-macos-arm64-${{ inputs.update_only && 'update' || 'installer' }}-test
   macos-intel:
     if: inputs.macos_intel && (inputs.platform == 'all' || inputs.platform == 'macos')
     needs: workflow-checks
@@ -129,9 +78,9 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      offline_media: ${{ inputs.offline_media || '' }}
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
       upload_macos_zip: ${{ inputs.upload_macos_zip }}
-      artifact_name: ccbox-macos-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
+      artifact_name: ccbox-macos-amd64-${{ inputs.update_only && 'update' || 'installer' }}-test
       architecture: amd64
   windows:
     if: inputs.platform == 'all' || inputs.platform == 'windows'
@@ -140,10 +89,10 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      offline_media: ${{ inputs.offline_media || '' }}
-      artifact_name: ccbox-windows-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
+      artifact_name: ccbox-windows-amd64-${{ inputs.update_only && 'update' || 'installer' }}-test
   windows-update:
-    if: inputs.platform == 'windows-update' || (inputs.offline_media == 'lite' && (inputs.platform == 'all' || inputs.platform == 'windows'))
+    if: inputs.platform == 'windows-update' || (!inputs.update_only && (inputs.platform == 'all' || inputs.platform == 'windows'))
     needs: workflow-checks
     runs-on: windows-2025
     timeout-minutes: 25
@@ -167,5 +116,5 @@ jobs:
     with:
       ref: ${{ github.sha }}
       release: false
-      offline_media: ${{ inputs.offline_media || '' }}
-      artifact_name: ccbox-linux-amd64-${{ inputs.offline_media == 'lite' && 'lite' || inputs.offline_media && 'full' || 'update' }}-test
+      offline_media: ${{ !inputs.update_only && 'lite' || '' }}
+      artifact_name: ccbox-linux-amd64-${{ inputs.update_only && 'update' || 'installer' }}-test

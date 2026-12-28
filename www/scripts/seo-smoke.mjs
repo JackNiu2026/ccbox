@@ -30,12 +30,12 @@ try{
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await page.locator('.actions [data-download-open="Windows"]').click();
-  const card=page.locator('.package-card[data-machine="Windows"][data-edition="full"]');
+  const card=page.locator('.package-card[data-machine="Windows"][data-edition="lite"]');
   await card.locator('.pick-package').click();
   await card.locator('a.button').click();
   const home=await events();
   assert.deepEqual(home.map(e=>e[0]),['download_open','platform_select','edition_select','download_click']);
-  assert.deepEqual(home.at(-1)[1],{platform_name:'Windows',edition:'full'});
+  assert.deepEqual(home.at(-1)[1],{platform_name:'Windows',edition:'lite'});
   assert.ok(!JSON.stringify(home).includes('do-not-record'));
   await page.goto(origin+'/learn/first-project/');
   await page.locator('[data-article-download]').click();

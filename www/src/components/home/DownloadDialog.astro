@@ -3,8 +3,7 @@ import Icon from '../Icon.astro';
 import PackagePreview from './PackagePreview.astro';
 import type { HomeContext } from '../../lib/home';
 interface Props { ctx: HomeContext }
-const { copy:c, platforms, story, editions, listedOnly } = Astro.props.ctx;
-const order = ['lite', 'full'] as const;
+const { copy:c, platforms, story } = Astro.props.ctx;
 ---
 <dialog class="download-dialog" aria-labelledby="platform-title">
   <div class="dialog-heading">
@@ -14,8 +13,7 @@ const order = ['lite', 'full'] as const;
   <div class="package-grid">
     {platforms.map(platform => (
       <div class="package-pair" data-group={platform.name.startsWith('macOS') ? 'macOS' : platform.name} hidden>
-        {order.filter(mode => !listedOnly || editions?.packages[platform.name]?.[mode])
-          .map(edition => <PackagePreview ctx={Astro.props.ctx} platform={platform} edition={edition}/>)}
+        <PackagePreview ctx={Astro.props.ctx} platform={platform}/>
       </div>
     ))}
   </div>
@@ -25,6 +23,6 @@ const order = ['lite', 'full'] as const;
     <h2 id="trial-title">{story.trial}</h2>
     <form method="dialog"><button class="dialog-close" aria-label={c.closeLabel}><Icon name="close"/></button></form>
   </div>
-  {!Astro.props.ctx.available && <><strong>{story.preview}</strong><p>{story.upcoming}</p></>}
+  {!Astro.props.ctx.available && <strong>{story.preview}</strong>}
   <p>{story.terms}</p>
 </dialog>

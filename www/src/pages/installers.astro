@@ -15,10 +15,10 @@ const platforms = platformsFor('zh', '未签名', base);
 const installers = platformsFor('zh', '未签名', base, release).filter(p => p.version === release.version && p.url);
 const editions = editionCatalog(published);
 const releaseDate = desktop.find(entry=>entry.version===editions?.version)?.date;
-const current = platforms.flatMap(platform => (['lite','full'] as const).flatMap(mode => {
-  const media = editions?.packages[platform.name]?.[mode];
-  return media ? [{ platform, mode, media }] : [];
-}));
+const current = platforms.flatMap(platform => {
+  const media = editions?.packages[platform.name]?.lite;
+  return media ? [{ platform, media }] : [];
+});
 
 ---
 <!doctype html>
@@ -27,7 +27,7 @@ const current = platforms.flatMap(platform => (['lite','full'] as const).flatMap
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <GoogleAnalytics />
-  <SearchHead title="CCBox 下载 - Windows、Mac 和 Linux 客户端 | CCBox 官网" description="下载 CCBox 桌面客户端，比较轻量版和完整版。查看 Windows、Apple Silicon、Intel Mac 和 Linux 的系统要求、签名状态与 SHA-256 校验文件。" kind="software"/>
+  <SearchHead title="CCBox 下载 - Windows、Mac 和 Linux 客户端 | CCBox 官网" description="下载 CCBox 桌面客户端，按操作系统和处理器选择安装包。查看 Windows、Apple Silicon、Intel Mac 和 Linux 的系统要求、签名状态与 SHA-256 校验文件。" kind="software"/>
   <meta name="theme-color" content="#0f1316" />
   <SiteIcons />
 </head>
@@ -39,11 +39,11 @@ const current = platforms.flatMap(platform => (['lite','full'] as const).flatMap
     <p class="purchase">{plans.map(row=><span>{row.days} 天 ¥{row.yuan}</span>)}<a href={base+'pricing/'} data-purchase>价格</a></p>
     {current.length > 0 && <section>
       <h2>{editions?.version} · 桌面版{releaseDate && <time datetime={releaseDate}>{releaseDate}</time>}</h2>
-      {current.some(({mode}) => mode === 'full') && <p>轻量版首次安装时联网下载系统镜像。完整版已内置 Debian 13、浏览器和编辑器，账号登录和在线服务仍需联网。两种版本都可沿用已有环境。</p>}
+      <p>首次创建默认环境时需联网下载 Debian 13 镜像。升级会保留已有环境。</p>
       <div class="installers">
-        {current.map(({ platform, mode, media }) => (
-          <article data-machine={platform.name} data-edition={mode}>
-            <a class="button" href={media.url} download>{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name} · {mode === 'full' ? '完整版' : '轻量版'}</a>
+        {current.map(({ platform, media }) => (
+          <article data-machine={platform.name} data-edition="lite">
+            <a class="button" href={media.url} download>{platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name}</a>
             <div>{platform.requirements} · {(media.size / 1048576).toFixed(1)} MiB</div>
             {media.unsigned && <small class="platform-status">{unsignedLabel(platform.name, 'zh')}</small>}
             <div><a href={media.url.slice(0,media.url.lastIndexOf('/')+1)+'SHA256SUMS'}>SHA-256</a>
@@ -71,7 +71,7 @@ const current = platforms.flatMap(platform => (['lite','full'] as const).flatMap
       </div>
       <a href={base + "downloads/" + release.version + "/release-notes.txt"}>发行说明</a><a href={base + "downloads/" + release.version + "/SHA256SUMS"}>SHA-256</a>
     </section>}
-    <a href={base+"learn/lite-or-full/"}>版本选择</a><a href={base+"docs/troubleshooting/"}>安装答疑</a>
+    <a href={base+"learn/lite-or-full/"}>如何选择平台</a><a href={base+"docs/troubleshooting/"}>安装答疑</a>
     <a href={base + "releases/"}>更新日志</a><a href={base + "docs/installation/"}>安装指南</a>
   </main>
   <SiteFooter />

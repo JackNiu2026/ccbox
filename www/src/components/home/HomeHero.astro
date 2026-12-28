@@ -4,15 +4,12 @@ import { type HomeContext } from '../../lib/home';
 import { unsignedLabel } from '../../lib/edition-catalog';
 import claude from '../../../../ui/src/claude-logo.svg?url&no-inline';
 interface Props { ctx: HomeContext }
-const { base, copy: c, hero, ui, platforms, story, editions, available, show } = Astro.props.ctx;
+const { base, copy: c, hero, ui, platforms, story, editions } = Astro.props.ctx;
 const downloads = platforms.flatMap(platform => {
   const name = platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name;
-  const links = (['full', 'lite'] as const).flatMap((mode, index) => {
-    const media = editions?.packages[platform.name]?.[mode];
-    const warning = media?.unsigned ? ' · ' + unsignedLabel(platform.name, Astro.props.ctx.locale) : '';
-    return media ? [{ name, label: show.formats[index] + warning, url: media.url, filename: undefined as string | undefined }] : [];
-  });
-  return links.length ? links.reverse() : [{name, label: platform.preview || platform.format || c.installGuideLabel,
+  const media = editions?.packages[platform.name]?.lite;
+  const warning = media?.unsigned ? ' · ' + unsignedLabel(platform.name, Astro.props.ctx.locale) : '';
+  return media ? [{name, label: ui.download + ' CCBox' + warning, url: media.url, filename: undefined as string | undefined}] : [{name, label: platform.preview || platform.format || c.installGuideLabel,
     url: platform.url || platform.guideURL, filename: platform.downloadName}];
 });
 ---
@@ -38,7 +35,7 @@ const downloads = platforms.flatMap(platform => {
 <noscript>
   <div id="download" class="wrap center">
     {downloads.map(item => <p><a class="link" href={item.url} download={item.filename}>{item.name} · {item.label}</a></p>)}
-    <p class="context-note">{!available && story.upcoming} {story.terms}</p>
+    <p class="context-note">{story.terms}</p>
   </div>
 </noscript>
 <section class="wrap workbench" aria-label={c.uiPreviewLabel}>

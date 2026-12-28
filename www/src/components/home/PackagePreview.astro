@@ -3,30 +3,27 @@ import Icon from '../Icon.astro';
 import type { HomeContext } from '../../lib/home';
 import type { Platform } from '../../lib/release';
 import { unsignedLabel } from '../../lib/edition-catalog';
-interface Props { ctx: HomeContext; platform: Platform; edition: 'lite' | 'full' }
-const {ctx, platform, edition} = Astro.props;
-const {story, show, copy:c, base, published} = ctx;
-const isLite = edition === 'lite';
+interface Props { ctx: HomeContext; platform: Platform }
+const {ctx, platform} = Astro.props;
+const {story, copy:c, base, published} = ctx;
 const name = platform.name === 'macOS' ? 'Apple Silicon' : platform.name === 'macOS Intel' ? 'Intel' : platform.name;
-const title = show.formats[isLite ? 1 : 0];
+const title = 'CCBox';
 const version = ctx.editions?.version ?? platform.version ?? published.version;
-const media = ctx.editions?.packages[platform.name]?.[edition];
+const media = ctx.editions?.packages[platform.name]?.lite;
 const url = media?.url;
 const extension = media ? media.path.slice(media.path.lastIndexOf('.')) : platform.format;
-// The published 1.2.7 installers predate the Lite / Full split. Offer the original
-// once per architecture without assigning the same URL to either upcoming edition.
-const original = !ctx.editions && isLite && platform.url;
+const original = !ctx.editions && platform.url;
 ---
-<article class="package-card" data-edition={edition} data-machine={platform.name} data-platform={isLite ? platform.name : undefined}>
+<article class="package-card" data-edition="lite" data-machine={platform.name} data-platform={platform.name}>
   <h3>
     <button type="button" class="pick-package" aria-pressed="false">
       <img src={base+'platforms/'+platform.icon+'.svg'} width="21" height="21" alt=""/>
-      <span>{name} · {title}</span>
+      <span>{name}</span>
       {!media && <small class="edition-status">{story.missing}</small>}
       <span class="pick-mark"><Icon name="check"/></span>
     </button>
   </h3>
-  <p class="package-info">{story[edition]}</p>
+  <p class="package-info">{story.install}</p>
   <div class="package-meta">
     {ctx.editions ? (
       <>

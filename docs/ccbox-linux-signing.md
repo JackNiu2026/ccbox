@@ -4,7 +4,7 @@ Linux amd64 安装包从 1.2.7 开始采用 Ed25519 分离签名。安装和用�
 
 ## GitHub Actions 自动签名
 
-从 main 手动运行「Build CCBox release candidates」，选择 linux、desktop 或 all，指定 main 上已有构建标签的完整提交 SHA。轻量版、完整版和更新包分别构建、分别签名。普通推送、拉取请求和开发测试包不签名。
+从 main 手动运行「Build CCBox release candidates」，选择 linux、desktop 或 all，指定 main 上已有构建标签的完整提交 SHA。安装包和应用更新包分别构建、分别签名。普通推送、拉取请求和开发测试包不签名。
 
 1. Linux 构建和跨发行版兼容性检查使用中间产物 `candidate-linux`。此产物未签名，不用于交付。
 2. 检查全部通过后，`sign-linux` 在新的 GitHub 托管机器上运行。签名脚本取自发起工作流时的 main 提交。签名任务核对源码标签、版本、平台、模式、构建提交、包与配套源码摘要，使用客户端内置公钥验签后才上传 `release-linux`。缺少密钥、数据不匹配或验签失败时任务失败。
@@ -23,7 +23,7 @@ if ($LASTEXITCODE) { throw "Linux verification failed" }
 ```
 
 3. 保留原始文件名和同目录下的 `.deb.sig`。每个签名为 64 字节，签署内容是小写 SHA-256、两个 ASCII 空格、完整安装包文件名和一个 LF。文件名包含版本和架构。签名工具拒绝覆盖已有签名。
-4. 仅在历史产物缺少签名时，获得上线授权后将 `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$deb.sig"))` 的结果按完整版、轻量版、更新包分别填入 `linux_full_signature`、`linux_lite_signature`、`linux_signature`。即使文件名和版本相同，也不能混用不同构建的签名。
+4. 仅在历史产物缺少签名时，获得上线授权后将 `[Convert]::ToBase64String([IO.File]::ReadAllBytes("$deb.sig"))` 的结果按安装包和应用更新包分别填入 `linux_installer_signature`、`linux_signature`。即使文件名和版本相同，也不能混用不同构建的签名。
 
 ## 密钥与信任
 

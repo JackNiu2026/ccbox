@@ -15,12 +15,8 @@ on:
         description: Successful release candidate run IDs, separated by spaces
         required: true
         type: string
-      linux_full_signature:
-        description: Legacy full Linux package only, Base64 offline signature
-        required: false
-        type: string
-      linux_lite_signature:
-        description: Legacy lite Linux package only, Base64 offline signature
+      linux_installer_signature:
+        description: Linux installer only, Base64 offline signature
         required: false
         type: string
       linux_signature:
@@ -79,8 +75,7 @@ jobs:
           done
       - name: Verify package identities and build the website
         env:
-          LINUX_FULL_SIGNATURE: ${{ inputs.linux_full_signature }}
-          LINUX_LITE_SIGNATURE: ${{ inputs.linux_lite_signature }}
+          LINUX_INSTALLER_SIGNATURE: ${{ inputs.linux_installer_signature }}
           LINUX_SIGNATURE: ${{ inputs.linux_signature }}
         run: |
           set -euo pipefail
@@ -95,12 +90,11 @@ jobs:
             mapfile -t metadata < <(find "$artifact" -type f -name build-metadata.json)
             [[ ${#metadata[@]} == 1 ]] || { echo "Expected one build-metadata.json in $artifact." >&2; exit 1; }
             expected_platform="${artifact##*/release-}"
-            node -e 'const [file, platform] = process.argv.slice(1); if (JSON.parse(require("node:fs").readFileSync(file, "utf8")).platform !== platform) throw Error("Artifact name and metadata platform differ");' "${metadata[0]}" "$expected_platform"
+            node -e 'const [file, platform] = process.argv.slice(1); const record = JSON.parse(require("node:fs").readFileSync(file, "utf8")); if (!["lite","update"].includes(record.mode ?? "update")) throw Error("Unsupported desktop package mode"); if (record.platform !== platform) throw Error("Artifact name and metadata platform differ");' "${metadata[0]}" "$expected_platform"
             if [[ "$expected_platform" == linux ]]; then
               mode=$(node -p 'JSON.parse(require("node:fs").readFileSync(process.argv[1],"utf8")).mode || "update"' "${metadata[0]}")
               case "$mode" in
-                full) signature="$LINUX_FULL_SIGNATURE" ;;
-                lite) signature="$LINUX_LITE_SIGNATURE" ;;
+                lite) signature="$LINUX_INSTALLER_SIGNATURE" ;;
                 update) signature="$LINUX_SIGNATURE" ;;
                 *) exit 1 ;;
               esac

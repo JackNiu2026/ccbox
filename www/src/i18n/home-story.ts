@@ -6,10 +6,9 @@ const zh = {
   policy: "隐私政策",
   pending: "待发布",
   missing: "暂不可用",
-  original: "下载原版",
-  originalTag: "原版安装包",
-  full: "内置 Debian 13、浏览器和编辑器。登录和在线服务仍需联网。",
-  lite: "首次安装需联网下载系统镜像。升级保留已有环境。",
+  original: "下载 CCBox",
+  originalTag: "安装包",
+  install: "首次安装需联网下载系统镜像。升级保留已有环境。",
   copy: "复制校验值",
   copied: "已复制",
   stories: [
@@ -18,7 +17,7 @@ const zh = {
     ["只共享复现问题的文件","Linux · 代码审阅","我只想让 Claude 排查一个 bug。把相关文件复制到单独的目录，再共享这份副本，原项目就能保持原样。"],
   ],
   download: '下载 CCBox', preview: '新版预告', hint: 'Mac 用户请在苹果菜单的「关于本机」中确认芯片或处理器。',
-  trial: '免费试用 6 小时', upcoming: '完整版、轻量版和试用将在新版推出。当前版本暂不提供以上选项。',
+  trial: '免费试用 6 小时',
   terms: '符合条件的设备首次启动环境并通过联网检查后开始连续计时。下载和安装不占用试用时间，退出应用不会暂停计时。试用仅含 CCBox 服务，不含 Claude 订阅和代理。',
 };
 export const homeStory: Record<CCBoxLocale, typeof zh> = {
@@ -29,10 +28,9 @@ export const homeStory: Record<CCBoxLocale, typeof zh> = {
     policy: "隱私權政策",
     pending: "待發佈",
     missing: "暫不可用",
-    original: "下載原版",
-    originalTag: "原版安裝程式",
-    full: "內建 Debian 13、瀏覽器和編輯器。登入及線上服務仍需連網。",
-    lite: "首次安裝需連網下載系統映像檔。升級保留現有環境。",
+    original: "下載 CCBox",
+    originalTag: "安裝程式",
+    install: "首次安裝需連網下載系統映像檔。升級保留現有環境。",
     copy: "複製校驗值",
     copied: "已複製",
     stories: [
@@ -41,7 +39,7 @@ export const homeStory: Record<CCBoxLocale, typeof zh> = {
       ["只共用重現問題的檔案","Linux · 程式碼審查","我只想讓 Claude 找一個錯誤。複製相關檔案到獨立資料夾，只共用副本，原專案就能維持原樣。"],
     ],
     download: '下載 CCBox', preview: '新版預告', hint: 'Mac 使用者請在蘋果選單的「關於這台 Mac」確認晶片或處理器。',
-    trial: '免費試用 6 小時', upcoming: '完整版、輕量版和試用將在新版推出。目前版本尚未提供以上選項。',
+    trial: '免費試用 6 小時',
     terms: '符合條件的裝置首次啟動環境並通過連線檢查後開始連續計時。下載和安裝不計時，關閉應用程式不會暫停計時。試用僅含 CCBox 服務，不含 Claude 訂閱和代理。',
   },
   en: {
@@ -50,10 +48,9 @@ export const homeStory: Record<CCBoxLocale, typeof zh> = {
     policy: "Privacy policy",
     pending: "Pending",
     missing: "Not available yet",
-    original: "Download original",
-    originalTag: "Original installer",
-    full: "Includes Debian 13, a browser and an editor. Sign-in and online services still need internet access.",
-    lite: "New installs download the system image. Upgrades keep your workspace.",
+    original: "Download CCBox",
+    originalTag: "Installer",
+    install: "New installs download the system image. Upgrades keep your workspace.",
     copy: "Copy hash",
     copied: "Copied",
     stories: [
@@ -62,7 +59,7 @@ export const homeStory: Record<CCBoxLocale, typeof zh> = {
       ["Sharing just the bug report","Linux · Code review","I only want Claude to debug a few files. I copy them to a folder and share that copy so the original project stays untouched."],
     ],
     download: 'Download CCBox', preview: 'Coming soon', hint: 'On a Mac, open About This Mac in the Apple menu and check Chip or Processor.',
-    trial: '6-hour free trial', upcoming: 'Full and Lite installers and the trial are coming in a future release. The current download uses the original installer.',
+    trial: '6-hour free trial',
     terms: 'On eligible devices, time starts after the first successful startup and network check. Installation time does not count. Closing the app does not pause the trial. Bring your own Claude subscription and proxy.',
   },
 };

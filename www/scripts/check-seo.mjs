@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {installerCatalog} from '../src/lib/edition-routes.mjs';
+import {publicInstallerCatalog as installerCatalog} from '../src/lib/edition-routes.mjs';
 import {readSiteRelease} from './stage-downloads.mjs';
 
 const root=fileURLToPath(new URL('../',import.meta.url));

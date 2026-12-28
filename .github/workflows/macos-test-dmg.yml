@@ -40,7 +40,7 @@ jobs:
             *) exit 1 ;;
           esac
           echo "CCBOX_DMG_MACHINE=$machine" >> "$GITHUB_ENV"
-          pattern="^ccbox-macos-${ARCH}-(update|lite|full)-test$"
+          pattern="^ccbox-macos-${ARCH}-(update|installer|lite)-test$"
           artifact=$(gh api "$run/artifacts?per_page=100" --jq '.artifacts[] | select(.expired == false) | .name' |
             grep -Ex "$pattern")
           [[ "$artifact" =~ $pattern ]]

@@ -51,16 +51,16 @@ test("preloaded setup verifies packages locally with no APT requests", t => {
   assert.equal(run("ccbox_offline=0; apt_get update").status, 51);
 });
 
-test("full desktop candidates forward verified media without changing default candidates", () => {
+test("public desktop packages default to online setup, with updates kept separate", () => {
   const workflow = name => read(".github/workflows/" + name + ".yml");
   const release = workflow("release-platforms");
-  assert.match(release, /offline_media:\n +description:.*\n +type: string\n +default: ''/);
-  assert.match(release, /actions: read/);
-  assert.match(release, /git merge-base --is-ancestor "\$image_commit" "\$BUILD_REF"/);
-  assert.equal(release.match(/source: previous-run/g)?.length, 2);
+  for (const file of [release,workflow("ci")]) {
+    assert.match(file, /update_only:\n +description:.*\n +type: boolean\n +default: false/);
+    assert.doesNotMatch(file,/inputs\.offline_media|unsigned_full|full_dmg|boot-offline/);
+    assert.equal(file.split("offline_media: ${{ !inputs.update_only && 'lite' || '' }}").length,5);
+  }
   for (const platform of ["windows","linux","macos","macos-intel"]) {
     const call = release.split("\n  " + platform + ":\n")[1].split(/\n  [a-z-]+:\n/)[0];
-    assert.ok(call.includes("offline_media: ${{ inputs.offline_media }}"));
     assert.ok(call.includes("release: true"));
   }
   for (const [os, step, arch] of [
@@ -79,15 +79,11 @@ test("full desktop candidates forward verified media without changing default ca
   }
 });
 
-test("manual full releases keep signing and the Lite channel separate", () => {
+test("Linux signing stays mandatory and website assembly rejects offline packages", () => {
   const release = read(".github/workflows/release-platforms.yml");
-  assert.match(release, /unsigned_full:\n +description:.*\n +type: boolean\n +default: false/);
-  assert.match(release, /if: .* !inputs.unsigned_full .*needs.linux.result/);
-  assert.match(release, /unsigned_preview: .*inputs.unsigned_full/);
-  assert.equal(release.match(/full_dmg: .*inputs.unsigned_full/g)?.length, 2);
-  const mac = read(".github/workflows/macos-build.yml");
-  assert.match(mac, /test_intel_sources\.py/);
-  assert.match(mac, /verify-macos-release\.sh .*--unsigned-preview/);
+  assert.match(release, /if: .*needs.linux.result == 'success'/);
+  assert.match(release, /artifact_name: candidate-linux/);
+  assert.match(read(".github/workflows/website-release.yml"), /Unsupported desktop package mode/);
   const pack = read("scripts/package-macos.sh");
   assert.match(pack, /--unsigned-full-dmg\)/);
   assert.ok(pack.indexOf("macos-signing-zip.sh") < pack.indexOf("hdiutil create"));

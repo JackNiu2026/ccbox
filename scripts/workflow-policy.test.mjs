@@ -57,11 +57,11 @@ test('manual platform selection preserves media variants and Mac downloader name
   for (const platform of ['windows', 'macos', 'linux']) {
     assert.ok(ci.includes(platform + ":\n    if: inputs.platform == 'all' || inputs.platform == '" + platform + "'"));
   }
-  assert.match(ci, /artifact_name: ccbox-macos-arm64-.*'lite'.*'full'.*'update'.*-test/);
+  assert.match(ci, /artifact_name: ccbox-macos-arm64-.*'update'.*'installer'.*-test/);
   const dmg = read('macos-test-dmg.yml');
   assert.match(dmg, /arm64\) job='macos \/ checks'; machine=arm64/);
   assert.match(dmg, /amd64\) job='macos-intel \/ checks'; machine=x86_64/);
-  assert.ok(dmg.includes('^ccbox-macos-${ARCH}-(update|lite|full)-test$'));
+  assert.ok(dmg.includes('^ccbox-macos-${ARCH}-(update|installer|lite)-test$'));
   assert.ok(dmg.includes('[[ "$(lipo -archs "$app/Contents/MacOS/Cage")" == "$CCBOX_DMG_MACHINE" ]]'));
   assert.ok(dmg.includes("grep -Fx success"));
   assert.ok(dmg.includes('codesign --verify --deep --strict "$mount/ccBox.app"'));
@@ -74,7 +74,7 @@ test('Windows Lite exercises fresh install and historical upgrade on separate ho
   assert.ok(build.includes('$installTests.PreviousLite = $true'));
   const transactions = read('ci.yml').split('  windows-update:\n')[1].split('  linux:\n')[0];
   assert.ok(transactions.includes("inputs.platform == 'windows-update'"));
-  assert.ok(transactions.includes("inputs.offline_media == 'lite'"));
+  assert.ok(transactions.includes("!inputs.update_only"));
   assert.ok(transactions.includes('runs-on: windows-2025'));
   assert.ok(transactions.includes('./scripts/test-windows-update-flow.ps1'));
   assert.ok(build.includes("Enter-CiPhase 'Signed automatic update and rollback transactions'"));

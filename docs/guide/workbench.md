@@ -7,7 +7,7 @@ keywords: 项目 Claude Code 编辑器 code-server Git 提交 推送 文件 复�
 ---
 ## 从工作台启动
 
-首次安装轻量版时，在「线路」页点选节点，返回工作台点击「开始安装」。首页顶部会显示出口 IP 的验证状态，验证通过后显示完整地址。已有环境可直接使用右上角的开关启动。软件安装结束后，向下滚动工作台右侧即可查看 11 项环境检测。点击「检查详情」查看结果。环境就绪后，可在首页选择「Claude 网页版」「Claude 桌面版」或「Claude Code」。
+首次安装时，在「线路」页点选节点，返回工作台点击「开始安装」。首页顶部会显示出口 IP 的验证状态，验证通过后显示完整地址。已有环境可直接使用右上角的开关启动。软件安装结束后，向下滚动工作台右侧即可查看 11 项环境检测。点击「检查详情」查看结果。环境就绪后，可在首页选择「Claude 网页版」「Claude 桌面版」或「Claude Code」。
 
 <figure class="guide-shot">
   <a href="../../www/public/workbench-preview.jpg" target="_blank" rel="noopener"><img src="../../www/public/workbench-preview.jpg" alt="CCBox 工作台首页，图中为示例数据。" width="1440" height="900" loading="lazy" decoding="async" /></a>

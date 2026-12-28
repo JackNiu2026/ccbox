@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { mkdir } from 'node:fs/promises';
-import { installerCatalog } from '../src/lib/edition-routes.mjs';
+import { publicInstallerCatalog as installerCatalog } from '../src/lib/edition-routes.mjs';
 import { readSiteRelease } from './stage-downloads.mjs';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CAGE_PLAYWRIGHT_MODULE || 'playwright');
@@ -9,8 +9,8 @@ const origin = process.env.CAGE_SITE_URL || 'http://127.0.0.1:4833/';
 const output = process.env.CAGE_SITE_REPORT || '_output/platform-publication/site';
 const release = await readSiteRelease();
 const editions = installerCatalog(release, require('../src/data/editions.json'));
-const listed = editions && !release.editions && Object.values(editions.packages).some(p => p.lite || p.full);
-const modesFor = machine => ['lite', 'full'].filter(mode => !listed || editions.packages[machine][mode]);
+const listed = editions && !release.editions && Object.values(editions.packages).some(p => p.lite);
+const modesFor = machine => ['lite'].filter(mode => !listed || editions.packages[machine][mode]);
 const expected = {
   macOS: release.downloadURL || release.macosPreview?.downloadURL || '/docs/installation/',
   Windows: release.windowsDownloadURL || release.windowsPreview?.downloadURL || '/docs/installation/',
