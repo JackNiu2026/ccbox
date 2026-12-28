@@ -116,15 +116,17 @@ func TestAdminAuthentication(t *testing.T) {
 	if got := client.do("POST", "api/codes", "", map[string]int{"count": 1}); got.Code != 403 {
 		t.Fatalf("mutation without origin: %d", got.Code)
 	}
-	server.now = func() time.Time { return time.Now().Add(sessionIdle + time.Minute) }
+	server.now = func() time.Time { return time.Now().Add(browserSessionLimit + time.Minute) }
 	if got := client.do("GET", "api/overview", "", nil); got.Code != 401 {
-		t.Fatalf("idle session accepted: %d", got.Code)
+		t.Fatalf("expired browser session accepted: %d", got.Code)
 	}
 	server.now = time.Now
 	client.cookie = nil
 	client.cookie = client.do("POST", "api/login", testOrigin, goodLogin).Result().Cookies()[0]
 	if got := client.do("POST", "api/logout", testOrigin, map[string]any{}); got.Code != 200 {
 		t.Fatalf("logout: %d", got.Code)
+	} else if cookies := got.Result().Cookies(); len(cookies) != 1 || cookies[0].MaxAge >= 0 || cookies[0].Name != client.cookie.Name || cookies[0].Path != client.cookie.Path || cookies[0].Value != "" {
+		t.Fatal("logout did not clear the session cookie")
 	}
 	if got := client.do("GET", "api/overview", "", nil); got.Code != 401 {
 		t.Fatalf("session survived logout: %d", got.Code)
@@ -437,6 +439,8 @@ func TestAdminUserManagement(t *testing.T) {
 
 func TestAdminSessionContinuesPastEightHoursWhileActive(t *testing.T) {
 	client, _, server := newTestAdmin(t)
+	const sessionIdle = 45 * time.Minute
+	server.security.IdleMinutes = 45
 	now := time.Date(2026, time.November, 22, 10, 0, 0, 0, time.UTC)
 	server.now = func() time.Time { return now }
 	login := client.do("POST", "api/login", testOrigin, goodLogin)
