@@ -5,7 +5,7 @@ on:
       platform:
         description: Test package target
         type: choice
-        options: [all, windows, macos, linux, windows-update]
+        options: [all, windows, macos, linux, windows-update, acceptance]
         default: all
       update_only:
         description: Build host-only updater assets instead of desktop installers
@@ -30,6 +30,71 @@ concurrency:
   group: ccbox-pack-${{ github.ref }}-${{ inputs.platform }}-${{ inputs.macos_intel }}-${{ inputs.update_only && 'update' || 'installer' }}
   cancel-in-progress: true
 jobs:
+  browser-soak:
+    if: inputs.platform == 'acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: astral-sh/setup-uv@v10.3.3
+      - name: Exercise scrolling through TigerVNC for 31 minutes
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends tigervnc-standalone-server tigervnc-tools websockify x11-utils
+          npm install --prefix "$RUNNER_TEMP/check" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          npm --prefix ui run prepare-vnc
+          export NODE_PATH="$RUNNER_TEMP/check/node_modules"
+          export DISPLAY=:77
+          umask 077
+          pass=$(openssl rand -hex 4)
+          printf '%s\n' "$pass" | tigervncpasswd -f > "$RUNNER_TEMP/vnc.pass"
+          Xtigervnc :77 -geometry 1024x768 -depth 24 -localhost -nolisten tcp -SecurityTypes VncAuth -PasswordFile "$RUNNER_TEMP/vnc.pass" -rfbport 15900 &
+          vnc=$!
+          websockify --web=ui/.generated/novnc 127.0.0.1:16080 127.0.0.1:15900 &
+          relay=$!
+          trap 'kill "$relay" "$vnc" 2>/dev/null || true' EXIT
+          for i in {1..30}; do
+            if xdpyinfo >/dev/null 2>&1 && curl -fsS http://127.0.0.1:16080/core/rfb.js >/dev/null; then break; fi
+            sleep 1
+          done
+          CCBOX_FIXTURE_PASSWORD="$pass" node tests/gpu/browser-soak.mjs
+
+  regression:
+    if: inputs.platform == 'acceptance'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends zsh qemu-utils
+          npm ci --prefix ui --no-audit --no-fund
+          npm --prefix ui run build
+          go test -count=1 -timeout 15m ./...
+          go vet ./internal/managedproxy ./internal/workbench ./cmd/cage
+          node --test scripts/*.test.mjs scripts/gpu-display/*.test.mjs www/scripts/*.test.mjs internal/cage/*.test.mjs
+          python3 internal/cage/display-governor.test.py
+          python3 internal/cage/desktop-downloads.test.py
+
   workflow-checks:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -92,7 +157,7 @@ jobs:
       offline_media: ${{ !inputs.update_only && 'lite' || '' }}
       artifact_name: ccbox-windows-amd64-${{ inputs.update_only && 'update' || 'installer' }}-test
   windows-update:
-    if: inputs.platform == 'windows-update' || (!inputs.update_only && (inputs.platform == 'all' || inputs.platform == 'windows'))
+    if: inputs.platform == 'acceptance' || inputs.platform == 'windows-update' || (!inputs.update_only && (inputs.platform == 'all' || inputs.platform == 'windows'))
     needs: workflow-checks
     runs-on: windows-2025
     timeout-minutes: 25

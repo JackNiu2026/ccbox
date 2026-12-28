@@ -53,7 +53,9 @@ test('source checks do not package or upload and website previews require dispat
 
 test('manual platform selection preserves media variants and Mac downloader names', () => {
   const ci = read('ci.yml');
-  assert.match(ci, /options: \[all, windows, macos, linux, windows-update\]/);
+  assert.match(ci, /options: \[all, windows, macos, linux, windows-update, acceptance\]/);
+  assert.match(ci, /browser-soak:\n    if: inputs.platform == 'acceptance'/);
+  assert.ok(ci.includes('node tests/gpu/browser-soak.mjs'));
   for (const platform of ['windows', 'macos', 'linux']) {
     assert.ok(ci.includes(platform + ":\n    if: inputs.platform == 'all' || inputs.platform == '" + platform + "'"));
   }
