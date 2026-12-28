@@ -497,7 +497,16 @@ func (l *LimaQemuDriver) Start(ctx context.Context) (chan error, error) {
 		}
 		qArgsFinal = append(qArgsFinal, applied)
 	}
+	ordinaryExe, ordinaryArgs := qExe, qArgsFinal
+	var graphics displayPlan
+	if y := qCfg.LimaYAML; runtime.GOOS == "windows" && *y.Arch == limatype.X8664 && *y.OS == limatype.LINUX && *y.Video.Display == "none" {
+		qExe, graphics = prepareDisplay(ctx, qExe, qArgsFinal, qCfg.InstanceDir)
+		qArgsFinal = graphics.args
+	}
 	qCmd := exec.CommandContext(ctx, qExe, qArgsFinal...)
+	if graphics.enabled() {
+		qCmd.Env = append(qCmd.Environ(), graphics.env...)
+	}
 	qCmd.Dir = workingDir
 	qCmd.ExtraFiles = append(qCmd.ExtraFiles, applier.files...)
 	qCmd.SysProcAttr = executil.BackgroundSysProcAttr
@@ -579,12 +588,41 @@ func (l *LimaQemuDriver) Start(ctx context.Context) (chan error, error) {
 	logrus.Infof("Starting QEMU (hint: to watch the boot progress, see %#q)", filepath.Join(qCfg.InstanceDir, "serial*.log"))
 	logrus.Debugf("qCmd.Args: %v", qCmd.Args)
 	if err := qCmd.Start(); err != nil {
-		return nil, err
+		if !graphics.enabled() || ctx.Err() != nil {
+			return nil, err
+		}
+		// CreateProcess failed: the sidecar never owned the disk.
+		logrus.Warn("CCBox GPU runtime unavailable, starting the original VNC runtime")
+		graphics = displayPlan{}
+		qCmd = exec.CommandContext(ctx, ordinaryExe, ordinaryArgs...)
+		qCmd.Dir = workingDir
+		qCmd.SysProcAttr = executil.BackgroundSysProcAttr
+		qCmd.ExtraFiles = append(qCmd.ExtraFiles, applier.files...)
+		qCmd.Stdout = os.Stderr
+		qCmd.Stderr = os.Stderr
+		if err := qCmd.Start(); err != nil {
+			return nil, err
+		}
 	}
 	l.qCmd = qCmd
 	l.qDone = make(chan struct{})
 	l.vhostCmds = vhostCmds
-	l.qWaitCh = watchQEMU(qCmd.Wait, func() error {
+	wait := qCmd.Wait
+	if graphics.enabled() {
+		wait = func() error {
+			err := qCmd.Wait()
+			if err != nil && ctx.Err() == nil {
+				// Never restart a crashed guest behind the user's back. Quarantine
+				// this optional renderer for the next ordinary start.
+				f, e := os.OpenFile(filepath.Join(qCfg.InstanceDir, "ccbox-gpu-failed"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+				if e == nil {
+					f.Close()
+				}
+			}
+			return err
+		}
+	}
+	l.qWaitCh = watchQEMU(wait, func() error {
 		client := l.usernetClient
 		if usernetIndex := limayaml.FirstUsernetIndex(l.Instance.Config); usernetIndex != -1 {
 			client = usernet.NewClientByName(l.Instance.Config.Networks[usernetIndex].Lima)

@@ -1,5 +1,14 @@
 using Cage.Windows;
 
+#if WINDOWS
+if (args is ["display-only"])
+{
+    GpuHeadsTests.Run();
+    Console.WriteLine("CCBox native display geometry tests passed.");
+    return;
+}
+#endif
+
 if (args is ["smoke-wait", var smokeRelease])
 {
     File.WriteAllText(smokeRelease + ".ready", "");

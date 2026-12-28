@@ -24,10 +24,11 @@ cd /mnt/qa
 useradd -m -s /bin/bash cage
 install -d -o cage -g cage /home/cage/qa /home/cage/run-tmp
 export TMPDIR=/home/cage/run-tmp
-cp *.test guest-wait-services.py /home/cage/qa/
+cp *.test guest-wait-services.py display.py display_test.py /home/cage/qa/
 chmod 755 /home/cage/qa/*.test
 (
   cd /home/cage/qa
+  runuser -u cage -- python3 -B display_test.py -v
   runuser -u cage -- ./cage.test -test.v -test.run '^Test(GuestManifestInterruptedStartThenRetryPublishesManifest|GuestStartRecoversFromTruncatedGuestFiles|GuestReadinessBudgetAndStage|EditorSocketActivation|InputStopWaitsOnlyForLiveApp)$'
   runuser -u cage -- ./workbench.test -test.v -test.run '^Test(BrowserAssistRevocationOverSSH|ClaudeTerminalRunsSavedCommandOnceAndReturnsToShell|ManagedTerminalPreservesTheSelectedProfileInTheGuestShell|DefaultClaudeProbeUsesRegularLoginEnvironment)$'
 )

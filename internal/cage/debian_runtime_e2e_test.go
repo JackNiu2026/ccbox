@@ -88,6 +88,8 @@ func TestDebianRuntimeE2E(t *testing.T) {
 		text("meta-data", "instance-id: ccbox-runtime-qa\nlocal-hostname: ccbox-qa\n"),
 		text("user-data", read("testdata/debian-runtime.sh")),
 		text("log-run", diagnostics.GuestRunner()),
+		text("display.py", read("../../scripts/gpu-display/display.py")),
+		text("display_test.py", read("../../scripts/gpu-display/display_test.py")),
 		text("guest-wait-services.py", guestWaitServices),
 		text("guest-units.sh", guestUnits),
 		text("apt-wait.sh", packageWait),

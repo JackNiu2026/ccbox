@@ -14,8 +14,9 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { claudeLoginLink, isClaudeLoginLink } from "./terminal-login-link.mjs";
 import { FitAddon } from "@xterm/addon-fit";
 import RFB from "../.generated/novnc/core/rfb.js";
-import { api, writeClipboard, nativeAvailable } from "./api";
-import { runtimeSocketURL } from "./client-context.mjs";
+import { api, writeClipboard, nativeAvailable, native } from "./api";
+import { runtimeSocketURL, getClientContext } from "./client-context.mjs";
+import { followDisplay } from "./native-display.mjs";
 import { readClipboardContent, transferFiles, hasFiles, imagePayload, prepareClipboardPaste, sendImage } from "./image-transfer";
 import { terminalClipboardText } from "./terminal-clipboard.mjs";
 import { sendFiles, shellFilePaths } from "./file-transfer";
@@ -74,6 +75,7 @@ export const RemoteView = forwardRef(function RemoteView(
       unwatchDensity,
       sizeSync,
       keys,
+      stopDisplay,
       reconnectTimer;
     setConnection("connecting");
     setSizeError(false);
@@ -124,6 +126,13 @@ export const RemoteView = forwardRef(function RemoteView(
           if (disposed) return;
           failures.current = 0;
           setConnection("connected");
+          if (!desktop && guestPlatform === "linux" && nativeAvailable()) {
+            try {
+              stopDisplay = followDisplay(client, container, getClientContext, native, () => current.current.visible && !disposed);
+            } catch {
+              // Optional native composition cannot interrupt VNC setup.
+            }
+          }
           sizeSync = displaySizeSync(
             async (size) => {
               const reply = await api(desktop ? desktopPrefix + "/resize" : "/browser/resize", size);
@@ -246,6 +255,7 @@ export const RemoteView = forwardRef(function RemoteView(
           if (current.current.visible && !document.activeElement?.closest(".chrome")) client.focus();
         });
         client.addEventListener("disconnect", () => {
+          stopDisplay?.();
           keys?.stop();
           if (disposed) return;
           input.current?.dispose();
@@ -265,6 +275,7 @@ export const RemoteView = forwardRef(function RemoteView(
       });
     return () => {
       disposed = true;
+      stopDisplay?.();
       sizeSync?.dispose();
       displayResize.current = null;
       clearTimeout(reconnectTimer);
