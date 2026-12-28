@@ -59,7 +59,7 @@ jobs:
           websockify --web=ui/.generated/novnc 127.0.0.1:16080 127.0.0.1:15900 &
           relay=$!
           trap 'kill "$relay" "$vnc" 2>/dev/null || true' EXIT
-          for i in {1..30}; do
+          for _ in {1..30}; do
             if xdpyinfo >/dev/null 2>&1 && curl -fsS http://127.0.0.1:16080/core/rfb.js >/dev/null; then break; fi
             sleep 1
           done
