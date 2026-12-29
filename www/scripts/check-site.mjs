@@ -76,6 +76,26 @@ const version = published.version;
 const editions = installerCatalog(published, JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/editions.json'), 'utf8')));
 const archive = fs.readFileSync(path.join(dist, 'releases/index.html'), 'utf8');
 const installers = fs.readFileSync(path.join(dist, 'installers/index.html'), 'utf8');
+if (published.hosted && !published.editions) {
+  const previous = installerCatalog(published, JSON.parse(fs.readFileSync(path.join(root, 'www/src/data/previous-editions.json'), 'utf8')));
+  const catalogs = [editions, previous];
+  assert.ok(compareVersions(editions.version, previous.version) > 0);
+  assert.deepEqual([...installers.matchAll(/<section data-version="([^"]+)"/g)].map(m => m[1]), catalogs.map(c => c.version));
+  const urls = catalogs.flatMap(c => Object.values(c.packages).map(({ lite }) => {
+    assert.equal(lite.unsigned, false);
+    return lite.url;
+  }));
+  assert.equal(new Set(urls).size, 8);
+  for (const file of htmlFiles) {
+    const html = fs.readFileSync(path.join(dist, file), 'utf8');
+    for (const [, href] of html.matchAll(/href="([^"]+\.(?:exe|dmg|deb|zip))(?:[?#][^"]*)?"/gi)) {
+      assert.ok(urls.includes(href), file + ': unexpected installer ' + href);
+    }
+    assert.doesNotMatch(html, /href="[^"]*\/downloads\/[^"]*\/full\//i);
+  }
+  assert.deepEqual([...installers.matchAll(/href="([^"]+\.(?:exe|dmg|deb|zip))"/g)].map(m => m[1]).sort(), urls.sort());
+  assert.doesNotMatch(installers, /\/full\/|完整版|轻量版/);
+}
 const historyIds = [...archive.matchAll(/\bid="v(\d+\.\d+\.\d+[^"]*)"/g)].map(m => m[1]);
 assert.equal(new Set(historyIds).size, historyIds.length, 'Duplicate changelog anchors');
 const versionMenu = archive.match(/<nav class="release-index"[^>]*>([\s\S]*?)<\/nav>/)?.[1] ?? '';
@@ -333,7 +353,8 @@ for (const code of codes) {
     const fallback = html.match(/<noscript>([\s\S]*?)<\/noscript>/)?.[1];
     const expectedLinks = manual.map(media => media.url).sort();
     if (published.editions) assert.deepEqual(editionLinks.map(([, url]) => url).sort(), expectedLinks);
-    for (const markup of [dialog, fallback, installers]) {
+    const latestSection = installers.match(/<section data-version="[^"]+"[^>]*>([\s\S]*?)<\/section>/)?.[1];
+    for (const markup of [dialog, fallback, latestSection]) {
       const actual = [...markup.matchAll(/href="([^"]+\.(?:dmg|zip|exe|deb))"/g)].map(m => m[1]).sort();
       assert.deepEqual(actual, expectedLinks, code + ': wrong edition or old installer link');
     }

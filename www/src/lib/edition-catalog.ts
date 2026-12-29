@@ -1,4 +1,5 @@
 import catalog from '../data/editions.json';
+import previous from '../data/previous-editions.json';
 import { publicInstallerCatalog as installerCatalog } from './edition-routes.mjs';
 import type { ReleaseMetadata } from './release';
 
@@ -32,4 +33,8 @@ interface Catalog {
 
 export function editionCatalog(release: ReleaseMetadata): Catalog | undefined {
   return installerCatalog(release, catalog);
+}
+
+export function previousEditionCatalog(release: ReleaseMetadata): Catalog | undefined {
+  if (!release.editions) return installerCatalog(release, previous);
 }

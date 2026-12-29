@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 export function verifyLinuxGuide(catalog, downloads, guide, search) {
   const modes = ['lite'].filter(mode => catalog?.packages.Linux?.[mode]);
   const sections = [...guide.matchAll(/<section data-linux-install="([^"]+)">([\s\S]*?)<\/section>/g)];
-  const cards = [...downloads.matchAll(/<article data-machine="Linux" data-edition="([^"]+)"[^>]*>([\s\S]*?)<\/article>/g)];
+  const cards = [...downloads.matchAll(/<article data-machine="Linux" data-edition="([^"]+)"(?![^>]*data-previous)[^>]*>([\s\S]*?)<\/article>/g)];
   assert.deepEqual(sections.map(m => m[1]), modes, 'Linux guide editions');
   assert.deepEqual(cards.map(m => m[1]).sort(), [...modes].sort(), 'Linux download editions');
   const commands = [];
