@@ -194,7 +194,8 @@ try {
   await shot("home-compact");
   const previousJob = state.status.job;
   state.status.job = { id: "started", kind: "start", running: false, log: "started" };
-  await page.locator(".details-link").waitFor();
+  await page.waitForResponse(response => new URL(response.url()).pathname === "/api/status");
+  assert.equal(await page.locator(".cc-content .details-link").count(), 0);
   await page.setViewportSize({ width: 820, height: 520 });
   await checkHomeScrolling(page);
   state.status.job = previousJob;
@@ -233,15 +234,16 @@ try {
   assert.equal(lookups, 4);
   await btn("查看出口 IP 详情").click();
   const automatic = page.getByRole("checkbox", { name: /自动查询 IP 质量/ });
-  await automatic.uncheck();
-  await btn("工作台").click();
-  await quality.getByText("待查询").waitFor();
+  assert.equal(await automatic.count(), 0);
+  assert.equal(await page.getByText("查询服务会看到当前线路的出口 IP。").count(), 0);
+  // Respect a previous opt-out even without the old checkbox.
+  await page.evaluate(() => localStorage.setItem("ccbox:auto-ip-quality","false"));
   await page.reload();
   await quality.getByText("待查询").waitFor();
   assert.equal(lookups, 4);
   await btn("查看出口 IP 详情").click();
   failNext = true;
-  await automatic.check();
+  await btn("查询 IP 质量").click();
   await top.getByText("暂不可用").waitFor();
   assert.equal(await page.getByRole("dialog").count(), 0);
   await btn("查询 IP 质量").click();

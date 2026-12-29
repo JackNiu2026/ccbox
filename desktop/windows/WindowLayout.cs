@@ -6,6 +6,11 @@ internal sealed record WindowPlacement(int X, int Y, int Width, int Height, int 
 
 internal static class WindowLayout
 {
+    // Reset only the pre-upgrade placement. Subsequent saves include this version.
+    public const int CurrentVersion = 3;
+    public static WindowPlacement? ForStartup(WindowPlacement? saved) =>
+        saved is { LayoutVersion: >= CurrentVersion } ? saved : null;
+
     public static Size Minimum(Rectangle work, int dpi) => new(
         Math.Min(work.Width, (int)Math.Round(820 * dpi / 96.0)),
         Math.Min(work.Height, (int)Math.Round(580 * dpi / 96.0)));

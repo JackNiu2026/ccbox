@@ -18,7 +18,7 @@ try {
     });
     try {
       assert.equal(await page.getByText("默认工作区", { exact: true }).count(), 0);
-      await page.getByRole("button", { name: "打开项目", exact: true }).click();
+      await page.getByRole("button", { name: "添加项目", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "创建项目", exact: true });
       assert.equal(await dialog.getByRole("radio").count(), 0);
       await dialog.getByRole("button", { name: /选择文件夹/ }).click();

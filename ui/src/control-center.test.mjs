@@ -90,6 +90,24 @@ function assess(checks, gate = status.safety.gate, extra = {}, options = {}) {
   return assessment({...status, safety:{gate, report:{id:"report",check_id:"current",checks}}, ...extra}, options, now);
 }
 
+test("startup waits for a live check before animating the assessment", () => {
+  const job = {kind:"start", running:true};
+  const gate = {...status.safety.gate, mode:"checking", check_id:"current"};
+  for (const snapshot of [
+    assess(passed, status.safety.gate, {}, {starting:true}),
+    assess(passed, {mode:"closed"}, {job}),
+    assess(passed, gate, {job, vm_running:false}),
+    assess(passed, {...gate, until:new Date(now).toISOString()}, {job}),
+  ]) {
+    assert.equal(snapshot.checking, false);
+    assert.equal(snapshot.waiting, true);
+    assert.ok(snapshot.rows.every(row => row.state === "waiting"));
+  }
+  assert.equal(assess([], gate, {job}).checking, true);
+  assert.equal(assess([], gate, {job}, {disconnected:true}).checking, false);
+  assert.equal(assess(passed, status.safety.gate, {job}).healthy, true);
+});
+
 test("during checks only evidence from the current run is shown", () => {
   const gate = {...status.safety.gate, mode:"checking", check_id:"current"};
   const checks = [passed[0], {...passed[1],state:"unknown"}, {...passed[2],state:"failed"}];

@@ -108,6 +108,7 @@ func (s Provider) NativeQR(ctx context.Context, account, id string, now time.Tim
 	}
 	m, a := s.gateway.Identity()
 	var qr string
+	var firstAttempt bool
 	var intent payment.Intent
 	err := s.withCatalog(func(_ string, c *Catalog) error {
 		o, err := s.order(account, id)
@@ -124,10 +125,15 @@ func (s Provider) NativeQR(ctx context.Context, account, id string, now time.Tim
 			return ErrNativeExpiring
 		}
 		intent = s.nativeIntent(o)
-		_, err = s.commerce.Exec("INSERT OR IGNORE INTO native_attempts(order_id,merchant,app,next_check,channel) VALUES(?,?,?,?,?)", id, m, a, now.Unix()+5, s.channel)
+		insert, err := s.commerce.Exec("INSERT OR IGNORE INTO native_attempts(order_id,merchant,app,next_check,channel) VALUES(?,?,?,?,?)", id, m, a, now.Unix()+5, s.channel)
 		if err != nil {
 			return err
 		}
+		n, err := insert.RowsAffected()
+		if err != nil {
+			return err
+		}
+		firstAttempt = n == 1
 		var busy int64
 		if err = s.commerce.QueryRow("SELECT qr,busy_until FROM native_attempts WHERE order_id=? AND merchant=? AND app=? AND closed=0 AND channel=?", id, m, a, s.channel).Scan(&qr, &busy); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
@@ -153,7 +159,10 @@ func (s Provider) NativeQR(ctx context.Context, account, id string, now time.Tim
 		value = checkout.CashierURL
 	}
 	if callErr != nil || value == "" {
-		_, _ = s.commerce.Exec("UPDATE native_attempts SET busy_until=0 WHERE order_id=?", id)
+		if firstAttempt && s.channel == payment.WeChat && errors.Is(callErr, ErrWeChatUnavailable) {
+			return "", s.releaseRejectedWeChat(id, now)
+		}
+		_, _ = s.commerce.Exec("UPDATE native_attempts SET busy_until=0 WHERE order_id=? AND channel=? AND busy_until=?", id, s.channel, now.Unix()+15)
 		return "", ErrNativeBusy
 	}
 	r, err := s.commerce.Exec("UPDATE native_attempts SET qr=?,busy_until=0,next_check=min(next_check,?) WHERE order_id=? AND closed=0 AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status='pending')", value, now.Unix()+5, id, id)
@@ -166,8 +175,37 @@ func (s Provider) NativeQR(ctx context.Context, account, id string, now time.Tim
 	return value, nil
 }
 
+// Only a verified refusal on the very first request can release an unused
+// reservation. A retry may follow a lost success response and stays bound.
+func (s Provider) releaseRejectedWeChat(id string, now time.Time) error {
+	tx, err := s.commerce.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	m, a := s.gateway.Identity()
+	r, err := tx.Exec(`DELETE FROM native_attempts WHERE order_id=? AND channel='wechat' AND merchant=? AND app=?
+ AND busy_until=? AND qr='' AND closed=0 AND checks=0 AND event_id IS NULL
+ AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status='pending' AND txn IS NULL)`, id, m, a, now.Unix()+15, id)
+	if err != nil {
+		return err
+	}
+	if n, err := r.RowsAffected(); err != nil || n != 1 {
+		return ErrNativeBusy
+	}
+	if _, err = tx.Exec("INSERT OR IGNORE INTO events(order_id,kind,ts) VALUES(?,?,?)", id, "wechat_prepay_denied", now.Unix()); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return err
+	}
+	return ErrWeChatUnavailable
+}
+
+var ErrWeChatUnavailable = errors.New("微信支付暂不可用，未生成付款码。请改用其他支付方式或稍后再试。")
 var ErrNativeExpiring = errors.New("订单即将过期，请返回订单列表，等待订单过期或取消后重新下单")
 var ErrNativeBusy = errors.New("支付结果待核对，请稍后刷新原订单，已付款请勿重复支付")
+var ErrAlipayCancelPending = errors.New("支付宝暂未查到交易，订单尚未取消。若不再购买，请关闭收银台，等待订单到期后自动核对。")
 
 // The notification is a wake-up only. A verified query is authoritative.
 // Duplicate events coalesce on order_id, including across restarts.
@@ -230,6 +268,11 @@ func (s Provider) CancelNative(ctx context.Context, account, id string, now time
 	// Close can race with payment; a transport error can also hide success.
 	_ = s.gateway.Close(ctx, id)
 	result, err := s.gateway.Query(ctx, id)
+	// A signed page-pay link may still be usable even if no trade exists yet.
+	// Keep the attempt open for reconciliation until the original deadline plus grace.
+	if err == nil && s.channel == payment.Alipay && result.State == "MISSING" && !result.Success {
+		return ErrAlipayCancelPending
+	}
 	if err != nil || (!result.Success && result.State != "CLOSED") {
 		return ErrNativeBusy
 	}
@@ -366,8 +409,8 @@ func (s Provider) applyNative(id string, result payment.Settlement, now time.Tim
 	return s.withCatalog(func(_ string, _ *Catalog) error {
 		m, a := s.gateway.Identity()
 		var account string
-		var done bool
-		err := s.commerce.QueryRow(`SELECT account,closed FROM orders JOIN native_attempts ON id=order_id WHERE id=? AND merchant=? AND app=? AND channel=?`, id, m, a, s.channel).Scan(&account, &done)
+		var done, unissued bool
+		err := s.commerce.QueryRow(`SELECT account,closed,qr='' AND event_id IS NULL AND txn IS NULL FROM orders JOIN native_attempts ON id=order_id WHERE id=? AND merchant=? AND app=? AND channel=?`, id, m, a, s.channel).Scan(&account, &done, &unissued)
 		if err != nil || done {
 			return err
 		}
@@ -380,7 +423,11 @@ func (s Provider) applyNative(id string, result payment.Settlement, now time.Tim
 		}
 		switch o.Status {
 		case "pending", "expired", "checking":
-			if result.Order != id || result.Merchant != m || result.AppID != a || result.Channel != s.channel {
+			// Closing a WeChat order that never issued a QR can return an empty
+			// appid. This exception cannot be used to authorize any payment.
+			emptyClose := s.channel == payment.WeChat && unissued && result.State == "CLOSED" &&
+				result.AppID == "" && result.Transaction == "" && result.PaidAt == 0 && !result.Success
+			if result.Order != id || result.Merchant != m || (result.AppID != a && !emptyClose) || result.Channel != s.channel {
 				o.Status = "exception"
 				err = s.transition(o, "identity_mismatch", now)
 			} else if result.State == "SUCCESS" {

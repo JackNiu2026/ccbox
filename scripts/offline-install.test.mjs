@@ -91,13 +91,20 @@ test("Linux signing stays mandatory and website assembly rejects offline package
   assert.match(read("scripts/test-linux-install.sh"), /verify-vm-assets/);
 });
 
-test("Windows setup uses one English UI and keeps component identities out of progress text", () => {
+test("Windows setup and removal use Simplified Chinese and a Unicode license", () => {
   const nsis = read("packaging/windows/CCBox.nsi");
-  assert.deepEqual(nsis.match(/^!insertmacro MUI_LANGUAGE .*$/gm), ['!insertmacro MUI_LANGUAGE "English"']);
-  assert.match(nsis, /^!insertmacro MUI_PAGE_LICENSE "License-English.txt"$/m);
-  const english = read("packaging/windows/License-English.txt");
-  assert.doesNotMatch(english, /[^\x00-\x7f]/);
-  assert.ok(english.endsWith(read("LICENSE").split("\nMIT License\n").at(-1).trimEnd() + "\n"));
+  assert.deepEqual(nsis.match(/^!insertmacro MUI_LANGUAGE .*$/gm), ['!insertmacro MUI_LANGUAGE "SimpChinese"']);
+  assert.match(nsis, /^!insertmacro MUI_PAGE_LICENSE "License-SimpChinese.txt"$/m);
+  const license = read("packaging/windows/License-SimpChinese.txt");
+  assert.ok(license.startsWith("\uFEFFCCBox 专有商业软件许可协议"));
+  assert.ok(license.includes(read("LICENSE").split("一、适用范围")[1].split("English summary")[0].trimEnd()));
+  assert.ok(license.endsWith("MIT License\n" + read("LICENSE").split("\nMIT License\n").at(-1).trimEnd() + "\n"));
+  assert.doesNotMatch(nsis, /LANG_ENGLISH|MUI_LANGDLL_DISPLAY|Keep my Debian|Uninstall cancelled/);
+  assert.match(nsis, /保留我的 Debian 环境（推荐）/);
+  assert.match(read("internal/cage/uninstall_windows.go"), /永久删除此 CCBox Debian 环境/);
+  for (const line of nsis.match(/^LangString .+$/gm)) {
+    assert.match(line, /LANG_SIMPCHINESE.*[\u4e00-\u9fff]/);
+  }
   assert.match(nsis, /SetDetailsPrint listonly[\s\S]*File \/r[\s\S]*SetDetailsPrint both/);
 });
 

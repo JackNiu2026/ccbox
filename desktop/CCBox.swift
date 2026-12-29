@@ -68,6 +68,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
     private var nativeInput: CageNativeInput!
     private var accountDeviceBusy = false
     private var expectedPort = 0
+    private var cashier: AlipayCheckout?
     private var allowQuit = false
     private var nativeFilePanelOpen = false
     private var fileSelections: [String: (paths: [String], expires: Date)] = [:]
@@ -126,7 +127,7 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .default()
         config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "cage")
-        config.userContentController.addUserScript(WKUserScript(source: "window.cageNativeIMEAvailable = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        config.userContentController.addUserScript(WKUserScript(source: "window.cageNativeIMEAvailable = true; window.ccboxAlipayWindow = true;", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         webView = WKWebView(frame: .zero, configuration: config)
         webView.navigationDelegate = self
         webView.uiDelegate = self
@@ -308,6 +309,8 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         }
     }
     private func bootstrap(options: [String] = []) {
+        cashier?.close()
+        cashier = nil
         loading.stringValue = options.contains("--complete-update") ? "正在停止环境并切换到新版后台…" : "正在启动 CCBox 工作台…"
         loading.isHidden = false; retry.isHidden = true; webView.isHidden = true
         completeUpdateButton.isHidden = true; existingEnvironmentButton.isHidden = true
@@ -461,12 +464,6 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         CageDiagnostics.record("WebKit content process terminated"); bootstrap()
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        if navigationAction.targetFrame?.isMainFrame == false, let target = navigationAction.request.url,
-           target.scheme == "https", target.user == nil, target.password == nil, (target.port ?? 443) == 443,
-           ["openapi.alipay.com", "cashier.alipay.com", "excashier.alipay.com", "render.alipay.com"].contains(target.host ?? "") {
-            decisionHandler(.allow)
-            return
-        }
         guard let url = navigationAction.request.url, url.scheme == "http", url.host == "localhost", url.port == expectedPort else { decisionHandler(.cancel); return }
         decisionHandler(.allow)
     }
@@ -474,6 +471,25 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         let origin = message.frameInfo.securityOrigin
         guard message.frameInfo.isMainFrame, origin.protocol == "http", origin.host == "localhost", origin.port == expectedPort, let body = message.body as? [String:Any], let action = body["action"] as? String else { replyHandler(nil,"请求来源无效"); return }
         switch action {
+        case "alipayCheckout":
+            guard !CageProfile.clientOnly, let ticket = body["ticket"] as? String,
+                  let connection = body["connection_id"] as? String,
+                  AlipayCheckout.token(ticket), AlipayCheckout.token(connection) else { replyHandler(false, nil); return }
+            if body["operation"] as? String == "close" {
+                if cashier?.ticket == ticket { cashier?.close(); cashier = nil }
+                replyHandler(true, nil)
+                return
+            }
+            guard body["operation"] as? String == "open", window.isVisible else { replyHandler(false, nil); return }
+            if let current = cashier, current.ticket == ticket, current.window.isVisible {
+                current.window.makeKeyAndOrderFront(nil)
+                replyHandler(true, nil)
+                return
+            }
+            cashier?.close()
+            let dialog = AlipayCheckout(ticket: ticket)
+            cashier = dialog
+            dialog.open(parent: window, web: webView, port: expectedPort, connection: connection, reply: replyHandler)
         case "remoteInput":
             replyHandler(nativeInput.handle(body), nil)
         case "accountDevice":
@@ -924,4 +940,123 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         }
         window.makeKeyAndOrderFront(nil); action("quit"); return .terminateCancel
     }
+}
+
+// The cashier never gets workbench cookies, messaging handlers or file access.
+private final class CheckoutSession: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
+
+@MainActor private final class AlipayCheckout: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
+    let ticket: String
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 380, height: 390),
+                          styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
+    private let view: WKWebView
+    private var loading: Task<Void, Never>?
+    private let notice = NSTextField(wrappingLabelWithString: "正在打开支付宝收银台…")
+
+    init(ticket: String) {
+        self.ticket = ticket
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = WKWebsiteDataStore.nonPersistent()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        view = WKWebView(frame: .zero, configuration: config)
+        super.init()
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.title = "CCBox · 支付宝扫码支付"
+        notice.alignment = .center
+        notice.frame = NSRect(x: 24, y: 130, width: 332, height: 80)
+        notice.autoresizingMask = [.width, .minYMargin, .maxYMargin]
+        window.contentView?.addSubview(notice)
+    }
+    static func token(_ value: String) -> Bool {
+        value.utf8.count == 64 && value.allSatisfy { $0.isASCII && $0.isHexDigit }
+    }
+    static func allowed(_ url: URL?) -> Bool {
+        guard let u = url, u.scheme == "https", u.user == nil, u.password == nil, (u.port ?? 443) == 443 else { return false }
+        return ["openapi.alipay.com", "cashier.alipay.com", "excashier.alipay.com", "render.alipay.com"].contains(u.host ?? "")
+    }
+    static func gateway(_ wrapper: String) -> URL? {
+        let parts = wrapper.components(separatedBy: " src=\"")
+        guard parts.count == 2, let end = parts[1].firstIndex(of: "\"") else { return nil }
+        let value = parts[1][..<end].replacingOccurrences(of: "&amp;", with: "&")
+        guard value.utf8.count <= 4096, value.hasPrefix("https://openapi.alipay.com/gateway.do?"),
+              !value.contains("#"), value.rangeOfCharacter(from: .controlCharacters) == nil,
+              let target = URL(string: value), allowed(target) else { return nil }
+        return target
+    }
+    func open(parent: NSWindow, web: WKWebView, port: Int, connection: String,
+              reply: @escaping (Any?, String?) -> Void) {
+        window.setFrameOrigin(NSPoint(x: parent.frame.midX - window.frame.width / 2, y: parent.frame.midY - window.frame.height / 2))
+        parent.addChildWindow(window, ordered: .above)
+        window.makeKeyAndOrderFront(nil)
+        loading = Task { [weak self] in
+            guard let self else { reply(false, nil); return }
+            var opened = false
+            defer {
+                if !opened { self.close() }
+                reply(opened, nil)
+            }
+            let name = "cage_session_\(port)"
+            let cookies = await web.configuration.websiteDataStore.httpCookieStore.allCookies()
+                .filter { $0.isHTTPOnly && $0.domain == "localhost" && ($0.name == name || $0.name == name + "-desktop") }
+            guard !Task.isCancelled, !cookies.isEmpty,
+                  let local = URL(string: "http://localhost:\(port)/api/account/alipay-frame/\(ticket)?connection=\(connection)") else { return }
+            let config = URLSessionConfiguration.ephemeral
+            config.httpShouldSetCookies = false
+            config.httpCookieStorage = nil
+            config.connectionProxyDictionary = [:]
+            config.timeoutIntervalForRequest = 8
+            let session = URLSession(configuration: config, delegate: CheckoutSession(), delegateQueue: nil)
+            defer { session.invalidateAndCancel() }
+            var request = URLRequest(url: local)
+            request.allHTTPHeaderFields = HTTPCookie.requestHeaderFields(with: cookies)
+            guard let (data, response) = try? await session.data(for: request), !Task.isCancelled,
+                  (response as? HTTPURLResponse)?.statusCode == 200, response.mimeType == "text/html",
+                  data.count <= 16384, let target = Self.gateway(String(decoding: data, as: UTF8.self)) else { return }
+            opened = true
+            view.load(URLRequest(url: target))
+        }
+    }
+    func close() { window.close() }
+    func windowWillClose(_ notification: Notification) {
+        loading?.cancel()
+        window.parent?.removeChildWindow(window)
+        view.stopLoading()
+        view.navigationDelegate = nil
+        view.uiDelegate = nil
+        window.contentView = nil
+    }
+    private func failed() {
+        notice.stringValue = "收银台加载失败。请关闭此窗口，在原订单重试或手动选择浏览器支付。"
+        if notice.superview == nil { window.contentView = notice }
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction,
+                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        let ok = action.targetFrame != nil && !action.shouldPerformDownload && Self.allowed(action.request.url)
+        if !ok && action.targetFrame?.isMainFrame == true { failed() }
+        decisionHandler(ok ? .allow : .cancel)
+    }
+    func webView(_ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+                 decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void) {
+        let ok = Self.allowed(response.response.url) && response.canShowMIMEType &&
+                 (200..<400).contains((response.response as? HTTPURLResponse)?.statusCode ?? 0)
+        if !ok && response.isForMainFrame { failed() }
+        decisionHandler(ok ? .allow : .cancel)
+    }
+    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if Self.allowed(webView.url) { window.contentView = view } else { failed() }
+    }
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed() }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed() }
+    func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+                 initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+                 decisionHandler: @escaping (WKPermissionDecision) -> Void) { decisionHandler(.deny) }
+    func webView(_ webView: WKWebView, runOpenPanelWith parameters: WKOpenPanelParameters,
+                 initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) { completionHandler(nil) }
 }

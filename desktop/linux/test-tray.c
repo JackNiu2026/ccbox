@@ -1,4 +1,4 @@
-// Use the same GTK handlers and state as the desktop, without starting a VM or WebView.
+// Exercise the real GTK handlers without a VM or external network access.
 #define main ccbox_desktop_main
 #include "ccbox-desktop.c"
 #undef main
@@ -49,6 +49,21 @@ int main(int argc, char **argv) {
     }
     g_object_unref(tray);
     g_clear_object(&app.tray);
+    g_assert_true(checkout_token("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+    g_assert_false(checkout_token("local"));
+    g_assert_false(checkout_allowed("https://cashier.alipay.com.example.org/"));
+    g_assert_false(checkout_allowed("https://cashier.alipay.com@localhost/"));
+    g_assert_false(checkout_allowed("http://cashier.alipay.com/"));
+    g_autofree char *target = checkout_gateway("<iframe src=\"https://openapi.alipay.com/gateway.do?a=1&amp;b=2\"></iframe>");
+    g_assert_cmpstr(target, ==, "https://openapi.alipay.com/gateway.do?a=1&b=2");
+    g_assert_null(checkout_gateway("<iframe src=\"https://evil.invalid/\"></iframe>"));
+    checkout_show(NULL);
+    WebKitWebView *view = WEBKIT_WEB_VIEW(gtk_bin_get_child(GTK_BIN(checkout_window)));
+    g_assert_true(webkit_web_context_is_ephemeral(webkit_web_view_get_context(view)));
+    g_assert_true(gtk_widget_get_visible(checkout_window));
+    checkout_close();
+    g_assert_null(checkout_window);
+    g_print("PASS GTK private checkout, ticket and gateway policy, open and close\n");
     gtk_widget_destroy(app.window);
     g_print("PASS native GTK: taskbar fallback, tray activation, recovery after tray loss\n");
     return 0;

@@ -21,6 +21,7 @@
     <Compile Include="../windows/UpdateInstaller.cs" Link="UpdateInstaller.cs" />
     <Compile Include="../windows/Authenticode.cs" Link="Authenticode.cs" />
     <Compile Include="../windows/WindowLayout.cs" Link="WindowLayout.cs" />
+    <Compile Include="../windows/CheckoutPolicy.cs" Link="CheckoutPolicy.cs" />
   </ItemGroup>
   <ItemGroup Condition="'$(WindowsNativeInputTests)' == 'true'">
     <Compile Include="../windows/WebViewSetup.cs" Link="WebViewSetup.cs" />

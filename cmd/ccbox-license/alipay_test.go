@@ -58,7 +58,7 @@ func testAlipayCheckout(t *testing.T, scan bool) {
 	}
 	var id string
 	const txn = "20261227000000000000001"
-	var paid, corrupt, refunded, insufficient atomic.Bool
+	var paid, corrupt, refunded, insufficient, missing atomic.Bool
 	var refundCalls atomic.Int32
 	g.client = &http.Client{Transport: releaseTransport(func(req *http.Request) (*http.Response, error) {
 		if req.URL.String() != aliEndpoint || req.Method != "POST" || req.ParseForm() != nil {
@@ -70,7 +70,13 @@ func testAlipayCheckout(t *testing.T, scan bool) {
 		json.Unmarshal([]byte(req.PostForm.Get("biz_content")), &params)
 		r := map[string]any{"code": "10000", "trade_no": txn, "out_trade_no": id, "total_amount": "39.00"}
 		switch method {
+		case "alipay.trade.close":
+			r = map[string]any{"code": "40004", "sub_code": "ACQ.TRADE_NOT_EXIST"}
 		case "alipay.trade.query":
+			if missing.Load() {
+				r = map[string]any{"code": "40004", "sub_code": "ACQ.TRADE_NOT_EXIST"}
+				break
+			}
 			r["trade_status"] = "WAIT_BUYER_PAY"
 			if paid.Load() {
 				r["trade_status"] = "TRADE_SUCCESS"
@@ -125,6 +131,7 @@ func testAlipayCheckout(t *testing.T, scan bool) {
 		t.Fatal(err)
 	}
 	type response struct {
+		Error   string `json:"error"`
 		Orders  []license.Order
 		Frame   string `json:"alipay_frame_url"`
 		Embed   bool   `json:"alipay_embed"`
@@ -145,7 +152,7 @@ func testAlipayCheckout(t *testing.T, scan bool) {
 			t.Fatalf("%s got %d want %d", action, rec.Code, status)
 		}
 		var out response
-		if status == 200 && json.Unmarshal(rec.Body.Bytes(), &out) != nil {
+		if (status == 200 || action == "cancel") && json.Unmarshal(rec.Body.Bytes(), &out) != nil {
 			t.Fatal("orders reply")
 		}
 		return out
@@ -198,8 +205,19 @@ func testAlipayCheckout(t *testing.T, scan bool) {
 		checkLink(other.URL, false)
 	}
 	scan = !scan
+	// A signed page link can still be used after a negative lookup.
+	missing.Store(true)
+	corrupt.Store(true)
+	if got := call("cancel", id, "", 503); got.Error != license.ErrNativeBusy.Error() {
+		t.Fatal("unverified query was trusted", got.Error)
+	}
+	corrupt.Store(false)
+	if got := call("cancel", id, "", 503); !strings.Contains(got.Error, "支付宝暂未查到交易") || !strings.Contains(got.Error, "到期") {
+		t.Fatal("missing cancellation guidance", got.Error)
+	}
+	missing.Store(false)
 	list := call("list", "", "", 200)
-	if len(list.Orders) != 1 || list.Frame != "" || list.URL != "" {
+	if len(list.Orders) != 1 || list.Orders[0].Status != "pending" || list.Expires != 0 || list.Frame != "" || list.URL != "" {
 		t.Fatal("duplicate order or leaked cashier")
 	}
 	ctx := context.Background()

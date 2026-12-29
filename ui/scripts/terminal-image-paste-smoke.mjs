@@ -40,7 +40,8 @@ for (const platform of ["MacIntel", "Win32", "Linux x86_64"]) {
     });
     await page.reload();
     await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).click();
-    await page.getByRole("button", { name: "新建终端", exact: true }).first().click();
+    await page.locator(".cc-keyboard-menu").waitFor({ state: "attached" });
+    await page.keyboard.press("ControlOrMeta+Shift+Enter");
     await page.getByRole("menuitem", { name: /Claude/ }).first().click();
     await page.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent.includes("Claude"));
     await page.locator(".xterm-helper-textarea").focus();

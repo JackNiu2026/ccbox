@@ -33,5 +33,27 @@ struct TestCCBoxMenuBar {
         app.setActivationPolicy(.regular)
         app.finishLaunching()
         CageApp().checkTray()
+        AlipayCheckout.checkIsolation()
+    }
+}
+
+private extension AlipayCheckout {
+    @MainActor static func checkIsolation() {
+        let ticket = String(repeating: "a", count: 64)
+        precondition(token(ticket) && !token("local") && !token(ticket + "/"))
+        let good = "<iframe src=\"https://openapi.alipay.com/gateway.do?a=1&amp;b=2\"></iframe>"
+        precondition(gateway(good)?.query == "a=1&b=2")
+        precondition(gateway(good + good) == nil)
+        precondition(!allowed(URL(string: "https://cashier.alipay.com.example.org/")))
+        precondition(!allowed(URL(string: "https://cashier.alipay.com@localhost/")))
+        precondition(!allowed(URL(string: "http://cashier.alipay.com/")))
+        let dialog = AlipayCheckout(ticket: ticket)
+        precondition(!dialog.view.configuration.websiteDataStore.isPersistent)
+        precondition(dialog.view.configuration.userContentController.userScripts.isEmpty)
+        dialog.window.orderFront(nil)
+        precondition(dialog.window.isVisible)
+        dialog.close()
+        precondition(!dialog.window.isVisible)
+        print("PASS macOS private checkout, ticket and gateway policy, open and close")
     }
 }

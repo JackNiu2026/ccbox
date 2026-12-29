@@ -20,7 +20,7 @@ const fields = [
   ['packaging/windows/CCBox.nsi', /^!define MUI_FINISHPAGE_RUN "\$INSTDIR\\CCBox\.exe"$/m],
   ['scripts/guest-os/guest-clipboard-windows/CCBox.GuestClipboard.csproj', /<AssemblyName>Cage\.GuestClipboard<\/AssemblyName>/],
   ['packaging/windows/CCBox.nsi', /^!define MUI_ICON "CCBox\.ico"$/m],
-  ['packaging/windows/CCBox.nsi', /^VIAddVersionKey \/LANG=1033 "ProductName" "CCBox"$/m],
+  ['packaging/windows/CCBox.nsi', /^VIAddVersionKey \/LANG=2052 "ProductName" "CCBox"$/m],
   ['packaging/windows/CCBox.nsi', /^InstallDir "\$LOCALAPPDATA\\Programs\\CCBox"$/m],
   ['packaging/linux/org.ccbox.desktop.desktop', /^Name=CCBox$/m],
   ['packaging/linux/org.ccbox.desktop.desktop', /^Exec=\/usr\/bin\/ccbox-desktop$/m],

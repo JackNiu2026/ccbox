@@ -31,7 +31,7 @@ export function useExitInfo(status, disconnected) {
   const key = live && status.exit_management && !isRemoteClient()
     ? JSON.stringify([getClientContext().connection_id, live.key]) : null;
   const ip = live?.ip, run = live?.run_id;
-  const [automatic, setAutomatic] = useState(() => readLocal(autoQualityKey, true) !== false);
+  const [automatic] = useState(() => readLocal(autoQualityKey, true) !== false);
   const [manual, setManual] = useState(null);
   const [result, setResult] = useState(null);
   const request = key && manual?.key === key ? manual : null;
@@ -76,13 +76,7 @@ export function useExitInfo(status, disconnected) {
     quality: current?.value,
     pending: current?.pending,
     error: current?.error,
-    automatic,
     refresh: () => { if (key && !current?.pending) setManual({ key }); },
-    setAutomatic: (value) => {
-      setManual(null);
-      setAutomatic(value);
-      try { localStorage.setItem(autoQualityKey, JSON.stringify(value)); } catch { /* Session only. */ }
-    },
   };
 }
 
@@ -215,13 +209,6 @@ function ExitSummary({ info, proxy, status, onSave, saved, busy }) {
           </button>
         )}
       </div>
-      {status.exit_management && !isRemoteClient() && (
-        <label className="ip-auto-check">
-          <input type="checkbox" checked={info.automatic} onChange={event => info.setAutomatic(event.target.checked)} />
-          {tr("自动查询 IP 质量")}
-          <small>{tr("查询服务会看到当前线路的出口 IP。")}</small>
-        </label>
-      )}
       {error && (
         <p role="alert" className="error-message">
           {error}

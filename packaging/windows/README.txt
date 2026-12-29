@@ -57,7 +57,7 @@ Uninstall using Windows Settings > Apps > Installed apps (Windows 11) or
 Apps & features (Windows 10). Uninstall removes application files and shortcuts.
 By default, CCBox keeps the Debian environment for reuse after reinstallation.
 To permanently delete its virtual disk, installed software and files, clear
-"Keep my Debian environment" and confirm deletion when prompted. Host projects,
+"保留我的 Debian 环境（推荐）" and confirm deletion when prompted. Host projects,
 shared folders and account settings are kept in either case.
 If personal files remain inside the installation folder, the folder remains
 available for a later installation.

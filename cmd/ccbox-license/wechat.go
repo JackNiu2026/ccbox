@@ -19,6 +19,7 @@ import (
 	"github.com/sylvinus/agent-vm/internal/license"
 	"github.com/sylvinus/agent-vm/internal/payment"
 	"github.com/wechatpay-apiv3/wechatpay-go/core"
+	"github.com/wechatpay-apiv3/wechatpay-go/core/auth/validators"
 	"github.com/wechatpay-apiv3/wechatpay-go/core/auth/verifiers"
 	"github.com/wechatpay-apiv3/wechatpay-go/core/notify"
 	"github.com/wechatpay-apiv3/wechatpay-go/core/option"
@@ -37,6 +38,7 @@ var nativeOrderID = regexp.MustCompile("^[a-f0-9]{24}$")
 type wxGateway struct {
 	merchant, app, callback, buyer string
 	api                            native.NativeApiService
+	replies                        *validators.WechatPayResponseValidator
 	handler                        *notify.Handler
 }
 
@@ -57,7 +59,7 @@ func wxFromEnv() (*wxGateway, error) {
 func loadWXConfig() (*wxGateway, error) {
 	env := func(field string) string { return os.Getenv("CCBOX_WECHAT_" + field) }
 	buyer := env("BUYER")
-	if buyer != "all" && !regexp.MustCompile("^[a-f0-9]{32}$").MatchString(buyer) {
+	if buyer != "all" && buyer != "paused" && !regexp.MustCompile("^[a-f0-9]{32}$").MatchString(buyer) {
 		return nil, errWXConfig
 	}
 	merchant, app, kid := env("MCHID"), env("APPID"), env("PUBLIC_KEY_ID")
@@ -106,11 +108,12 @@ func newWXGateway(m, app, callback, serial, kid, v3 string, priv *rsa.PrivateKey
 	if err != nil {
 		return nil, errWXConfig
 	}
-	h, err := notify.NewRSANotifyHandler(v3, verifiers.NewSHA256WithRSAPubkeyVerifier(kid, *pub))
+	verifier := verifiers.NewSHA256WithRSAPubkeyVerifier(kid, *pub)
+	h, err := notify.NewRSANotifyHandler(v3, verifier)
 	if err != nil {
 		return nil, errWXConfig
 	}
-	return &wxGateway{merchant: m, app: app, callback: callback, api: native.NativeApiService{Client: client}, handler: h}, nil
+	return &wxGateway{merchant: m, app: app, callback: callback, api: native.NativeApiService{Client: client}, handler: h, replies: validators.NewWechatPayResponseValidator(verifier)}, nil
 }
 
 func (w *wxGateway) Identity() (string, string) { return w.merchant, w.app }
@@ -119,9 +122,15 @@ func (w *wxGateway) Create(ctx context.Context, i payment.Intent) (payment.Check
 		return payment.Checkout{}, errWXResponse
 	}
 	expiry := time.Unix(i.Expires, 0).In(time.FixedZone("CST", 8*3600))
-	resp, _, err := w.api.Prepay(ctx, native.PrepayRequest{Appid: &w.app, Mchid: &w.merchant, Description: &i.Description, OutTradeNo: &i.Order, NotifyUrl: &w.callback, TimeExpire: &expiry, Amount: &native.Amount{Total: core.Int64(int64(i.AmountFen)), Currency: &i.Currency}})
+	resp, result, err := w.api.Prepay(ctx, native.PrepayRequest{Appid: &w.app, Mchid: &w.merchant, Description: &i.Description, OutTradeNo: &i.Order, NotifyUrl: &w.callback, TimeExpire: &expiry, Amount: &native.Amount{Total: core.Int64(int64(i.AmountFen)), Currency: &i.Currency}})
 	if err != nil {
 		logWXError("prepay", err)
+		// The SDK returns non-2xx responses before its normal signature check.
+		var api *core.APIError
+		if errors.As(err, &api) && api.StatusCode == http.StatusForbidden && api.Code == "NO_AUTH" &&
+			result != nil && result.Response != nil && w.replies.Validate(ctx, result.Response) == nil {
+			return payment.Checkout{}, license.ErrWeChatUnavailable
+		}
 	}
 	if err != nil || resp == nil || resp.CodeUrl == nil || len(*resp.CodeUrl) > 512 || !strings.HasPrefix(*resp.CodeUrl, "weixin://wxpay/bizpayurl?pr=") {
 		return payment.Checkout{}, errWXResponse
@@ -141,6 +150,9 @@ func (w *wxGateway) Query(ctx context.Context, id string) (payment.Settlement, e
 		return payment.Settlement{}, errWXResponse
 	}
 	result := payment.Settlement{Channel: payment.WeChat, Merchant: *tx.Mchid, AppID: *tx.Appid, Order: *tx.OutTradeNo, State: *tx.TradeState}
+	if result.State == "CLOSED" && result.AppID == "" && ((tx.TransactionId != nil && *tx.TransactionId != "") || (tx.SuccessTime != nil && *tx.SuccessTime != "")) {
+		return payment.Settlement{}, errWXResponse
+	}
 	if result.State == "SUCCESS" || result.State == "REFUND" {
 		if tx.TradeType == nil || *tx.TradeType != "NATIVE" || tx.Amount == nil || tx.Amount.Total == nil || tx.Amount.Currency == nil || (result.State == "SUCCESS" && tx.SuccessTime == nil) || tx.TransactionId == nil || *tx.TransactionId == "" || strings.HasPrefix(*tx.TransactionId, "mock_") {
 			return payment.Settlement{}, errWXResponse

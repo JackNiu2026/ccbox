@@ -36,12 +36,12 @@ OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\CCBox"
 InstallDirRegKey HKCU "${UNINSTALL_KEY}" "InstallLocation"
 VIProductVersion "${VERSION_NUMERIC}"
-VIAddVersionKey /LANG=1033 "ProductName" "CCBox"
-VIAddVersionKey /LANG=1033 "ProductVersion" "${VERSION}"
-VIAddVersionKey /LANG=1033 "FileVersion" "${VERSION}"
-VIAddVersionKey /LANG=1033 "FileDescription" "CCBox Windows Installer"
-VIAddVersionKey /LANG=1033 "CompanyName" "CCBox"
-VIAddVersionKey /LANG=1033 "LegalCopyright" "Cage contributors"
+VIAddVersionKey /LANG=2052 "ProductName" "CCBox"
+VIAddVersionKey /LANG=2052 "ProductVersion" "${VERSION}"
+VIAddVersionKey /LANG=2052 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=2052 "FileDescription" "CCBox Windows 安装程序"
+VIAddVersionKey /LANG=2052 "CompanyName" "CCBox"
+VIAddVersionKey /LANG=2052 "LegalCopyright" "Cage contributors"
 
 !ifdef SIGN_SCRIPT
   !uninstfinalize '"${SIGN_PWSH}" -NoProfile -File "${SIGN_SCRIPT}" -Path "%1"' = 0
@@ -52,7 +52,7 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "Cage contributors"
 !define MUI_FINISHPAGE_RUN_NOTCHECKED
 !define MUI_FINISHPAGE_TEXT "$(CageFinishText)"
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "License-English.txt"
+!insertmacro MUI_PAGE_LICENSE "License-SimpChinese.txt"
 !define MUI_DIRECTORYPAGE_TEXT_TOP "$(CageDirectoryHelp)"
 !insertmacro MUI_PAGE_DIRECTORY
 Page custom ShortcutOptionsPage ShortcutOptionsLeave
@@ -60,76 +60,76 @@ Page custom ShortcutOptionsPage ShortcutOptionsLeave
 !insertmacro MUI_PAGE_FINISH
 UninstPage custom un.EnvironmentOptions un.ReadEnvironmentOptions
 !insertmacro MUI_UNPAGE_INSTFILES
-!insertmacro MUI_LANGUAGE "English"
+!insertmacro MUI_LANGUAGE "SimpChinese"
 
-LangString CageDirectoryHelp ${LANG_ENGLISH} "To upgrade, keep the current CCBox installation folder. For a first installation, choose a dedicated application folder."
-LangString CageUpgradeDirectoryError ${LANG_ENGLISH} "Upgrade CCBox in the original installation folder: $0"
-LangString CageShortcutsTitle ${LANG_ENGLISH} "Shortcuts"
-LangString CageShortcutsHelp ${LANG_ENGLISH} "Choose where to add CCBox shortcuts for your Windows account."
-LangString CageDesktopShortcut ${LANG_ENGLISH} "Add a desktop shortcut"
-LangString CageStartMenuShortcuts ${LANG_ENGLISH} "Add to the Start menu"
+LangString CageDirectoryHelp ${LANG_SIMPCHINESE} "升级时请保留原 CCBox 安装目录。首次安装可选择独立的程序目录。"
+LangString CageUpgradeDirectoryError ${LANG_SIMPCHINESE} "请在原安装目录升级 CCBox：$0"
+LangString CageShortcutsTitle ${LANG_SIMPCHINESE} "快捷方式"
+LangString CageShortcutsHelp ${LANG_SIMPCHINESE} "选择为当前 Windows 用户添加的 CCBox 快捷方式。"
+LangString CageDesktopShortcut ${LANG_SIMPCHINESE} "添加桌面快捷方式"
+LangString CageStartMenuShortcuts ${LANG_SIMPCHINESE} "添加到开始菜单"
 
-LangString CageFinishText ${LANG_ENGLISH} "CCBox is installed.$\r$\n$\r$\nOpen CCBox with the same Windows account to use your existing environment. If first-time setup appears unexpectedly, stop and check your original storage location."
+LangString CageFinishText ${LANG_SIMPCHINESE} "CCBox 已安装。$\r$\n$\r$\n请使用同一个 Windows 账户打开 CCBox，以继续使用原有环境。如果意外出现首次设置，请先核对原存储位置。"
 
-LangString CageInstallLockFailed ${LANG_ENGLISH} "Could not lock the CCBox installation. Check your system permissions and try again."
+LangString CageInstallLockFailed ${LANG_SIMPCHINESE} "无法锁定 CCBox 安装操作，请核对系统权限后重试。"
 
-LangString CageInstallBusy ${LANG_ENGLISH} "Another CCBox installation or uninstall is in progress. Wait for it to finish and try again."
+LangString CageInstallBusy ${LANG_SIMPCHINESE} "另一个 CCBox 安装或卸载仍在进行，请等待完成后重试。"
 
-LangString CageQuitBeforeInstall ${LANG_ENGLISH} "CCBox is still in use. Wait for setup tasks to finish, stop any running environment and quit CCBox from the system tray, then retry."
+LangString CageQuitBeforeInstall ${LANG_SIMPCHINESE} "CCBox 仍在使用中。请等待安装任务结束，停止运行中的环境，再从系统托盘退出 CCBox 后重试。"
 
-LangString CagePlatformRequired ${LANG_ENGLISH} "This CCBox package requires an Intel/AMD 64-bit version of Windows. Windows on ARM and 32-bit Windows are not supported."
+LangString CagePlatformRequired ${LANG_SIMPCHINESE} "此 CCBox 安装包需要 Intel 或 AMD 64 位 Windows，不支持 Windows on ARM 或 32 位 Windows。"
 
-LangString CageWindowsRequired ${LANG_ENGLISH} "CCBox requires Windows 10 22H2 (build 19045) or Windows 11. Update Windows and try again."
+LangString CageWindowsRequired ${LANG_SIMPCHINESE} "CCBox 需要 Windows 10 22H2（内部版本 19045）或 Windows 11。请更新 Windows 后重试。"
 
-LangString CageChooseAppFolder ${LANG_ENGLISH} "Choose a dedicated application folder."
+LangString CageChooseAppFolder ${LANG_SIMPCHINESE} "请选择独立的程序目录。"
 
-LangString CageFolderInUse ${LANG_ENGLISH} "The destination contains files from another installation. Choose an empty folder."
+LangString CageFolderInUse ${LANG_SIMPCHINESE} "目标目录包含另一套安装的文件。请选择空文件夹。"
 
-LangString CageRestorePending ${LANG_ENGLISH} "Installation recovery is incomplete. Keep both folders and try again: $BackupDir and $StageDir."
+LangString CageRestorePending ${LANG_SIMPCHINESE} "安装恢复尚未完成。文件分别保留在 $BackupDir 和 $StageDir，请保留这两个目录后重试。"
 
-LangString CageRestoreFailed ${LANG_ENGLISH} "The original installation folder could not be restored. Your files are in $BackupDir and the new application is in $StageDir."
+LangString CageRestoreFailed ${LANG_SIMPCHINESE} "原安装目录未能恢复。文件保留在 $BackupDir，新程序保留在 $StageDir。"
 
-LangString CageFilesReviewPending ${LANG_ENGLISH} "Some files still need review. Keep the installation record at $TransactionRecord and the related folders."
+LangString CageFilesReviewPending ${LANG_SIMPCHINESE} "仍有文件需要核对，安装回执保留在 $TransactionRecord。请保留相关目录后处理。"
 
-LangString CagePendingTransaction ${LANG_ENGLISH} "An installation transaction is pending: $TransactionRecord. Restore the folders listed there and try again."
+LangString CagePendingTransaction ${LANG_SIMPCHINESE} "存在未处理的安装事务记录：$TransactionRecord。请先按记录恢复保留的目录，再重试。"
 
-LangString CageStageFailed ${LANG_ENGLISH} "CCBox could not create a writable temporary folder next to $INSTDIR. Check the parent folder permissions and free disk space, then try again."
+LangString CageStageFailed ${LANG_SIMPCHINESE} "无法在 $INSTDIR 旁创建可写的临时目录。请检查上级目录权限和剩余磁盘空间后重试。"
 
-LangString CageUnpackFailed ${LANG_ENGLISH} "Could not unpack CCBox. Check free disk space and folder permissions."
+LangString CageUnpackFailed ${LANG_SIMPCHINESE} "无法解压 CCBox。请检查磁盘可用空间和目录权限。"
 
-LangString CageInstallingWebView ${LANG_ENGLISH} "Installing the bundled Microsoft WebView2 runtime..."
+LangString CageInstallingWebView ${LANG_SIMPCHINESE} "正在安装随附的 Microsoft WebView2 运行时…"
 
-LangString CageWebViewFailed ${LANG_ENGLISH} "Microsoft WebView2 installation failed ($0). Install the runtime and retry."
+LangString CageWebViewFailed ${LANG_SIMPCHINESE} "安装 Microsoft WebView2 失败（$0）。请安装运行时后重试。"
 
-LangString CageCheckingFiles ${LANG_ENGLISH} "Checking and preserving existing projects and modified files…"
+LangString CageCheckingFiles ${LANG_SIMPCHINESE} "正在检查并保留已有项目和修改文件…"
 
-LangString CagePreservationFailed ${LANG_ENGLISH} "Installation stopped because existing files could not be preserved safely. The original folder is intact. Check disk space, files in use, and the installation log."
+LangString CagePreservationFailed ${LANG_SIMPCHINESE} "无法安全保留现有文件，安装已停止。原安装目录已保留，请检查磁盘空间、文件占用和安装日志。"
 
-LangString CageMoveFailed ${LANG_ENGLISH} "Could not move the installed application. Quit CCBox, close programs using files in its folder, and retry."
+LangString CageMoveFailed ${LANG_SIMPCHINESE} "无法移动已安装的程序。请退出 CCBox 并关闭占用该目录文件的程序后重试。"
 
-LangString CageRestoringPersonalFiles ${LANG_ENGLISH} "Moving personal files and preserving existing links…"
+LangString CageRestoringPersonalFiles ${LANG_SIMPCHINESE} "正在迁入个人文件并保留原有链接…"
 
-LangString CagePersonalFilesFailed ${LANG_ENGLISH} "Personal files could not be moved into the new application folder. The previous installation was restored. Close programs using those files and try again."
+LangString CagePersonalFilesFailed ${LANG_SIMPCHINESE} "个人文件未能迁入新程序目录，原安装已恢复。请关闭占用文件的程序后重试。"
 
-LangString CageInstallRolledBack ${LANG_ENGLISH} "Could not install CCBox. The previous installation has been restored."
+LangString CageInstallRolledBack ${LANG_SIMPCHINESE} "无法安装 CCBox。原安装已恢复。"
 
-LangString CageInstallReviewRequired ${LANG_ENGLISH} "Installation did not finish. Keep $TransactionRecord and the folders listed there for review."
+LangString CageInstallReviewRequired ${LANG_SIMPCHINESE} "安装未完成。请保留 $TransactionRecord 及其中记录的目录，以便核对。"
 
-LangString CageInstallFailed ${LANG_ENGLISH} "Could not install CCBox. Close other programs using the installation folder and retry."
+LangString CageInstallFailed ${LANG_SIMPCHINESE} "无法安装 CCBox。请关闭占用安装目录的其他程序后重试。"
 
-LangString CageCleaningFiles ${LANG_ENGLISH} "Removing verified files from the previous application…"
+LangString CageCleaningFiles ${LANG_SIMPCHINESE} "正在清理已核对的旧程序文件…"
 
-LangString CageRetainedFiles ${LANG_ENGLISH} "Files still need to be kept in the previous folder: $BackupDir"
+LangString CageRetainedFiles ${LANG_SIMPCHINESE} "旧目录中仍有需要保留的文件：$BackupDir"
 
-LangString CageFilesRestoreRequired ${LANG_ENGLISH} "Some files still need to be restored. Keep $TransactionRecord and the folders listed there before proceeding."
+LangString CageFilesRestoreRequired ${LANG_SIMPCHINESE} "安装仍有待恢复的文件。请保留 $TransactionRecord 及其中记录的目录，再处理恢复。"
 
-LangString CageReceiptFailed ${LANG_ENGLISH} "The installation record could not be finalized. It is retained at $TransactionRecord."
+LangString CageReceiptFailed ${LANG_SIMPCHINESE} "安装回执未能完成，记录保留在 $TransactionRecord。"
 
-LangString CageInvalidInstallFolder ${LANG_ENGLISH} "This is not a CCBox installation folder."
+LangString CageInvalidInstallFolder ${LANG_SIMPCHINESE} "这不是 CCBox 的安装目录。"
 
-LangString CageUninstallPendingTransaction ${LANG_ENGLISH} "An installation recovery is pending. First review the folders listed in $INSTDIR.ccbox-installation.json."
+LangString CageUninstallPendingTransaction ${LANG_SIMPCHINESE} "存在待恢复的安装事务，请先处理 $INSTDIR.ccbox-installation.json 中记录的目录。"
 
-LangString CageUninstallFilesInUse ${LANG_ENGLISH} "Some application files are in use or cannot be read. Uninstall did not finish. Personal files are preserved. Close the programs using these files and try again."
+LangString CageUninstallFilesInUse ${LANG_SIMPCHINESE} "部分程序文件正在使用或无法读取，卸载未完成。个人文件已保留，请关闭占用程序后重试。"
 
 Var KeepEnvironment
 Var KeepEnvironmentControl
@@ -287,7 +287,7 @@ Function LoadShortcutOptions
     ${If} $1 != "0"
     ${AndIf} $1 != "1"
       SetErrorLevel 2
-      Abort "DESKTOPSHORTCUT must be 0 or 1."
+      Abort "DESKTOPSHORTCUT 必须为 0 或 1。"
     ${EndIf}
     StrCpy $DesktopShortcut $1
   ${EndIf}
@@ -297,7 +297,7 @@ Function LoadShortcutOptions
     ${If} $1 != "0"
     ${AndIf} $1 != "1"
       SetErrorLevel 2
-      Abort "STARTMENUSHORTCUT must be 0 or 1."
+      Abort "STARTMENUSHORTCUT 必须为 0 或 1。"
     ${EndIf}
     StrCpy $StartMenuShortcuts $1
   ${EndIf}
@@ -492,7 +492,7 @@ Function RestorePreservedFiles
   Pop $0
   Pop $1
   ${If} $0 != 0
-    DetailPrint "$1"
+
     SetErrorLevel 2
     Abort "$(CageRestorePending)"
   ${EndIf}
@@ -501,7 +501,7 @@ Function RestorePreservedFiles
   Pop $0
   Pop $1
   ${If} $0 != 0
-    DetailPrint "$1"
+
     SetErrorLevel 2
     Abort "$(CageRestoreFailed)"
   ${EndIf}
@@ -555,7 +555,7 @@ Section "CCBox" Main
   stage_ready:
   !insertmacro InstallPhase "unpacking_application"
   SetDetailsPrint textonly
-  DetailPrint "Installing CCBox components..."
+  DetailPrint "正在安装 CCBox 组件…"
   SetDetailsPrint listonly
   ClearErrors
 !ifdef CCBOX_FULL_INSTALL
@@ -657,7 +657,7 @@ Section "CCBox" Main
   Pop $1
   StrCpy $HelperExit $0
   Call WriteInstallDiagnostic
-  DetailPrint "$1"
+
   ${If} $0 != 0
     RMDir /r "$StageDir"
     SetErrorLevel 2
@@ -673,7 +673,7 @@ Section "CCBox" Main
     StrCpy $HelperExit $0
     Call WriteInstallDiagnostic
     ${If} $0 != 0
-      DetailPrint "$1"
+
       nsExec::ExecToStack '"$SYSDIR\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File "$PLUGINSDIR\installation-files.ps1" -Operation complete -Target "$INSTDIR" -Receipt "$TransactionRecord" $DiagnosticArguments'
       Pop $0
       Pop $1
@@ -688,7 +688,7 @@ Section "CCBox" Main
     Pop $1
     StrCpy $HelperExit $0
     Call WriteInstallDiagnostic
-    DetailPrint "$1"
+
     ${If} $0 != 0
       Call RestorePreservedFiles
       RMDir /r "$StageDir"
@@ -714,7 +714,7 @@ Section "CCBox" Main
     StrCpy $HelperExit $0
     Call WriteInstallDiagnostic
     ${If} $0 != 0
-      DetailPrint "$1"
+
       SetErrors
     ${EndIf}
   ${Else}
@@ -731,7 +731,7 @@ Section "CCBox" Main
     Pop $0
     Pop $1
     ${If} $0 != 0
-      DetailPrint "$1"
+
       SetErrorLevel 2
       Abort "$(CageInstallReviewRequired)"
     ${EndIf}
@@ -747,7 +747,7 @@ Section "CCBox" Main
     Pop $1
     StrCpy $HelperExit $0
     Call WriteInstallDiagnostic
-    DetailPrint "$1"
+
     ${If} $0 != 0
       DetailPrint "$(CageRetainedFiles)"
       SetErrorLevel 2
@@ -785,10 +785,12 @@ Section "CCBox" Main
   ${If} $StartMenuShortcuts == 1
     CreateDirectory "$SMPROGRAMS\CCBox"
     CreateShortcut "$SMPROGRAMS\CCBox\CCBox.lnk" "$INSTDIR\$RegisteredLauncher"
-    CreateShortcut "$SMPROGRAMS\CCBox\Uninstall CCBox.lnk" "$INSTDIR\Uninstall.exe"
+    Delete "$SMPROGRAMS\CCBox\Uninstall CCBox.lnk"
+    CreateShortcut "$SMPROGRAMS\CCBox\卸载 CCBox.lnk" "$INSTDIR\Uninstall.exe"
   ${Else}
     Delete "$SMPROGRAMS\CCBox\CCBox.lnk"
     Delete "$SMPROGRAMS\CCBox\Uninstall CCBox.lnk"
+    Delete "$SMPROGRAMS\CCBox\卸载 CCBox.lnk"
     RMDir "$SMPROGRAMS\CCBox"
   ${EndIf}
   WriteRegDWORD HKCU "${UNINSTALL_KEY}" "DesktopShortcut" $DesktopShortcut
@@ -798,19 +800,19 @@ Section "CCBox" Main
 SectionEnd
 
 Function un.EnvironmentOptions
-  !insertmacro MUI_HEADER_TEXT "Uninstall CCBox" "Choose what to keep on this computer."
+  !insertmacro MUI_HEADER_TEXT "卸载 CCBox" "请选择要在这台电脑上保留的内容。"
   nsDialogs::Create 1018
   Pop $0
   ${If} $0 == error
     SetErrorLevel 2
     Quit
   ${EndIf}
-  ${NSD_CreateLabel} 0 0 100% 30u "CCBox will be removed from:$\r$\n$INSTDIR"
+  ${NSD_CreateLabel} 0 0 100% 30u "将从以下目录卸载 CCBox：$\r$\n$INSTDIR"
   Pop $0
-  ${NSD_CreateCheckbox} 0 38u 100% 16u "Keep my Debian environment (recommended)"
+  ${NSD_CreateCheckbox} 0 38u 100% 16u "保留我的 Debian 环境（推荐）"
   Pop $KeepEnvironmentControl
   ${NSD_SetState} $KeepEnvironmentControl ${BST_CHECKED}
-  ${NSD_CreateLabel} 0 60u 100% 78u "Keep the virtual disk, installed software and files to use them again after reinstalling CCBox.$\r$\n$\r$\nClear the checkbox to permanently delete the local Debian environment after another confirmation. Host projects, shared folders and account settings are kept."
+  ${NSD_CreateLabel} 0 60u 100% 78u "保留虚拟磁盘、已安装的软件和文件，重装 CCBox 后可以继续使用。$\r$\n$\r$\n取消勾选并再次确认后，将永久删除本机的 Debian 环境。主机上的项目、共享文件夹和账户设置仍会保留。"
   Pop $0
   nsDialogs::Show
 FunctionEnd
@@ -894,9 +896,9 @@ Section "Uninstall"
       Call un.WriteInstallDiagnostic
       SetErrorLevel 2
       ${If} $0 == 3
-        Abort "Uninstall cancelled. Your environment was kept."
+        Abort "已取消卸载，原有环境已保留。"
       ${EndIf}
-      Abort "Could not safely finish Debian removal. Check your storage and close running environments. To remove only CCBox, keep the environment selected."
+      Abort "未能安全删除 Debian 环境。请检查存储位置并停止正在运行的环境。如只需卸载 CCBox，请勾选保留环境。"
     ${EndIf}
   ${EndIf}
   !insertmacro UninstallPhase "removing_owned_files"
@@ -905,7 +907,7 @@ Section "Uninstall"
   Pop $1
   StrCpy $HelperExit $0
   Call un.WriteInstallDiagnostic
-  DetailPrint "$1"
+
   ${If} $0 != 0
     SetErrorLevel 2
     Abort "$(CageUninstallFilesInUse)"
@@ -914,6 +916,7 @@ Section "Uninstall"
   Delete "$DESKTOP\CCBox.lnk"
   Delete "$SMPROGRAMS\CCBox\CCBox.lnk"
   Delete "$SMPROGRAMS\CCBox\Uninstall CCBox.lnk"
+  Delete "$SMPROGRAMS\CCBox\卸载 CCBox.lnk"
   RMDir "$SMPROGRAMS\CCBox"
   DeleteRegKey HKCU "${UNINSTALL_KEY}"
   !insertmacro UninstallPhase "removing_install_directory"

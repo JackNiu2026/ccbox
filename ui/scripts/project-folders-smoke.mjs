@@ -24,7 +24,7 @@ try {
     });
     const {browser,page,state,errors} = fixture;
     try {
-      await page.getByRole("button",{name:"打开项目",exact:true}).click();
+      await page.getByRole("button",{name:"添加项目",exact:true}).click();
       let dialog = page.getByRole("dialog",{name:"创建项目",exact:true});
       await dialog.getByLabel("项目名称",{exact:true}).fill("课程系统");
       await dialog.getByRole("button",{name:"选择文件夹…",exact:true}).click();

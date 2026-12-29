@@ -82,9 +82,11 @@ const required = [
 export function assessment(status, { disconnected, starting } = {}, now = Date.now()) {
   const { mode } = networkState(status, now);
   const { gate, report } = status.safety || {};
-  const checking = !disconnected && Boolean(starting || mode === "checking" ||
-    (status.job?.running && ["start", "safety", "network-recovery"].includes(status.job.kind)));
-  const matches = !disconnected && !starting && report &&
+  // Service startup and recovery can run for minutes before BeginCheck.
+  const checking = !disconnected && mode === "checking";
+  const waiting = !disconnected && !checking && Boolean(starting ||
+    (status.job?.running && status.job.kind === "start" && mode !== "open" && !status.safety?.error));
+  const matches = !disconnected && !waiting && report &&
     (!gate?.run_id || gate.run_id === report.run_id) &&
     (!gate?.check_id || gate.check_id === report.check_id) &&
     (!gate?.report?.id || mode !== "open" || gate.report.id === report.id);
@@ -102,7 +104,7 @@ export function assessment(status, { disconnected, starting } = {}, now = Date.n
       state = check.state;
     } else if (matches && !checking && status.vm_running && check?.state === "failed") {
       state = "failed";
-    } else if (!checking && report) {
+    } else if (!checking && !waiting && report) {
       state = fresh ? "unknown" : "stale";
     } else if (fresh && check?.checked_at && check.checked_at !== report.created_at) {
       state = "unknown";
@@ -117,7 +119,7 @@ export function assessment(status, { disconnected, starting } = {}, now = Date.n
   const started = Date.parse(gate?.check_started_at || report?.created_at);
   const ended = Math.max(...rows.map(row => Date.parse(row.checkedAt)));
   const duration = healthy && started > 0 && ended >= started && ended <= now ? ended - started : null;
-  return { rows, checking, healthy: Boolean(healthy), duration,
+  return { rows, checking, waiting, healthy: Boolean(healthy), duration,
     run: fresh ? report.check_id || report.id || report.created_at || "current" : "" };
 }
 

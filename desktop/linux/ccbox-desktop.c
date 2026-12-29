@@ -378,6 +378,9 @@ static void pending_free(PendingReply *pending) {
     g_free(pending->connection);
     g_free(pending);
 }
+static void deny_download(WebKitWebContext *context, WebKitDownload *download, gpointer data);
+#include "alipay-checkout.h"
+
 static gboolean updating_linux;
 static void package_finished(JsonObject *object, const GError *error, gpointer data) {
     PendingReply *pending = data;
@@ -1005,7 +1008,9 @@ static gboolean bridge_received(WebKitUserContentManager *manager, JSCValue *val
     JsonObject *request = json_node_get_object(request_node);
     const char *name = text_member(request, "action");
     JSCContext *context = jsc_value_get_context(value);
-    if (!strcmp(name, "remoteInput")) {
+    if (!strcmp(name, "alipayCheckout")) {
+        checkout_request(request, reply, context);
+    } else if (!strcmp(name, "remoteInput")) {
         reply_json(reply, context, input_handle(request) ? "true" : "false");
     } else if (!strcmp(name, "exportDiagnostics")) {
         if (app.picker_open) reply_error(reply, "请先完成当前文件窗口。");
@@ -1343,7 +1348,7 @@ static void install_bridge(void) {
         g_strcmp0(g_getenv("WEBKIT_DISABLE_DMABUF_RENDERER"), "1") == 0;
     char *code = g_strdup_printf(
         "(()=>{'use strict';window.cageLinuxBridgeInit='injected';if(window!==window.top||location.protocol!=='http:'||location.hostname!=='localhost'||location.port!=='%d')return;"
-        "window.ccboxDisableH264Probe=%s;window.cageLinuxBridgeInit='origin-valid';window.cageNativeIMEAvailable=true;try{"
+        "window.ccboxDisableH264Probe=%s;window.cageLinuxBridgeInit='origin-valid';window.cageNativeIMEAvailable=true;window.ccboxAlipayWindow=true;try{"
         "const transport=window.webkit.messageHandlers.cageTransport;const token=%s;"
         "const cage=Object.freeze({postMessage(request){return transport.postMessage({token,request});}});"
         "Object.defineProperty(window,'cageNativeBridge',{value:cage,writable:false,configurable:false});"
@@ -1415,12 +1420,6 @@ static void complete_clicked(GtkButton *button, gpointer data) {
     gtk_widget_destroy(dialog);
     if (accepted) bootstrap("--complete-update");
 }
-static gboolean alipay_frame_uri(const char *uri) {
-    return uri && (g_str_has_prefix(uri, "https://openapi.alipay.com/") ||
-                   g_str_has_prefix(uri, "https://cashier.alipay.com/") ||
-                   g_str_has_prefix(uri, "https://excashier.alipay.com/") ||
-                   g_str_has_prefix(uri, "https://render.alipay.com/"));
-}
 static gboolean decide_policy(WebKitWebView *web, WebKitPolicyDecision *decision, WebKitPolicyDecisionType type, gpointer data) {
     (void)web; (void)data;
     if (type == WEBKIT_POLICY_DECISION_TYPE_NEW_WINDOW_ACTION) { webkit_policy_decision_ignore(decision); return TRUE; }
@@ -1437,7 +1436,7 @@ static gboolean decide_policy(WebKitWebView *web, WebKitPolicyDecision *decision
     if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
         WebKitNavigationAction *navigation = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
         const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(navigation));
-        if (!valid_workbench(uri, app.port, FALSE) && !alipay_frame_uri(uri)) { webkit_policy_decision_ignore(decision); return TRUE; }
+        if (!valid_workbench(uri, app.port, FALSE)) { webkit_policy_decision_ignore(decision); return TRUE; }
     }
     return FALSE;
 }
@@ -1470,7 +1469,10 @@ static gboolean deny_context_menu(WebKitWebView *web, WebKitContextMenu *menu, G
 }
 static void load_changed(WebKitWebView *web, WebKitLoadEvent event, gpointer data) {
     (void)data;
-    if (event == WEBKIT_LOAD_STARTED) app.navigation_failed = FALSE;
+    if (event == WEBKIT_LOAD_STARTED) {
+        checkout_close();
+        app.navigation_failed = FALSE;
+    }
     if (event == WEBKIT_LOAD_FINISHED && !app.navigation_failed && valid_workbench(webkit_web_view_get_uri(web), app.port, FALSE)) {
         gtk_stack_set_visible_child_name(GTK_STACK(app.stack), "web");
         gtk_widget_grab_focus(GTK_WIDGET(web));

@@ -7,8 +7,16 @@ const plan = { id: "ccbox-7d", days: 7, category: "licenses", kind: "license", p
 const actions = [];
 let order, scanned = false, legacy = false, alipayOnly = false;
 const ticket = "a".repeat(64);
+const nativeActions = [];
 const png = process.env.CCBOX_FIXTURE_PNG || "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIW2P4////fwAJ+wP+2BIm2wAAAABJRU5ErkJggg==";
 const { browser, page, errors } = await createWorkbench({
+  nativeRequest: body => {
+    if (body.action !== "alipayCheckout") return null;
+    assert.equal(body.ticket, ticket);
+    assert.equal(body.connection_id, "local");
+    nativeActions.push(body.operation);
+    return true;
+  },
   waitForReady: false,
   beforeNavigate: async (page, state) => {
     state.status.local_vm_storage = true;
@@ -100,17 +108,26 @@ try {
   assert.deepEqual(errors, []);
   legacy = false;
   alipayOnly = true;
+  await page.evaluate(() => { window.ccboxAlipayWindow = true; });
   order = undefined;
   await button("返回订单").click();
   await button("服务商城").click();
   await button("刷新").click();
   await button("立即开通").click();
-  await image.waitFor();
+  const cashier = button("打开支付宝收银台");
+  await cashier.waitFor();
+  await page.waitForFunction(() => document.querySelector(".shop-wechat button.primary:not(:disabled)"));
+  assert.equal(await qr.count(), 0);
+  assert.deepEqual(nativeActions, ["open"]);
+  await cashier.click();
+  await page.waitForFunction(() => document.querySelector(".shop-wechat button.primary:not(:disabled)"));
+  assert.deepEqual(nativeActions, ["open","open"]);
   assert.equal(actions.filter(a => a.checkout === "embed").length, 2);
   assert.equal(actions.filter(a => a.checkout === "browser").length, 1);
   order.status = "checking";
   await button("刷新支付状态").click();
   await page.getByText("正在核对支付结果，请勿重复付款。").waitFor();
+  assert.deepEqual(nativeActions, ["open","open","close"]);
   assert.equal(await qr.count(), 0);
   assert.equal(await button("在浏览器中打开支付宝").count(), 0);
   assert.deepEqual(errors, []);

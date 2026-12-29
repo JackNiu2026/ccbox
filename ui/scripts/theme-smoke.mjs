@@ -227,10 +227,8 @@ try {
   await page
     .getByRole("button", { name: "启动 CCBox 环境", exact: true })
     .click();
-  await page
-    .getByRole("button", { name: "新建终端", exact: true })
-    .first()
-    .click();
+  await page.locator(".cc-keyboard-menu").waitFor({ state: "attached" });
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await page.getByRole("menuitem", { name: "普通终端", exact: true }).click();
   await page.getByRole("tab", { name: "终端 1", exact: true }).waitFor();
   await page.waitForFunction(() =>

@@ -36,7 +36,10 @@ for (const system of ["debian-13", "windows-11", "macos"]) {
     await page.locator(system === "macos" ? ".browser-lane .mac-claude-frame" : ".address-bar input").first().waitFor();
     assert.ok(state.requests.some(r => r.path === "/browser/new"));
     await nav.getByRole("button", {name:"工作台", exact:true}).click();
-    await page.locator('[data-terminal-location="shortcuts"]').click();
+    await page.locator(".cc-keyboard-menu").waitFor({ state: "attached" });
+    await page.locator(".cc-overview h1").waitFor();
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await page.keyboard.press("ControlOrMeta+Shift+Enter");
     await page.getByRole("menuitem", {name:"Claude 终端"}).click();
     await page.waitForFunction(() => document.querySelector(".terminal-lane:not([hidden]) .terminal-view"));
     assert.ok(state.requests.some(r => r.path === "/terminals" && r.body?.kind === "claude"));

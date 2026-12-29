@@ -22,7 +22,8 @@ try {
   });
   await page.reload();
   await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).click({timeout: 5000});
-  await page.getByRole("button", { name: "新建终端", exact: true }).first().click({timeout: 5000});
+  await page.locator(".cc-keyboard-menu").waitFor({ state: "attached" });
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await page.getByRole("menuitem", { name: "普通终端", exact: true }).click({timeout: 5000});
   await page.locator(".xterm-rows").filter({hasText: "recovered-output"}).waitFor({timeout: 5000}).catch(async (error) => {
     console.log("render", await page.locator(".xterm-rows").allTextContents().then(parts => parts.map(text => text.slice(-60))), errors);

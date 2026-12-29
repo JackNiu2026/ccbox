@@ -32,7 +32,8 @@ try {
     };
     new MutationObserver(check).observe(document.body, { attributes: true, childList: true, subtree: true });
   });
-  await page.getByRole("button", { name: "新建终端", exact: true }).first().click();
+  await page.locator(".cc-keyboard-menu").waitFor({ state: "attached" });
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await page.getByRole("menuitem", { name: "Claude 终端", exact: true }).click();
   await page.getByText("正在准备 Claude 会话…", { exact: true }).waitFor();
   await page.locator(".terminal-host").waitFor({ state: "visible" });
