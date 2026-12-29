@@ -30,7 +30,9 @@ try {
     const listing = await browser.newPage();
     await listing.goto(new URL('installers/', origin).href);
     const urls = await listing.locator('main a.button').evaluateAll(items => items.map(el => el.getAttribute('href')));
-    assert.deepEqual(urls.sort(), manual.map(media => media.url).sort());
+    const previous = listed ? installerCatalog(release, require('../src/data/previous-editions.json')) : undefined;
+    const older = Object.values(previous?.packages ?? {}).map(pair => pair.lite);
+    assert.deepEqual(urls.sort(), [...manual, ...older].map(media => media.url).sort());
     await listing.close();
   } else if (release.hosted) {
     const archive = await browser.newPage();
