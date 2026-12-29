@@ -5,6 +5,7 @@ import { unsignedLabel } from '../../lib/edition-catalog';
 import claude from '../../../../ui/src/claude-logo.svg?url&no-inline';
 interface Props { ctx: HomeContext }
 const { base, copy: c, hero, ui, platforms, story, editions } = Astro.props.ctx;
+const version = editions?.version ?? Astro.props.ctx.published.version;
 const downloads = platforms.flatMap(platform => {
   const name = platform.name === 'macOS' ? 'macOS Apple Silicon' : platform.name;
   const media = editions?.packages[platform.name]?.lite;
@@ -15,7 +16,7 @@ const downloads = platforms.flatMap(platform => {
 ---
 <div class="opening">
 <section class="hero wrap" aria-labelledby="hero-title">
-  <span class="badge"><strong>{ui.badge}</strong><span>{story.trial}</span></span>
+  <span class="badge"><strong>{version}{Astro.props.ctx.locale === 'en' ? ' ' : ''}{ui.badge}</strong><span>{story.trial}</span></span>
   <h1 id="hero-title"><span class="hero-title-line"><img src={claude} alt="" />{hero.lead}</span><span class="hero-emphasis">{hero.emphasis}</span></h1>
   <p class="lead">{hero.lines.map(line => <span>{line}</span>)}</p>
   <ul class="points">{hero.checks.map(check => <li><Icon name="check" />{check}</li>)}</ul>

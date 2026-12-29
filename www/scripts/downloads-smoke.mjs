@@ -103,9 +103,11 @@ try {
       assert.equal(await dialog.locator('.selected').count(), 1);
       assert.equal(await cards.first().getAttribute('data-edition'), 'lite');
       assert.equal(await cards.first().locator('.pick-package').getAttribute('aria-pressed'), 'true');
-      for (const pair of await dialog.locator('.package-pair:visible').all()) {
-        const name = await pair.locator('.package-card').first().getAttribute('data-machine');
-        assert.deepEqual(await pair.locator('.package-card').evaluateAll(nodes => nodes.map(n => n.dataset.edition)), modesFor(name));
+      assert.equal(await dialog.locator('.package-pair:visible').count(), 1);
+      if (system === 'macOS' && machines.length === 2) {
+        const [apple, intel] = await cards.evaluateAll(nodes => nodes.map(n => n.getBoundingClientRect().toJSON()));
+        assert.ok(apple.right < intel.left && Math.abs(apple.top - intel.top) < 1, 'Mac architectures should be side by side');
+        assert.ok(await cards.evaluateAll(nodes => nodes.every(n => n.scrollWidth <= n.clientWidth + 1)));
       }
       assert.ok(await dialog.locator('.dialog-close').evaluate(button => {
         const b = button.getBoundingClientRect(), icon = button.querySelector('svg').getBoundingClientRect();

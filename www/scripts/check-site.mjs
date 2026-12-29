@@ -269,7 +269,9 @@ for (const code of codes) {
   const hero = html.match(/<section class="hero wrap"[^>]*>([\s\S]*?)<\/section>/)?.[1];
   assert.ok(hero?.includes('href="#isolation"'));
   assert.doesNotMatch(hero.replace(/<[^>]+>/g, ''), /[，,]|环境就绪后|環境就緒後/);
-  assert.match(hero, /<span class="badge"><strong>(?:新版上线|新版上線|New release)<\/strong><span>[^<]*6[^<]*<\/span><\/span>/);
+  const releaseLabel = { zh: '新版上线', 'zh-TW': '新版上線', en: 'New release' }[code];
+  const prefix = (editions?.version ?? published.version) + (code === 'en' ? ' ' : '');
+  assert.equal(hero.match(/<span class="badge"><strong>([^<]+)<\/strong><span>[^<]*6[^<]*<\/span><\/span>/)?.[1], prefix + releaseLabel);
   assert.doesNotMatch(hero, /href="#trial"|<a class="badge"/);
   assert.match(hero, /class="hero-title-line".*class="hero-emphasis"/s);
   for (const id of ['isolation', 'feedback', 'trial']) {
@@ -307,8 +309,9 @@ for (const code of codes) {
     ['lite'].filter(mode => !listed || pair[mode]).map(mode => machine + ':' + mode));
   const macs = listed ? Object.entries(editions.packages).filter(([name, p]) => name.startsWith('macOS') && (p.lite)).length
     : (editions || published.macosIntelDownloadURL || published.macosIntelPreview ? 2 : 1);
-  assert.equal(groups.filter(p => p === 'macOS').length, macs);
-  if (!listed) for (const edition of ['lite']) assert.equal(dialog.split('data-edition="' + edition + '"').length - 1, groups.length);
+  assert.equal(groups.filter(p => p === 'macOS').length, macs ? 1 : 0);
+  assert.equal((dialog.match(/data-machine="macOS(?: Intel)?"/g) ?? []).length, macs);
+  if (!listed) assert.equal(dialog.split('data-edition="lite"').length - 1, 2 + macs);
   assert.equal((html.match(/data-topic="/g) ?? []).length, 4);
   assert.ok(dialog.includes(`CCBox v${editions?.version ?? published.version}`), code + ': wrong version in download dialog');
   assert.doesNotMatch(html, /<section[^>]*id="download"|quick-flow|agent-prompt/);
