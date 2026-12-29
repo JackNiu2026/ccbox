@@ -333,7 +333,9 @@
 .cc-home .cc-tools button, .cc-home .cc-storage { color: var(--muted); font-size: .93rem; padding: 5px 10px; min-height: 30px; }
 .cc-home .cc-storage { order: 4; align-self: center; }
 .cc-content > .start-error { text-align: left; padding: 18px; margin: 14px auto; background: var(--paper); }
-.cc-content > .details-link { display: flex; margin: 10px auto; }
+.cc-keyboard-menu { position: absolute; inset: 50% auto auto 50%; }
+.cc-keyboard-menu:empty { display: none; }
+.cc-keyboard-menu .terminal-create-menu { top: 0; left: 0; transform: translate(-50%, -50%); }
 /* All navigation destinations share the workspace column and its gutters. */
 .cc-shell .workbench-main {
   --cc-gutter: clamp(14px, 2vw, 32px);
@@ -570,7 +572,6 @@
   .cc-apps button.cc-app-link { min-height: 68px; padding-block: 7px; gap: 4px; }
   .cc-app-link small { margin-top: 0; }
   .cc-launcher-art { width: 40px; }
-  .cc-content > .details-link { margin-block: 3px; }
   @container (min-width: 560px) and (max-width: 810px) {
     .cc-apps button.cc-app-link { flex-direction: row; text-align: left; gap: 8px; padding-inline: 10px 18px; }
     .cc-app-link strong { font-size: 1rem; }

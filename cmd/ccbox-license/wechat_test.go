@@ -80,7 +80,7 @@ func TestNativeSignedCheckout(t *testing.T) {
 	transaction := func() string {
 		return fmt.Sprintf(`{"mchid":%q,"appid":%q,"out_trade_no":%q,"transaction_id":"420000000000000001","trade_type":"NATIVE","trade_state":"SUCCESS","success_time":%q,"amount":{"total":3900,"currency":"CNY"}}`, mch, app, id, now.Format(time.RFC3339))
 	}
-	var corrupt, paid atomic.Bool
+	var corrupt, paid, deny, emptyClosed atomic.Bool
 	transport := releaseTransport(func(r *http.Request) (*http.Response, error) {
 		if r.URL.Host != "api.mch.weixin.qq.com" || !strings.Contains(r.Header.Get("Authorization"), "WECHATPAY2-SHA256-RSA2048") {
 			return nil, fmt.Errorf("unexpected request")
@@ -97,6 +97,9 @@ func TestNativeSignedCheckout(t *testing.T) {
 				t.Error("bad order snapshot")
 			}
 			body = `{"code_url":"weixin://wxpay/bizpayurl?pr=Fixture"}`
+			if deny.Load() {
+				status, body = 403, `{"code":"NO_AUTH","message":"merchant details must remain private"}`
+			}
 		} else if r.Method == "POST" && strings.HasSuffix(r.URL.Path, "/close") {
 			status = 204
 			body = ""
@@ -105,6 +108,8 @@ func TestNativeSignedCheckout(t *testing.T) {
 		} else if r.Method != "GET" || !strings.HasSuffix(r.URL.Path, "/"+id) || r.URL.Query().Get("mchid") != mch {
 			t.Error("unexpected transaction")
 			return nil, errWXResponse
+		} else if emptyClosed.Load() {
+			body = fmt.Sprintf(`{"mchid":%q,"appid":"","out_trade_no":%q,"trade_state":"CLOSED"}`, mch, id)
 		} else if !paid.Load() {
 			body = strings.Replace(body, "SUCCESS", "NOTPAY", 1)
 		}
@@ -138,6 +143,8 @@ func TestNativeSignedCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	type response struct {
+		Code    string          `json:"code"`
+		Error   string          `json:"error"`
 		Orders  []license.Order `json:"orders"`
 		QR      string          `json:"wechat_qr"`
 		Enabled bool            `json:"wechat_payments"`
@@ -167,10 +174,32 @@ func TestNativeSignedCheckout(t *testing.T) {
 	call("create", "ccbox-7d", "", 501)
 	orders := call("create", "ccbox-7d", "wechat", 200)
 	id = orders.Orders[0].ID
-	api.wechatBuyer = ""
+	api.wechatBuyer = "paused"
 	call("pay", id, "wechat", 501)
 	api.wechatBuyer = u.ID
 	call("pay", id, "mock", 501)
+	deny.Store(true)
+	denied := call("pay", id, "wechat", 422)
+	if denied.Code != "wechat_unavailable" || !strings.Contains(denied.Error, "微信支付暂不可用") || strings.Contains(denied.Error, "merchant") || denied.QR != "" {
+		t.Fatal("unsafe prepay rejection", denied)
+	}
+	if o := call("list", "", "", 200).Orders[0]; o.PayChannel != "" || o.Status != "pending" || o.NativeStarted {
+		t.Fatal("verified first refusal locked the order")
+	}
+	corrupt.Store(true)
+	call("pay", id, "wechat", 503)
+	corrupt.Store(false)
+	call("pay", id, "wechat", 503)
+	if o := call("list", "", "", 200).Orders[0]; o.PayChannel != "wechat" || !o.NativeStarted {
+		t.Fatal("unknown initial result must keep the channel locked")
+	}
+	emptyClosed.Store(true)
+	if o := call("cancel", id, "", 200).Orders[0]; o.Status != "cancelled" || o.Payment != nil {
+		t.Fatal("verified empty closure without an issued QR", o.Status)
+	}
+	emptyClosed.Store(false)
+	deny.Store(false)
+	id = call("create", "ccbox-7d", "wechat", 200).Orders[0].ID
 	pay := call("pay", id, "wechat", 200)
 	if !pay.Enabled || !strings.HasPrefix(pay.QR, "iVBOR") || pay.Expires != 0 {
 		t.Fatal("missing QR or premature grant")
@@ -206,7 +235,7 @@ func TestNativeSignedCheckout(t *testing.T) {
 	if !call("list", "", "", 200).Enabled {
 		t.Fatal("explicit public checkout not enabled")
 	}
-	api.wechatBuyer = ""
+	api.wechatBuyer = "paused"
 	paid.Store(true)
 	send(body, 204)
 	send(body, 204)
@@ -288,6 +317,7 @@ func TestNativeOfflineConfig(t *testing.T) {
 		t.Fatal("preflight enabled payments")
 	}
 	t.Setenv("CCBOX_WECHAT_ENABLED", "1")
+	t.Setenv("CCBOX_WECHAT_BUYER", "paused")
 	if g, err := wxFromEnv(); g == nil || err != nil {
 		t.Fatal(err)
 	}

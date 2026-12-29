@@ -51,8 +51,8 @@ try {
   });
   await page.reload();
   await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).click();
-  await page.getByRole("button", { name: "新建终端", exact: true }).first().waitFor();
-  await page.getByRole("button", { name: "新建终端", exact: true }).first().click();
+  await page.locator(".cc-keyboard-menu").waitFor({ state: "attached" });
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await page.getByRole("menuitem", { name: /Claude/ }).first().waitFor();
   await page.getByRole("menuitem", { name: /Claude/ }).first().click();
   for (let cycle = 1; cycle <= 10; cycle++) {

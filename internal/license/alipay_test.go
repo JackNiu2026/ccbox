@@ -11,6 +11,48 @@ import (
 
 type aliTestGateway struct{ auditWX }
 
+type deniedWeChat struct{ wxFixture }
+
+func (*deniedWeChat) Create(context.Context, payment.Intent) (payment.Checkout, error) {
+	return payment.Checkout{}, ErrWeChatUnavailable
+}
+
+func TestWeChatRefusalAllowsAlipayOnSameOrder(t *testing.T) {
+	now := time.Now().Truncate(time.Second)
+	_, key, _ := ed25519.GenerateKey(nil)
+	ctx := context.Background()
+	s := NewStore(t.TempDir(), key)
+	if err := s.OpenCommerce(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseCommerce()
+	if s.EnableNative(&deniedWeChat{}) != nil || s.EnableProvider(payment.Alipay, &aliTestGateway{}) != nil {
+		t.Fatal("enable payment channels")
+	}
+	_, u, err := s.Register("switch-buyer", "password1", strings.Repeat("e", 64), DeviceMeta{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, err := s.ShopOrders(u.ID, "create", "ccbox-7d", 1, now)
+	if err != nil || len(items) != 1 {
+		t.Fatal(err)
+	}
+	id := items[0].ID
+	if _, err = s.NativeQR(ctx, u.ID, id, now); err != ErrWeChatUnavailable {
+		t.Fatal(err)
+	}
+	if _, err = s.Provider(payment.Alipay).NativeQR(ctx, u.ID, id, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.NativeQR(ctx, u.ID, id, now); err != ErrPaymentUnavailable {
+		t.Fatal("cannot replace an issued cashier", err)
+	}
+	items, err = s.ShopOrders(u.ID, "list", "", 0, now)
+	if err != nil || len(items) != 1 || items[0].ID != id || items[0].PayChannel != payment.Alipay || items[0].Payment != nil {
+		t.Fatal("wrong channel, duplicate order or unexpected payment", err)
+	}
+}
+
 func (g *aliTestGateway) Create(_ context.Context, i payment.Intent) (payment.Checkout, error) {
 	g.result = payment.Settlement{Channel: payment.Alipay, AppID: "app", Merchant: i.Merchant, Order: i.Order, Currency: "CNY", AmountFen: i.AmountFen, State: "NOTPAY"}
 	return payment.Checkout{CashierURL: "https://example.invalid"}, nil
@@ -88,10 +130,23 @@ func TestAlipayAndWeChatIsolation(t *testing.T) {
 		t.Fatal(e)
 	}
 	a.result.State = "MISSING"
-	if e = lane.ReconcileNative(ctx, now.Add(2*time.Hour)); e != nil {
+	a.closeErr = context.DeadlineExceeded
+	if e = s.CancelNative(ctx, u.ID, id, now.Add(2*time.Minute)); e != ErrAlipayCancelPending {
+		t.Fatal("unexpected cancellation result", e)
+	}
+	expiry := time.Unix(items[0].Expires, 0)
+	if e = lane.ReconcileNative(ctx, expiry); e != ErrNativeBusy {
+		t.Fatal("expected deferred reconciliation at expiry", e)
+	}
+	items, e = s.ShopOrders(u.ID, "list", "", 0, expiry)
+	if e != nil || items[0].Status != "checking" || items[0].Payment != nil {
+		t.Fatal("missing trade must stay under review during grace period", e)
+	}
+	afterGrace := expiry.Add(5 * time.Minute)
+	if e = lane.ReconcileNative(ctx, afterGrace); e != nil {
 		t.Fatal(e)
 	}
-	items, e = s.ShopOrders(u.ID, "list", "", 0, now.Add(2*time.Hour))
+	items, e = s.ShopOrders(u.ID, "list", "", 0, afterGrace)
 	if e != nil || items[0].Status != "expired" || items[0].Payment != nil {
 		t.Fatal("unopened web page must expire")
 	}

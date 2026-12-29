@@ -91,6 +91,19 @@ Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, new(20, 10, 1700, 1100, 96,
     "a custom window placement was reset");
 Check(WindowLayout.Bounds(new(0, 0, 2560, 1392), 96, new(498, 153, 1782, 1183, 96, false, LayoutVersion: 1))
     == new System.Drawing.Rectangle(640, 271, 1280, 850), "moved automatic window remained oversized after reinstall");
+Check(CheckoutPolicy.Allowed("https://cashier.alipay.com/pay"), "expected cashier rejected");
+foreach (var unsafeAddress in new[] { "http://cashier.alipay.com/", "https://cashier.alipay.com.attacker.invalid/",
+    "https://cashier.alipay.com:8080/", "https://user@cashier.alipay.com/", "file:///test", "http://localhost:1234/" })
+    Check(!CheckoutPolicy.Allowed(unsafeAddress), "untrusted checkout navigation allowed");
+Check(CheckoutPolicy.Gateway("<iframe src=\"https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay&amp;a=1\"></iframe>") ==
+    "https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay&a=1", "gateway escaping changed");
+Check(CheckoutPolicy.Gateway("<iframe src=\"https://other.example/\"></iframe>") == null, "foreign gateway accepted");
+var previousWindow = new WindowPlacement(484, 191, 1660, 1037, 96, true, LayoutVersion: 2);
+var defaultWindow = WindowLayout.ForStartup(previousWindow);
+Check(defaultWindow is null && WindowLayout.Bounds(new(0, 0, 2560, 1392), 96, defaultWindow)
+    == new System.Drawing.Rectangle(640, 271, 1280, 850), "first upgrade must reset the old maximized placement once");
+var adjustedWindow = previousWindow with { LayoutVersion = WindowLayout.CurrentVersion };
+Check(WindowLayout.ForStartup(adjustedWindow) == adjustedWindow, "subsequent launches must remember user sizing and maximization");
 var manuallySized = new WindowPlacement(358, 108, 1843, 1224, 96, false, LayoutVersion: 2);
 Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, manuallySized).Width == 1843,
     "the legacy size correction was applied again to a new user preference");

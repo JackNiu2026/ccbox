@@ -165,7 +165,7 @@ func TestNativeOrderRecovery(t *testing.T) {
 	if err = s.SetStorefront("ccbox-7d", false); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []string{"duplicate-txn", "wrong-app", "late-payment", "wrong-merchant", "wrong-currency"} {
+	for _, tc := range []string{"duplicate-txn", "wrong-app", "late-payment", "wrong-merchant", "wrong-currency", "empty-app-paid", "empty-app-after-qr"} {
 		o = buy("ccbox-7d")
 		w.result.State = "SUCCESS"
 		w.result.Success = true
@@ -176,6 +176,11 @@ func TestNativeOrderRecovery(t *testing.T) {
 			w.result.Transaction = "delayed"
 		case "wrong-app":
 			w.result.AppID = "other"
+		case "empty-app-paid":
+			w.result.AppID = ""
+		case "empty-app-after-qr":
+			w.result.AppID, w.result.State, w.result.Transaction = "", "CLOSED", ""
+			w.result.Success, w.result.PaidAt = false, 0
 		case "late-payment":
 			w.result.PaidAt = o.Expires
 		case "wrong-merchant":

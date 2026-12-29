@@ -15,7 +15,7 @@ import {
   BadgeCheck,
   CircleHelp,
 } from "lucide-react";
-import { api } from "./api";
+import { api, native } from "./api";
 import { runtimeURL } from "./client-context.mjs";
 import { LicenseSummary } from "./desktop-license";
 import { OnlineAccountSettings } from "./account";
@@ -115,11 +115,34 @@ function ProductCard({ product: p, active, busy, onClick, recommended, weekly })
 
 const canSimulate = (enabled, p) => enabled && ["own", "partner", "license"].includes(p.kind);
 
+function AlipayWindow({ ticket }) {
+  const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(false);
+  async function open() {
+    setLoading(true);
+    try { setFailed(!await native("alipayCheckout", { operation: "open", ticket })); }
+    catch { setFailed(true); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => {
+    const timer = setTimeout(open, 0);
+    return () => {
+      clearTimeout(timer);
+      native("alipayCheckout", { operation: "close", ticket }).catch(() => {});
+    };
+  }, [ticket]);
+  return <>
+    {failed && <p role="alert">{tr("二维码暂不可用，请刷新订单或手动打开支付宝收银台。")}</p>}
+    <button className="primary" disabled={loading} onClick={open}>{tr("打开支付宝收银台")}</button>
+  </>;
+}
+
 function Checkout({ alipay, embed, wechat, qr, frame, order, username, busy, expiry, pendingSync, onBack, onPay, onSync, offset }) {
   const paid = order.status === "paid";
   const [choice, choose] = useState("");
   const channel = order.payment?.channel || order.pay_channel || (choice === "wechat" && wechat ? choice : alipay ? "alipay" : wechat ? "wechat" : "mock");
   const isAli = channel === "alipay";
+  const isWeChat = channel === "wechat";
   const browserOnly = isAli && !embed && !qr && !frame;
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
@@ -142,7 +165,7 @@ function Checkout({ alipay, embed, wechat, qr, frame, order, username, busy, exp
       <div className="shop-ticket">
         <span>
           {wechat || alipay ? <ScanLine size={15} /> : <FlaskConical size={15} />}
-          {tr(isAli ? "支付宝" : wechat ? "微信支付" : "模拟支付")}
+          {tr(isAli ? "支付宝" : isWeChat ? "微信支付" : "模拟支付")}
         </span>
         <strong>{title(order.product)}</strong>
         <b>{money(order.product.price_fen)}</b>
@@ -166,7 +189,7 @@ function Checkout({ alipay, embed, wechat, qr, frame, order, username, busy, exp
             </i>
             <h3>{tr(order.delivery ? "模拟交付完成" : pendingSync ? "已支付" : "授权已生效")}</h3>
             {order.delivery && <small>{tr("测试凭证 {0}", order.delivery)}</small>}
-            <p>{tr(pendingSync ? "本机授权待同步，请刷新订单，无需再次支付。" : isAli ? "支付宝付款成功，授权已更新。" : wechat ? "微信付款成功，授权已更新。" : "测试账户已更新，本次未扣款。")}</p>
+            <p>{tr(pendingSync ? "本机授权待同步，请刷新订单，无需再次支付。" : isAli ? "支付宝付款成功，授权已更新。" : isWeChat ? "微信付款成功，授权已更新。" : "测试账户已更新，本次未扣款。")}</p>
             <small>{tr("支付流水 {0}", order.payment.id)}</small>
           </div>
         ) : wechat || alipay ? (
@@ -180,6 +203,11 @@ function Checkout({ alipay, embed, wechat, qr, frame, order, username, busy, exp
             <h3>{tr(browserOnly ? "支付宝电脑网站支付" : isAli ? "支付宝扫码支付" : "微信扫码支付")}<small>{remaining ? countdown : tr("支付核对中")}</small></h3>
             {["checking", "processing"].includes(order.status) || !remaining ? (
               <p role="status">{tr("正在核对支付结果，请勿重复付款。")}</p>
+            ) : isWeChat && !wechat ? (
+              <>
+                <p role="status">{tr("微信支付已暂停。已付款请刷新订单，切勿重复支付。")}</p>
+                <button disabled={busy} onClick={onSync}>{tr("刷新支付状态")}</button>
+              </>
             ) : browserOnly ? (
               <>
                 <p role="status">{tr(order.native_started ? "请在浏览器完成支付，付款后将自动更新授权。请勿重复付款。" : "确认账户和金额后，在系统浏览器打开支付宝收银台。")}</p>
@@ -190,8 +218,9 @@ function Checkout({ alipay, embed, wechat, qr, frame, order, username, busy, exp
               </>
             ) : frame && isAli ? (
               <>
-                <iframe className="shop-alipay-frame" title={tr("支付宝付款二维码")}
-                  src={runtimeURL("/account/alipay-frame/" + frame)} referrerPolicy="no-referrer" />
+                {window.ccboxAlipayWindow ? <AlipayWindow key={frame} ticket={frame} /> :
+                  <iframe className="shop-alipay-frame" title={tr("支付宝付款二维码")}
+                    src={runtimeURL("/account/alipay-frame/" + frame)} referrerPolicy="no-referrer" />}
                 <p role="status">{tr("打开支付宝扫一扫，付款后将自动更新授权。")}</p>
                 <button disabled={busy} onClick={onSync}>{tr("刷新支付状态")}</button>
               </>
@@ -556,6 +585,9 @@ export function ServiceCenter({ licenseRevision, onLicense, onConfirm }) {
       setTab("orders");
     } catch (e) {
       if (e.status === 409) refresh(tr("商品或账户已变更，请重新确认订单。"));
+      else if (action === "pay" && method === "wechat" && e.status === 422) {
+        setError(tr(alipay ? "微信支付未授权本次收款，未生成付款码。可在此订单改选支付宝。" : "微信支付未授权本次收款，未生成付款码。请联系商家。"));
+      }
       else if (action === "pay" && mode === "embed") setError(tr("二维码暂不可用，请刷新订单或手动打开支付宝收银台。"));
       else if (action === "pay") refresh(tr("支付结果待核对，请查看订单状态后再操作。"));
       else setError(e.message);

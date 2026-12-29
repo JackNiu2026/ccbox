@@ -6,14 +6,11 @@ import logo from "./logo.svg";
 import React, { useEffect, useRef, useState } from "react";
 import {
   Clock3,
-  FileCode2,
-  FolderOpen,
   LoaderCircle,
   MapPin,
   MoreHorizontal,
   Power,
   RefreshCw,
-  TerminalSquare,
   X,
 } from "lucide-react";
 import { api, normalizeURL, native, nativeAvailable } from "./api";
@@ -1218,8 +1215,7 @@ function App({ firstLaunch }) {
     document.addEventListener("cage-close-modal", close);
     return () => document.removeEventListener("cage-close-modal", close);
   }, [managementPage, sshActive, ssh?.busy]);
-  useEffect(() => {
-    const key = (event) => {
+  const onWorkbenchKey = React.useEffectEvent((event) => {
       // Workbench shortcuts can stop the event before remote input sees it.
       window.dispatchEvent(new Event("cage-input-interrupted"));
       if (document.querySelector("[data-environment-dialog]") || !primaryModifier(event)) return;
@@ -1311,8 +1307,15 @@ function App({ firstLaunch }) {
         )
           void handle();
       }
-    };
+  });
+  useEffect(() => {
+    // Keep one listener for the lifetime of the workbench. Replacing it
+    // during key dispatch can drop the very key that caused a render.
+    const key = event => onWorkbenchKey(event);
     window.addEventListener("keydown", key, true);
+    return () => window.removeEventListener("keydown", key, true);
+  }, []);
+  useEffect(() => {
     window.cageEditAction = (command) => {
       if (document.querySelector(".mac-login-fullscreen")) return false;
       if (
@@ -1429,7 +1432,6 @@ function App({ firstLaunch }) {
       }
     };
     return () => {
-      window.removeEventListener("keydown", key, true);
       delete window.cageWorkbenchAction;
       delete window.cageEditAction;
     };
@@ -2000,21 +2002,14 @@ function App({ firstLaunch }) {
                     {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={openStore || openRedemption} />}
                     {!firstLaunch && !busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
                       <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} initializing={homeInstall} />}
-                    {running && <div className="cc-tools">
-                      {macGuest && <MacOSLogin disabled={!status.ready || busy} />}
-                      <button onClick={newTerminalHere} ref={terminalTrigger} data-terminal-location="shortcuts" aria-haspopup="menu" disabled={busy}>
-                        <TerminalSquare size={15}/>{tr("新建终端")}</button>
-                      <button onClick={() => openEditor(contentWorkspace)} disabled={!status.ready || busy || !editorAvailable}>
-                        <FileCode2 size={15}/>{tr("浏览文件")}</button>
-                      {projectsAvailable && <button onClick={() => setProjectDialog({ path: "" })} disabled={!canManageProjects || !status.ready}>
-                        <FolderOpen size={15}/>{tr("打开项目")}</button>}
-                      {terminalMenuAt("shortcuts")}
-                    </div>}
+                    {running && macGuest && <div className="cc-tools"><MacOSLogin disabled={!status.ready || busy} /></div>}
+                    {running && <div className="cc-keyboard-menu" ref={terminalTrigger} data-terminal-location="home-keyboard"
+                      tabIndex={-1}>{terminalMenuAt("home-keyboard")}</div>}
                     {!firstLaunch && !homeInstall && !running && !nativeGuestLabel && status.local_vm_storage && !isRemoteClient() &&
                       <button disabled={busy} className="cc-storage" onClick={() => openSettings("project")}>{tr("选择环境存储位置")}</button>}
                   </ControlCenter>}
                   {!dashboard && homeAlerts}
-                  {!setupProgress && !installJob && status.job?.log && (
+                  {!dashboard && !setupProgress && !installJob && status.job?.log && (
                     <button
                       className="text-button details-link"
                       onClick={() => setDetails(true)}

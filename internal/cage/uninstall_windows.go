@@ -25,8 +25,8 @@ var errUnsafeRemoval = errors.New("could not verify a single stopped CCBox Debia
 // There is deliberately no flag to bypass the second confirmation.
 func ConfirmDebianRemoval(profile string) error {
 	return removeDebian(profile, func(dir string) bool {
-		message := fmt.Sprintf("Permanently delete this CCBox Debian environment?\n\nStorage: %s\n\nThis removes the virtual disk, all files and apps inside Debian, its base image and local Debian setup cache. This cannot be undone.\n\nHost projects, shared folders, backups and account settings are kept. Choose No to cancel uninstall.", dir)
-		answer, err := windows.MessageBox(0, windows.StringToUTF16Ptr(message), windows.StringToUTF16Ptr("CCBox - Delete Debian environment"), windows.MB_YESNO|windows.MB_ICONWARNING|windows.MB_DEFBUTTON2|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
+		message := fmt.Sprintf("确定要永久删除此 CCBox Debian 环境吗？\n\n存储位置：%s\n\n将删除虚拟磁盘、Debian 内的全部文件和应用、基础镜像以及本地安装缓存。此操作无法撤销。\n\n主机上的项目、共享文件夹、备份和账户设置将保留。选择“否”可取消卸载。", dir)
+		answer, err := windows.MessageBox(0, windows.StringToUTF16Ptr(message), windows.StringToUTF16Ptr("CCBox - 删除 Debian 环境"), windows.MB_YESNO|windows.MB_ICONWARNING|windows.MB_DEFBUTTON2|windows.MB_SETFOREGROUND|windows.MB_TOPMOST)
 		const idYes = 6
 		return err == nil && answer == idYes
 	})

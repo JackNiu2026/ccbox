@@ -1,7 +1,10 @@
 package workbench
 
 import (
+	"bytes"
+	"encoding/base64"
 	"errors"
+	"image/png"
 	"net/http"
 	"slices"
 	"strconv"
@@ -49,6 +52,7 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		reply.AlipayFrameURL = ""
 		reply.AlipayFrame = ""
 		reply.AlipayQR = ""
+		reply.WechatQR = ""
 		jsonReply(w, reply)
 		return
 	}
@@ -84,6 +88,10 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	onlineMu.Lock()
 	if err := s.signedInCallLocked(r.Context(), "/v1/account/orders", body, &reply); err != nil {
 		onlineMu.Unlock()
+		if in.Action == "pay" && in.Channel == "wechat" && onlineCode(err) == "wechat_unavailable" {
+			http.Error(w, license.ErrWeChatUnavailable.Error(), http.StatusUnprocessableEntity)
+			return
+		}
 		if onlineCode(err) == "product_changed" || onlineCode(err) == "account_changed" {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
@@ -116,6 +124,17 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	reply.AlipayFrame = ""
 	target, frame := reply.AlipayURL, reply.AlipayFrameURL
 	reply.AlipayURL, reply.AlipayFrameURL = "", ""
+	if reply.WechatQR != "" {
+		match := slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
+			return o.ID == in.Target && o.PayChannel == "wechat" && o.Status == "pending" &&
+				o.Product.Kind == license.LicenseProduct && reply.ServerTime > 0 && o.Expires > reply.ServerTime
+		})
+		if !match || in.Action != "pay" || in.Channel != "wechat" || !reply.WechatPayments || reply.MockPayments ||
+			target != "" || frame != "" || reply.AlipayQR != "" || !validWeChatPNG(reply.WechatQR) {
+			requestError(w, errors.New("微信付款码与订单不匹配，请刷新订单"))
+			return
+		}
+	}
 	if target != "" || frame != "" || reply.AlipayQR != "" {
 		idx := slices.IndexFunc(reply.Orders, func(o license.Order) bool {
 			return o.ID == in.Target && o.PayChannel == "alipay" && o.Status == "pending" && o.Product.Kind == license.LicenseProduct
@@ -142,4 +161,20 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	}
 	s.aliFrame.reconcile(in.Username, reply.Orders)
 	jsonReply(w, reply)
+}
+
+func validWeChatPNG(encoded string) bool {
+	if len(encoded) > 64<<10 {
+		return false
+	}
+	raw, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return false
+	}
+	size, err := png.DecodeConfig(bytes.NewReader(raw))
+	if err != nil || size.Width != 256 || size.Height != 256 {
+		return false
+	}
+	_, err = png.Decode(bytes.NewReader(raw))
+	return err == nil
 }

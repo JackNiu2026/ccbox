@@ -34,7 +34,11 @@ function resource(...names) {
 
 const expected = frames(readFileSync(icon));
 // NSIS uses icon group 103 for the executable's primary shell icon.
-const group = resource(".rsrc/GROUP_ICON/103");
+// When version info is Chinese, 7-Zip exposes the NSIS stub's icons
+// under their own language directory instead of flattening .rsrc.
+const flat = resource(".rsrc/GROUP_ICON/103");
+const root = flat.length ? ".rsrc" : ".rsrc/1033";
+const group = flat.length ? flat : resource(root + "/GROUP_ICON/103");
 if (group.length !== 6 + expected.size * 14 || group.readUInt32LE(0) !== 0x00010000 || group.readUInt16LE(4) !== expected.size) {
   throw new Error("Installer icon sizes differ from the CCBox icon.");
 }
@@ -44,7 +48,7 @@ for (let index = 0; index < expected.size; index++) {
   const key = `${group[entry] || 256}x${group[entry + 1] || 256}`;
   const id = group.readUInt16LE(entry + 12);
   // 7-Zip returns PNG frames directly and wraps bitmap frames in an ICO header.
-  const bytes = resource(`.rsrc/ICON/${id}`, `.rsrc/ICON/${id}.ico`);
+  const bytes = resource(`${root}/ICON/${id}`, `${root}/ICON/${id}.ico`);
   const actual = bytes.length >= 6 && bytes.readUInt32LE(0) === 0x00010000
     ? frames(bytes).get(key)
     : createHash("sha256").update(bytes).digest("hex");

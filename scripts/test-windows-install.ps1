@@ -53,7 +53,7 @@ function Assert-Shortcuts {
         }
     }
     if ((Test-Path -LiteralPath $desktopShortcut) -ne $Desktop) { throw 'Desktop shortcut differs from the installer selection.' }
-    foreach ($name in @('CCBox.lnk', 'Uninstall CCBox.lnk')) {
+    foreach ($name in @('CCBox.lnk', '卸载 CCBox.lnk')) {
         if ((Test-Path -LiteralPath (Join-Path $startMenuDirectory $name)) -ne $StartMenu) { throw "Start menu shortcut differs from the installer selection: $name" }
     }
     if ($Desktop) {

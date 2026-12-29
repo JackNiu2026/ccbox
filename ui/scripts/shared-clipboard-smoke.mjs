@@ -63,7 +63,8 @@ try {
   await waitFor(() => clipboard.text === "guest background copy");
   assert.equal(display.stats.clipboardConnections,1,"hiding a canvas retains the shared clipboard");
 
-  await page.getByRole("button", { name: "新建终端", exact: true }).first().click();
+  await page.locator(".cc-keyboard-menu").waitFor({ state: "attached" });
+  await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await page.getByRole("menuitem", { name: "普通终端", exact: true }).click();
   await page.waitForFunction(() => document.querySelector(".xterm-rows")?.textContent.includes("Terminal"));
   await page.locator(".xterm-helper-textarea").focus();

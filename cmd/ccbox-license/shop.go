@@ -354,7 +354,9 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 		return nil, reject(http.StatusConflict, "product_changed", err.Error())
 	case errors.Is(err, license.ErrNativeExpiring):
 		return nil, reject(http.StatusBadRequest, "order_expiring", err.Error())
-	case errors.Is(err, license.ErrNativeBusy):
+	case errors.Is(err, license.ErrWeChatUnavailable):
+		return nil, reject(http.StatusUnprocessableEntity, "wechat_unavailable", err.Error())
+	case errors.Is(err, license.ErrNativeBusy), errors.Is(err, license.ErrAlipayCancelPending):
 		return nil, reject(http.StatusServiceUnavailable, "payment_pending", err.Error())
 	case errors.Is(err, license.ErrShopRequest):
 		return nil, reject(http.StatusBadRequest, "invalid_order", err.Error())

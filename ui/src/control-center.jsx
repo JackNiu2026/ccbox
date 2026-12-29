@@ -135,7 +135,7 @@ const descriptions = {
 };
 
 function Assessment({ alerts, status, options, timezone, onDetails, onLines, onRetry, recovery }) {
-  const { rows, checking, healthy, run, duration } = assessment(status, options);
+  const { rows, checking, waiting, healthy, run, duration } = assessment(status, options);
   // A poll may deliver several results together. Reveal only confirmed passes,
   // one at a time. Failures are always shown immediately.
   const passed = rows.filter(row => row.state === "passed").map(row => row.id);
@@ -160,6 +160,7 @@ function Assessment({ alerts, status, options, timezone, onDetails, onLines, onR
 
   const Badge = finished ? ShieldCheck : failed ? ShieldAlert : checking || next ? LoaderCircle : Shield;
   const summary = options.disconnected ? tr("等待重新连接") :
+    waiting ? tr("待检测") + " · 0 / " + rows.length :
     failed ? rows.filter(row => row.state === "failed").length + " " + tr("项未通过") :
     checking ? tr("检测中") + " · " + count + " / " + rows.length :
     !status.vm_running ? tr("启动后检查") + " " + rows.length + " " + tr("项") :

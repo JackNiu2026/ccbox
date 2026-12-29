@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/skip2/go-qrcode"
 	"github.com/sylvinus/agent-vm/internal/guestos"
 	"github.com/sylvinus/agent-vm/internal/license"
 	_ "modernc.org/sqlite"
@@ -172,11 +173,33 @@ func TestServiceStore(t *testing.T) {
 			t.Fatal("native checkout session or pricing boundary")
 		}
 		out := httptest.NewRecorder()
-		jsonReply(out, map[string]any{"wechat_payments": true, "wechat_qr": "test-png", "orders": []license.Order{}})
+		if in["target"] == "denied" {
+			out.WriteHeader(422)
+			jsonReply(out, map[string]string{"code": "wechat_unavailable", "error": "gateway internals"})
+			return out.Result(), nil
+		}
+		reply := map[string]any{"wechat_payments": true, "orders": []license.Order{}}
+		if in["action"] == "pay" {
+			reply["server_time"] = time.Now().Unix()
+			reply["orders"] = []license.Order{{ID: "native-order", PayChannel: "wechat", Status: "pending", Expires: time.Now().Unix() + 1800, Product: license.Product{Kind: license.LicenseProduct}}}
+			png, err := qrcode.Encode("weixin://wxpay/bizpayurl?pr=Fixture", qrcode.Medium, 256)
+			if err != nil {
+				t.Fatal(err)
+			}
+			reply["wechat_qr"] = base64.StdEncoding.EncodeToString(png)
+			if in["target"] == "native-order" && in["revision"] == "2" {
+				reply["wechat_qr"] = "not-a-png"
+			}
+		}
+		jsonReply(out, reply)
 		return out.Result(), nil
 	})}
 	check(true, `{"action":"create","target":"ccbox-7d","revision":1,"username":"store-buyer","channel":"wechat"}`, 200, `"wechat_payments":true`)
-	check(true, `{"action":"pay","target":"native-order","username":"store-buyer","channel":"wechat"}`, 200, `"wechat_qr":"test-png"`)
+	const wechat = `{"action":"pay","target":"native-order","username":"store-buyer","channel":"wechat"}`
+	check(true, strings.Replace(wechat, "native-order", "denied", 1), 422, "微信支付暂不可用")
+	check(true, strings.Replace(wechat, "native-order", "another", 1), 400, "微信付款码与订单不匹配")
+	check(true, strings.Replace(wechat, `"action"`, `"revision":2,"action"`, 1), 400, "微信付款码与订单不匹配")
+	check(true, wechat, 200, `"wechat_qr":"iVBOR`)
 	const pay = `{"action":"pay","target":"ali-order","username":"store-buyer","channel":"alipay","checkout":"embed"}`
 	check(true, strings.Replace(pay, `,"checkout":"embed"`, "", 1), 400, "请选择支付宝付款方式")
 	order := license.Order{Expires: time.Now().Unix() + 1800, ID: "ali-order", PayChannel: "alipay", Status: "pending", Product: license.Product{Kind: license.LicenseProduct}}
