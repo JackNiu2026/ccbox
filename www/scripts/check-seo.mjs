@@ -87,6 +87,12 @@ for(const [key,name] of [['PUBLIC_GOOGLE_SITE_VERIFICATION','google-site-verific
   assert.equal(tag,process.env[key]?.trim() || undefined,key);
 }
 const support=pages.get('/support/');
+for (const route of ['/support/', '/docs/purchase/', '/docs/accounts/']) {
+  assert.ok(pages.get(route).includes('产品订购 → 兑换激活码'), route + ' must explain code redemption');
+}
+for (const [route, html] of pages) {
+  assert.doesNotMatch(html, /软件内购买待开放|在线支付尚未开放|軟體內購買尚未開放|In-app purchases coming soon/i, route);
+}
 assert.ok(support.includes('id="buy"') && support.includes('href="/pricing/"'));
 for (const [route,html] of pages) {
   assert.ok(!/40369953|data-contact=|ccbox:contact-copied|contact_copy|QQ 客服/.test(html),route+' obsolete purchase channel');

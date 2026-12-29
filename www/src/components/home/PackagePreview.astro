@@ -23,7 +23,7 @@ const original = !ctx.editions && platform.url;
       <span class="pick-mark"><Icon name="check"/></span>
     </button>
   </h3>
-  <p class="package-info">{story.install}</p>
+  {!platform.name.startsWith('macOS') && <p class="package-info">{story.install}</p>}
   <div class="package-meta">
     {ctx.editions ? (
       <>
@@ -31,7 +31,7 @@ const original = !ctx.editions && platform.url;
           <strong>CCBox v{version}</strong>
           <span>{extension} · {media ? (media.size / 1048576).toFixed(1) + ' MiB' : story.pending}</span>
         </div>
-        <div>{platform.requirements}</div>
+        <div>{platform.name.startsWith('macOS') ? platform.requirements.replace(name + ' · ', '') : platform.requirements}</div>
         {media?.unsigned && <small class="platform-status" data-preview>{unsignedLabel(platform.name, ctx.locale)}</small>}
         <div class="verify">
           {media && platform.name === 'Linux' && !media.unsigned && <>
@@ -63,7 +63,6 @@ const original = !ctx.editions && platform.url;
     ) : (
       <>
         <div>{platform.requirements}</div>
-        {platform.name.startsWith('macOS') && <p>{story.hint}</p>}
       </>
     )}
   </div>
