@@ -3,6 +3,7 @@ package workbench
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -361,6 +362,7 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	}
 	// Changing the endpoint requires an environment restart; node-only switches
 	// keep its SSH sessions and VM alive and revoke the gate synchronously.
+	wasRunning := proxyInterfaceCoreRunning(ctx, s.profile, previous)
 	restartVM := s.vmRunning() && old.ProxyURL != p.Endpoint()
 	if err := s.closeProxyGate("代理节点切换中，旧连接及检测授权已关闭"); err != nil {
 		return err
@@ -377,8 +379,18 @@ func (s *Server) applyProxy(p managedproxy.Store, old cage.Config, resumeVersion
 	committed := false
 	defer func() {
 		if returned != nil && !committed {
-			_ = previous.Save(s.profile)
-			_ = writePrivate(s.configPath, old)
+			if err := errors.Join(previous.Save(s.profile), writePrivate(s.configPath, old)); err != nil {
+				returned = errors.Join(returned, fmt.Errorf("原代理配置恢复失败，网络保持关闭：%w", err))
+				return
+			}
+			if !wasRunning {
+				return
+			}
+			if err := startProxyCore(ctx, s.profile, previous); err != nil {
+				returned = errors.Join(returned, fmt.Errorf("原代理核心恢复失败，网络保持关闭：%w", err))
+				return
+			}
+			returned = fmt.Errorf("节点切换失败，原代理核心已重新启动，请重新检测后联网：%w", returned)
 		}
 	}()
 	p.Revision = managedproxy.Token()

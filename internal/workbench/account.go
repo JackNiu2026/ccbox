@@ -124,6 +124,9 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 		var reply onlineAuthReply
 		if reply, err = authenticateWithContact(r.Context(), input.Kind, input.Username, input.Password, input.Contact); err == nil {
 			err = s.saveOnlineSession(reply)
+			if err != nil && input.Kind == "register" {
+				err = errSessionUnsaved
+			}
 			if err == nil {
 				// Publish the restored entitlement before the UI reads it. A failed
 				// refresh does not undo a successful sign-in.
@@ -217,6 +220,15 @@ func (s *Server) accountAction(w http.ResponseWriter, r *http.Request) {
 		err = s.account.unlockDevice(input.Kind, input.Credential)
 	case "logout":
 		s.requestStop(w, true)
+		return
+	}
+	if err == errSessionUnsaved {
+		// Creation was committed. Keep the unlocked local view and prompt
+		// only for sign-in, even when the session location is unwritable.
+		jsonReply(w, struct {
+			accountView
+			Unsaved bool `json:"online_session_unsaved"`
+		}{s.accountView(r), true})
 		return
 	}
 	if err != nil {

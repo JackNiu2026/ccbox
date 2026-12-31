@@ -20,7 +20,15 @@ export default class CageBrowserDisplay extends Display {
 
     absY(y) {
         const height = this._target.getBoundingClientRect().height;
-        return height ? Math.floor(y * this.height / height) : 0;
+        if (!this.height) return 0;
+        // A queued move can arrive while the pane has zero CSS height.
+        // Never send it to (0,0) on a live fullscreen framebuffer.
+        const row = height ? Math.floor(y * this.height / height) : 0;
+        if (!this.fullscreenScale) return row;
+        // During resize Chromium can already use the new density before
+        // /resize returns. Keep the top three logical rows clear at either DPI.
+        const firstRow = Math.max(16, Math.ceil(4 * this.fullscreenScale));
+        return Math.min(this.height - 1, Math.max(firstRow, row));
     }
 
     resize(width, height) {

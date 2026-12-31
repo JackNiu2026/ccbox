@@ -80,7 +80,10 @@ export function VirtualizationNotice({ onReady, blocked = "" }) {
     <small>正在检查这台电脑的虚拟化…</small>
     <button type="button" onClick={() => { setError("检测已取消，可重新检测。"); setAttempt(-1); }}>取消检测</button>
   </div>;
-  if (report.ready) return <small className="guest-install-fields virtualization-ready" role="status">✓ 这台电脑的虚拟化已就绪{report.warnings?.map(warning => <span key={warning}><br />{warning}</span>)}</small>;
+  if (report.ready) return <>
+    <small className="guest-install-fields virtualization-ready" role="status">✓ 这台电脑的虚拟化已就绪</small>
+    {report.warnings?.map(warning => <small key={warning} className="guest-install-fields virtualization-warning" role="status">{warning}</small>)}
+  </>;
 
   const firmware = report.firmware;
   const actions = virtualizationActions(report);

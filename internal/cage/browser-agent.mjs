@@ -402,6 +402,16 @@ async function session(id) {
       cdp("Target.attachToTarget", { targetId: id, flatten: true }, undefined, 12000).then(async (r) => {
         uploadSessions.set(r.sessionId, id);
         await cdp("Page.enable", {}, r.sessionId, 12000);
+        // Restored tabs can finish navigating before we attach. Seed the
+        // loader ID without overwriting a concurrent frameNavigated event.
+        if (!documents.has(id)) {
+          void cdp("Page.getFrameTree", {}, r.sessionId).then(({frameTree}) => {
+            if (uploadSessions.get(r.sessionId) === id && !documents.has(id) && frameTree.frame.loaderId) {
+              documents.set(id, frameTree.frame.loaderId);
+              broadcastState();
+            }
+          }).catch(() => {});
+        }
         await cdp("Page.setInterceptFileChooserDialog", { enabled: true }, r.sessionId, 12000);
         await browserClipboard.attach(r.sessionId, id).then(result => {
           if (result?.skipped.length) console.warn("Browser copy observer skipped a modified or replaced document; reload the page to enable copy buttons.");
@@ -702,6 +712,7 @@ function publicState() {
       title: displayTitle(t),
       url: publicURL(t),
       document: documents.get(t.targetId) || "",
+      inlineTranslation: true,
       favicon: favicons.get(t.targetId) || "",
       kind: isSettingsTab(t) ? "browser-settings" : t.url.startsWith("http://127.0.0.1:18080/") ? "editor" : "web",
       workspace: t.url.startsWith("http://127.0.0.1:18080/") ? new URL(t.url).searchParams.get("folder") || config.workspace : undefined,
@@ -926,6 +937,13 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     const result = await mutate(async () => {
+      if (req.url === "/claude-reply") {
+        if (splitView || !input.id || input.id !== activeId || !targets.has(input.id)) throw Error("Browser target changed");
+        const sid = await session(input.id);
+        const { claudeReply } = await import("./browser-assist.mjs");
+        return claudeReply((method, params) => cdp(method, params, sid),
+          () => !splitView && activeId === input.id ? publicState().tabs.find(tab => tab.id === input.id) : null, input);
+      }
       if (req.url === "/assist") {
         if (splitView || !input.id || input.id !== activeId || !targets.has(input.id)) throw Error("Browser target changed");
         const sid = await session(input.id);

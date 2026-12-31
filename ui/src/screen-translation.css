@@ -1,0 +1,68 @@
+button.translation-shortcut {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+  color: #271407;
+  background: #f97316;
+  font-weight: 600;
+  font-size: 13px;
+}
+button.translation-shortcut:hover { background: #fb923c; }
+button.translation-shortcut[aria-expanded="true"] { background: #ffad65; }
+.inline-tools { display: inline-flex; flex: none; position: relative; }
+.inline-tools > button:first-child { border-radius: 6px 0 0 6px; }
+.inline-tools > button:nth-child(2) { padding-inline: 5px; border-radius: 0 6px 6px 0; border-left: 1px solid #31190733; }
+.inline-tools > button[aria-pressed=true] { background: #ffad65; }
+.inline-modes {
+  position: absolute; z-index: 25; inset: calc(100% + 6px) 0 auto auto;
+  display: grid; gap: 3px; width: 208px; padding: 6px; border: 1px solid var(--line);
+  background: var(--paper); color: var(--ink); border-radius: 10px; box-shadow: 0 6px 22px #0002;
+}
+.inline-modes button { padding: 7px 10px; text-align: left; border-radius: 6px; }
+.inline-modes button[aria-pressed=true], .inline-modes button:hover { background: #f9731626; }
+.inline-modes small { padding: 7px 10px; white-space: normal; line-height: 1.5; opacity: .8; }
+.translation-stage {
+  position: relative;
+  display: flex;
+  flex-direction: row;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  container: translation / inline-size;
+}
+.translation-stage > .remote-view {
+  position: relative;
+  inset: auto;
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+.translation-slot {
+  order: 2;
+  position: relative;
+  flex: none;
+  width: 0;
+  min-height: 0;
+  z-index: 3;
+}
+.translation-notice {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: max-content;
+  max-width: 100cqw;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  color: var(--ink);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
+}
+.translation-notice button { display: flex; padding: 4px; }
+.translation-notice { border-radius: 0 0 0 8px; flex-wrap: wrap; }

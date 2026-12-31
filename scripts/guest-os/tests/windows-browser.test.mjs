@@ -13,7 +13,7 @@ const { applyWindowsEditorHTMLDefault, checkedBrowserURL, checkedLoopbackProxy, 
 import { fixtureZip } from "./windows-browser-fixtures.mjs";
 import { serveMacOSBrowser } from "../macos-browser-service.mjs";
 const moduleURL = file => process.env.CAGE_BROWSER_TEST_MODULE_DIRECTORY ? pathToFileURL(path.join(process.env.CAGE_BROWSER_TEST_MODULE_DIRECTORY, file)) : new URL("../../../internal/cage/" + file, import.meta.url);
-const { assist } = await import(moduleURL("browser-assist.mjs"));
+const { assist, claudeReply } = await import(moduleURL("browser-assist.mjs"));
 const { BrowserClipboard } = await import(moduleURL("browser-clipboard.mjs"));
 const { UploadManager } = await import(moduleURL("browser-uploads.mjs"));
 const { DownloadManager } = await import(moduleURL("browser-downloads.mjs"));
@@ -72,7 +72,7 @@ async function fixture(t, configured = {}, overrides = {}) {
     platform: process.env.CAGE_BROWSER_TEST_PLATFORM,
     testing: true, headless: process.env.CAGE_BROWSER_TEST_HEADED !== "1", directory: path.join(root, "controller"), downloadDirectory: path.join(root, "saved"), executablePath,
     chromium: { launchPersistentContext: async (directory, options) => { launchOptions = options; return browserContext = await chromium.launchPersistentContext(directory, options); } },
-    modules: { assist, BrowserClipboard, UploadManager, DownloadManager, browserCookies, BrowserVault, ...(process.env.CAGE_BROWSER_TEST_EXTENSIONS === "1" ? { BrowserExtensions } : {}) }, displayScale: 2,
+    modules: { assist, claudeReply, BrowserClipboard, UploadManager, DownloadManager, browserCookies, BrowserVault, ...(process.env.CAGE_BROWSER_TEST_EXTENSIONS === "1" ? { BrowserExtensions } : {}) }, displayScale: 2,
     splitDirectory: process.env.CAGE_BROWSER_TEST_SPLIT_DIRECTORY,
     editor: async workspace => ({ url: `http://${workspace.slice(0, 16)}.cage-editor.localhost:${server.address().port}/editor-` + workspace }),
     ...overrides,
@@ -99,6 +99,28 @@ async function fixture(t, configured = {}, overrides = {}) {
     return call("tabs", {}, "GET");
   } };
 }
+
+integration("CCBox translation reads only the active Claude assistant reply", async t => {
+  const f = await fixture(t);
+  const { id, page } = await f.open();
+  await page.route("https://claude.ai/**", route => route.fulfill({ contentType:"text/html",
+    body:'<aside>private</aside><div data-testid="user-message">user</div><div class="font-claude-response">Answer here.<pre>secret</pre></div>' }));
+  await page.goto("https://claude.ai/chat/fixture");
+  const tab = (await f.call("tabs", {}, "GET")).tabs.find(item => item.id === id);
+  const input = { id, document:tab.document, path:"/chat/fixture" };
+  assert.equal((await f.call("claude-reply", input)).text,"Answer here.");
+  assert.equal(tab.inlineTranslation,true);
+  const inline={session:"12345678-1234-4abc-8def-123456789abc",mode:"both",updates:[]};
+  const blocks=(await f.call("claude-reply",{...input,inline})).blocks;
+  assert.deepEqual(blocks.map(b=>b.text),["Answer here."]);
+  await f.call("claude-reply",{...input,inline:{...inline,updates:[{key:blocks[0].key,text:"这里是答案。"}]}});
+  assert.equal(await page.locator("[data-ccbox-inline]").count(),1);
+  await f.call("claude-reply",{...input,inline:{...inline,mode:"off"}});
+  assert.equal(await page.locator("[data-ccbox-inline]").count(),0);
+  await assert.rejects(f.call("claude-reply", {...input,document:"old"}));
+  await page.goto("https://claude.ai/login");
+  await assert.rejects(f.call("claude-reply", input));
+});
 
 integration("CCBox browser assist binds commands to the current ordinary document", async t => {
   const f = await fixture(t);

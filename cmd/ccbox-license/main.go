@@ -30,6 +30,9 @@ func main() {
 }
 
 func run(args []string) error {
+	if len(args) == 2 && args[0] == "check-translation" {
+		return checkTranslation(args[1])
+	}
 	if len(args) == 1 && (args[0] == "check-alipay" || args[0] == "probe-alipay") {
 		g, err := loadAliConfig()
 		if err != nil {
@@ -137,6 +140,14 @@ func run(args []string) error {
 		promos := registerPromotions(mux, args[1])
 		defer promos.close()
 		accounts := registerAccountAPI(mux, store)
+		if accounts.deepSeek == nil && os.Getenv("CCBOX_DEEPSEEK_API_KEY") == "" {
+			key, keyErr := translationKey(args[1])
+			if keyErr != nil {
+				log.Print("DeepSeek private file unavailable, continuing with local translation")
+			} else if key != "" {
+				accounts.configureDeepSeek(key)
+			}
+		}
 		var aliActive *aliGateway
 		if enabled := os.Getenv("CCBOX_ALIPAY_ENABLED"); enabled == "1" {
 			ali, e := loadAliConfig()
@@ -147,6 +158,7 @@ func run(args []string) error {
 			} else {
 				defer stop()
 				accounts.alipayBuyer = ali.buyer
+				accounts.alipayMode = ali.mode
 				aliActive = ali
 			}
 		}

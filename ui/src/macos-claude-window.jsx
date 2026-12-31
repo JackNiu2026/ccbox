@@ -1,3 +1,5 @@
+import { ScreenTranslation } from "./screen-translation";
+import { TranslationScope, TranslationShortcut, TranslationSlot } from "./translation-shortcut";
 import React, { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { DesktopToolbar, useDesktopZoom } from "./claude-desktop";
 import { MacOSLogin } from "./macos-login";
@@ -59,7 +61,7 @@ function matchWindowBackground(img, pane, canvasRef) {
   pane.style.backgroundColor = uniform && pixels[3] === 255 ? `rgb(${pixels[0]}, ${pixels[1]}, ${pixels[2]})` : "";
 }
 
-export function MacOSAppWindow({ browser = false, onOpenPage, visible, keyboard = "mac", remoteRef, sidebarCollapsed, onExpand, onConfirm, uploads = [], onStatus = () => {}, onFallback = () => {} }) {
+export function MacOSAppWindow({ browser = false, translatePage = false, onOpenPage, visible, keyboard = "mac", remoteRef, sidebarCollapsed, onExpand, onConfirm, uploads = [], onStatus = () => {}, onFallback = () => {} }) {
   const appName = browser ? "Google Chrome" : "Claude Desktop";
   const base = browser ? "/macos-browser" : "/macos/claude";
   const windowVisible = useWindowVisibility();
@@ -287,9 +289,10 @@ export function MacOSAppWindow({ browser = false, onOpenPage, visible, keyboard 
     } catch (error) { fileFailure(error); }
   }
   if (!visible) return null;
-  return <section className="claude-desktop-view mac-claude" aria-label={"虚拟 Mac 中的 " + appName}>
+  return <TranslationScope><section className="claude-desktop-view mac-claude" aria-label={"虚拟 Mac 中的 " + appName}>
     {(browser || !nativeAvailable()) && <BrowserUploads requests={uploads} onStatus={onStatus} />}
     <DesktopToolbar title={appName} desktop={state} platform="macOS" zoom={zoom} setZoom={setZoom} onConfirm={onConfirm}
+      translation={image && (!browser || translatePage) && <TranslationShortcut tab={browser ? translatePage : null}/>}
       onStop={browser ? undefined : () => action("stop")} refresh={() => refresh(n => n+1)} sidebarCollapsed={sidebarCollapsed} onExpand={onExpand}>
       {browser && <BrowserFavorites ready={Boolean(state?.installed)} onOpen={onOpenPage} />}
       <MacOSLogin />
@@ -304,6 +307,8 @@ export function MacOSAppWindow({ browser = false, onOpenPage, visible, keyboard 
     {state && !state.installed && <p>此虚拟 Mac 尚未安装 {appName}。</p>}
     {state?.running && !state.screen && <p>{messages.screen_recording_permission}</p>}
     {state?.running && state.screen && !state.input && <p>{messages.accessibility_permission}</p>}
+    <div className="translation-stage">
+    <TranslationSlot/>
     <div ref={pane} className="mac-claude-frame" style={{ "--desktop-zoom": zoom }}>
       {image && <img ref={surface} key={image.geometry || `${image.pid}-${image.window}`} alt={appName + " 客机窗口"} src={image.src} draggable={false}
         onLoad={e => {
@@ -319,5 +324,8 @@ export function MacOSAppWindow({ browser = false, onOpenPage, visible, keyboard 
         onError={() => { frameConnection.current?.close(); frameConnection.current = null; frame.current = null; setImage(null); setError("窗口画面无法解码，请重新连接。"); }}
         />}
     </div>
-  </section>;
+    {screenVisible && image && (!browser || translatePage) &&
+      <ScreenTranslation instance={`${image.pid}:${image.window}`} tab={browser ? translatePage : null} />}
+    </div>
+  </section></TranslationScope>;
 }

@@ -64,9 +64,9 @@ with zipfile.ZipFile(path) as z:
         if hashlib.sha256(z.read(prefix + 'guest-efi.img.gz')).hexdigest() != digest:
             raise SystemExit('Intel guest boot template checksum mismatch')
     mode = os.getenv("CCBOX_PACKAGE_MODE")
-    limit = 2_147_483_647 if mode == "full" else 1_000_000_000
+    limit = 2_147_483_647 if mode in ("full", "lite") else 1_000_000_000
     media = [p for p in z.namelist() if p.startswith("ccBox.app/Contents/Resources/base-images/") and not p.endswith("/")]
-    if (mode == "full" and len(media) != 1) or (mode in ("update", "lite") and media):
+    if (mode in ("full", "lite") and len(media) != 1) or (mode == "update" and media):
         raise SystemExit("Signing archive media differs from requested package mode")
     if (os.path.getsize(path) > limit or len(z.infolist()) > 30_000
         or roots - {'ccBox.app', '__MACOSX'} or 'ccBox.app' not in roots):
@@ -75,7 +75,10 @@ PY
 ditto -x -k "$work/input.zip" "$work/check"
 copy="$work/check/ccBox.app"
 codesign --verify --deep --strict "$copy"
-if [[ -n "${CCBOX_PACKAGE_MODE:-}" ]]; then "$copy/Contents/Resources/cage" verify-vm-assets; fi
+if [[ -n "${CCBOX_PACKAGE_MODE:-}" ]]; then
+  node scripts/verify-package-media.mjs "$work/check" ccBox.app/Contents/Resources "$arch"
+  "$copy/Contents/Resources/cage" verify-vm-assets
+fi
 python3 - "${input:-$app}" "$copy" <<'PY'
 from pathlib import Path
 import hashlib, os, stat, sys

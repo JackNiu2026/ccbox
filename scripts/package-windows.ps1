@@ -19,8 +19,9 @@ $signed = $Release -or $Sign
 $verifyRelease = $signed -or $UnsignedPreview -or $env:CCBOX_PACKAGE_MODE -in @('lite', 'full', 'update')
 if ($verifyRelease) { Assert-CCBoxReleaseLicense }
 if ($UnsignedPreview -and $signed) { throw 'An unsigned preview cannot also be signed.' }
-if (-not $AppDirectory) { $AppDirectory = Join-Path $repository '_output/windows-amd64/app' }
-if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repository "_output/releases/$version/windows" }
+$paths = Get-WindowsPackagePaths $repository $version
+if (-not $AppDirectory) { $AppDirectory = $paths.App }
+if (-not $OutputDirectory) { $OutputDirectory = $paths.Release }
 $AppDirectory = [IO.Path]::GetFullPath($AppDirectory)
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 foreach ($dataFolder in @('BoxData', 'CageData')) {
@@ -69,6 +70,7 @@ $dependencies = Get-Content -LiteralPath (Join-Path $repository 'packaging/windo
 $qemuTar = Get-VerifiedGitArchive $dependencies.qemuSource (Join-Path $repository '_output/windows-deps')
 $suffix = if ($Release -or $UnsignedPreview) { '' } elseif ($Sign) { '-test-signed' } else { '-unsigned' }
 $artifact = Join-Path $OutputDirectory "CCBox-$version-windows-amd64-setup$suffix.exe"
+Invoke-BuildTool 'node' @((Join-Path $PSScriptRoot 'verify-package-media.mjs'), $AppDirectory, 'resources', 'amd64')
 $manifest = Join-Path $AppDirectory 'Cage.install-files.json'
 $files = @(Get-ChildItem -LiteralPath $AppDirectory -File -Recurse -Force | Where-Object FullName -ne $manifest)
 $ownership = [Collections.Generic.List[object]]::new()
@@ -92,7 +94,7 @@ if ($env:CCBOX_PACKAGE_MODE -in @('update', 'lite')) {
         $arguments += "${prefix}DCCBOX_LIGHT_UPDATE"
     }
 }
-if ($env:CCBOX_PACKAGE_MODE -eq 'full') { $arguments += "${prefix}DCCBOX_FULL_INSTALL" }
+if ($env:CCBOX_PACKAGE_MODE -in @('full', 'lite')) { $arguments += "${prefix}DCCBOX_FULL_INSTALL" }
 $arguments += (Join-Path $repository 'packaging/windows/CCBox.nsi')
 Invoke-BuildTool $makeNSIS $arguments
 Invoke-BuildTool (Get-BuildCommand @('node.exe', 'node')) @(
@@ -100,8 +102,8 @@ Invoke-BuildTool (Get-BuildCommand @('node.exe', 'node')) @(
     $artifact, (Join-Path $repository 'packaging/windows/CCBox.ico'), $sevenZip
 )
 if ($signed) { Sign-CageFile $artifact $signTool }
-if ($env:CCBOX_PACKAGE_MODE -eq 'full') {
-    if ((Get-Item -LiteralPath $artifact).Length -ge 2GB) { throw 'Full installer must be smaller than 2 GiB.' }
+if ($env:CCBOX_PACKAGE_MODE -in @('full', 'lite')) {
+    if ((Get-Item -LiteralPath $artifact).Length -ge 2GB) { throw 'First installer must be smaller than 2 GiB.' }
 } elseif ((Get-Item -LiteralPath $artifact).Length -gt 512MB) { throw 'Installer exceeds the application updater 512 MiB limit.' }
 
 # Source materials travel beside the binary, not inside the application directory.

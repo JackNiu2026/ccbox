@@ -22,7 +22,7 @@ test("offline editor schema generation includes its relative URL resolver", () =
 });
 test("full media has a separate size budget and updates retain the original ceilings", () => {
   const win=read("scripts/package-windows.ps1"), mac=read("scripts/macos-signing-zip.sh");
-  assert.match(win,/CCBOX_PACKAGE_MODE -eq 'full'/);
+  assert.ok(win.includes("CCBOX_PACKAGE_MODE -in @('full', 'lite')"));
   assert.match(win,/512MB/);
   assert.match(mac,/CCBOX_PACKAGE_MODE/);
   assert.match(mac,/1_000_000_000/);
@@ -51,7 +51,7 @@ test("preloaded setup verifies packages locally with no APT requests", t => {
   assert.equal(run("ccbox_offline=0; apt_get update").status, 51);
 });
 
-test("public desktop packages default to online setup, with updates kept separate", () => {
+test("public desktop packages default to bundled setup, with updates kept separate", () => {
   const workflow = name => read(".github/workflows/" + name + ".yml");
   const release = workflow("release-platforms");
   for (const file of [release,workflow("ci")]) {
@@ -134,4 +134,15 @@ test("Windows Lite prepares WebView2 before replacing application files", () => 
   assert.equal(new URL(pin.url).pathname.split("/").at(-1), pin.file);
   assert.match(pin.hash, /^[0-9a-f]{64}$/);
   assert.ok(pin.size > 0);
+});
+
+test("cross-package CI exercises first install then host update on disposable runners", () => {
+  for (const file of ["scripts/ci-windows-build.ps1","scripts/test-windows-install.ps1"]) {
+    assert.match(read(file), /CCBOX_PACKAGE_MODE -(?:not)?in @\('full', 'lite'\)/);
+  }
+  assert.match(read("scripts/package-windows.ps1"), /Get-WindowsPackagePaths/);
+  assert.match(read("scripts/build-windows.ps1"), /Get-WindowsPackagePaths/);
+  assert.match(read("scripts/test-linux-install.sh"), /dpkg -i "\$update"/);
+  assert.match(read("scripts/test-macos-install.mjs"), /updateSource/);
+  assert.match(read(".github/workflows/windows-build.yml"), /CCBOX_QA_VERIFY_MEDIA:/);
 });

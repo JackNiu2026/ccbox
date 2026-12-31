@@ -1231,6 +1231,7 @@ export default class RFB extends EventTargetMixin {
     _sendMouse(x, y, mask) {
         if (this._rfbConnectionState !== 'connected') { return; }
         if (this._viewOnly) { return; } // View only, skip mouse events
+        if (this._display.fullscreenScale && !this._display.height) { return; }
 
         // Highest bit in mask is never sent to the server
         if (mask & 0x8000) {

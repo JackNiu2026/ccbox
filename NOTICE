@@ -59,3 +59,10 @@ the Apache License 2.0 asks.
 
 The license administration console (cmd/ccbox-license) embeds the Inter typeface,
 licensed under the SIL Open Font License 1.1 (cmd/ccbox-license/web/inter-LICENSE.txt).
+
+CCBox includes unmodified OCR resources.
+Tesseract.js 6.0.1, tesseract.js-core 6.0.0 and @tesseract.js-data/eng 1.0.0
+are distributed with Apache 2.0 terms and third-party notices in translation/
+(LICENSE.md and *.LICENSE.txt). See https://github.com/naptha/tesseract.js,
+https://github.com/naptha/tesseract.js-core and https://github.com/tesseract-ocr/tessdata.
+The exact resource URLs and checksums are in translation/sources.json.

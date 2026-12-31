@@ -6,14 +6,14 @@ internal sealed record WindowPlacement(int X, int Y, int Width, int Height, int 
 
 internal static class WindowLayout
 {
-    // Reset only the pre-upgrade placement. Subsequent saves include this version.
-    public const int CurrentVersion = 3;
+    // V3 saved every close, including maximized windows. V4 saves only a user resize.
+    public const int CurrentVersion = 4;
     public static WindowPlacement? ForStartup(WindowPlacement? saved) =>
-        saved is { LayoutVersion: >= CurrentVersion } ? saved : null;
+        saved is { LayoutVersion: >= 3, Maximized: false } ? saved : null;
 
     public static Size Minimum(Rectangle work, int dpi) => new(
-        Math.Min(work.Width, (int)Math.Round(820 * dpi / 96.0)),
-        Math.Min(work.Height, (int)Math.Round(580 * dpi / 96.0)));
+        Math.Min(work.Width * 95 / 100, (int)Math.Round(820 * dpi / 96.0)),
+        Math.Min(work.Height * 95 / 100, (int)Math.Round(580 * dpi / 96.0)));
 
     public static Rectangle Bounds(Rectangle work, int dpi, WindowPlacement? saved)
     {
@@ -25,24 +25,21 @@ internal static class WindowLayout
             oldScale > dpi / 96.0 &&
             saved.Width == (int)Math.Round(1280 * oldScale) &&
             saved.Height == (int)Math.Round(850 * oldScale);
-        int width, height, x, y;
+        var scale = Math.Min(dpi / 96.0, oldScale);
+        int width = (int)Math.Round(1280 * scale), height = (int)Math.Round(850 * scale);
         if (!automatic && saved is { Width: > 0, Height: > 0, Dpi: > 0 })
         {
-            width = (int)Math.Round(saved.Width * dpi / (double)saved.Dpi);
-            height = (int)Math.Round(saved.Height * dpi / (double)saved.Dpi);
-            x = saved.X; y = saved.Y;
-        }
-        else
-        {
-            var scale = Math.Min(dpi / 96.0, oldScale);
-            width = Math.Max(minimum.Width, (int)Math.Round(1280 * scale));
-            height = Math.Max(minimum.Height, (int)Math.Round(850 * scale));
-            x = work.Left + (work.Width - width) / 2;
-            y = work.Top + (work.Height - height) / 2;
+            var w = Math.Round(saved.Width * (double)dpi / saved.Dpi);
+            var h = Math.Round(saved.Height * (double)dpi / saved.Dpi);
+            if (w <= work.Width && h <= work.Height && (w < work.Width || h < work.Height))
+            {
+                width = (int)w;
+                height = (int)h;
+            }
         }
         width = Math.Clamp(width, minimum.Width, work.Width);
         height = Math.Clamp(height, minimum.Height, work.Height);
-        return new Rectangle(Math.Clamp(x, work.Left, work.Right - width),
-            Math.Clamp(y, work.Top, work.Bottom - height), width, height);
+        return new Rectangle(work.Left + (work.Width - width) / 2,
+            work.Top + (work.Height - height) / 2, width, height);
     }
 }

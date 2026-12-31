@@ -50,10 +50,11 @@ func consolidate(external []saleView, native []license.AdminReceipt, users []lic
 		if p := o.Payment; p != nil {
 			v.Transaction = p.ID
 			v.Mock = p.Channel == "mock"
+			channel, nativePayment := map[string]string{"wechat": "微信支付", "alipay": "支付宝"}[p.Channel]
 			if v.Mock {
 				v.Channel = "模拟支付"
-			} else if p.Channel == "wechat" {
-				v.Channel = "微信支付"
+			} else if nativePayment {
+				v.Channel = channel
 			}
 			v.Paid = p.PaidAt
 			v.Fee = int64(p.Amount)
@@ -61,7 +62,7 @@ func consolidate(external []saleView, native []license.AdminReceipt, users []lic
 				v.Refund = int64(p.RefundFen)
 				v.Returned = p.RefundedAt
 			}
-			if p.Channel == "wechat" && p.Currency == "CNY" && p.ID != "" && p.Amount > 0 && p.PaidAt > 0 {
+			if nativePayment && p.Currency == "CNY" && p.ID != "" && p.Amount > 0 && p.PaidAt > 0 {
 				confirmed[o.ID] = true
 			}
 			if v.Mock || confirmed[o.ID] {

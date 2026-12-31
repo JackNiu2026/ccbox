@@ -97,6 +97,8 @@ func TestShippedGuestsPreserveExplicitToolUpdates(t *testing.T) {
 		{Protocol: 1, AppVersion: "1.3.1", Revision: "00680e4cbf0ed4a7f4262ec366cf4bcdd5b3a5d4db01fe75276f5c1bbd681575"},
 		// First GPU-enabled Lite candidate, before the Bash 3.2 fix.
 		{Protocol: 1, AppVersion: "1.4.0", Revision: "6e6deb69f6bdebd3d71d49fa077ad5117653727bebb003b775d8cb71b4839a99"},
+		// ccbox-v1.4.0-build.2 and build.3 share the last pre-translation guest.
+		{Protocol: 1, AppVersion: "1.4.0", Revision: "bf2b3f1a71be93e518d6fe8b51d3a45d01c9208c0655782c00a2bb86f32c6421"},
 	} {
 		for _, name := range []string{"shipped", "updating", "protocol", "version", "revision"} {
 			t.Run(shipped.AppVersion+"/"+name, func(t *testing.T) {

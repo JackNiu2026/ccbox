@@ -9,7 +9,7 @@ param(
 )
 . (Join-Path $PSScriptRoot 'windows-common.ps1')
 $repository = Split-Path $PSScriptRoot -Parent
-if (-not $OutputDirectory) { $OutputDirectory = Join-Path $repository '_output/windows-amd64/app' }
+if (-not $OutputDirectory) { $OutputDirectory = (Get-WindowsPackagePaths $repository (Get-CageVersion $repository)).App }
 if (-not $DependencyCache) { $DependencyCache = Join-Path $repository '_output/windows-deps' }
 $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
 if (Test-Path -LiteralPath (Join-Path $OutputDirectory 'Uninstall.exe')) { throw 'Do not build over an installed application. Choose a separate output directory and use the installer to upgrade.' }

@@ -54,8 +54,8 @@ export function checkReadmes(data, editions = JSON.parse(readFileSync(new URL("w
     assert.ok(pair.lite || pair.full, "Missing installer for " + platform);
     for (const [mode, file] of Object.entries(pair)) {
       if (!file) continue;
-      links.add(url(catalog.version,file.path));
-      links.add(url(catalog.version,mode+"/SHA256SUMS"));
+      links.add(url(file.version,file.path));
+      links.add(url(file.version,mode+"/SHA256SUMS"));
     }
   }
   for (const path of ["README.md","README.en.md","README.zh-TW.md"]) {

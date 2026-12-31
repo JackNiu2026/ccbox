@@ -33,6 +33,12 @@
 .setup-meter { height: 6px; overflow: hidden; margin-top: 16px; border-radius: 8px; background: var(--chrome-dark); }
 .setup-meter span { display: block; height: 100%; border-radius: inherit; background: var(--accent); transition: width .25s ease-out; }
 .setup-meter-active span { width: 28%; animation: setup-meter-scan 1.8s ease-in-out infinite alternate; }
+.setup-meter-waiting span { display: none; }
+.setup-activity {
+  display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px;
+  margin-top: 8px; color: var(--muted); font-size: .9286rem; font-variant-numeric: tabular-nums;
+}
+.setup-activity[data-waiting="true"] span:last-child { color: var(--strong); font-weight: 500; }
 @keyframes setup-meter-scan { from { transform: translateX(0); } to { transform: translateX(257%); } }
 .setup-transfer-actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .setup-transfer-actions button { font-size: .8571rem; }

@@ -9,7 +9,7 @@ CCBox 把终端、浏览器、编辑器和官方 Claude Desktop 放进同一个�
 
 你可以在自己的电脑上工作，也可以通过 SSH 连接自己的 Linux 服务器。离开电脑后，用手机接续同一份 Claude Code 会话、处理工具审批，或操作电脑上的浏览器与 Claude Desktop。
 
-本手册描述当前开发构建的功能。公开安装包是否包含相应入口，以及各平台的验收范围，以对应发行说明为准。首次创建可选择“自动匹配本机系统版本”，匹配官方材料建立干净的客机；详细条件与当前验证范围见[选择客机系统](guest-systems.md)。
+本手册描述当前开发构建的功能。公开安装包是否包含相应入口，以及各平台的验收范围，以对应发行说明为准。1.4.1 首装固定为 Debian 13，其他系统的已有环境和续装说明见[选择客机系统](guest-systems.md)。
 
 <figure class="guide-shot">
   <a href="../../www/public/first-launch-preview.jpg" target="_blank" rel="noopener"><img src="../../www/public/first-launch-preview.jpg" alt="CCBox 快速设置界面" width="1440" height="900" loading="lazy" decoding="async" /></a>
@@ -18,8 +18,8 @@ CCBox 把终端、浏览器、编辑器和官方 Claude Desktop 放进同一个�
 
 ## 第一次使用
 
-1. 在[安装与首次启动](installation.md)中找到适合电脑的版本，完成账户设置，确认推荐的客机系统与存储目录。
-2. 点击「保存并进入工作台」。打开右上角的开关，按提示[导入并应用代理](network.md)，点击「创建并启动环境」。安装与检查完成后，点击「进入工作台」。
+1. 在[安装与首次启动](installation.md)中找到适合电脑的版本。1.3.1 轻量版按旧版向导联网下载系统镜像。1.4.1 首装包仅提供 Debian 13，在工作台确认存储目录，点击「开始安装」。
+2. 内置镜像校验并复制完成后，在「配置网络线路」中[导入订阅并选择节点](network.md)，点击「下一步」，等待软件安装和环境检测完成。
 3. 在[工作台](workbench.md)打开 Claude 网页版、Claude Desktop 或 Claude Code。下次打开时，使用右上角开关启动已有环境。
 4. 有多个 Claude 订阅时，继续配置[多账号与额度](accounts.md)。
 

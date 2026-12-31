@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -206,5 +209,105 @@ func TestSandboxPaymentTrustBoundary(t *testing.T) {
 	current, err = store.Account(token, device, time.Now())
 	if err != nil || current.Expires < now.Add(7*24*time.Hour).Unix() || current.Expires > time.Now().Add(7*24*time.Hour).Unix() {
 		t.Fatal("unexpected duration", current, err)
+	}
+}
+
+func TestOrderReadBudget(t *testing.T) {
+	_, store, _ := newSandboxAdmin(t)
+	now := time.Now()
+	a := newAccountAPI(store, func() time.Time { return now })
+	r := httptest.NewRequest("POST", "/v1/account/orders", nil)
+	var token string
+	var in accountRequest
+	for i := range 6 {
+		device := fmt.Sprintf("%064x", i+1)
+		username := fmt.Sprintf("shopper%d", i)
+		var err error
+		token, _, err = store.Register(username, "password1", device, license.DeviceMeta{}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		in = accountRequest{Action: "list", Device: device, Username: username}
+		for range 16 {
+			if _, err = a.orders(r, in, token); err != nil {
+				t.Fatalf("client %d: %v", i, err)
+			}
+		}
+	}
+	for range 8 {
+		if _, err := a.orders(r, in, token); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, err := a.orders(r, in, token)
+	if err == nil {
+		t.Fatal("device limit missing")
+	}
+	w := httptest.NewRecorder()
+	writePublicError(w, err)
+	if w.Code != 429 || w.Header().Get("Retry-After") != "60" {
+		t.Fatal(w.Code, w.Header())
+	}
+	in.Action, in.Target, in.Revision = "create", "ccbox-7d", "1"
+	if _, err = a.orders(r, in, token); err != nil {
+		t.Fatal("mutation blocked by polling", err)
+	}
+	now = now.Add(time.Minute)
+	in.Action = "list"
+	if _, err = a.orders(r, in, token); err != nil {
+		t.Fatal("did not recover", err)
+	}
+}
+
+func TestAcceptedOrderWhenEventsUnavailable(t *testing.T) {
+	dir := t.TempDir()
+	store, _, err := license.NewPaymentSandbox(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = store.OpenCommerce(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(store.CloseCommerce)
+	now := time.Now()
+	device := strings.Repeat("a", 64)
+	token, buyer, err := store.Register("buyer", "password1", device, license.DeviceMeta{}, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := filepath.Glob(filepath.Join(dir, "ccbox-payment-*", "ledger.json"))
+	if err != nil || len(paths) != 1 {
+		t.Fatal(paths, err)
+	}
+	original, err := os.ReadFile(paths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	a := newAccountAPI(store, func() time.Time {
+		calls++
+		if calls == 3 {
+			if err := os.WriteFile(paths[0], []byte("{"), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return now
+	})
+	r := httptest.NewRequest("POST", "/v1/account/orders", nil)
+	_, err = a.orders(r, accountRequest{Action: "create", Device: device, Username: buyer.Username, Target: "ccbox-7d", Revision: "1"}, token)
+	if err == nil {
+		t.Fatal("missing partial receipt")
+	}
+	w := httptest.NewRecorder()
+	writePublicError(w, err)
+	if !strings.Contains(w.Body.String(), `"code":"order_accepted"`) {
+		t.Fatal(w.Body.String())
+	}
+	if err = os.WriteFile(paths[0], original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	orders, err := store.ShopOrders(buyer.ID, "list", "", 0, now)
+	if err != nil || len(orders) != 1 || orders[0].Product.ID != "ccbox-7d" {
+		t.Fatal(orders, err)
 	}
 }

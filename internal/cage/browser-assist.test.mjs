@@ -68,3 +68,32 @@ test("real Chromium with a private test page and no network", {skip:!process.env
   await page.goto("https://example.org/other");
   await assert.rejects(run("snapshot"));
 });
+
+test("translation only reads the bound public Claude chat and stops on a document change", async () => {
+  const {claudeReply} = await import("./browser-assist.mjs");
+  const tab = {kind:"web", id:"a", document:"one", url:"https://claude.ai/chat/chat-1"};
+  const target = {id:"a", document:"one", path:"/chat/chat-1"};
+  const methods = [];
+  async function send(method) {
+    methods.push(method);
+    if (method === "Page.getFrameTree") return {frameTree:{frame:{id:"main"}}};
+    if (method === "Page.createIsolatedWorld") return {executionContextId:42};
+    return {result:{value:{text:"Hello", message:"opaque"}}};
+  }
+  for (const change of [{login:true},{blocked:true},{incognito:true},{document:"different"},{url:"https://claude.ai.example/chat/chat-1"},{url:"https://claude.ai/login"},{kind:"editor"}])
+    await assert.rejects(claudeReply(send, () => ({...tab,...change}), target));
+  assert.deepEqual(methods,[]);
+  assert.deepEqual(await claudeReply(send,()=>tab,target), {text:"Hello", message:"opaque"});
+  assert.deepEqual(methods,["Page.getFrameTree","Page.createIsolatedWorld","Runtime.evaluate"]);
+  const code = {...tab,url:"https://claude.ai/code/session_01ABC?artifact=x"};
+  const session = {...target,path:"/code/session_01ABC"};
+  assert.equal((await claudeReply(send,()=>code,session)).text,"Hello");
+  for(const path of ["/code/settings","/code/session_","/code/session_A/other","/login","/chat/"]) {
+    await assert.rejects(claudeReply(send,()=>({...code,url:"https://claude.ai"+path}),{...session,path}));
+  }
+  await assert.rejects(claudeReply(send,()=>code,{...session,path:"/code/session_02"}));
+  await assert.rejects(claudeReply(method => {
+    if (method === "Runtime.evaluate") tab.document = "two";
+    return send(method);
+  },()=>tab,target));
+});

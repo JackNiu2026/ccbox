@@ -116,6 +116,16 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			Error string `json:"error"`
 		}
 		_ = json.Unmarshal(data, &result)
+		if path == "/claude-reply" {
+			switch result.Error {
+			case "Unknown browser action":
+				return nil, errReplyUnsupported
+			case "Not a chat":
+				return nil, errReplyPath
+			case "Chat changed", "Browser target changed", "Tab no longer exists":
+				return nil, errReplyChanged
+			}
+		}
 		known := map[string]string{
 			"Tab no longer exists": "标签页已关闭。请重新打开网页后再操作。",
 			"Browser is starting":  "浏览器仍在启动。请等待启动完成后再操作。",

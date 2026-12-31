@@ -11,6 +11,7 @@ _output/linux-amd64/app/cage verify-web-assets
 if [[ -n "${CCBOX_PACKAGE_MODE:-}" ]]; then _output/linux-amd64/app/cage verify-vm-assets; fi
 deb_version="${version/-/\~}"
 output="$PWD/_output/releases/$version/linux"
+if [[ "${CCBOX_LINUX_TEST_UPDATE:-}" == 1 && "${CCBOX_PACKAGE_MODE:-}" == update ]]; then output="$PWD/_output/test-update"; fi
 mkdir -p "$output"
 stage=$(mktemp -d "$PWD/_output/linux-amd64/package.XXXXXX")
 trap 'rm -rf "$stage"' EXIT
@@ -55,6 +56,11 @@ Description: CCBox isolated coding workspace with a persistent Linux VM
 EOF
 deb="$output/CCBox-$version-linux-amd64.deb"
 dpkg-deb --root-owner-group --build "$stage" "$deb"
+if [[ -n "${CCBOX_PACKAGE_MODE:-}" ]]; then
+  dpkg-deb -x "$deb" "$stage/extracted"
+  node scripts/verify-package-media.mjs "$stage/extracted" usr/lib/ccbox amd64
+  "$stage/extracted/usr/lib/ccbox/cage" verify-vm-assets
+fi
 cp _output/linux-deps/mihomo-v1.19.33-source.tar.gz "$output/"
 (cd "$output" && sha256sum "$(basename "$deb")" mihomo-v1.19.33-source.tar.gz > SHA256SUMS)
 printf 'Packaged: %s\n' "$deb"

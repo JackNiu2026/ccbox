@@ -82,6 +82,7 @@ export function WorkspaceSidebar({
   onSettings,
   onAccountStatus,
   onCollapse,
+  installing,
   updateAction,
 }) {
   const nav = (id, extra = "") => ({
@@ -125,8 +126,9 @@ export function WorkspaceSidebar({
         <button {...nav("claude-accounts")}>
           <UsersRound size={17} />{tr("账号管理")}</button>
         {storeAvailable && <button {...nav("store")}><Store size={17} />{tr("产品订购")}</button>}
-        {fileSharesAvailable && <button {...nav("shares")} disabled={!canManageProjects}>
+        {!installing && fileSharesAvailable && <button {...nav("shares")} disabled={!canManageProjects}>
           <FolderLock size={17} />{tr("共享文件")}</button>}
+        {!installing && <>
         <button {...nav("connections", " connection-tools-link")}><Network size={17} />{tr("连接工具")}</button>
         <button className={`sidebar-link ${browserActive ? "selected" : ""}`}
           aria-current={browserActive ? "page" : undefined}
@@ -134,8 +136,9 @@ export function WorkspaceSidebar({
           aria-label={tr("打开浏览器")} title={tr("打开浏览器")}>
           <Globe2 size={17} />{tr("浏览器")}
         </button>
+        </>}
       </nav>
-      <div className="sidebar-scroll">
+      <div className="sidebar-scroll">{!installing && <>
         <div className="sidebar-section-heading">
           <span>{tr("项目")}</span>
           <span className="sidebar-section-actions">
@@ -329,7 +332,7 @@ export function WorkspaceSidebar({
         {!projects.length && (
           <p className="sidebar-empty">{projectsAvailable ? "打开本地文件夹开始工作" : "使用 PowerShell 管理隔离工作目录中的文件"}</p>
         )}
-      </div>
+      </>}</div>
       <div className="sidebar-bottom">
         <div className="sidebar-footer-actions">
           <AccountIdentity onStatus={onAccountStatus} />

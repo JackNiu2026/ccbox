@@ -6,10 +6,12 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sylvinus/agent-vm/internal/license"
@@ -87,8 +89,12 @@ func (l *rateLimiter) count(key string, window time.Duration, now time.Time) int
 }
 
 type accountAPI struct {
+	translator        *translator
+	deepSeek          *translator
 	alipayBuyer       string
-	wechatBuyer       string // authenticated account ID or explicit public rollout (all)
+	alipayMode        string
+	wechatBuyer       string       // authenticated account ID or explicit public rollout (all)
+	wechatDeniedUntil atomic.Int64 // Unix time, local to this merchant configuration
 	supplier          supplierAPI
 	store             *license.Store
 	limiter           rateLimiter
@@ -114,6 +120,9 @@ type accountRequest struct {
 
 func registerAccountAPI(mux *http.ServeMux, store *license.Store) *accountAPI {
 	a := newAccountAPI(store, time.Now)
+	a.translator = configuredTranslator(os.Getenv("CCBOX_LIBRETRANSLATE_URL"), os.Getenv("CCBOX_TRANSLATION_CHAT_URL"), os.Getenv("CCBOX_TRANSLATION_CHAT_MODEL"))
+	a.configureDeepSeek(os.Getenv("CCBOX_DEEPSEEK_API_KEY"))
+	mux.HandleFunc("POST /v1/account/translate", a.translate)
 	mux.HandleFunc("POST /v1/account/catalog", a.handle(false, a.catalog))
 	mux.HandleFunc("POST /v1/account/orders", a.handle(true, a.orders))
 	mux.HandleFunc("POST /v1/auth/register", a.handle(false, a.register))

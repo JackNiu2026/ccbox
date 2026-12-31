@@ -14,7 +14,8 @@ for (const mode of ["full", "proxy", "resume", "lite", "late-full", "late-lite",
   const resume = mode === "resume";
   const starts = [], actions = [];
   const off = { ready: false, can_enable: true, summary, steps: ["请点击一键启用，确认 Windows 管理员授权。", "启用后请重启电脑。", "也可以手动启用 Windows 虚拟机监控程序平台。"] };
-  let report = lite || late ? { ready: true } : off;
+  const diskWarning = "当前磁盘剩余 8 GiB，请预留足够空间。";
+  let report = lite || late ? { ready: true, warnings: lite ? [diskWarning] : [] } : off;
   const { page, browser, errors } = await createWorkbench({
     waitForReady: false, clientContext,
     initialization: { required: true, full: !lite, started: resume, lite },
@@ -66,6 +67,12 @@ for (const mode of ["full", "proxy", "resume", "lite", "late-full", "late-lite",
     const button = name => page.getByRole("button", { name, exact: true });
     if (lite) {
       await page.locator(".virtualization-ready").waitFor();
+      const warning = page.getByText(diskWarning, {exact:true});
+      await warning.waitFor();
+      assert.equal(await warning.evaluate(el => el.closest(".virtualization-ready") !== null), false,
+        "disk warnings must not inherit the success state");
+      assert.notEqual(await warning.evaluate(el => getComputedStyle(el).color),
+        await page.locator(".virtualization-ready").evaluate(el => getComputedStyle(el).color));
       if (!late) report = off;
     }
     if (proxy) {
@@ -74,7 +81,7 @@ for (const mode of ["full", "proxy", "resume", "lite", "late-full", "late-lite",
       await page.locator(".virtualization-notice").waitFor();
       report = { ready: true };
       await button("重新检测").click();
-      await button("保存并进入工作台").click();
+      await button("保存并继续").click();
       report = off;
     }
     await button(lite ? "开始安装" : resume ? "继续安装" : "首次启动 CCBox 环境").click();

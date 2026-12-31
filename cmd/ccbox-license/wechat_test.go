@@ -30,6 +30,18 @@ import (
 	"github.com/sylvinus/agent-vm/internal/license"
 )
 
+func TestWeChatCheckoutCode(t *testing.T) {
+	const base = "weixin://wxpay/bizpayurl?"
+	if !validWeChatQR(base+"pr=Fixture") || !validWeChatQR(base+"v=1&pr=Fixture") {
+		t.Fatal("valid Native code refused")
+	}
+	for _, bad := range []string{base + "pr=", base + "pr=x&pr=y", base + "pr=x#extra", base + "pr=%zz", "https://wxpay/bizpayurl?pr=x", "weixin://other@wxpay/bizpayurl?pr=x"} {
+		if validWeChatQR(bad) {
+			t.Fatal("unexpected code accepted")
+		}
+	}
+}
+
 func TestNativeOffByDefault(t *testing.T) {
 	t.Setenv("CCBOX_WECHAT_ENABLED", "")
 	if g, err := wxFromEnv(); err != nil || g != nil {
@@ -89,12 +101,22 @@ func TestNativeSignedCheckout(t *testing.T) {
 		status := 200
 		if r.Method == "POST" && r.URL.Path == "/v3/pay/transactions/native" {
 			var in struct {
+				AppID  string `json:"appid"`
+				MchID  string `json:"mchid"`
+				Expiry string `json:"time_expire"`
 				Order  string `json:"out_trade_no"`
-				Amount struct{ Total int }
+				Amount struct {
+					Total    int
+					Currency string
+				}
 				Notify string `json:"notify_url"`
 			}
-			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Order != id || in.Amount.Total != 3900 || in.Notify != "https://merchant.invalid"+nativeNotifyPath {
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.Order != id || in.Amount.Total != 3900 || in.Amount.Currency != "CNY" ||
+				in.AppID != app || in.MchID != mch || in.Notify != "https://merchant.invalid"+nativeNotifyPath {
 				t.Error("bad order snapshot")
+			}
+			if expiry, err := time.Parse(time.RFC3339, in.Expiry); err != nil || !expiry.After(now) {
+				t.Error("bad expiry")
 			}
 			body = `{"code_url":"weixin://wxpay/bizpayurl?pr=Fixture"}`
 			if deny.Load() {
@@ -186,8 +208,23 @@ func TestNativeSignedCheckout(t *testing.T) {
 	if o := call("list", "", "", 200).Orders[0]; o.PayChannel != "" || o.Status != "pending" || o.NativeStarted {
 		t.Fatal("verified first refusal locked the order")
 	}
+	if call("list", "", "", 200).Enabled {
+		t.Fatal("verified NO_AUTH still offered to new buyers")
+	}
+	deny.Store(false)
+	call("pay", id, "wechat", 422) // no second gateway call while cooling down
+	api.now = func() time.Time { return now.Add(6 * time.Minute) }
+	if !call("list", "", "", 200).Enabled {
+		t.Fatal("WeChat did not recover after cooldown")
+	}
+	api.now = func() time.Time { return now }
+	api.wechatDeniedUntil.Store(0)
+	deny.Store(true)
 	corrupt.Store(true)
 	call("pay", id, "wechat", 503)
+	if !call("list", "", "", 200).Enabled {
+		t.Fatal("unverified refusal globally disabled the channel")
+	}
 	corrupt.Store(false)
 	call("pay", id, "wechat", 503)
 	if o := call("list", "", "", 200).Orders[0]; o.PayChannel != "wechat" || !o.NativeStarted {
@@ -204,6 +241,11 @@ func TestNativeSignedCheckout(t *testing.T) {
 	if !pay.Enabled || !strings.HasPrefix(pay.QR, "iVBOR") || pay.Expires != 0 {
 		t.Fatal("missing QR or premature grant")
 	}
+	api.wechatDeniedUntil.Store(now.Add(5 * time.Minute).Unix())
+	if repeat := call("pay", id, "wechat", 200); repeat.QR != pay.QR || !repeat.Enabled {
+		t.Fatal("merchant cooldown blocked an existing QR")
+	}
+	api.wechatDeniedUntil.Store(0)
 	corrupt.Store(true)
 	if _, err = g.Query(context.Background(), id); err == nil {
 		t.Fatal("unsigned response accepted")

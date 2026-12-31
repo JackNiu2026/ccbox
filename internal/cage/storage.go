@@ -16,6 +16,7 @@ import (
 
 	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 	"github.com/lima-vm/lima/v2/pkg/store"
+	"github.com/sylvinus/agent-vm/internal/coldmove"
 	"github.com/sylvinus/agent-vm/internal/host"
 	"github.com/sylvinus/agent-vm/internal/paths"
 )
@@ -428,6 +429,11 @@ func validateStorageTarget(profile, directory, app, platform string) error {
 	if err != nil {
 		return err
 	}
+	for _, entry := range entries {
+		if entry.Name() == storageMarker || strings.HasPrefix(entry.Name(), ".ccbox-claim-") {
+			return fmt.Errorf("目录 %s 存在迁移标记，已保留原文件。请检查旧存储位置并选择新的空目录", directory)
+		}
+	}
 	if len(entries) > 0 {
 		return errors.New("环境存储需要专用空目录，请新建文件夹")
 	}
@@ -494,6 +500,19 @@ func MoveStorage(ctx context.Context, profile, directory string, expected Storag
 }
 
 func MoveStorageWithRuntime(ctx context.Context, profile, directory string, expected StorageLocation, runtime StorageRuntime, report func(copied, total int64)) (loc StorageLocation, err error) {
+	return moveStorage(ctx, profile, directory, expected, runtime, report, nil)
+}
+
+// StorageProgress counts logical transfer bytes, including sparse regions.
+type StorageProgress struct {
+	Phase        string
+	Bytes, Total int64
+}
+
+func MoveStorageWithProgress(ctx context.Context, profile, directory string, expected StorageLocation, runtime StorageRuntime, notify func(StorageProgress)) (StorageLocation, error) {
+	return moveStorage(ctx, profile, directory, expected, runtime, nil, notify)
+}
+func moveStorage(ctx context.Context, profile, directory string, expected StorageLocation, runtime StorageRuntime, report func(int64, int64), notify func(StorageProgress)) (loc StorageLocation, err error) {
 	lock, err := openStorageLockWithRuntime(ctx, profile, true, runtime)
 	if err != nil {
 		return loc, err
@@ -628,9 +647,12 @@ func MoveStorageWithRuntime(ctx context.Context, profile, directory string, expe
 		}
 	}
 	if info != nil && !missing {
-		if err = copyStorageExcluding(ctx, src, destState, excluded, report); err != nil {
+		if err = copyStorageDetailed(ctx, src, destState, excluded, report, notify); err != nil {
 			return loc, err
 		}
+	}
+	if notify != nil {
+		notify(StorageProgress{Phase: "switch"})
 	}
 	staged := filepath.Join(profile, ".storage-link-"+id)
 	if err = linkStorage(staged, destState); err != nil {
@@ -668,15 +690,22 @@ func MoveStorageWithRuntime(ctx context.Context, profile, directory string, expe
 }
 
 func claimStorageTarget(dir, id string) error {
-	f, err := os.OpenFile(filepath.Join(dir, storageMarker), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	f, err := os.CreateTemp(dir, ".ccbox-claim-*")
 	if err != nil {
 		return err
 	}
+	defer os.Remove(f.Name())
 	_, err = io.WriteString(f, id)
 	if err == nil {
 		err = f.Sync()
 	}
-	return errors.Join(err, f.Close())
+	if err = errors.Join(err, f.Close()); err != nil {
+		return err
+	}
+	if err = coldmove.Publish(f.Name(), filepath.Join(dir, storageMarker)); err != nil {
+		return err
+	}
+	return syncStorageDir(dir)
 }
 
 func recoverStorage(profile string) error {

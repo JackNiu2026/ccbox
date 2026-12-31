@@ -14,15 +14,16 @@ case "$preference" in
   auto|official) ;;
   *) echo 'Invalid /etc/claude-cage/debian-mirror: use auto or official.' >&2; exit 1;;
 esac
-for repository in debian debian-security; do
+prepare_repository() {
+  repository=$1
   list="/etc/apt/mirrors/$repository.list"
-  [ -f "$list" ] || continue
+  [ -f "$list" ] || return 0
   content=$(cat "$list")
   official="https://deb.debian.org/$repository"
   old=$(printf '%s\tpriority:%s\n' "https://mirrors.nju.edu.cn/$repository" 1 "https://mirrors.ustc.edu.cn/$repository" 2 "$official" 3)
   case "$content" in
     "$official"|"$old"|'# Cage managed Debian mirrors'*) ;;
-    *) continue;;
+    *) return 0;;
   esac
   stage=$(mktemp "$list.XXXXXX")
   probe=$(mktemp)
@@ -54,5 +55,15 @@ for repository in debian debian-security; do
   mv -f "$stage" "$list"
   rm -f "$probe"
   trap - EXIT
-done
+}
+# These checks touch different mirror lists. Join both before starting APT,
+# including on a write failure. Each worker cleans up its own staging files.
+prepare_repository debian &
+main_pid=$!
+prepare_repository debian-security &
+security_pid=$!
+result=0
+wait "$main_pid" || result=$?
+wait "$security_pid" || result=$?
+exit "$result"
 CAGE_DEBIAN_MIRRORS

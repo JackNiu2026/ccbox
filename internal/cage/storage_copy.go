@@ -20,6 +20,9 @@ func copyStorage(ctx context.Context, source, target string, report func(int64, 
 }
 
 func copyStorageExcluding(ctx context.Context, source, target string, excluded []string, report func(int64, int64)) error {
+	return copyStorageDetailed(ctx, source, target, excluded, report, nil)
+}
+func copyStorageDetailed(ctx context.Context, source, target string, excluded []string, report func(int64, int64), notify func(StorageProgress)) error {
 	var total, copied int64
 	var last time.Time
 	skip := func(path string) bool {
@@ -60,8 +63,18 @@ func copyStorageExcluding(ctx context.Context, source, target string, excluded [
 	}
 	buf := make([]byte, 1<<20)
 	zero := make([]byte, len(buf))
+	var verified int64
+	var phase string
+	update := func(next string, n int64) {
+		if notify != nil && (phase != next || time.Since(last) > 250*time.Millisecond || n == total) {
+			notify(StorageProgress{next, n, total})
+			phase = next
+			last = time.Now()
+		}
+	}
 	progress := func(n int) {
 		copied += int64(n)
+		update("copy", copied)
 		if report != nil && time.Since(last) > 250*time.Millisecond {
 			report(copied, total)
 			last = time.Now()
@@ -96,7 +109,7 @@ func copyStorageExcluding(ctx context.Context, source, target string, excluded [
 		case d.IsDir():
 			return os.Mkdir(out, info.Mode().Perm()|0700)
 		case d.Type().IsRegular():
-			return copyStorageFile(ctx, path, out, info, buf, zero, progress)
+			return copyStorageFile(ctx, path, out, info, buf, zero, progress, func(n int) { verified += int64(n); update("verify", verified) })
 		case d.Type()&os.ModeSocket != 0:
 			// The stopped guest recreates its local IPC sockets on startup.
 			return nil
@@ -130,12 +143,22 @@ func copyStorageExcluding(ctx context.Context, source, target string, excluded [
 	return err
 }
 
-func copyStorageFile(ctx context.Context, source, target string, info fs.FileInfo, buf, zero []byte, progress func(int)) error {
+func copyStorageFile(ctx context.Context, source, target string, info fs.FileInfo, buf, zero []byte, progress, verified func(int)) error {
 	in, err := os.Open(source)
 	if err != nil {
 		return err
 	}
 	defer in.Close()
+	original, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	unchanged := func(current fs.FileInfo) bool {
+		return current != nil && os.SameFile(info, current) && info.Size() == current.Size() && current.ModTime().Equal(info.ModTime())
+	}
+	if !unchanged(original) {
+		return fmt.Errorf("源文件已变化：%s", filepath.Base(source))
+	}
 	out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_RDWR, 0600)
 	if err != nil {
 		return err
@@ -194,6 +217,9 @@ func copyStorageFile(ctx context.Context, source, target string, info fs.FileInf
 		n, e := out.Read(buf)
 		if n > 0 {
 			verify.Write(buf[:n])
+			if verified != nil {
+				verified(n)
+			}
 		}
 		if e == io.EOF {
 			break
@@ -201,6 +227,11 @@ func copyStorageFile(ctx context.Context, source, target string, info fs.FileInf
 		if e != nil {
 			return e
 		}
+	}
+	current, statErr := os.Lstat(source)
+	end, endErr := in.Stat()
+	if statErr != nil || endErr != nil || !unchanged(current) || !unchanged(end) {
+		return fmt.Errorf("复制期间源文件已变化，已取消迁移：%s", filepath.Base(source))
 	}
 	if !bytes.Equal(hash.Sum(nil), verify.Sum(nil)) {
 		return fmt.Errorf("文件校验失败：%s", filepath.Base(source))

@@ -13,6 +13,10 @@ export function powerAction(status, view, disconnected) {
   return ["first", "start", "activate", "lines"].includes(view.action) ? view.action : null;
 }
 
+export function componentUpdateBlocked(status) {
+  return Boolean(status.vm_running && !status.ready && status.environment_update_required && !status.job?.running);
+}
+
 // Only the gate can establish connectivity.
 export function connectionView(status, { setupProxy, disconnected, activate, firstLaunch } = {}, now = Date.now()) {
   const { mode } = networkState(status, now);
@@ -22,6 +26,7 @@ export function connectionView(status, { setupProxy, disconnected, activate, fir
     title, label, action, ready, connected: online,
   });
   if (disconnected) return result("工作台连接中断", "待确认", null);
+  if (componentUpdateBlocked(status)) return result("环境组件需要更新", "待更新", null);
   if (job?.running && job.kind === "stop") return result("正在停止环境", "停止中", null);
   if (online) {
     if (!status.ready) return result("浏览器待恢复", "已连接", "pause");

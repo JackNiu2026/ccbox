@@ -9,6 +9,7 @@ async function responseError(response, path, method = "GET") {
     httpErrorMessage(path, response.status, await response.text(), response.headers.get("Content-Type") || "", method),
   );
   error.status = response.status;
+  if (response.status === 429) error.retryAfter = Number(response.headers.get("Retry-After")) || 0;
   error.recovery = response.headers.get("X-Cage-Recovery") || "";
   return error;
 }

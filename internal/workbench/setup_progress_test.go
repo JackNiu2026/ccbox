@@ -7,6 +7,52 @@ import (
 	"time"
 )
 
+func TestLinuxInstallPhases(t *testing.T) {
+	for marker, label := range map[string]string{
+		"Installing packages inside VM...":          "正在准备 Linux 软件源",
+		"Checking guest DNS for system packages...": "正在检查软件源域名解析",
+		"CAGE_APT_INDEX":                            "正在更新软件包索引",
+		"CAGE_APT_BASE":                             "正在安装 Linux 基础软件包",
+		"CAGE_APT_BASE_PYTHON":                      "正在安装 Linux 基础软件包和 Python",
+	} {
+		if p := parseSetupProgress(marker); p == nil || p.Label != label || p.Phase != "packages" {
+			t.Errorf("unexpected progress for %q: %+v", marker, p)
+		}
+	}
+}
+
+func TestInstallActivityOnlyTracksWorkerFeedback(t *testing.T) {
+	var m jobManager
+	var op sync.Mutex
+	var before, after Job
+	_, err := m.submit(&op, "start", 0, nil, nil, func() error {
+		e := m.execution()
+		e.setSetupProgress(&SetupProgress{Phase: "packages"})
+		m.mu.Lock()
+		m.started = time.Now().Add(-90 * time.Second)
+		m.lastFeedback = time.Now().Add(-65 * time.Second)
+		m.mu.Unlock()
+		_ = m.snapshot()
+		before = m.snapshot()
+		_, _ = e.Write([]byte("Unpacking curl ...\n"))
+		after = m.snapshot()
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	awaitJobIdle(t, &m)
+	if a := before.InstallActivity; a == nil || a.Elapsed < 90 || a.Quiet < 65 {
+		t.Fatalf("polling must not reset quiet time: %+v", a)
+	}
+	if a := after.InstallActivity; a == nil || a.Elapsed < 90 || a.Quiet >= 65 {
+		t.Fatalf("worker output should refresh feedback only: %+v", a)
+	}
+	if m.snapshot().InstallActivity != nil {
+		t.Fatal("completed jobs should have no activity")
+	}
+}
+
 func TestSetupProgressParsesComponentNamesBeforeLogRedaction(t *testing.T) {
 	var m jobManager
 	var op sync.Mutex

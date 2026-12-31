@@ -65,6 +65,8 @@ func (r *progressReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
+var errDigestMismatch = errors.New("系统镜像摘要不匹配，请重新选择或重新下载")
+
 func verify(ctx context.Context, path string, plan Plan, output io.Writer, transport http.RoundTripper) (string, error) {
 	file, err := os.Open(path)
 	if err != nil {
@@ -97,7 +99,7 @@ func verify(ctx context.Context, path string, plan Plan, output io.Writer, trans
 	}
 	actual := strings.SplitN(digest, ":", 2)[0] + ":" + hex.EncodeToString(hasher.Sum(nil))
 	if plan.Digest != "" && actual != plan.Digest {
-		return "", errors.New("系统镜像摘要不匹配，请重新选择或重新下载")
+		return "", errDigestMismatch
 	}
 	if plan.Format == "ipsw" {
 		version, build, err := macImageIdentity(path)
@@ -116,6 +118,20 @@ func verify(ctx context.Context, path string, plan Plan, output io.Writer, trans
 // Prepare verifies existing media or resumes the exact pinned download. Only a
 // verified complete archive is published. Interruptions retain the partial file.
 func Prepare(ctx context.Context, cache string, plan Plan, output io.Writer, transport http.RoundTripper) (Plan, error) {
+	return prepare(ctx, cache, plan, output, transport, "", nil)
+}
+
+// ImportBundled publishes only a template-verified disk in the same cache as
+// online installs. Keep it outside the app so a host update cannot break a
+// paused first installation. Never fall back to an HTTP download on failure.
+func ImportBundled(ctx context.Context, cache string, plan Plan, output io.Writer, source string, beforeCopy func(int64) error) (Plan, error) {
+	if source == "" || plan.Path != "" || plan.Format != "qcow2" || !strings.HasPrefix(plan.Digest, "sha512:") {
+		return Plan{}, errors.New("内置系统镜像参数无效")
+	}
+	return prepare(ctx, cache, plan, output, nil, source, beforeCopy)
+}
+
+func prepare(ctx context.Context, cache string, plan Plan, output io.Writer, transport http.RoundTripper, source string, beforeCopy func(int64) error) (Plan, error) {
 	if err := plan.Validate(); err != nil {
 		return Plan{}, err
 	}
@@ -161,9 +177,69 @@ func Prepare(ctx context.Context, cache string, plan Plan, output io.Writer, tra
 			return Plan{}, errors.New("系统材料缓存路径无效")
 		}
 		plan.Path, plan.Modified = filepath.Join(cache, final), info.ModTime().UnixNano()
-		return Prepare(ctx, cache, plan, output, transport)
+		cached, checkErr := Prepare(ctx, cache, plan, output, transport)
+		if source == "" || !errors.Is(checkErr, errDigestMismatch) {
+			return cached, checkErr
+		}
+		// Preserve the damaged candidate until its replacement is fully verified.
+		plan.Path, plan.Modified = "", 0
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return Plan{}, err
+	}
+	if source != "" {
+		info, err := os.Lstat(source)
+		if err != nil {
+			return Plan{}, err
+		}
+		if !info.Mode().IsRegular() || info.Size() == 0 {
+			return Plan{}, errors.New("内置系统镜像类型无效")
+		}
+		if beforeCopy != nil {
+			if err := beforeCopy(info.Size()); err != nil {
+				return Plan{}, err
+			}
+		}
+		src, err := os.Open(source)
+		if err != nil {
+			return Plan{}, err
+		}
+		defer src.Close()
+		name := final + ".bundled-" + time.Now().UTC().Format("20060102T150405.000000000")
+		dest, err := root.OpenFile(name, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		if err != nil {
+			return Plan{}, err
+		}
+		defer root.Remove(name)
+		defer dest.Close()
+		hasher, err := digestHash(plan.Digest)
+		if err != nil {
+			return Plan{}, err
+		}
+		n, err := io.Copy(io.MultiWriter(dest, hasher), &progressReader{ctx: ctx, reader: src, out: output, total: info.Size(), activity: "校验系统材料", system: plan.Host.System})
+		if err != nil {
+			return Plan{}, err
+		}
+		if n != info.Size() || "sha512:"+hex.EncodeToString(hasher.Sum(nil)) != plan.Digest {
+			return Plan{}, errors.New("内置系统镜像校验未通过")
+		}
+		if err = ctx.Err(); err != nil {
+			return Plan{}, err
+		}
+		if err = dest.Sync(); err != nil {
+			return Plan{}, err
+		}
+		if err = dest.Close(); err != nil {
+			return Plan{}, err
+		}
+		if err = root.Rename(name, final); err != nil {
+			return Plan{}, err
+		}
+		saved, err := root.Stat(final)
+		if err != nil {
+			return Plan{}, err
+		}
+		plan.Path, plan.Modified, plan.Bytes = filepath.Join(cache, final), saved.ModTime().UnixNano(), n
+		return plan, Save(cache, plan)
 	}
 	partial := final + ".partial"
 	if info, err := root.Lstat(partial); err == nil && !info.Mode().IsRegular() {

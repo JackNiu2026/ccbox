@@ -10,7 +10,7 @@ import (
 
 func TestDebianMirrorFailureFallbackAndPreference(t *testing.T) {
 	old := "https://mirrors.nju.edu.cn/debian\tpriority:1\nhttps://mirrors.ustc.edu.cn/debian\tpriority:2\nhttps://deb.debian.org/debian\tpriority:3\n"
-	for _, mode := range []string{"reachable", "bookworm", "tls-failure", "official-failure", "nju-failure", "official", "custom", "old", "reboot", "invalid"} {
+	for _, mode := range []string{"reachable", "parallel", "bookworm", "tls-failure", "official-failure", "nju-failure", "official", "custom", "old", "reboot", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			mirrors := filepath.Join(dir, "mirrors")
@@ -36,6 +36,17 @@ func TestDebianMirrorFailureFallbackAndPreference(t *testing.T) {
 				"sudo": "#!/bin/sh\nexec \"$@\"\n",
 				"apt-helper": `#!/bin/sh
 printf '%s\n' "$*" >> "$FIXTURE/probes"
+if [ "$MODE" = parallel ]; then
+  case "$*" in
+    */debian-security/*) touch "$FIXTURE/security"; other=stable ;;
+    *) touch "$FIXTURE/stable"; other=security ;;
+  esac
+  n=0
+  until [ -e "$FIXTURE/$other" ]; do
+    n=$((n+1)); [ "$n" -lt 20 ] || { touch "$FIXTURE/serial"; exit 1; }
+    sleep .1
+  done
+fi
 [ "$MODE" != tls-failure ] || exit 1
 case "$*" in
  *deb.debian.org*) [ "$MODE" != nju-failure ] && [ "$MODE" != official-failure ] || exit 1;;
@@ -82,7 +93,7 @@ exit 0
 				if got != content {
 					t.Fatal("custom source overwritten")
 				}
-			case "official", "tls-failure", "reachable", "bookworm", "old", "reboot":
+			case "official", "tls-failure", "reachable", "parallel", "bookworm", "old", "reboot":
 				if strings.Contains(got, "mirrors.") || !strings.Contains(got, "deb.debian.org") {
 					t.Fatal(got)
 				}
@@ -100,7 +111,12 @@ exit 0
 					t.Fatal("official preference contacted mirrors")
 				}
 			}
-			if mode == "reachable" || mode == "bookworm" {
+			if mode == "parallel" {
+				if _, err := os.Stat(filepath.Join(dir, "serial")); !os.IsNotExist(err) {
+					t.Fatal("independent repository probes blocked one another")
+				}
+			}
+			if mode == "reachable" || mode == "parallel" || mode == "bookworm" {
 				probes, err := os.ReadFile(filepath.Join(dir, "probes"))
 				if err != nil || !strings.Contains(string(probes), "/dists/"+suite+"/InRelease") || !strings.Contains(string(probes), "/dists/"+suite+"-security/InRelease") {
 					t.Fatalf("wrong distribution probes: %s, %v", probes, err)

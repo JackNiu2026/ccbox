@@ -367,3 +367,23 @@ func TestWorkbenchLoginFailures(t *testing.T) {
 		}
 	}
 }
+
+func TestDualChannelRevenue(t *testing.T) {
+	now := time.Date(2026, 5, 12, 12, 0, 0, 0, businessZone)
+	yesterday := now.Add(-24 * time.Hour).Unix()
+	receipts := []license.AdminReceipt{
+		{ID: "w", Account: "buyer", Days: 7, Payment: &license.Payment{ID: "wx1", Channel: "wechat", Currency: "CNY", Amount: 3900, PaidAt: yesterday}},
+		{ID: "a", Account: "buyer", Days: 30, Payment: &license.Payment{ID: "ali2", Channel: "alipay", Currency: "CNY", Amount: 9900, PaidAt: yesterday + 1, RefundedAt: now.Unix(), RefundFen: 900}},
+		{ID: "bad", Payment: &license.Payment{ID: "ali3", Channel: "alipay", Currency: "USD", Amount: 900, PaidAt: yesterday}},
+	}
+	all, real := consolidate([]saleView{{sale: sale{ID: "ALI2", Fee: 9900}}, {sale: sale{ID: "A", Fee: 9900}}}, receipts, nil)
+	if len(all) != 3 || len(real) != 2 || !real[0].Duplicate || real[0].Channel != "支付宝" || real[1].Channel != "微信支付" {
+		t.Fatalf("rows: %+v / %+v", all, real)
+	}
+	stats := businessStats(now, businessBook{}, license.Snapshot{}, nil, license.AdminActivity{}, real)
+	days := stats["days"].([]dailyBusiness)
+	ali := stats["channels"].(map[string]*salesTotal)["支付宝"]
+	if days[28].Gross != 13800 || days[28].Refunds != 0 || days[29].Refunds != 900 || ali == nil || ali.Gross != 9900 || ali.Refunds != 900 || ali.Renewals != 1 || workbenchRevenue(now, real).MonthGross != 13800 {
+		t.Fatalf("unexpected totals %+v", stats)
+	}
+}

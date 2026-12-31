@@ -2,7 +2,29 @@ import test from "node:test";
 import assert from "node:assert/strict";
 globalThis.window = {};
 const {default: Display} = await import("../vendor/novnc/core/display.js");
+const {default: BrowserDisplay} = await import("../vendor/novnc/core/cage-browser-display.js");
 delete globalThis.window;
+
+test("fullscreen Chromium avoids the exit hotspot after framebuffer scaling", () => {
+  const d = Object.create(BrowserDisplay.prototype);
+  d._target = {getBoundingClientRect: () => ({width: 800, height: 600})};
+  d._fbWidth = 1200;
+  d._fbHeight = 900;
+  assert.equal(d.absY(0), 0); // ordinary browser surfaces
+  for (const scale of [0.75, 1, 1.25, 1.5, 2, 2.125, 4]) {
+    d.fullscreenScale = scale;
+    assert.ok(d.absY(0) > 3 * scale);
+    assert.ok(Math.floor(d.absY(0) / 4) > 3, "cover a pending guest scale of up to 4");
+    assert.ok(Math.floor(d.absY(1) / scale) > 3);
+    assert.equal(d.absX(0), 0);
+    assert.equal(d.absY(20), 30);
+    assert.equal(d.absY(599), 898);
+  }
+  d._target = {getBoundingClientRect: () => ({width: 0, height: 0})};
+  assert.ok(d.absY(0) > 3 * d.fullscreenScale, "queued pointer while hiding or resizing");
+  d._fbHeight = 0;
+  assert.equal(d.absY(0), 0);
+});
 
 function display(t) {
   const canvas = () => ({width: 800, height: 600, getContext: () => ({})});

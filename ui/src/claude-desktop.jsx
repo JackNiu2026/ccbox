@@ -15,6 +15,7 @@ import { api, nativeAvailable } from "./api";
 import { SafetyMessage } from "./safety-message";
 import { DeviceCheckButton } from "./device-checks";
 import { RemoteView } from "./views";
+import { TranslationScope, TranslationShortcut, TranslationSlot } from "./translation-shortcut";
 import { useWindowVisibility } from "./window-visibility";
 import { useDesktopUpdate } from "./desktop-update";
 import { guestCapability } from "./guest-capabilities.mjs";
@@ -35,7 +36,7 @@ export function useDesktopZoom(automatic = false) {
   return [zoom, setZoom];
 }
 
-export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zoom, setZoom, onConfirm, onStop, onUpdate, updateVersion, busy, refresh, sidebarCollapsed, onExpand, children, automatic = false, deviceCheck = true }) {
+export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zoom, setZoom, onConfirm, onStop, onUpdate, updateVersion, busy, refresh, sidebarCollapsed, onExpand, children, automatic = false, deviceCheck = true, translation }) {
   const [hidden, setHidden] = useState(() => {
     try { return localStorage.getItem("cage-desktop-toolbar-hidden") === "true"; }
     catch { return false; }
@@ -55,6 +56,7 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
   if (hidden && desktop?.running) {
     return (
       <div className="desktop-toolbar-reveal">
+        {translation}
         {sidebarCollapsed && <button className="icon-button" aria-label="展开侧栏" title="展开侧栏" onClick={onExpand}><PanelLeftOpen size={15} /></button>}
         {updateVersion && updateButton}
         <button className="icon-button" aria-label="显示 Desktop 工具栏" title="显示 Desktop 工具栏" onClick={() => toggleToolbar(false)}><ChevronDown size={15} /></button>
@@ -81,6 +83,7 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
           {updateButton}
         </span>
         <span className="desktop-toolbar-spacer" />
+        {translation}
         {children}
         {deviceCheck && <DeviceCheckButton target="desktop" disabled={busy || !desktop?.running} />}
         {desktop?.running && (
@@ -131,7 +134,9 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
 export function ClaudeDesktop({ localInstances, instance, ...props }) {
   const openedDefault = useRef(false);
   const slot = localInstances ? instance : "";
-  return <ClaudeDesktopSession key={slot} {...props} slot={slot} localInstances={localInstances} openedDefault={openedDefault} />;
+  return <TranslationScope key={slot}>
+    <ClaudeDesktopSession {...props} slot={slot} localInstances={localInstances} openedDefault={openedDefault} />
+  </TranslationScope>;
 }
 
 function ClaudeDesktopSession({
@@ -259,6 +264,7 @@ function ClaudeDesktopSession({
         }}
       />}
       <DesktopToolbar desktop={desktop} platform={automatic ? "Windows" : "Linux"} zoom={zoom} setZoom={setZoom} automatic={automatic}
+        translation={desktop?.running && <TranslationShortcut />}
         onUpdate={canUpdate ? updateDesktop : undefined} updateVersion={updateVersion}
         deviceCheck={!slot}
         onConfirm={onConfirm} onStop={() => run("stop")} busy={busy || !available} refresh={() => refresh()} sidebarCollapsed={sidebarCollapsed} onExpand={onExpand}>
@@ -286,7 +292,8 @@ function ClaudeDesktopSession({
           </button>
         </div>
       )}
-      <div className="desktop-screen">
+      <div className="desktop-screen translation-stage">
+        <TranslationSlot />
         {!available ? (
           <div className="desktop-empty">
             <Monitor size={36} />
@@ -298,6 +305,7 @@ function ClaudeDesktopSession({
             ref={remoteRef}
             desktop
             desktopInstance={slot}
+            desktopInline={desktop.inline_translation}
             systemClipboard={!slot}
             zoom={zoom}
             visible={visible}

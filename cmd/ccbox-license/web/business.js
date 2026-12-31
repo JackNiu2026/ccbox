@@ -55,7 +55,7 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
     const low=Object.entries(data.inventory).filter(([,v])=>v<=data.threshold);
     return buttons(status('授权账本读取正常'),status(data.audit_ok?'日志可读':'日志异常',!data.audit_ok),
       ...(data.login_failures?[status('近 24 小时登录失败 '+data.login_failures+' 次',data.login_failures>=5)]:[]),
-      status(data.sandbox?'模拟支付环境 · 不计入实收':data.catalog_enabled?'微信及外部订单':'外部订单手工核账'),
+      status(data.sandbox?'模拟支付环境 · 不计入实收':data.catalog_enabled?'微信、支付宝及外部订单':'外部订单手工核账'),
       ...low.map(([k,v])=>status(k+' 天卡库存 '+v+' 枚',true)),
       status('7 天内待跟进 '+(data.expiring-data.followed)+' 人',data.expiring>data.followed));
   }
@@ -69,7 +69,7 @@ export function businessUI({h,api,query,navigate,route,toast,table,pager,stat,pa
     const compare=(value,prior)=> prior
       ? '较昨日 '+(value>prior?'+':'')+((value-prior)*100/prior).toFixed(1)+'%'
       : '昨日暂无基数';
-    view.append(pageHead('数据分析','北京时间 · 统计已登记的外部订单和已核实的微信支付，同号去重。发码、试用和模拟支付不计入收入。',
+    view.append(pageHead('数据分析','北京时间 · 统计已登记的外部订单和已核实的微信、支付宝交易，同号去重。发码、试用和模拟支付不计入收入。',
       action('刷新',()=>route()),canEdit()&&action('销售订单',()=>navigate('sales'),true)),
       stats(stat('今日实收',money(today.gross),compare(today.gross,yesterday.gross),'var(--brand)'),
         stat('本月净收入',money(month.gross-month.refunds),'本月退款 '+money(month.refunds),'var(--ok)'),

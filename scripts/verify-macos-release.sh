@@ -72,6 +72,7 @@ verify_archive() {
   mount="$(mktemp -d)"
   hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$archive" >/dev/null
   bundle="$mount/ccBox.app"
+  node "$(dirname "$0")/verify-package-media.mjs" "$mount" ccBox.app/Contents/Resources "$arch"
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CageVersion' "$bundle/Contents/Info.plist")" == "$version" ]]
   [[ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$bundle/Contents/Info.plist")" == org.ccbox.desktop ]]
   if [[ $preview == 0 ]]; then
@@ -86,6 +87,9 @@ verify_archive() {
       cmp "$CCBOX_BASE_IMAGE_FILE" "$bundle/Contents/Resources/base-images/ccbox-base-debian13-$arch.qcow2"
       "$bundle/Contents/Resources/cage" verify-vm-assets
     fi
+  fi
+  if [[ "${CCBOX_PACKAGE_MODE:-}" == lite || "${CCBOX_PACKAGE_MODE:-}" == update ]]; then
+    "$bundle/Contents/Resources/cage" verify-vm-assets
   fi
   for executable in Contents/MacOS/Cage Contents/Resources/cage Contents/Resources/mihomo Contents/Resources/CageUpdateInstaller; do
     [[ "$(lipo -archs "$bundle/$executable")" == "$machine" ]] || { echo "Architecture mismatch in $executable" >&2; return 1; }

@@ -20,7 +20,7 @@ function dimensions({ width, height }) {
 }
 
 export class BrowserPipe {
-  constructor(binary, args) {
+  constructor(binary, args, {optional = false} = {}) {
     this.calls = new Map();
     this.sequence = 0;
     this.process = spawn(binary, args, { stdio: ["ignore", "ignore", "ignore", "pipe", "pipe"] });
@@ -30,7 +30,9 @@ export class BrowserPipe {
       this.dead = true;
       for (const call of this.calls.values()) call.reject(phoneError(410, "远程浏览器已关闭"));
       this.calls.clear();
-      this.process.kill();
+      // Some managed desktop distributions ignore the translation pipe.
+      // Loss of that optional feature must never terminate their window.
+      if (!optional) this.process.kill();
     };
     this.process.on("error", disconnected);
     this.process.once("exit", disconnected);

@@ -555,11 +555,13 @@ func (s *Server) rememberSharedProject(path string) error {
 	return writePrivate(filepath.Join(s.profile, "projects.json"), saved)
 }
 func (s *Server) restoreProjectShares() {
-	var saved sharedProjects
-	if b, err := os.ReadFile(filepath.Join(s.profile, "projects.json")); err == nil {
-		_ = json.Unmarshal(b, &saved)
-	}
+	saved, readErr := s.readSharedProjects()
 	s.mu.Lock()
+	if readErr != nil {
+		s.projectErrors = []projectShareError{{Path: "projects.json", Message: "无法读取项目共享记录，已保留原文件，请检查存储位置与配置：" + readErr.Error()}}
+		s.mu.Unlock()
+		return
+	}
 	current := s.preferences.Workspace
 	s.mu.Unlock()
 	if current != "" {
@@ -582,7 +584,9 @@ func (s *Server) restoreProjectShares() {
 			failures = append(failures, projectShareError{Path: path, Message: "项目已连接，但未能保存项目记录：" + err.Error()})
 		}
 	}
-	if p, err := s.filePlan(); err == nil && !p.Paused {
+	if p, err := s.filePlan(); err != nil {
+		failures = append(failures, projectShareError{Path: "projects.json", Message: "无法读取文件共享配置：" + err.Error()})
+	} else if !p.Paused {
 		for _, f := range p.Folders {
 			if f.Project || f.Mode == shareOff {
 				continue

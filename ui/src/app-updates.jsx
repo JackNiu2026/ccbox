@@ -117,6 +117,19 @@ export function useAppUpdates() {
   return { state, run, available, startupFailure, coolingDown, requesting, lastChecked, automatic, toggleChecks };
 }
 
+// Older bridges may retain an earlier error or release note on retry.
+function downloadLabel(state) {
+  switch (state.message) {
+    case "正在下载增量补丁":
+    case "正在重建并校验宿主程序":
+    case "增量更新未完成，正在下载完整宿主包":
+    case "连接中断，正在从已下载的位置继续":
+      return tr(state.message);
+    default:
+      return tr("正在下载更新");
+  }
+}
+
 export function UpdateCenter({ updates }) {
   const [error, setError] = useState("");
   if (!updates?.available) return null;
@@ -125,7 +138,7 @@ export function UpdateCenter({ updates }) {
   const busy = requesting || activePhases.has(state.phase);
   return <div className="cc-service-block">
     <h4>{tr("版本更新")}</h4>
-    <p role="status">{busy ? tr("正在处理…") : tr(state.message || "未检查")}</p>
+    <p role="status">{state.phase === "downloading" ? downloadLabel(state) : busy ? tr("正在处理…") : tr(state.message || "未检查")}</p>
     {lastChecked && <small>{tr("上次检查 {0}", new Date(lastChecked).toLocaleString())}</small>}
     <label className="check-line"><input type="checkbox" checked={automatic} disabled={busy} onChange={e=>toggleChecks(e.target.checked)} /> {tr("自动检查新版本")}</label>
     <div className="cc-service-actions">
@@ -168,7 +181,7 @@ export function AppUpdateButton({ updates }) {
   const percent = state.totalBytes > 0
     ? Math.max(0, Math.min(100, Math.floor((state.receivedBytes || 0) / state.totalBytes * 100)))
     : null;
-  const label = downloading ? `正在下载更新${percent === null ? "" : ` ${percent}%`}`
+  const label = downloading ? `${downloadLabel(state)}${percent === null ? "" : ` ${percent}%`}`
     : state.phase === "verifying" || state.phase === "downloaded" ? "正在验证更新"
     : state.phase === "installing" ? "正在安装更新，完成后自动重启"
     : state.phase === "checking" ? "正在准备更新"

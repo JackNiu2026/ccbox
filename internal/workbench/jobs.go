@@ -12,19 +12,27 @@ import (
 	"time"
 )
 
+// Durations are sampled on the host. Refreshing the UI never counts as
+// installer feedback and reconnecting does not restart the clock.
+type installActivity struct {
+	Elapsed int64 `json:"elapsed"`
+	Quiet   int64 `json:"quiet"`
+}
+
 type Job struct {
-	Power         *powerProgress `json:"power,omitempty"`
-	Canceled      bool           `json:"canceled,omitempty"`
-	SettingsSaved bool           `json:"settings_saved,omitempty"`
-	SetupProgress *SetupProgress `json:"setup_progress,omitempty"`
-	ID            string         `json:"id"`
-	Kind          string         `json:"kind"`
-	Running       bool           `json:"running"`
-	Message       string         `json:"message"`
-	Error         string         `json:"error,omitempty"`
-	Recovery      string         `json:"recovery,omitempty"`
-	Workspace     string         `json:"workspace,omitempty"`
-	Log           string         `json:"log,omitempty"`
+	InstallActivity *installActivity `json:"install_activity,omitempty"`
+	Power           *powerProgress   `json:"power,omitempty"`
+	Canceled        bool             `json:"canceled,omitempty"`
+	SettingsSaved   bool             `json:"settings_saved,omitempty"`
+	SetupProgress   *SetupProgress   `json:"setup_progress,omitempty"`
+	ID              string           `json:"id"`
+	Kind            string           `json:"kind"`
+	Running         bool             `json:"running"`
+	Message         string           `json:"message"`
+	Error           string           `json:"error,omitempty"`
+	Recovery        string           `json:"recovery,omitempty"`
+	Workspace       string           `json:"workspace,omitempty"`
+	Log             string           `json:"log,omitempty"`
 }
 
 var (
@@ -36,6 +44,8 @@ var (
 // lock is shared with synchronous workbench operations and monitoring.
 type jobManager struct {
 	mu           sync.Mutex
+	started      time.Time
+	lastFeedback time.Time
 	state        Job
 	cancel       context.CancelFunc
 	active       *jobExecution
@@ -77,6 +87,8 @@ func (m *jobManager) submit(operation sync.Locker, kind string, pauseVersion uin
 	ctx, cancel := context.WithCancel(context.Background())
 	m.cancel = cancel
 	m.afterSuccess = afterSuccess
+	m.started = time.Now()
+	m.lastFeedback = m.started
 	m.state = Job{ID: randomToken()[:12], Kind: kind, Running: true, Message: "正在准备…"}
 	execution := &jobExecution{owner: m, id: m.state.ID, ctx: ctx, pauseVersion: pauseVersion}
 	execution.log = diagnostics.NewStreamWithConsumer(diagnostics.Default(), "task/"+kind, "info", func(line string) {
@@ -211,7 +223,15 @@ func jobName(kind string) string {
 func (m *jobManager) snapshot() Job {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.state
+	j := m.state
+	if j.Running && !m.started.IsZero() && (j.Kind == "start" || j.Kind == "setup" || j.Kind == "guest-install") {
+		now := time.Now()
+		j.InstallActivity = &installActivity{
+			Elapsed: int64(now.Sub(m.started) / time.Second),
+			Quiet:   int64(now.Sub(m.lastFeedback) / time.Second),
+		}
+	}
+	return j
 }
 
 // execution returns the operation that is actually running, including an old
@@ -266,7 +286,10 @@ func (e *jobExecution) message(message string) {
 		if e.owner.state.SettingsSaved {
 			message = "设置已保存，" + message
 		}
-		e.owner.state.Message = message
+		if e.owner.state.Message != message {
+			e.owner.lastFeedback = time.Now()
+			e.owner.state.Message = message
+		}
 	}
 }
 
@@ -282,7 +305,8 @@ func (e *jobExecution) Write(data []byte) (int, error) {
 	e.owner.mu.Lock()
 	defer e.owner.mu.Unlock()
 	if e.id != "" && e.owner.state.ID == e.id && e.owner.state.Running {
-		if e.log != nil {
+		if e.log != nil && len(data) > 0 {
+			e.owner.lastFeedback = time.Now()
 			_, _ = e.log.Write(data)
 		}
 	}

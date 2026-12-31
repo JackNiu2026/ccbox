@@ -60,6 +60,7 @@ func (s *Server) powerStep(kind, id, state string) {
 	defer e.owner.mu.Unlock()
 	j := &e.owner.state
 	if e.id != "" && j.ID == e.id && j.Running && j.Kind == kind {
+		e.owner.lastFeedback = time.Now()
 		j.advancePower(id, state)
 	}
 }

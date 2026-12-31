@@ -2,8 +2,13 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 [[ -f /.dockerenv && $(id -u) == 0 ]] || { echo 'Run this destructive package test as root in a disposable Docker container.' >&2; exit 2; }
-[[ $# == 1 && -f "$1" ]] || { echo 'Usage: test-linux-install.sh /path/to/CCBox-linux-amd64.deb' >&2; exit 2; }
+[[ ( $# == 1 || $# == 2 ) && -f "$1" ]] || { echo 'Usage: test-linux-install.sh /path/to/CCBox-linux-amd64.deb [host-update.deb]' >&2; exit 2; }
 package=$(realpath "$1")
+update=$package
+if [[ $# == 2 ]]; then
+  update=$(realpath "$2")
+  [[ -f "$update" && "$CCBOX_PACKAGE_MODE" == lite ]] && ! cmp -s "$package" "$update" || exit 2
+fi
 test_user=cage-package-test
 id "$test_user" >/dev/null 2>&1 || useradd -m -s /bin/bash "$test_user"
 test_home=$(getent passwd "$test_user" | cut -d: -f6)
@@ -41,7 +46,7 @@ runuser -u "$test_user" -- xvfb-run -a dbus-run-session -- node "$PWD/desktop/li
 wait_for_package_exit
 # Keep a real control service alive and confirm that preinst refuses replacement.
 runuser -u "$test_user" -- env CCBOX_CONFIG="$profile" /usr/bin/ccbox desktop --json > /dev/null
-if dpkg -i "$package" > "$report_dir/running-upgrade.log" 2>&1; then
+if dpkg -i "$update" > "$report_dir/running-upgrade.log" 2>&1; then
   echo 'FAIL: installer replaced a running Cage backend.' >&2
   exit 1
 fi
@@ -55,7 +60,10 @@ grep -q 'CCBox is running' "$report_dir/running-remove.log"
 verify_personal_data
 runuser -u "$test_user" -- env CCBOX_CONFIG="$profile" /usr/bin/ccbox prepare-update --json > "$report_dir/guard-stop.json"
 wait_for_package_exit
-dpkg -i "$package"
+dpkg -i "$update"
+if [[ $# == 2 ]]; then
+  runuser -u "$test_user" -- env CCBOX_PACKAGE_MODE=update /usr/lib/ccbox/cage verify-vm-assets
+fi
 verify_personal_data
 runuser -u "$test_user" -- xvfb-run -a dbus-run-session -- node "$PWD/desktop/linux/test-smoke.mjs" /usr/lib/ccbox/cage-desktop "$report_dir/after-reinstall.json"
 wait_for_package_exit

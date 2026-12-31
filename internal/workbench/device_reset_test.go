@@ -209,7 +209,10 @@ func TestDeviceResetQuickModeEndToEnd(t *testing.T) {
 	if updatedProfile.Hostname == origProfile.Hostname || updatedProfile.ExtensionSuffix == origProfile.ExtensionSuffix {
 		t.Fatalf("quick reset did not rotate mutable profile fields: %+v", updatedProfile)
 	}
-	last := s.loadLastDeviceResetResult()
+	last, readErr := s.loadLastDeviceResetResult()
+	if readErr != nil {
+		t.Fatal(readErr)
+	}
 	if last == nil || last.Mode != "quick" || !last.VZIdentifierReset || last.BatchID != strings.Repeat("a", 32) {
 		t.Fatalf("unexpected last result: %+v", last)
 	}

@@ -2,7 +2,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
   ArrowUpRight, Globe2, LoaderCircle, Power, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import { translate as tr } from "./message-catalog.mjs";
-import { assessment, connectionView, exitAddress, powerAction, selectedRoute } from "./control-center.mjs";
+import { assessment, componentUpdateBlocked, connectionView, exitAddress, powerAction, selectedRoute } from "./control-center.mjs";
 import { api } from "./api";
 import { NetworkLatency } from "./network-latency";
 import { LauncherArt } from "./launcher-art";
@@ -11,6 +11,7 @@ import { useDesktopUpdate } from "./desktop-update";
 import { useWindowVisibility } from "./window-visibility";
 import { SafetyMessage } from "./safety-message";
 import { FirstInstallCard } from "./first-install-card";
+import { ProxySettings } from "./proxy-settings";
 
 const actions = {
   first: "首次启动 CCBox 环境", start: "启动 CCBox 环境", activate: "打开工作台", lines: "配置网络与代理",
@@ -153,7 +154,7 @@ function Assessment({ alerts, status, options, timezone, onDetails, onLines, onR
   const finished = healthy && !next;
   const failed = rows.some(row => row.state === "failed");
   const problem = rows.find(row => row.state === "failed");
-  const blocked = status.vm_running && (problem || (!checking && (status.safety?.error || status.network_error)));
+  const blocked = status.vm_running && !componentUpdateBlocked(status) && (problem || (!checking && (status.safety?.error || status.network_error)));
   const count = checking ? passed.filter(id => shownIds.includes(id)).length : passed.length;
   const checked = Math.max(...rows.map(row => Date.parse(row.checkedAt)));
   const checkedTime = finished && Number.isFinite(checked) ? new Date(checked).toLocaleTimeString() : "";
@@ -212,7 +213,9 @@ function Assessment({ alerts, status, options, timezone, onDetails, onLines, onR
 export function ControlCenter({ alerts, status, proxy, settings, view, options, guest, exitInfo,
   startDisabled, installing, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode,
   browserAvailable, codeAvailable, desktopAvailable, linuxDesktop,
-  homeInstall, installJob, onInstallDetails, expandSidebar, children }) {
+  homeInstall, installJob, onInstallDetails, onConfirm, expandSidebar, children }) {
+  const [editRoute, setEditRoute] = useState(false);
+  const routePanel = useRef(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   const lock = useRef(false);
@@ -257,12 +260,23 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
   const cancelStart = action === "stop" && status.job?.running && status.job.kind === "start";
   const stopping = status.job?.running && status.job.kind === "stop";
   const installActive = installing || (homeInstall && installJob?.kind === "start" && installJob.running);
+  const canConfigure = homeInstall && !installActive && !stopping;
+  const inlineRoute = canConfigure && (editRoute || (options.setupProxy && Boolean(proxy)));
+  useEffect(() => {
+    if (!canConfigure) setEditRoute(false);
+  }, [canConfigure]);
+  function configureRoute() {
+    setEditRoute(true);
+    requestAnimationFrame(() => routePanel.current?.scrollIntoView({block: "nearest"}));
+  }
   const switchLabel = pending ? "正在处理…" : installActive && action === "stop" ? "停止安装" : cancelStart ? "取消启动" : actions[action] || view.label;
   const resume = status.home_installation === "resume";
   const installAction = options.firstLaunch ? "first" : options.setupProxy ? "lines" : "start";
   const progress = status.job?.running && serviceNames[status.job.kind];
-  const warning = !disconnected && powerWarning(status.job);
+  const maintenance = componentUpdateBlocked(status);
+  const warning = !disconnected && !maintenance && powerWarning(status.job);
   const hint = disconnected ? "请重新连接工作台，确认外网状态"
+    : maintenance ? "请先更新环境组件，再检查网络"
     : progress ? "" : status.job?.running ? status.job.message
     : action === "lines" ? "导入订阅或节点后即可启动"
     : action === "first" ? "首次启动时选择线路并创建独立环境"
@@ -271,6 +285,8 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
       (view.action === "check" ? "环境仍在运行，文件和终端仍可使用" : "");
   async function toggle(target) {
     if (lock.current || !target) return;
+    if (canConfigure && (target === "lines" || target === "first" && options.setupProxy ||
+        inlineRoute && (target === "first" || target === "start"))) return configureRoute();
     const current = connectionView(status, options);
     const resumeGuest = resume && target === "start" && !options.setupProxy && !status.job?.running && !disconnected;
     if (!installing && !resumeGuest && (target === action ? powerAction(status, current, disconnected) : current.action) !== target) {
@@ -288,7 +304,7 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
   return <section className="cc-home" aria-label={tr("工作台首页")}>
     <div className="cc-home-inner">
       {expandSidebar}
-      <div className="cc-surface cc-overview" data-connected={ready} data-state={ready ? "ready" : connected ? "pending" : working ? "busy" : "offline"}>
+      {!homeInstall && <div className="cc-surface cc-overview" data-connected={ready} data-state={ready ? "ready" : connected ? "pending" : working ? "busy" : "offline"}>
         <div className="cc-hero">
           <div className="cc-lead">
             <div className="cc-signal" role="status">
@@ -304,9 +320,6 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
                 {location && line && <span>{line}</span>}<ChevronRight size={13} />
               </button>}
               {exit && <button type="button" onClick={onLines}>{tr("出口 IP")} <b dir="ltr">{exit}</b></button>}
-              {homeInstall && !exit && <button type="button" className="cc-install-exit" onClick={onLines}>
-                <span>{tr("出口 IP")}</span><b dir="auto">{preview || tr(options.setupProxy ? "待配置" : "等待出口验证")}</b>
-              </button>}
               {connected && <NetworkLatency key={proxy?.selected + ":" + proxy?.revision}
                 selected={proxy?.selected} revision={proxy?.revision} enabled={ready && !status.job?.running} />}
             </div>
@@ -324,12 +337,36 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
         {error && <p className="cc-notice" role="alert"><SafetyMessage message={error} /></p>}
         {progress ? <PowerProgress job={status.job} disconnected={disconnected} /> :
           <ServiceStatus status={status} disconnected={disconnected} installing={installing} />}
-      </div>
-      {homeInstall ? <FirstInstallCard job={installJob} installing={installing} resume={resume}
-        proxy={proxy} onLines={onLines} checking={checkingInstall}
+      </div>}
+      {homeInstall && <div className="cc-install-banner">
+        <h1>{tr(installActive ? "正在准备你的环境" : "准备启动 CCBox")}</h1>
+        {onEditSetup && !installActive && <button type="button" onClick={onEditSetup}>{tr("更改环境设置")}</button>}
+        {preview && <span>{tr("出口 IP")} <b dir="ltr">{preview}</b></span>}
+        {error && <p role="alert"><SafetyMessage message={error}/></p>}
+      </div>}
+      {homeInstall ? <FirstInstallCard first={options.firstLaunch} job={installJob} installing={installing} resume={resume}
+        proxy={proxy} onLines={configureRoute} checking={checkingInstall} disconnected={disconnected}
+        onStop={action === "stop" && !pending ? () => toggle("stop") : null}
         needsRoute={options.setupProxy} onDetails={onInstallDetails} onAction={() => toggle(installAction)}
         disabled={pending || disconnected || Boolean(status.job?.running) ||
-          (installAction === "start" && startDisabled && !(resume && status.vm_running))} />
+          (installAction === "start" && startDisabled && !(resume && status.vm_running))}>
+        {inlineRoute && <div ref={routePanel} className="cc-route-setup">
+          <ProxySettings initializing status={status} onConfirm={onConfirm}
+            onApplied={() => setEditRoute(true)}
+            nextDisabled={pending || disconnected || (startDisabled && !(resume && status.vm_running))}
+            nextReason={disconnected ? tr("工作台连接已中断，请重新连接。") : startDisabled ? tr("请检查上方的系统要求，完成环境检查后继续。") : ""}
+            onNext={async applied => {
+              if (lock.current) return;
+              lock.current = true;
+              setPending(true);
+              setError("");
+              try {
+                await onSwitch(options.firstLaunch ? "first" : "start", applied);
+                setEditRoute(false);
+              } finally { lock.current = false; setPending(false); }
+            }} />
+        </div>}
+      </FirstInstallCard>
       : <div className="cc-apps" role="group" aria-label={tr("快捷启动")}>
         <AppLink kind="web" title="Claude 网页版" subtitle="在浏览器中对话" onClick={onBrowser}
           disabled={!ready || !canWork || !browserAvailable}

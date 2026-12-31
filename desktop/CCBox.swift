@@ -464,6 +464,13 @@ final class CageApp: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNaviga
         CageDiagnostics.record("WebKit content process terminated"); bootstrap()
     }
     func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        // Only the sandboxed payment frame may navigate to an Alipay host.
+        // Main documents, popups and downloads retain the workbench-only policy.
+        if navigationAction.targetFrame?.isMainFrame == false,
+           !navigationAction.shouldPerformDownload, AlipayCheckout.allowed(navigationAction.request.url) {
+            decisionHandler(.allow)
+            return
+        }
         guard let url = navigationAction.request.url, url.scheme == "http", url.host == "localhost", url.port == expectedPort else { decisionHandler(.cancel); return }
         decisionHandler(.allow)
     }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -40,11 +40,78 @@ test("full builds require an architecture-specific disk, updates refuse embedded
   assert.notEqual(mode("update",file,pin),0);
   assert.notEqual(mode("typo"),0);
   assert.equal(mode("update"),0);
-  assert.equal(mode("lite"),0);
+  assert.notEqual(spawnSync(process.execPath,["scripts/stage-base-image.mjs",dir,"amd64"],{env:{...process.env,CCBOX_PACKAGE_MODE:"lite",CCBOX_DEBIAN_IMAGE:file}}).status,0,"never package unverified media");
   assert.notEqual(mode("lite",file,pin),0);
   assert.equal(mode("full",file,pin),0);
   assert.notEqual(mode("lite"),0);
   assert.notEqual(mode("update"),0, "reject stale staging directory");
+});
+test("first installers use the matching Debian pin and host updates never stage the disk", t => {
+  const dir = mkdtempSync(join(tmpdir(), "ccbox-debian-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const template = join(dir, "third_party/lima/templates/_images");
+  mkdirSync(template, { recursive: true });
+  mkdirSync(join(dir, "scripts"));
+  const script = join(dir, "scripts/stage-base-image.mjs");
+  copyFileSync("scripts/stage-base-image.mjs", script);
+  const definitions = [];
+  const media = {};
+  for (const [cpu, arch] of [["amd64", "x86_64"], ["arm64", "aarch64"]]) {
+    const data = Buffer.alloc(512);
+    data.writeUInt32BE(0x514649fb);
+    data.writeUInt32BE(3, 4);
+    data.write(cpu, 120);
+    const sha = createHash("sha512").update(data).digest("hex");
+    media[cpu] = join(dir, cpu + ".qcow2");
+    writeFileSync(media[cpu], data);
+    definitions.push("- arch: '" + arch + "'\n  location: " + 'https://cloud.debian.org/images/cloud/trixie/test/debian-13-genericcloud-' + cpu +
+      '-test.qcow2\n  digest: "sha512:' + sha + '"');
+  }
+  writeFileSync(join(template, "debian-13.yaml"), "images:\n" + definitions.join("\n"));
+  const stage = (mode, cpu, source, target) => spawnSync(process.execPath, [script, target, cpu], {
+    encoding: "utf8", env: { ...process.env, CCBOX_PACKAGE_MODE: mode, CCBOX_DEBIAN_IMAGE: source, CCBOX_DEBIAN_CACHE: join(dir, "cache"),
+      CCBOX_BASE_IMAGE_FILE: "", CCBOX_BASE_IMAGE_SHA512: "" }
+  });
+  for (const cpu of Object.keys(media)) {
+    const target = join(dir, cpu);
+    const other = cpu === "amd64" ? "arm64" : "amd64";
+    const wrong = stage("lite", cpu, media[other], target);
+    assert.match(wrong.stderr, /digest mismatch/);
+
+    assert.deepEqual(readdirSync(target), []);
+    const first = stage("lite", cpu, media[cpu], target);
+    assert.equal(first.status, 0, first.stderr);
+    assert.notEqual(stage("lite", cpu, media[cpu], target).status, 0, "keep existing artifact");
+    const cached = stage("lite", cpu, "", join(dir, "cache-hit-" + cpu));
+    assert.equal(cached.status, 0, cached.stderr);
+    assert.deepEqual(readFileSync(join(target, "base-images/ccbox-base-debian13-" + cpu + ".qcow2")), readFileSync(media[cpu]));
+    assert.notEqual(stage("update", cpu, media[cpu], target).status, 0);
+    const clean = join(dir, "update-" + cpu);
+    mkdirSync(clean);
+    assert.equal(stage("update", cpu, media[cpu], clean).status, 0);
+    assert.deepEqual(readdirSync(clean), []);
+  }
+  writeFileSync(join(template, "debian-13.yaml"), "images:\n" + definitions[1].replace("aarch64", "x86_64"));
+  assert.match(stage("lite", "amd64", media.arm64, join(dir, "bad-arch")).stderr, /Unexpected Debian image/);
+});
+test("whole package rejects additional, relocated and disguised images", async t => {
+  const {verifyPackageMedia} = await import("./verify-package-media.mjs");
+  const dir = mkdtempSync(join(tmpdir(),"package-tree-"));
+  t.after(() => rmSync(dir,{recursive:true,force:true}));
+  const verify = mode => verifyPackageMedia(dir, "resources", "amd64", mode);
+  await verify("update");
+  await assert.rejects(verify("lite"), /Missing/);
+  mkdirSync(join(dir, "resources/base-images"), {recursive:true});
+  const data = Buffer.from("514649fb", "hex");
+  writeFileSync(join(dir,"resources/base-images/ccbox-base-debian13-amd64.qcow2"),data);
+  await verify("lite");
+  await assert.rejects(verify("update"), /Unexpected/);
+  for (const name of ["extra.qcow2","other.DAT"]) {
+    const file = join(dir,name);
+    writeFileSync(file,data);
+    await assert.rejects(verify("lite"), /Unexpected/);
+    rmSync(file);
+  }
 });
 test("both CPU images keep runtime identities and Claude out of the image",()=>{
   const source=readFileSync("scripts/base-image/build.sh","utf8");

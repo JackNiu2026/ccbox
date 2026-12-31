@@ -190,7 +190,15 @@ func parseSetupProgress(line string) *SetupProgress {
 		return &SetupProgress{Phase: "image", Label: "正在校验 Debian 镜像"}
 	case "Resuming installation...", "Finishing an interrupted package installation...":
 		return &SetupProgress{Phase: "packages", Label: "正在继续上次安装"}
-	case "Installing packages inside VM...", "Installing base packages...":
+	case "Installing packages inside VM...":
+		return &SetupProgress{Phase: "packages", Label: "正在准备 Linux 软件源"}
+	case "Checking guest DNS for system packages...":
+		return &SetupProgress{Phase: "packages", Label: "正在检查软件源域名解析"}
+	case "CAGE_APT_INDEX":
+		return &SetupProgress{Phase: "packages", Label: "正在更新软件包索引"}
+	case "CAGE_APT_BASE_PYTHON":
+		return &SetupProgress{Phase: "packages", Label: "正在安装 Linux 基础软件包和 Python"}
+	case "Installing base packages...", "CAGE_APT_BASE":
 		return &SetupProgress{Phase: "packages", Label: "正在安装 Linux 基础软件包"}
 	case "Installing Python 3...":
 		return &SetupProgress{Phase: "packages", Label: "正在安装 Python"}
@@ -235,5 +243,6 @@ func (e *jobExecution) setSetupProgress(p *SetupProgress) {
 		e.beforePackageWait = nil
 		e.owner.state.SetupProgress = p
 		e.progressUpdated = time.Now()
+		e.owner.lastFeedback = e.progressUpdated
 	}
 }

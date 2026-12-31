@@ -64,7 +64,7 @@ function Assert-Shortcuts {
 # Cover the directory-picker path where the user creates an empty folder first.
 New-Item -ItemType Directory -Path $target | Out-Null
 if ($PreviousLite) {
-    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:CCBOX_PACKAGE_MODE -ne 'lite' -or $UpdateInstaller) {
+    if ($env:GITHUB_ACTIONS -ne 'true' -or $env:CCBOX_PACKAGE_MODE -ne 'lite') {
         throw 'Historical upgrades require an isolated Lite CI job.'
     }
     $candidatePath = $Installer
@@ -159,31 +159,70 @@ Invoke-BuildTool (Join-Path $target 'resources/runtime/openssh/ssh.exe') @('-V')
 # build acceptance. The pre-existing default profile holds preservation markers.
 Assert-WindowsWorkbench -AppDirectory $target
 Assert-PersonalData
+Invoke-BuildTool 'node' @((Join-Path $PSScriptRoot 'verify-package-media.mjs'), $target, 'resources', 'amd64')
+if ($env:CCBOX_PACKAGE_MODE -eq 'lite' -and $env:CCBOX_QA_VERIFY_MEDIA -eq '1') {
+    $handoff = [guid]::NewGuid().ToString('N')
+    $mediaCheck = @((Join-Path $PSScriptRoot '../ui/scripts/packaged-startup-smoke.mjs'), (Join-Path $target 'resources/ccbox-core.exe'))
+    Invoke-BuildTool 'node' ($mediaCheck + @('prepare', $handoff))
+    Invoke-BuildTool 'node' ($mediaCheck + @('reopen', $handoff))
+    $handoffRoot = Join-Path $env:CCBOX_QA_TMP "handoff-$handoff"
+    $handoffFiles = @(Get-ChildItem -LiteralPath (Join-Path $handoffRoot 'qa-disk') -Recurse -File -Filter '*.qcow2')
+    if ($handoffFiles.Count -ne 1) { throw 'Expected one prepared Debian disk.' }
+    $handoffHashes = Get-FileHash -LiteralPath @($handoffFiles[0].FullName, (Join-Path $handoffRoot 'profile/initialization.json')) -Algorithm SHA512
+}
+# Protect each storage convention during both failed and successful updates.
+$storageMarkers = @()
+if ($UpdateInstaller) {
+    $installMode = $env:CCBOX_PACKAGE_MODE
+    if ($env:CCBOX_PACKAGE_MODE -notin @('full', 'lite') -or (Get-FileHash $Installer).Hash -eq (Get-FileHash $UpdateInstaller).Hash) {
+        throw 'Expected distinct first-install and host-update packages.'
+    }
+    $Installer = $UpdateInstaller
+    $storageMarkers = foreach ($folder in @("$target/BoxData", "$target/CageData", "$env:RUNNER_TEMP/ccbox-custom-storage")) {
+        New-Item -ItemType Directory -Path $folder | Out-Null
+        $path = Join-Path $folder 'disk-id'
+        [IO.File]::WriteAllBytes($path, [guid]::NewGuid().ToByteArray())
+        Get-FileHash -LiteralPath $path
+    }
+}
+function Assert-StorageMarkers {
+    foreach ($marker in $storageMarkers) {
+        if ((Get-FileHash -LiteralPath $marker.Path).Hash -ne $marker.Hash) { throw 'Host update changed storage identity.' }
+    }
+}
 # A locked installed executable must fail before replacing the installation.
 $before = (Get-FileHash -LiteralPath (Join-Path $target 'CCBox.exe') -Algorithm SHA256).Hash
 $locked = [IO.File]::Open((Join-Path $target 'CCBox.exe'), [IO.FileMode]::Open, [IO.FileAccess]::Read, [IO.FileShare]::Read)
 try { Run-Installer -Update -ExpectedExitCode 2 } finally { $locked.Dispose() }
 Assert-PersonalData
 if ((Get-FileHash -LiteralPath (Join-Path $target 'CCBox.exe') -Algorithm SHA256).Hash -ne $before) { throw 'Failed update replaced the existing application.' }
-# Reinstall through the real atomic replacement path. User data must survive.
-if ($UpdateInstaller) {
-    if ($env:CCBOX_PACKAGE_MODE -ne 'full' -or $Installer -eq $UpdateInstaller) { throw 'Expected separate full and update packages.' }
-    $Installer = $UpdateInstaller
-}
+Assert-StorageMarkers
 Run-Installer -Update
+Assert-StorageMarkers
 Assert-PersonalData
 Assert-Shortcuts $true $true
 if ($UpdateInstaller) {
     try {
         $env:CCBOX_PACKAGE_MODE = 'update'
+        Invoke-BuildTool 'node' @((Join-Path $PSScriptRoot 'verify-package-media.mjs'), $target, 'resources', 'amd64')
         Invoke-BuildTool (Join-Path $target 'resources/ccbox-core.exe') @('verify-vm-assets')
         if (Test-Path -LiteralPath (Join-Path $target 'resources/runtime/MicrosoftEdgeWebView2RuntimeInstallerX64.exe')) {
             throw 'A lightweight upgrade left the previous WebView2 installer behind.'
         }
+        if ($installMode -eq 'lite' -and $env:CCBOX_QA_VERIFY_MEDIA -eq '1') {
+            foreach ($item in $handoffHashes) {
+                if ((Get-FileHash -LiteralPath $item.Path -Algorithm SHA512).Hash -ne $item.Hash) { throw 'Update changed prepared media or progress.' }
+            }
+            Invoke-BuildTool 'node' ($mediaCheck + @('after-update', $handoff))
+        }
         Assert-WindowsWorkbench -AppDirectory $target
         Assert-PersonalData
-        Write-Host 'Full installation to lightweight update passed with the original personal data.'
-    } finally { $env:CCBOX_PACKAGE_MODE = 'full' }
+        Write-Host "$installMode installation to host update retained all original personal data."
+    } finally { $env:CCBOX_PACKAGE_MODE = $installMode }
+    foreach ($marker in $storageMarkers) {
+        [IO.File]::Delete($marker.Path)
+        [IO.Directory]::Delete((Split-Path -Parent $marker.Path))
+    }
 }
 Run-Installer -Update -ShortcutOptions @('/DESKTOPSHORTCUT=0', '/STARTMENUSHORTCUT=0')
 Assert-Shortcuts $false $false

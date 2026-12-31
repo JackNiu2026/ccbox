@@ -102,6 +102,17 @@ func (s *Store) OpenCommerce() error {
 				return err
 			}
 		}
+		// The gateway operation is part of an attempt even before a response
+		// arrives. Restarting or changing the configured mode cannot change it.
+		var hasPrecreate bool
+		if err = tx.QueryRow("SELECT EXISTS(SELECT 1 FROM pragma_table_info('native_attempts') WHERE name='precreate')").Scan(&hasPrecreate); err != nil {
+			return err
+		}
+		if !hasPrecreate {
+			if _, err = tx.Exec("ALTER TABLE native_attempts ADD COLUMN precreate INTEGER NOT NULL DEFAULT 0"); err != nil {
+				return err
+			}
+		}
 		// Fresh sandboxes always get a separate directory. Reject a copied
 		// test database, including old mock receipts without a mode marker.
 		if s.sandbox {
@@ -260,8 +271,13 @@ func (s *Store) queryOrders(where string, args []any, offset int) ([]AdminOrder,
 	return out, rows.Err()
 }
 
+// ErrOrderAccepted distinguishes committed mutations from failed reads of
+// their updated order history. Clients should list, never repeat the mutation.
+var ErrOrderAccepted = errors.New("订单操作已受理，请刷新原订单确认结果，勿重复提交")
+
 func (s *Store) databaseOrders(account, action, target string, revision int, now time.Time) ([]Order, error) {
 	out := []Order{}
+	accepted := false
 	err := s.withCatalog(func(_ string, c *Catalog) error {
 		if err := s.resumeLocked(now); err != nil {
 			return err
@@ -338,6 +354,7 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 		default:
 			return ErrShopRequest
 		}
+		accepted = action != "list"
 		rows, err := s.commerce.Query("SELECT snapshot,status,coalesce((SELECT channel FROM native_attempts WHERE order_id=orders.id AND closed=0),'') FROM orders WHERE account=? AND (status IN ('checking','pending','review','processing','refunding') OR id IN (SELECT id FROM orders WHERE account=? ORDER BY created DESC,rowid DESC LIMIT 50)) ORDER BY created DESC,rowid DESC", account, account)
 		if err != nil {
 			return err
@@ -358,6 +375,9 @@ func (s *Store) databaseOrders(account, action, target string, revision int, now
 		}
 		return rows.Err()
 	})
+	if err != nil && accepted {
+		return nil, errors.Join(ErrOrderAccepted, err)
+	}
 	return out, err
 }
 

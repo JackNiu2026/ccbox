@@ -18,7 +18,40 @@ var (
 	errUpdateDigest  = errors.New("发行包 SHA-256 校验失败，请重新下载")
 	errUpdateMissing = errors.New("更新源找不到请求的版本或安装包（HTTP 404）。请稍后检查更新；需要手动安装时，请核对 CCBox 官网中的对应平台文件。")
 	errUpdateSize    = errors.New("发行包大小与发布信息不一致")
+	errUpdateRange   = errors.New("更新源返回了错误的续传位置")
 )
+
+// Do not turn local failures, cancellation or a rate limit into a larger
+// transfer. Transient errors reach here only after the resumable retries.
+func patchUnavailable(err error) bool {
+	var transient *transientError
+	var remote *downloadResponseError
+	return errors.As(err, &transient) || errors.As(err, &remote) ||
+		errors.Is(err, errUpdateMissing) || errors.Is(err, errUpdateDigest) ||
+		errors.Is(err, errUpdateSize) || errors.Is(err, errUpdateRange)
+}
+
+// Before cache rotation was introduced, a verified setup could remain in
+// download-resume. Preserve that exact file across interrupted patch attempts.
+func findDeltaBase(ctx context.Context, path, digest string) string {
+	job := filepath.Dir(path)
+	previous := filepath.Join(job, "previous-setup.bin")
+	for _, file := range []string{filepath.Join(filepath.Dir(job), "delta-base.bin"), previous, path} {
+		info, err := os.Lstat(file)
+		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > delta.MaxSize ||
+			!verifiedArchive(ctx, file, info.Size(), digest) {
+			continue
+		}
+		if file == path {
+			if os.Rename(path, previous) != nil {
+				return ""
+			}
+			return previous
+		}
+		return file
+	}
+	return ""
+}
 
 func partialSize(path, digest string, limit int64) int64 {
 	info, err := os.Lstat(path + "." + digest[:16] + ".part")
@@ -32,6 +65,10 @@ func partialSize(path, digest string, limit int64) int64 {
 // native signature, product, version, launch and rollback checks.
 func downloadRelease(ctx context.Context, client *http.Client, c candidate, digest, path string, progress func(int64, int64), retry func(), free func(string) (uint64, bool)) error {
 	full := func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		progress(0, c.Archive.Size)
 		return download(ctx, client, c.Archive, digest, path, func(n int64) { progress(n, c.Archive.Size) }, retry)
 	}
 	if c.Archive.Name != "CCBox-"+c.Version+"-windows-amd64-setup.exe" || c.Archive.Size <= 0 || c.Archive.Size > maxArchive {
@@ -77,9 +114,8 @@ func downloadRelease(ctx context.Context, client *http.Client, c candidate, dige
 	patch := *c.Delta
 	pd, _ := catalog.DigestValue(patch.Digest)
 	bd, _ := catalog.DigestValue(patch.BaseDigest)
-	base := filepath.Join(filepath.Dir(dir), "delta-base.bin")
-	info, err := os.Lstat(base)
-	if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > delta.MaxSize || !verifiedArchive(ctx, base, info.Size(), bd) {
+	base := findDeltaBase(ctx, path, bd)
+	if base == "" {
 		return full()
 	}
 	payload := filepath.Join(dir, "payload.delta")
@@ -91,14 +127,12 @@ func downloadRelease(ctx context.Context, client *http.Client, c candidate, dige
 		return full()
 	}
 	progress(0, patch.Size)
-	err = download(ctx, client, patch, pd, payload, func(n int64) { progress(n, patch.Size) }, retry)
+	err := download(ctx, client, patch, pd, payload, func(n int64) { progress(n, patch.Size) }, retry)
 	if err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		// Interrupted transfers, throttling and local write errors are resumable.
-		// Do not start another, larger transfer on those paths.
-		if !errors.Is(err, errUpdateMissing) && !errors.Is(err, errUpdateDigest) && !errors.Is(err, errUpdateSize) {
+		if !patchUnavailable(err) {
 			return err
 		}
 		return full()

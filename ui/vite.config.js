@@ -8,5 +8,5 @@ export default defineConfig({
     emptyOutDir: true,
     rolldownOptions: { input: { desktop: "index.html", mobile: "mobile.html" } },
   },
-  server: { proxy: { "/api": { target: "http://localhost:17777", ws: true } } },
+  server: { proxy: { "/translation": "http://localhost:17777", "/api": { target: "http://localhost:17777", ws: true } } },
 });

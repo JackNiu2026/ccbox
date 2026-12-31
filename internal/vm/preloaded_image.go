@@ -13,6 +13,9 @@ import (
 
 	"github.com/lima-vm/lima/v2/pkg/limatype"
 	"github.com/opencontainers/go-digest"
+
+	"github.com/sylvinus/agent-vm/internal/hostimage"
+	"github.com/sylvinus/agent-vm/internal/limaembed"
 )
 
 // Set only when building a client for a reviewed, architecture-specific
@@ -22,6 +25,22 @@ var baseImageMode string
 
 func LiteInstaller() bool { return baseImageMode == "lite" }
 func FullInstaller() bool { return baseImageMode == "full" }
+
+func DebianImagePlan() (hostimage.Plan, error) {
+	template, err := limaembed.ReadImageTemplate("debian-13")
+	if err != nil {
+		return hostimage.Plan{}, err
+	}
+	return hostimage.PinnedLinux(hostimage.Identity{System: "debian-13", Version: "13", Arch: runtime.GOARCH}, template)
+}
+
+func BundledDebianPath() (string, error) {
+	exe, err := os.Executable()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(exe), "base-images", "ccbox-base-debian13-"+runtime.GOARCH+".qcow2"), nil
+}
 
 // Verify the installed backend next to its own payload, without consulting
 // any profile, network, or fallback cache. Called only by packaging checks.
@@ -43,8 +62,18 @@ func VerifyInstallMedia(mode string) error {
 			return err
 		}
 	case "lite":
-		if _, err := os.Lstat(dir); os.IsNotExist(err) && LiteInstaller() && baseImageSHA512 == "" {
-			return nil
+		if LiteInstaller() && baseImageSHA512 == "" {
+			plan, err := DebianImagePlan()
+			if err != nil {
+				return err
+			}
+			disk, err := BundledDebianPath()
+			if err != nil {
+				return err
+			}
+			if validBase(disk, digest.Digest(plan.Digest)) {
+				return nil
+			}
 		}
 	case "update":
 		if _, err := os.Lstat(dir); os.IsNotExist(err) && baseImageMode == "" && baseImageSHA512 == "" {

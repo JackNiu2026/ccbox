@@ -870,7 +870,7 @@ export function createNativeBrowserService(options = {}) {
       try { tab.title = (await tab.page.title()).slice(0, 160); } catch {}
       let url = tab.publicURL || (tab.kind === "editor" ? "cage://editor" : tab.page.url().slice(0, 4096));
       if (tab.login) { try { url = new URL(tab.page.url()).origin; } catch { url = "about:blank"; } }
-      list.push({ id: tab.id, url, title: tab.login ? "账号授权" : tab.kind === "browser-settings" ? "设置" : tab.title || (tab.page.url() === "about:blank" ? "新标签页" : "网页"), document: tab.document, incognito: tab.incognito, login: tab.login, favicon: "", kind: tab.kind, blocked: Boolean(tab.blocked), ...(tab.workspace ? { workspace: tab.visibleWorkspace ?? tab.workspace } : {}) });
+      list.push({ id: tab.id, url, title: tab.login ? "账号授权" : tab.kind === "browser-settings" ? "设置" : tab.title || (tab.page.url() === "about:blank" ? "新标签页" : "网页"), document: tab.document, inlineTranslation: !options.remoteHeadless, incognito: tab.incognito, login: tab.login, favicon: "", kind: tab.kind, blocked: Boolean(tab.blocked), ...(tab.workspace ? { workspace: tab.visibleWorkspace ?? tab.workspace } : {}) });
     }
     let back = false, forward = false;
     if (tabs.has(active)) try { const h = await cdp("Page.getNavigationHistory", {}, tabs.get(active).session); back = h.currentIndex > 0; forward = h.currentIndex < h.entries.length - 1; } catch {}
@@ -1525,6 +1525,14 @@ export function createNativeBrowserService(options = {}) {
       return cookieActions(cdp, async id => tabs.get(id)?.session, { targetId: tab.id, url: tab.page.url(), browserContextId: tab.browserContextId, incognito: tab.incognito, login: tab.login }, input);
     }
     if (action === "ime") return ime(input);
+    if (action === "claude-reply") {
+      if (options.remoteHeadless || split || !input.id) throw failure("invalid_input", "Browser unavailable");
+      await syncNativeFrontTab();
+      const tab = target(input);
+      const { claudeReply } = options.modules?.claudeReply ? options.modules : await import("./modules/browser-assist.mjs");
+      return claudeReply((method, params) => cdp(method, params, tab.session),
+        () => !split && active === tab.id && tabs.get(tab.id) === tab ? { ...tab, url:tab.page.url() } : null, input);
+    }
     if (action === "assist") {
       if (mac || options.remoteHeadless || split || !input.id) throw failure("invalid_input", "Browser unavailable");
       await syncNativeFrontTab();

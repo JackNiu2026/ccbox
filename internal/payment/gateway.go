@@ -4,6 +4,7 @@ package payment
 
 import (
 	"context"
+	"errors"
 	"net/http"
 )
 
@@ -73,13 +74,18 @@ type Refunder interface {
 	Refund(ctx context.Context, transactionID, refundID string, amountFen int) error
 }
 
+// ErrPrecreateDenied is reserved for an authenticated precreate refusal.
+// A timeout, bad signature or indeterminate result must not permit fallback.
+var ErrPrecreateDenied = errors.New("支付宝未授权扫码收款，请联系商家或选择其他支付方式")
+
 type Checkout struct {
-	QRCodeURL  string // WeChat Native
+	QRCodeURL  string // WeChat Native or Alipay precreate
 	CashierURL string // Alipay page pay
 }
 
 // Intent is taken exclusively from the persisted order and merchant config.
 type Intent struct {
+	AlipayPrecreate                    bool
 	AlipayEmbed                        bool
 	Description                        string
 	Channel, Merchant, Order, Currency string

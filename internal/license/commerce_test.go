@@ -2,6 +2,7 @@ package license
 
 import (
 	"errors"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -191,5 +192,64 @@ func TestOrderMigration(t *testing.T) {
 			t.Fatal("reimported stale order")
 		}
 		s.CloseCommerce()
+	}
+}
+
+func TestOrderHistoryPreservesOlderCheckingOrder(t *testing.T) {
+	s, _, err := NewPaymentSandbox(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.OpenCommerce(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseCommerce()
+	tx, err := s.commerce.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	id := strings.Repeat("a", 32)
+	for i := range 52 {
+		status := "paid"
+		if i == 0 {
+			status = "checking"
+		}
+		if err = addOrder(tx, id, Order{ID: fmt.Sprint(i), Created: int64(i), Status: status}, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	orders, err := s.ShopOrders(id, "list", "", 0, t0)
+	if err != nil || len(orders) != 51 || orders[49].ID != "2" || orders[50].ID != "0" {
+		t.Fatal(len(orders), err)
+	}
+}
+
+func TestCommittedOrderWithBrokenHistory(t *testing.T) {
+	s, _, err := NewPaymentSandbox(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.OpenCommerce(); err != nil {
+		t.Fatal(err)
+	}
+	defer s.CloseCommerce()
+	id := strings.Repeat("a", 32)
+	// Simulate a failure when decoding the history after inserting the new order.
+	if _, err = s.commerce.Exec("INSERT INTO orders(id,account,sku,created,expires,status,name,snapshot,amount) VALUES('old',?,'old',1,2,'expired','old','{',1)", id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.ShopOrders(id, "create", "ccbox-7d", 1, t0); !errors.Is(err, ErrOrderAccepted) {
+		t.Fatal(err)
+	}
+	if _, err = s.ShopOrders(id, "list", "", 0, t0); err == nil || errors.Is(err, ErrOrderAccepted) {
+		t.Fatal("list reported mutation", err)
+	}
+	var count int
+	if err = s.commerce.QueryRow("SELECT count(*) FROM orders WHERE account=? AND status='pending'", id).Scan(&count); err != nil || count != 1 {
+		t.Fatal(count, err)
 	}
 }

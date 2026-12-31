@@ -97,8 +97,27 @@ jobs:
           CAGE_MSYS2_ROOT: ${{ steps.msys2.outputs.msys2-location }}
           CCBOX_RUNNER_KIND: ${{ runner.environment }}
         run: ./scripts/gpu-display/ci-build.ps1
+      - name: Check host eligibility for real Debian image preparation
+        id: media_qa
+        if: ${{ steps.media.outputs.mode == 'lite' && matrix.os == 'windows-2025' }}
+        run: |
+          $feature = Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform -ErrorAction SilentlyContinue
+          $drive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot($PWD.Path))
+          if ($feature.State -ne 'Enabled' -or $drive.AvailableFreeSpace -lt 40GB) {
+              'Skipped actual image copy and guest boot. WHPX or free disk space unavailable.' >> $env:GITHUB_STEP_SUMMARY
+              exit 0
+          }
+          npm.cmd install --prefix "$env:RUNNER_TEMP/media-qa" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & "$env:RUNNER_TEMP/media-qa/node_modules/.bin/playwright.cmd" install chromium
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          'enabled=1' >> $env:GITHUB_OUTPUT
       - name: Build, test and install the unsigned development package
         env:
+          CCBOX_QA_VERIFY_MEDIA: ${{ steps.media_qa.outputs.enabled || '0' }}
+          CCBOX_QA_TMP: ${{ github.workspace }}/tmp/q
+          CAGE_PLAYWRIGHT_MODULE: ${{ runner.temp }}/media-qa/node_modules/playwright
+          CAGE_REMOTE_QA_DIR: ${{ runner.temp }}/media-check
           CCBOX_TEST_LITE_UPGRADE: ${{ matrix.os == 'windows-2025' && inputs.offline_media == 'lite' && runner.environment == 'github-hosted' }}
           CCBOX_LICENSE_PUBLIC_KEY: ${{ vars.CCBOX_LICENSE_PUBLIC_KEY }}
           CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}
@@ -136,6 +155,7 @@ jobs:
           name: ${{ inputs.artifact_name }}-${{ matrix.os }}-reports
           path: |
             ${{ runner.temp }}/cage-smoke-*.json
+            ${{ runner.temp }}/media-check/**
             ${{ runner.temp }}/cage-build-ui-*/smoke.json
             ${{ runner.temp }}/cage-build-ui-*/*.png
           if-no-files-found: ignore

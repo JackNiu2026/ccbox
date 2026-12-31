@@ -45,7 +45,7 @@ openssl pkeyutl -verify -pubin -inkey ccbox-linux.pem -rawin -in "$deb.sha256" -
 sudo apt install "./$deb"
 ```
 
-安装器随附 CCBox 后台、工作台和 Mihomo 代理核心。APT 安装 WebKitGTK 等图形依赖。只连接 SSH 主机时可直接打开应用。要使用本机环境，请再运行 `sudo apt install qemu-system-x86 qemu-utils ovmf openssh-client iproute2 git` 并确认 KVM 可用。首次启动本机环境时会下载 Linux 镜像与客机工具。
+安装器随附 CCBox 后台、工作台和 Mihomo 代理核心。APT 安装 WebKitGTK 等图形依赖。只连接 SSH 主机时可直接打开应用。要使用本机环境，请再运行 `sudo apt install qemu-system-x86 qemu-utils ovmf openssh-client iproute2 git` 并确认 KVM 可用。1.4.1 首装包内置默认的 Debian 13 镜像。客机工具和其他系统镜像仍需联网获取。
 
 安装和启动 CCBox 不要求启用主机 Git 裸仓库保护，也不因这项设置要求升级 Git。CCBox 不修改主机的全局 Git 配置。
 

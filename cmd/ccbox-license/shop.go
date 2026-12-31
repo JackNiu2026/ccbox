@@ -225,7 +225,10 @@ func (a *accountAPI) catalog(r *http.Request, _ accountRequest, _ string) (any, 
 		return !c.Listed(p) || p.Kind == license.PartnerProduct && a.supplier == nil
 	})
 	groups := slices.DeleteFunc(c.Categories, func(k license.Category) bool { return !k.Enabled })
-	return map[string]any{"products": items, "categories": groups, "recommended": c.Recommended, "paused": c.Paused, "alipay_payments": a.store.AlipayEnabled() && a.alipayBuyer == "all", "wechat_payments": a.store.NativeEnabled() && a.wechatBuyer == "all", "mock_payments": a.store.MockPayments(), "server_time": a.now().Unix()}, nil
+	now := a.now().Unix()
+	alipay := a.store.AlipayEnabled() && a.alipayBuyer == "all"
+	wechat := a.store.NativeEnabled() && a.wechatBuyer == "all" && now >= a.wechatDeniedUntil.Load()
+	return map[string]any{"products": items, "categories": groups, "recommended": c.Recommended, "paused": c.Paused, "alipay_payments": alipay, "alipay_embed": alipay, "wechat_payments": wechat, "mock_payments": a.store.MockPayments(), "server_time": now}, nil
 }
 
 func (a *adminServer) storefront(r *http.Request, _ string) (any, error) {
@@ -253,8 +256,14 @@ func checkoutPNG(code string) (string, error) {
 
 func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (any, error) {
 	now := a.now()
-	if !a.limiter.allow("orders:"+clientAddress(r), 90, time.Minute, now) {
-		return nil, tooMany()
+	budgets := []rateBudget{{"orders:" + clientAddress(r), 90, time.Minute}}
+	if in.Action == "list" {
+		// Give shared networks room for multiple cashiers while preventing
+		// a single device from consuming the whole polling allowance.
+		budgets = []rateBudget{{"order-list:" + clientAddress(r), 240, time.Minute}, {"order-device:" + in.Device, 24, time.Minute}}
+	}
+	if wait := a.limiter.reserve(now, budgets...); wait > 0 {
+		return nil, publicError{status: http.StatusTooManyRequests, code: "rate_limited", err: errors.New("订单请求频繁，请稍后重试"), retryAfter: int((wait + time.Second - 1) / time.Second)}
 	}
 	account, err := a.store.Account(token, in.Device, now)
 	if err != nil {
@@ -265,6 +274,14 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 	}
 	// Restrict new checkouts, never block cancellation, callbacks or recovery of existing payments.
 	wechat := a.store.NativeEnabled() && (a.wechatBuyer == "all" || a.wechatBuyer != "" && a.wechatBuyer == account.ID)
+	// A verified Native permission denial is merchant-wide. Stop offering
+	// new checkouts briefly, but do not interrupt already issued QR codes.
+	if wechat && now.Unix() < a.wechatDeniedUntil.Load() {
+		wechat = a.store.HasWeChatCheckout(account.ID, in.Target, in.Action == "list", now)
+		if !wechat && in.Channel == "wechat" && (in.Action == "pay" || in.Action == "create") {
+			return nil, reject(http.StatusUnprocessableEntity, "wechat_unavailable", license.ErrWeChatUnavailable.Error())
+		}
+	}
 	alipay := a.store.AlipayEnabled() && (a.alipayBuyer == "all" || a.alipayBuyer == account.ID)
 	revision, _ := strconv.Atoi(in.Revision)
 	if in.Action == "create" {
@@ -308,8 +325,8 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 			switch in.Checkout {
 			case "embed", "qr":
 				var code string
-				if in.Checkout == "embed" {
-					code, err = provider.AlipayFrame(r.Context(), account.ID, in.Target, now)
+				if in.Checkout == "embed" || a.alipayMode == "precreate" || a.alipayMode == "precreate_then_page" {
+					code, err = provider.AlipayFrame(r.Context(), account.ID, in.Target, now, a.alipayMode)
 				} else {
 					code, err = provider.NativeQR(r.Context(), account.ID, in.Target, now)
 				}
@@ -327,6 +344,10 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 					}
 				}
 			case "":
+				if a.alipayMode == "precreate" {
+					err = license.ErrPaymentUnavailable
+					break
+				}
 				cashier, err = provider.NativeQR(r.Context(), account.ID, in.Target, now)
 				if err == nil && !strings.HasPrefix(cashier, aliEndpoint+"?") {
 					err = license.ErrPaymentUnavailable
@@ -348,6 +369,9 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 	var items []license.Order
 	if err == nil {
 		items, err = a.store.ShopOrders(account.ID, action, in.Target, revision, a.now())
+		if errors.Is(err, license.ErrOrderAccepted) || (err != nil && action == "list" && in.Action != "list") {
+			return nil, reject(http.StatusServiceUnavailable, "order_accepted", license.ErrOrderAccepted.Error())
+		}
 	}
 	switch {
 	case errors.Is(err, license.ErrShopChanged):
@@ -355,7 +379,10 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 	case errors.Is(err, license.ErrNativeExpiring):
 		return nil, reject(http.StatusBadRequest, "order_expiring", err.Error())
 	case errors.Is(err, license.ErrWeChatUnavailable):
+		a.wechatDeniedUntil.Store(a.now().Add(5 * time.Minute).Unix())
 		return nil, reject(http.StatusUnprocessableEntity, "wechat_unavailable", err.Error())
+	case errors.Is(err, payment.ErrPrecreateDenied):
+		return nil, reject(http.StatusUnprocessableEntity, "alipay_unavailable", err.Error())
 	case errors.Is(err, license.ErrNativeBusy), errors.Is(err, license.ErrAlipayCancelPending):
 		return nil, reject(http.StatusServiceUnavailable, "payment_pending", err.Error())
 	case errors.Is(err, license.ErrShopRequest):
@@ -366,6 +393,9 @@ func (a *accountAPI) orders(r *http.Request, in accountRequest, token string) (a
 		return nil, err
 	}
 	events, expires, err := a.store.ServiceEvents(token, in.Device, a.now())
+	if err != nil && in.Action != "list" {
+		return nil, reject(http.StatusServiceUnavailable, "order_accepted", license.ErrOrderAccepted.Error())
+	}
 	if err == nil && a.store.MockPayments() {
 		at := a.now()
 		for i := range items {

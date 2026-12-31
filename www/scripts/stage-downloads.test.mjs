@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { installerCatalog } from '../src/lib/edition-routes.mjs';
 import { readSiteRelease, stageDownloads as stage } from './stage-downloads.mjs';
+import { publishedWindowsBases, validateWindowsDeltas } from './windows-delta.mjs';
 const stageDownloads = options => stage({ ...options, requireLinuxSignature: false });
 
 const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
@@ -35,7 +36,54 @@ async function fixture(t) {
   return { input, site, notes, assets };
 }
 
-test('an optional Windows delta accompanies its full package in the same catalog and checksum list', async t => {
+function previousRelease(v, bytes) {
+  const origin = 'https://ccbox.org/downloads/' + v + '/';
+  const setup = 'CCBox-' + v + '-windows-amd64-setup.exe';
+  const sums = digest(bytes) + '  ' + setup + '\n';
+  const asset = (name, data) => ({name, state:'uploaded', size:Buffer.byteLength(data),
+    digest:'sha256:' + digest(data), browser_download_url:origin+name});
+  return {release:{tag_name:'v'+v, assets:[asset(setup, bytes),asset('SHA256SUMS', sums)]},
+    files:{[origin+setup]:bytes, [origin+'SHA256SUMS']:sums}};
+}
+
+test('automatic Windows bases refuse altered, duplicate, redirected and oversized assets', async () => {
+  const feed = 'https://ccbox.org/downloads/updates.json';
+  for (const fault of ['changed','duplicate','external','oversized','mismatched digest','short','duplicate sum']) {
+    const {release,files} = previousRelease('0.1.0',Buffer.from('before'));
+    const [setup,sums] = release.assets;
+    if (fault==='changed') files[setup.browser_download_url] = Buffer.from('change');
+    if (fault==='duplicate') release.assets.push(setup);
+    if (fault==='external') setup.browser_download_url='https://example.com/file';
+    if (fault==='oversized') setup.size = (512 << 20)+1;
+    if (fault==='mismatched digest') setup.digest = 'sha256:'+digest('other');
+    if (fault==='short') setup.size++;
+    if (fault==='duplicate sum') {
+      files[sums.browser_download_url] = files[sums.browser_download_url].repeat(2);
+      sums.size *= 2;
+      delete sums.digest;
+    }
+    const fetcher = async url => {
+      if (url === feed) return new Response(JSON.stringify([release]));
+      assert.ok(Object.hasOwn(files,url));
+      return new Response(files[url]);
+    };
+    await assert.rejects(async () => {
+      for await (const path of publishedWindowsBases(version,fetcher)) assert.fail('unexpected base '+path);
+    }, /Windows base/,fault);
+  }
+});
+
+test('no published automatic Windows setup means no base transfer', async () => {
+  const {release} = previousRelease('0.1.0','old');
+  release.assets[0].manual = true;
+  const bases = publishedWindowsBases(version,async url=>{
+    assert.equal(url,'https://ccbox.org/downloads/updates.json');
+    return new Response(JSON.stringify([release]));
+  });
+  assert.equal((await bases.next()).done,true);
+});
+
+for (const automatic of [false, true]) test('staged Windows delta uses ' + (automatic ? 'approved releases' : 'an explicit archive'), async t => {
   const f = await fixture(t);
   const dep = JSON.parse(await readFile(new URL('../../packaging/windows/dependencies.json', import.meta.url), 'utf8'));
   const win = join(f.site, 'windows-input');
@@ -51,11 +99,33 @@ test('an optional Windows delta accompanies its full package in the same catalog
   };
   for (const [file, data] of Object.entries(files)) await writeFile(join(win, file), data);
   await writeFile(join(win,'SHA256SUMS'),Object.entries(files).map(([k,v]) => `${digest(v)}  ${k}\n`).join(''));
-  const result = await stageDownloads({inputs:[win],notes:f.notes,siteDirectory:f.site,windowsBase:previous});
+  const old = previousRelease('0.1.0',bytes);
+  const older = previousRelease('0.0.9',Buffer.concat([bytes,Buffer.from('older')]));
+  const manual = previousRelease('0.2.0',bytes);
+  manual.release.assets[0].manual = true;
+  const urls = [];
+  const feed = 'https://ccbox.org/downloads/updates.json';
+  const fixtures = {...old.files, ...older.files, [feed]:JSON.stringify([
+    older.release, manual.release, previousRelease(version,bytes).release, old.release])};
+  const fetcher = async (url, options) => {
+    assert.equal(options.redirect,'error');
+    assert.ok(Object.hasOwn(fixtures,url));
+    urls.push(url);
+    return new Response(fixtures[url]);
+  };
+  const result = await stageDownloads({inputs:[win],notes:f.notes,siteDirectory:f.site,fetcher,
+    ...(automatic ? {windowsAutoBase:true} : {windowsBase:previous})});
   const {updateAssets} = await readSiteRelease(f.site, {version});
+  assert.equal(updateAssets.filter(a=>a.name.endsWith('.delta')).length, automatic ? 2 : 1);
+  assert.equal(urls.length,automatic ? 5 : 0);
   assert.equal(updateAssets[0].name, name);
   const patch = updateAssets.find(a=>a.name.endsWith('.delta'));
   assert.ok(patch);
+  assert.equal(validateWindowsDeltas(version,updateAssets).get(patch.name),patch);
+  for (const change of [{manual:true}, {size:bytes.length}, {base_digest:''}, {browser_download_url:'https://example.com/patch'}]) {
+    assert.throws(()=>validateWindowsDeltas(version,[updateAssets[0],{...patch,...change}]),/Invalid Windows delta/);
+  }
+  assert.throws(()=>validateWindowsDeltas(version,[...updateAssets,patch]),/Invalid Windows delta/);
   assert.equal(patch.base_digest,'sha256:'+digest(bytes));
   assert.equal(patch.browser_download_url,`https://ccbox.org/downloads/${version}/${patch.name}`);
   const file = await readFile(join(result.directory,patch.name));
@@ -334,5 +404,35 @@ test('only manual Full Linux may omit its signature, and never ignore a supplied
       assert.equal(release.editions.full.linux.unsigned, true);
       assert.equal(release.updateAssets, undefined);
     }
+  }
+});
+
+test('manual host updates require matching uploaded assets and their checksums', async () => {
+  const {hasHostUpdate} = await import('../src/lib/edition-routes.mjs');
+  const linux = {name:'Linux', version, url:'/downloads/'+version+'/'+installer};
+  const updateAssets = [updateAsset(installer, 'deb'), updateAsset('SHA256SUMS', 'hash')];
+  assert.equal(hasHostUpdate({version, updateAssets}, linux), true);
+  assert.ok(!hasHostUpdate({version, updateAssets}, {...linux, name:'Windows'}));
+  assert.ok(!hasHostUpdate({version, updateAssets}, {...linux, version:'1.0.0'}));
+  assert.ok(!hasHostUpdate({version, updateAssets:[updateAssets[0]]}, linux));
+  updateAssets[0].browser_download_url = 'https://example.org'+linux.url;
+  assert.ok(!hasHostUpdate({version, updateAssets}, linux));
+});
+
+test('updates keep approved first installs and partial releases replace just one platform', async () => {
+  const { publicInstallerCatalog } = await import('../src/lib/edition-routes.mjs');
+  const hosted = JSON.parse(await readFile(new URL('../src/data/editions.json', import.meta.url)));
+  const updates = { version, updateAssets: [] };
+  const initial = publicInstallerCatalog(updates, hosted);
+  assert.equal(initial.version, hosted.version);
+  assert.equal(initial.packages.Windows.lite.version, hosted.version);
+  assert.equal(initial.packages.Windows.lite.bundled, false);
+  const editions = {lite:{linux:{downloadURL:'/downloads/'+version+'/lite/'+installer, size:42, sha256:digest('lite'), bundled:true}}};
+  for (const release of [{version,editions},{...updates, editions}]) {
+    const merged = publicInstallerCatalog(release, hosted);
+    assert.equal(merged.packages.Linux.lite.bundled, true);
+    assert.equal(merged.packages.Linux.lite.version, version);
+    for (const key of ['Windows','macOS','macOS Intel']) assert.deepEqual(merged.packages[key],initial.packages[key]);
+    assert.equal(merged.packages.Linux.full,null);
   }
 });

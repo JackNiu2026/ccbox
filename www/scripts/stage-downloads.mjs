@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { prepareReleaseAssets } from '../../scripts/prepare-release-assets.mjs';
+import { publishedWindowsBases, validateWindowsDeltas } from './windows-delta.mjs';
 
 const site = fileURLToPath(new URL('../', import.meta.url));
 const metadataFile = siteDirectory => join(siteDirectory, 'src', 'data', 'local-release.json');
@@ -58,7 +59,8 @@ async function groupInputs(inputs) {
   return groups;
 }
 
-export async function stageDownloads({ inputs, notes, siteDirectory = site, requireLinuxSignature = true, windowsBase }) {
+export async function stageDownloads({ inputs, notes, siteDirectory = site, requireLinuxSignature = true, windowsBase, windowsAutoBase = false, fetcher }) {
+  if (windowsBase && windowsAutoBase) throw Error('Select either published or local Windows bases');
   const version = (await readFile(new URL('../../VERSION', import.meta.url), 'utf8')).trim();
   if (!/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(version)) throw new Error('Invalid repository VERSION');
   if (!notes) throw new Error('Provide the CCBox release notes with --notes');
@@ -113,11 +115,13 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
         state: 'uploaded', ...(isPreview ? { manual: true } : {}),
       });
     }
-    if (windowsBase) {
-      const setup = updateAssets.find(asset => asset.name === installers.windowsDownloadURL);
-      if (!setup || setup.manual) throw new Error('Windows delta requires an automatic Windows release package');
+    const setup = updateAssets.find(asset => asset.name === installers.windowsDownloadURL);
+    if (windowsBase && (!setup || setup.manual)) throw new Error('Windows delta requires an automatic Windows release package');
+    const bases = windowsBase ? [windowsBase] : windowsAutoBase && setup && !setup.manual
+      ? publishedWindowsBases(version, fetcher) : [];
+    for await (const previous of bases) {
       const {stdout} = await promisify(execFile)('go', [
-        'run', './cmd/ccbox-delta', resolve(windowsBase), resolve(output, setup.name),
+        'run', './cmd/ccbox-delta', resolve(previous), resolve(output, setup.name),
       ], {cwd: fileURLToPath(new URL('../../', import.meta.url))});
       const patch = JSON.parse(stdout);
       // The builder omits patches that would save less than a fifth.
@@ -128,6 +132,10 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
         await writeFile(join(output, 'SHA256SUMS'), sums);
         updateAssets.push(patch);
       }
+    }
+    const patches = validateWindowsDeltas(version, updateAssets);
+    if (windowsAutoBase && setup && !setup.manual) {
+      console.log('Windows incremental updates:', patches.size ? [...patches.keys()].join(', ') : 'no eligible base or sufficient savings, retaining full host only');
     }
     if (updateAssets.length) {
       updateAssets.push({
@@ -167,7 +175,7 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
           name = 'CCBox-' + version + '-macOS-' + chip + '-MacSign.zip';
         }
         if (!group.assets.includes(name)) throw new Error('Missing installer for ' + platform);
-        edition[platform] = { downloadURL: prefix + name, sha256: hashes.get(name), size: (await stat(join(group.directory, name))).size,
+        edition[platform] = { ...(mode === 'lite' ? { bundled: true } : {}), downloadURL: prefix + name, sha256: hashes.get(name), size: (await stat(join(group.directory, name))).size,
           ...(previews.has(platform) || (platform === 'linux' && !group.assets.includes(name + '.sig')) ? { unsigned: true } : {}) };
       }
     }
@@ -190,14 +198,15 @@ export async function stageDownloads({ inputs, notes, siteDirectory = site, requ
 
 async function main() {
   const { values, positionals } = parseArgs({ allowPositionals: true, options: {
-    notes: { type: 'string' }, 'windows-base': {type:'string'}, help: { type: 'boolean', short: 'h' },
+    notes: { type: 'string' }, 'windows-base': {type:'string'}, 'windows-auto-base': {type:'boolean'}, help: { type: 'boolean', short: 'h' },
   } });
   if (values.help) {
-    console.log('Usage: node www/scripts/stage-downloads.mjs --notes FILE [--windows-base PREVIOUS_SETUP] PLATFORM_RELEASE_DIRECTORY [...]');
+    console.log('Usage: node www/scripts/stage-downloads.mjs --notes FILE [--windows-auto-base | --windows-base PREVIOUS_SETUP] PLATFORM_RELEASE_DIRECTORY [...]');
     return;
   }
   // Offline handoff only. Production requires a signature for Linux Lite and updater packages.
   const result = await stageDownloads({ inputs: positionals, notes: values.notes, windowsBase: values['windows-base'],
+    windowsAutoBase: values['windows-auto-base'],
     requireLinuxSignature: !(process.env.CCBOX_UNSIGNED_HANDOFF === '1' && !process.env.GITHUB_ACTIONS) });
   console.log(`Staged CCBox ${result.version} downloads in ${result.directory}`);
 }

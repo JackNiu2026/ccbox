@@ -126,6 +126,20 @@ jobs:
           if-no-files-found: error
           retention-days: 2
           overwrite: true
+      - name: Verify first installation followed by an independent macOS host update
+        if: ${{ !inputs.release && steps.media.outputs.mode == 'lite' }}
+        env:
+          CAGE_SIGNING_IDENTITY: '-'
+          CAGE_REMOTE_QA_DIR: ${{ github.workspace }}/_output/mac-upgrade-evidence
+        run: |
+          export CAGE_BUILD_OUTPUT="$PWD/_output/test-update/CCBox.app"
+          mkdir -p "$PWD/_output/test-update"
+          CCBOX_PACKAGE_MODE=update bash scripts/build-app.sh
+          npm install --prefix "$RUNNER_TEMP/mac-qa" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          "$RUNNER_TEMP/mac-qa/node_modules/.bin/playwright" install chromium
+          export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/mac-qa/node_modules/playwright"
+          CCBOX_PACKAGE_MODE=lite node scripts/test-macos-install.mjs "$PWD/_output/CCBox.app" "$CAGE_BUILD_OUTPUT"
+          cat "$CAGE_REMOTE_QA_DIR/result.json" >> "$GITHUB_STEP_SUMMARY"
       - name: Verify and expose the bundled Intel QEMU for Lima tests
         if: inputs.architecture == 'amd64'
         run: |

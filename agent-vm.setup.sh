@@ -201,16 +201,29 @@ elif [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
   # This runs in the guest, through its configured DNS and proxy-only route.
   package_host=$(. /etc/os-release; if [ "$ID" = ubuntu ]; then printf '%s' archive.ubuntu.com; else printf '%s' deb.debian.org; fi)
   echo "Checking guest DNS for system packages..."
-  if ! timeout 15 getent ahostsv4 mirrors.nju.edu.cn >/dev/null &&
-     ! timeout 15 getent ahostsv4 mirrors.ustc.edu.cn >/dev/null &&
-     ! timeout 15 getent ahostsv4 "$package_host" >/dev/null; then
+  if ! timeout 15 getent ahostsv4 "$package_host" >/dev/null &&
+     ! timeout 15 getent ahostsv4 mirrors.nju.edu.cn >/dev/null &&
+     ! timeout 15 getent ahostsv4 mirrors.ustc.edu.cn >/dev/null; then
     echo 'Guest DNS could not resolve the system download sources. Check CCBox Network & Proxy / DNS settings, apply and retry.' >&2
     exit 1
   fi
+  if [[ "${CAGE_SETUP_PROGRESS:-}" == 1 ]]; then echo CAGE_APT_INDEX; fi
 fi
 apt_get update
 if [[ "${CLAUDE_CAGE:-}" == 1 && "$ccbox_offline" == 0 ]] && declare -F cage_seed_lite_packages >/dev/null; then
   cage_seed_lite_packages
+fi
+# Resolve Python with the base set instead of reading the same package lists
+# and running dpkg triggers up to three times. Leave offline checks unchanged.
+base_python=()
+if [[ "${CLAUDE_CAGE:-}" == 1 && "$ccbox_offline" == 0 ]]; then
+  base_python=(python3)
+  if [[ "$INSTALL_PYTHON" == 1 ]]; then
+    base_python+=(python3-pip python3-venv python3-dev)
+    if [[ "${CAGE_SETUP_PROGRESS:-}" == 1 ]]; then echo CAGE_APT_BASE_PYTHON; fi
+  elif [[ "${CAGE_SETUP_PROGRESS:-}" == 1 ]]; then
+    echo CAGE_APT_BASE
+  fi
 fi
 apt_get install -y --no-install-recommends \
   git curl jq zsh \
@@ -218,12 +231,13 @@ apt_get install -y --no-install-recommends \
   ripgrep fd-find htop \
   unzip zip \
   ca-certificates sshfs \
-  libssl-dev libreadline-dev zlib1g-dev libyaml-dev libffi-dev
+  libssl-dev libreadline-dev zlib1g-dev libyaml-dev libffi-dev \
+  ${base_python[@]+"${base_python[@]}"}
 
 # Cage's download inactivity monitor needs Python even when an optional
 # language preinstall is disabled. Keep standalone agent-vm choices intact.
 if [[ "${CLAUDE_CAGE:-}" == 1 ]]; then
-  apt_get install -y --no-install-recommends python3
+  if [[ "$ccbox_offline" == 1 ]]; then apt_get install -y --no-install-recommends python3; fi
   # Only fetch independent pinned archives. Keep APT transactions serial.
   if [[ "$INSTALL_CODE_SERVER" == 1 ]] && ! command -v code-server >/dev/null; then
     cage_install_tool code-server prefetch </dev/null >/dev/null 2>&1 &
@@ -251,7 +265,7 @@ exec /usr/bin/sshfs "$@"
 EOF
 sudo chmod 755 /usr/local/bin/sshfs
 
-if [[ "$INSTALL_PYTHON" == "1" ]]; then
+if [[ "$INSTALL_PYTHON" == "1" && ${#base_python[@]} == 0 ]]; then
   echo "Installing Python 3..."
   # python3-dev: headers for pip builds of C extensions.
   apt_get install -y --no-install-recommends python3 python3-pip python3-venv python3-dev
@@ -346,7 +360,14 @@ elif [[ "$INSTALL_NODE" == "1" ]]; then
   sudo chmod a+r /etc/apt/keyrings/nodesource.asc
   echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/nodesource.asc] https://deb.nodesource.com/node_24.x nodistro main" | sudo tee /etc/apt/sources.list.d/nodesource.list > /dev/null
   printf 'Package: nodejs\nPin: origin deb.nodesource.com\nPin-Priority: 600\n' | sudo tee /etc/apt/preferences.d/nodejs > /dev/null
-  apt_get update
+  if [[ "${CLAUDE_CAGE:-}" == 1 && "$ccbox_offline" == 0 ]]; then
+    # Only NodeSource was added. Keep the authenticated Debian indices available
+    # to nodejs dependencies and subsequent browser and desktop transactions.
+    apt_get update -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/nodesource.list \
+      -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0
+  else
+    apt_get update
+  fi
   apt_get install -y --no-install-recommends nodejs
 fi
 

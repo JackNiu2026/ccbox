@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { checkHomeScrolling, createWorkbench } from "./workbench-fixture.mjs";
+import { checkHomeScrolling, chooseInline, createWorkbench } from "./workbench-fixture.mjs";
 import { assessment } from "../src/control-center.mjs";
 
 const calls=[];
@@ -53,7 +53,7 @@ try {
   await tool.uncheck();
   assert.deepEqual(workspaceActions,["create"]);
   assert.equal(state.requests.some(r=>["/account/create","/account/login","/account/link"].includes(r.path)),false);
-  await page.getByText("待首次设置", {exact:true}).waitFor();
+  await page.getByText("首次环境安装", {exact:true}).waitFor();
   const unavailable=page.getByRole("button",{name:"试用资格暂时无法确认 · 重试"});
   await unavailable.waitFor();
   trial={state:"eligible",trial_minutes:95};
@@ -66,7 +66,10 @@ try {
   // An applied route should be reused without a second confirmation.
   await page.locator(".cc-first-install").waitFor();
   assert.ok((await accepted).ok());
-  await page.locator(".cc-power").filter({ hasText: "停止安装" }).waitFor();
+  await page.locator(".cc-first-install").getByRole("button",{ name:"停止安装"}).waitFor();
+  const preparing = page.locator(".cc-first-install").getByRole("progressbar", { name: "正在安装环境" });
+  await preparing.waitFor();
+  assert.equal(await preparing.getAttribute("aria-valuenow"), null);
   assert.equal(await page.getByRole("button", {name:"停止安装", exact:true}).count(),1);
   assert.equal(calls.length,1);
   assert.equal(state.requests.find(r=>r.path==="/environment/initialization" && r.body?.action==="install").body.defer_cli,true);
@@ -154,10 +157,10 @@ const lite=await createWorkbench({
       const body=r.request().method()==="POST"?r.request().postDataJSON():null;
       if(body?.action!=="prepare-media") return r.fallback();
       assert.equal(body.guest_system,"debian-13");
-      state.status.job={id:"lite",running:true,kind:"setup",setup_progress:{phase:"image",system:"debian-13",label:"正在下载 Debian 13 系统镜像",received:1048576,total:4194304}};
+      state.status.job={id:"lite",running:true,kind:"setup",setup_progress:{phase:"image",system:"debian-13",operation:"verify",label:"正在校验内置 Debian 13 镜像",received:1048576,total:4194304}};
       return r.fulfill({json:state.status.job});
     });
-    await page.route("**/api/environment/storage",r=>r.fulfill({json:{directory:"D:\\CCBox\\BoxData",has_environment:false}}));
+    await page.route("**/api/environment/storage",r=>r.fulfill({json:{directory:"D:\\CCBox\\BoxData",free_gib:82,disk_limit_gib:24,has_environment:false}}));
     await page.route("**/api/environment/guest-systems",r=>r.fulfill({json:{fresh:true,available:true,system:"debian-13",linux_systems:["debian-13"]}}));
     await page.route("**/api/environment/virtualization", r=>r.fulfill({json:{ready:true}}));
   }
@@ -165,22 +168,16 @@ const lite=await createWorkbench({
 try{
  const p=lite.page;
  p.setDefaultTimeout(8500);
- await p.getByRole("heading",{name:"为 CCBox 准备独立环境"}).waitFor();
+ await p.getByRole("heading",{name:"欢迎使用 CCBox"}).waitFor();
  const capture=async name=>{if(process.env.CCBOX_WIZARD_SHOTS) await p.screenshot({path:process.env.CCBOX_WIZARD_SHOTS+"/"+name+".png",animations:"disabled"})};
  await p.getByRole("button",{name:"开始安装"}).waitFor();
  await p.waitForFunction(()=>!document.querySelector(".initialization-actions button.primary")?.disabled);
- const steps=p.getByRole("list",{name:"初始化步骤"});
+ const steps=p.getByRole("list",{name:"安装阶段"});
  const checkStep=async label=>assert.ok((await steps.locator('[aria-current="step"]').innerText()).includes(label));
- await checkStep("系统与存储");
- const layout=await steps.evaluate(element=>{
-   const bounds=element.getBoundingClientRect();
-   const main=element.closest("main");
-   return {right:bounds.right, direction:getComputedStyle(element).flexDirection, background:getComputedStyle(main).backgroundImage,
-     content:main.querySelector(".initialization-title").getBoundingClientRect().left};
- });
- assert.equal(layout.direction,"column");
- assert.match(layout.background,/rgb\(15, 19, 22\).*320px/);
- assert.ok(layout.right<=320 && layout.content>=320);
+ await checkStep("准备系统");
+ await p.getByRole("navigation",{name:"主导航"}).waitFor();
+ await p.getByText("已内置系统镜像",{exact:true}).waitFor();
+ assert.equal(await p.locator(".initialization-wizard,.cc-power,.cc-apps,.sidebar-project,.connection-tools-link").count(),0);
  await capture("lite-start");
  await p.setViewportSize({width:820,height:650});
  assert.equal(await steps.evaluate(el=>getComputedStyle(el).flexDirection),"row");
@@ -188,23 +185,37 @@ try{
  await p.setViewportSize({width:1280,height:850});
  await p.getByRole("button",{name:"开始安装"}).click();
  await p.getByRole("heading",{name:"正在准备你的环境"}).waitFor();
- await p.getByText("正在下载 Debian 13 系统镜像").waitFor();
- await checkStep("安装与检查");
+ await p.getByText("正在校验内置 Debian 13 镜像").waitFor();
+ await checkStep("准备系统");
  await capture("lite-progress");
- assert.equal(await p.getByRole("button",{name:"进入工作台"}).count(),0);
- assert.equal(await p.getByRole("region",{name:"工作台首页"}).count(),0);
+ assert.equal(await p.getByRole("button",{name:/^(进入工作台|完成设置)$/}).count(),0);
+ assert.equal(await p.getByRole("region",{name:"工作台首页"}).count(),1);
  lite.state.status.job={...lite.state.status.job,running:false,error:"网络中断，已保留进度"};
  await p.getByRole("button",{name:"继续安装"}).click();
  await p.getByRole("heading",{name:"正在准备你的环境"}).waitFor();
- lite.state.status.job={id:"lite",running:true,kind:"setup",setup_progress:{phase:"packages",operation:"prefetch",system:"debian-13",label:"正在预下载基础软件",package_index:3,package_count:10}};
- await p.getByRole("heading",{name:"正在预下载基础软件 (3/10)"}).waitFor();
- assert.equal(await p.getByRole("button",{name:"进入工作台"}).count(),0);
  lite.state.status.job={id:"lite",running:false,kind:"setup"};
  lite.state.status.home_installation="pending";
- let configured=false, expired=false, starts=0;
+ let configured=false, expired=false, starts=0, imports=0, applies=0;
+ const sources=[];
  await p.route("**/api/proxy",r=>expired?r.fulfill({json:{active:true,selected:"old",route:["old"],
    sources:[{id:"sub",name:"已过期的测试来源",remote:true,usage:"expire=100",nodes:[{id:"old",name:"旧节点",type:"http"}]}]}}):
-   configured?r.fallback():r.fulfill({json:{active:false,sources:[]}}));
+   configured?r.fallback():r.fulfill({json:{active:false,sources,port:17896,core_available:true}}));
+ await p.route("**/api/proxy/import",r=>{
+   const input=r.request().postDataJSON();
+   assert.equal(input.host_download,true);
+   assert.equal(input.url,"https://example.invalid/fixture");
+   imports++;
+   if(imports===2) sources.push({id:"sub",name:"测试订阅",nodes:[{id:"other",name:"其他节点"},{id:"fixture-node",name:"测试节点"}]});
+   lite.state.status.job={id:"import-"+imports,kind:"proxy",running:false,error:imports===1?"订阅暂不可用":""};
+   return r.fulfill({json:lite.state.status.job});
+ });
+ await p.route("**/api/proxy/route",r=>{
+   assert.deepEqual(r.request().postDataJSON(),{node_ids:["fixture-node"],port:17896});
+   applies++;
+   configured=applies===2;
+   lite.state.status.job={id:"route-"+applies,kind:"proxy",running:false,error:configured?"":"节点暂不可用"};
+   return r.fulfill({json:lite.state.status.job});
+ });
  await p.route("**/api/start",r=>{
    starts++;
    lite.state.status.exit_management=true;
@@ -215,25 +226,26 @@ try{
    return r.fulfill({json:lite.state.status.job});
  });
  lite.state.initialization.required=false;
- await p.getByRole("heading",{name:"系统镜像已校验"}).waitFor();
- await checkStep("进入工作台");
- await capture("lite-finish");
- assert.equal(lite.state.requests.some(r=>["/start","/proxy"].includes(r.path)||r.body?.action==="complete"),false);
- assert.equal(await p.getByLabel("订阅链接").count(),0);
- await p.getByRole("button",{name:"进入工作台",exact:true}).click();
+ assert.equal(lite.state.requests.some(r=>r.path==="/start" || r.body?.action==="complete"),false);
+ await p.getByLabel("订阅链接",{exact:true}).waitFor();
+ assert.equal(await p.getByRole("button",{name:/^(进入工作台|完成设置)$/}).count(),0);
+ await checkStep("网络线路");
  await p.getByRole("region",{name:"工作台首页"}).waitFor();
  const card=p.locator(".cc-install-card");
  const apps=p.locator(".cc-apps");
- await card.getByRole("button",{name:"配置网络线路"}).waitFor();
- await p.locator(".cc-overview").getByText("出口 IP",{exact:true}).waitFor({timeout:5000});
+ const link=card.getByLabel("订阅链接",{exact:true});
+ await link.waitFor();
+ await card.getByText(/Clash、FlClash/).waitFor();
+ assert.equal(await p.locator(".cc-overview").count(),0);
  assert.equal(await p.locator(".cc-assessment").count(),0);
  assert.equal(await apps.count(),0);
  await capture("home-first");
  await p.setViewportSize({width:790,height:640});
  assert.ok(await card.evaluate(el=>el.scrollWidth<=el.clientWidth));
  await p.setViewportSize({width:1280,height:850});
- await card.getByRole("button",{name:"配置网络线路"}).click();
- await p.locator(".cc-lines").first().waitFor();
+ assert.equal(await p.locator(".cc-power").count(),0);
+ await link.waitFor();
+ assert.equal(await p.locator(".cc-lines").count(),0);
  assert.equal(starts,0);
  configured=true;
  expired=true;
@@ -242,19 +254,37 @@ try{
  assert.match(await card.locator('[aria-current="step"]').innerText(), /网络线路/);
  assert.ok(await card.getByRole("button",{name:"开始安装"}).isEnabled());
  await card.getByRole("button",{name:"检查线路"}).click();
- await p.locator(".cc-lines").first().waitFor();
+ await card.getByRole("combobox",{name:"选择节点"}).waitFor();
+ assert.equal(await p.locator(".cc-lines").count(),0);
  assert.equal(starts,0);
- expired=false;
+ expired=false; configured=false;
  await p.reload();
- await card.getByRole("button",{name:"开始安装"}).click();
+ await link.fill("https://example.invalid/fixture");
+ const submit=card.getByRole("button",{name:"导入订阅",exact:true});
+ await submit.click();
+ await card.getByText("订阅暂不可用").waitFor();
+ assert.equal(await link.inputValue(),"https://example.invalid/fixture");
+ await submit.click();
+ const next=card.getByRole("button",{name:"下一步",exact:true});
+ await next.waitFor();
+ assert.ok(await next.isDisabled());
+ await chooseInline(card.getByRole("combobox",{name:"选择节点"}),"fixture-node");
+ await capture("home-nodes");
+ assert.equal(applies,0);
+ await next.click();
+ await card.getByText("节点暂不可用").waitFor();
+ assert.equal(starts,0);
+ await next.click();
  await card.getByText("正在下载 Claude Code").waitFor();
+ assert.equal(applies,2);
+ assert.equal(starts,1);
  assert.equal(await apps.count(),0);
  await p.getByRole("button",{name:"停止安装",exact:true}).waitFor();
- await p.getByText("安装环境组件",{exact:true}).waitFor();
+ await card.getByRole("heading",{name:"正在安装环境"}).waitFor();
  assert.equal(await p.locator(".cc-assessment").count(),0);
- await p.locator(".cc-overview").getByText("203.0.113.8",{exact:true}).waitFor({timeout:5000});
+ await p.locator(".cc-install-banner").getByText("203.0.113.8",{exact:true}).waitFor({timeout:5000});
  assert.equal(await card.locator('li[aria-current="step"]').innerText().then(s=>s.includes("软件安装")),true);
- assert.ok(Number(await card.getByRole("progressbar",{name:"安装总进度"}).getAttribute("aria-valuenow"))>0);
+ assert.equal(await card.getByRole("progressbar",{name:"安装总进度"}).count(),0);
  await capture("home-progress");
  await p.addInitScript(()=>{
    window.showedWizard=false;
@@ -286,6 +316,8 @@ try{
  lite.state.status.job.setup_progress={phase:"services",label:"正在启动浏览器和编辑器"};
  await card.locator('[aria-current="step"]').getByText("环境检测",{exact:false}).or(card.locator('[aria-current="step"]').filter({hasText:"环境检测"})).first().waitFor({timeout:5000});
  await p.locator(".cc-assessment").waitFor({timeout:5000});
+ await capture("checking");
+ assert.equal(await card.getByRole("progressbar").count(),0);
  assert.equal(await apps.count(),0);
  assert.equal(await p.locator(".initialization-wizard").count(),0);
  await p.setViewportSize({width:940,height:610});
@@ -302,5 +334,5 @@ try{
  assert.equal(await apps.locator("button:disabled").count(),3);
  assert.equal(await card.count(),0);
  assert.deepEqual(lite.errors,[]);
- console.log("PASS lite setup downloads and verifies media before home, without a route, trial start or guest boot");
+ console.log("PASS bundled setup stays in workbench and advances to network automatically, with no premature guest boot");
 }finally{await lite.browser.close();}

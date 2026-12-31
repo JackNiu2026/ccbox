@@ -211,9 +211,29 @@ func ResumeGuestServices(ctx context.Context, configPath string, stdout, stderr 
 		return err
 	}
 	s := &Server{profile: filepath.Dir(configPath), configPath: configPath}
-	cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", "exec /bin/bash --noprofile --norc -c "+shellescape.Quote(cfg.ResumeScript()))
+	cmd := s.sshCommand(ctx, "-T", s.sshTarget(), "--", "exec /bin/bash --noprofile --norc -c "+shellescape.Quote(resumeWithTranslation(cfg.ResumeScript())))
+	cmd.Stdin = strings.NewReader(cage.BrowserTranslationRuntime())
 	cmd.Stdout, cmd.Stderr = stdout, stderr
 	return cmd.Run()
+}
+
+func resumeWithTranslation(resume string) string {
+	// Optional, local-only adapter. Do not interrupt an existing browser or
+	// make a failed plugin load prevent a normal start.
+	const plugin = `if ! systemctl is-active --quiet cage-browser.service; then
+  sudo -n python3 -I - || echo 'CCBox: inline adapter unavailable' >&2
+fi
+`
+	const fallback = `drop=/run/systemd/system/cage-browser.service.d/ccbox-translation.conf
+if [ -f "$drop" ] && ! systemctl is-active --quiet cage-browser.service; then
+  sudo -n rm -f -- "$drop" && sudo -n systemctl daemon-reload || exit 1
+else
+  exit 1
+fi
+`
+	// Invoke the subshell outside an if/AND list so its own set -e remains
+	// effective. Retry only a failed browser start with our overlay present.
+	return plugin + "ccbox_resume() (\n" + resume + "\n)\nccbox_resume\nif [ $? -eq 0 ]; then exit 0; fi\n" + fallback + "ccbox_resume"
 }
 
 const guestComponentManifestProbe = `

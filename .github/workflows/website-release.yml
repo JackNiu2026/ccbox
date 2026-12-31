@@ -49,6 +49,9 @@ jobs:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -113,7 +116,7 @@ jobs:
           node scripts/release-version.mjs verify-packages "$BUILD_REF" "$RELEASE_PLATFORMS" "${metadata_files[@]}"
           notes="$RUNNER_TEMP/ccbox-release-notes.md"
           printf '# CCBox %s\n\n源码提交 / Source commit: %s\n\n安装前请核对 SHA-256。\n' "$version" "$BUILD_REF" > "$notes"
-          node www/scripts/stage-downloads.mjs --notes "$notes" "${packages[@]}"
+          node www/scripts/stage-downloads.mjs --windows-auto-base --notes "$notes" "${packages[@]}"
           node --input-type=module -e '
             import { readSiteRelease } from "./www/scripts/stage-downloads.mjs";
             const release = await readSiteRelease();

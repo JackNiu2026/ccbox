@@ -1,6 +1,32 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { recoverPendingMessage } from "./mobile-cli/session-recovery.mjs";
+import { recoverPendingMessage, sessionFailureMessage, retryableSessionError } from "./mobile-cli/session-recovery.mjs";
+
+test("mobile session deadline covers stalled headers, body and lost send receipts, without aborting the poll owner", async t => {
+  globalThis.location = {pathname:"/"};
+  const {request} = await import("./mobile-cli/transport.mjs");
+  const controller = new AbortController();
+  const signal = controller.signal;
+  const pending = () => new Promise(()=>{});
+  const fetch = t.mock.method(globalThis, "fetch", pending);
+  for (const [path, body] of [["/projects"],["/sessions"],["/sessions/x"],["/sessions/x?after=1"],["/sessions/x/messages",{request_id:"a"}]]) {
+    if (path.includes("?")) fetch.mock.mockImplementationOnce(async()=>({ok:true,json:pending}));
+    await assert.rejects(request(path,{signal,body,timeout:10}), error => {
+      assert.match(sessionFailureMessage(error),/超时/);
+      assert.ok(retryableSessionError(error));
+      assert.equal(error.status,undefined);
+      return true;
+    });
+    assert.equal(signal.aborted,false);
+    assert.equal(fetch.mock.calls.at(-1).arguments[1].signal.aborted,true);
+  }
+  fetch.mock.mockImplementationOnce(async()=>({ok:true,json:async()=>({id:"x"})}));
+  assert.deepEqual(await request("/sessions/x",{signal}),{id:"x"});
+  const leaving = request("/sessions/x",{signal});
+  controller.abort();
+  await assert.rejects(leaving,{name:"AbortError"});
+  delete globalThis.location;
+});
 
 test("a lost send receipt is resolved by reading before resending", async () => {
   let message = {request_id:"original",text:"hello"};

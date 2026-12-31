@@ -3,6 +3,17 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
+
+function Get-WindowsPackagePaths {
+    param([string]$Repository, [string]$Version, [string]$Mode = $env:CCBOX_PACKAGE_MODE)
+    if ($Mode -and $Mode -notin @('legacy', 'update', 'lite', 'full')) { throw "Unknown package mode: $Mode" }
+    $scope = if ($Mode -and $Mode -ne 'legacy') { "/$Mode" } else { '' }
+    @{
+        App = Join-Path $Repository "_output/windows-amd64$scope/app"
+        Release = Join-Path $Repository "_output/releases/$Version/windows$scope"
+    }
+}
+
 function Assert-CCBoxReleaseLicense {
     if ($env:CCBOX_LICENSE_PUBLIC_KEY -cnotmatch '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$') {
         throw 'CCBox packaging requires a valid CCBOX_LICENSE_PUBLIC_KEY.'

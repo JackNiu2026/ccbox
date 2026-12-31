@@ -71,8 +71,8 @@ func TestLiteInstallerRequiresSeparateMode(t *testing.T) {
 	mode, pin := baseImageMode, baseImageSHA512
 	defer func() { baseImageMode, baseImageSHA512 = mode, pin }()
 	baseImageMode, baseImageSHA512 = "lite", ""
-	if !LiteInstaller() || FullInstaller() || VerifyInstallMedia("lite") != nil || VerifyInstallMedia("update") == nil {
-		t.Fatal("lite installer confused with update")
+	if !LiteInstaller() || FullInstaller() || VerifyInstallMedia("lite") == nil || VerifyInstallMedia("update") == nil {
+		t.Fatal("lite installer must reject missing media and cannot be an update")
 	}
 	baseImageSHA512 = "unexpected"
 	if VerifyInstallMedia("lite") == nil {

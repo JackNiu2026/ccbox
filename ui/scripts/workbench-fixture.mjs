@@ -432,7 +432,7 @@ export async function checkHomeScrolling(page) {
   const before = await positions();
   assert.ok(await home.evaluate(el => el.scrollHeight <= el.clientHeight + 1), "Home must fit the window");
   assert.ok(await body.evaluate(el => el.clientHeight >= el.querySelector(".cc-check").offsetHeight), "At least one check must fit");
-  await page.locator(".cc-overview h1").hover();
+  await page.locator(".cc-overview h1, .cc-install-banner h1").hover();
   await page.mouse.wheel(0, 600);
   await body.hover();
   await page.mouse.wheel(0, 1500);

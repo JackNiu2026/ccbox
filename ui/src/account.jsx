@@ -1,4 +1,5 @@
 import { translate as tr } from "./message-catalog.mjs";
+import { Modal } from "./modal";
 import { StartupStage } from "./startup-stage.jsx";
 import { InterfaceLanguageControl } from "./interface-language-control";
 import React, {
@@ -39,6 +40,7 @@ export function AccountProvider({ children }) {
   const [deviceCheck, setDeviceCheck] = useState(null);
   const deviceKey = JSON.stringify([account?.device_binding, account?.devices?.automatic, account?.devices?.biometric]);
   const deviceSupport = deviceCheck?.key === deviceKey ? deviceCheck.value : null;
+  const [needsLogin, setNeedsLogin] = useState(false);
   const [deviceNotice, setDeviceNotice] = useState("");
   const sequence = useRef(0);
   const refresh = async () => {
@@ -59,6 +61,7 @@ export function AccountProvider({ children }) {
     const current = ++sequence.current;
     const value = await api(`/account/${action}`, input);
     const createsAccount = action === "create" || action === "login";
+    if (createsAccount && value.online_session_unsaved) setNeedsLogin(true);
     if (createsAccount) {
       // A status read started during account creation must not replace the result.
       ++sequence.current;
@@ -130,6 +133,12 @@ export function AccountProvider({ children }) {
   return (
     <AccountContext.Provider value={{ account, error, refresh, act, deviceSupport, deviceAction, deviceNotice, setDeviceNotice, recheckDevices: () => setDeviceCheck(null) }}>
       {children}
+      {needsLogin && account?.unlocked && (
+        <Modal title={tr("账户已创建")} onClose={() => setNeedsLogin(false)}>
+          <p role="alert">{tr("本机未能保存线上会话，请重新登录。也可稍后在「设置 → 账户」登录，无需重新注册。")}</p>
+          <OnlineAccountSettings recoveryOnly onLinked={() => setNeedsLogin(false)} />
+        </Modal>
+      )}
     </AccountContext.Provider>
   );
 }
@@ -148,7 +157,7 @@ export function AccountAvatar({ account, large = false }) {
   );
 }
 
-export function MacOSAccountGate({ children, onBack }) {
+export function MacOSAccountGate({ children, onBack, inline = false }) {
   const { account, act } = useAccount();
   const [name, setName] = useState(account?.macos_guest_user || (account?.trusted_local ? "" : account?.username) || "");
   const [password, setPassword] = useState("");
@@ -165,7 +174,8 @@ export function MacOSAccountGate({ children, onBack }) {
     catch (e) { setError(e.message); }
     finally { setBusy(false); }
   }
-  return <main className="account-gate"><div className="account-brand"><img src={logo} alt="" />CCBox</div><section className="account-entry">
+  const Frame = inline ? "div" : "main";
+  return <Frame className={inline ? "cc-install-card" : "account-gate"}>{!inline && <div className="account-brand"><img src={logo} alt="" />CCBox</div>}<section className="account-entry">
     <h1>设置 CCBox 与 macOS 共用账密</h1>
     <p className="account-entry-intro">{tr(account.trusted_local ? "macOS 客机需要本地用户名和密码。保存后也会用于解锁这台电脑上的 CCBox，无需注册线上账户。" : "输入当前 CCBox 密码，确认用于 macOS 客机。已有客机保留用户名和用户目录。")}</p>
     <form onSubmit={submit}><fieldset disabled={busy}>
@@ -177,7 +187,7 @@ export function MacOSAccountGate({ children, onBack }) {
       <button className="primary account-submit" disabled={busy}>{busy ? "正在保存…" : "保存账密并继续"}</button>
       {onBack && <button type="button" className="quiet-button" onClick={onBack}>{tr("返回工作台")}</button>}
     </fieldset></form>
-  </section></main>;
+  </section></Frame>;
 }
 
 function PasswordField({
@@ -811,10 +821,10 @@ function ContactField({ value, onChange, afterTrial = false }) {
   </>;
 }
 
-export function OnlineAccountSettings({ onLinked, afterTrial = false }) {
+export function OnlineAccountSettings({ onLinked, afterTrial = false, recoveryOnly = false }) {
   const [contact, setContact] = useState("");
   const { act } = useAccount();
-  const [view, setView] = useState(null);
+  const [view, setView] = useState(recoveryOnly ? {} : null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
@@ -830,7 +840,7 @@ export function OnlineAccountSettings({ onLinked, afterTrial = false }) {
   const load = async (body) => {
     setView(await api("/account/online", body));
   };
-  useEffect(() => { load().catch((e) => setError(e.message)); }, []);
+  useEffect(() => { if (!recoveryOnly) load().catch((e) => setError(e.message)); }, [recoveryOnly]);
   const run = async (task, done) => {
     setBusy(true); setError(""); setMessage("");
     try { await task(); if (done) setMessage(done); }
@@ -849,7 +859,12 @@ export function OnlineAccountSettings({ onLinked, afterTrial = false }) {
       return;
     }
     void run(async () => {
-      await act("link", { kind: mode, username: mode === "register" ? undefined : username, password, confirm_password: confirmation, contact: mode === "register" ? contact.trim() : undefined });
+      const result = await act("link", { kind: mode, username: mode === "register" ? undefined : username, password, confirm_password: confirmation, contact: mode === "register" ? contact.trim() : undefined });
+      if (result.online_session_unsaved) {
+        setUsername(contact.trim());
+        changeMode("login");
+        throw new Error(tr("账户已创建，但本机未能保存线上会话，请直接登录，无需重新注册。"));
+      }
       setContact("");
       setPassword(""); setConfirmation("");
       window.dispatchEvent(new Event("ccbox-activated"));
@@ -893,9 +908,9 @@ export function OnlineAccountSettings({ onLinked, afterTrial = false }) {
         {mode !== "login" && <PasswordField label={tr("确认账户密码")} value={confirmation} onChange={setConfirmation} autoComplete="new-password" />}
         <div className="account-online-actions">
           <button className="quiet-button" disabled={(mode !== "register" && !username.trim()) || !password}>{tr(mode === "reset" ? "重置密码" : mode === "register" ? "注册并登录" : "登录")}</button>
-          <button type="button" className="text-button" onClick={() => changeMode(mode === "login" ? "register" : "login")}>
+          {!recoveryOnly && <button type="button" className="text-button" onClick={() => changeMode(mode === "login" ? "register" : "login")}>
             {tr(mode === "login" ? "没有账户？注册" : "已有账户？登录")}
-          </button>
+          </button>}
           {mode === "login" && <button type="button" className="text-button" onClick={() => changeMode("reset")}>{tr("忘记密码？")}</button>}
         </div>
       </fieldset>

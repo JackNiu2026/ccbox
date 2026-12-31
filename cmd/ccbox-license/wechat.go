@@ -132,10 +132,22 @@ func (w *wxGateway) Create(ctx context.Context, i payment.Intent) (payment.Check
 			return payment.Checkout{}, license.ErrWeChatUnavailable
 		}
 	}
-	if err != nil || resp == nil || resp.CodeUrl == nil || len(*resp.CodeUrl) > 512 || !strings.HasPrefix(*resp.CodeUrl, "weixin://wxpay/bizpayurl?pr=") {
+	if err != nil || resp == nil || resp.CodeUrl == nil || !validWeChatQR(*resp.CodeUrl) {
 		return payment.Checkout{}, errWXResponse
 	}
 	return payment.Checkout{QRCodeURL: *resp.CodeUrl}, nil
+}
+
+func validWeChatQR(code string) bool {
+	if len(code) > 512 || strings.ContainsAny(code, " \\#\r\n\t") {
+		return false
+	}
+	u, err := url.Parse(code)
+	if err != nil || u.Scheme != "weixin" || u.Host != "wxpay" || u.User != nil || u.Path != "/bizpayurl" {
+		return false
+	}
+	args, err := url.ParseQuery(u.RawQuery)
+	return err == nil && len(args["pr"]) == 1 && strings.TrimSpace(args.Get("pr")) != ""
 }
 
 func (w *wxGateway) Query(ctx context.Context, id string) (payment.Settlement, error) {

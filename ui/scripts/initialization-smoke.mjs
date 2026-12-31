@@ -96,7 +96,7 @@ if (evidence) await fs.mkdir(evidence, { recursive: true });
     delete state.status.safety.macos_exit_candidate;
     state.status.safety.error = savedMessage;
     await restart().waitFor();
-    assert.equal(await page.getByRole("button", { name: "进入工作台", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "完成设置", exact: true }).count(), 0);
     await page.setViewportSize({ width: 600, height: 650 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     if (evidence) await page.screenshot({ path: `${evidence}/macos-exit-saved-compact.png`, fullPage: true });
@@ -104,7 +104,7 @@ if (evidence) await fs.mkdir(evidence, { recursive: true });
     await restart().click(); await confirm("取消");
     assert.equal(stops, 0, "cancel must preserve the running guest");
     await restart().click(); await confirm("重启并检查");
-    await page.getByText("正在停止客机", { exact: true }).waitFor();
+    await page.getByLabel("工作台首页").getByText("正在停止客机", { exact: true }).waitFor();
     assert.equal(starts, 0, "a running stop job must not start the guest");
     state.status.job = { ...state.status.job, running: false, error: "停止客机失败" };
     await page.getByRole("alert").filter({ hasText: "停止客机失败" }).first().waitFor();
@@ -126,13 +126,13 @@ if (evidence) await fs.mkdir(evidence, { recursive: true });
     assert.equal(starts, 1);
     assert.equal(stops, 3);
     await page.getByRole("alert").filter({ hasText: "响应传输中断" }).first().waitFor();
-    assert.equal(await page.getByRole("button", { name: "进入工作台", exact: true }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "完成设置", exact: true }).count(), 0);
     state.status.job = { ...state.status.job, running: false };
     state.status.safety = { gate: { mode: "open", until: new Date(Date.now() + 3600000).toISOString() } };
-    await page.getByRole("button", { name: "进入工作台", exact: true }).waitFor();
+    await page.getByRole("button", { name: "完成设置", exact: true }).waitFor();
     assert.equal(await restart().count(), 0, "a lost start response must not hide a later verified open gate");
     await page.reload();
-    await page.getByRole("button", { name: "进入工作台", exact: true }).click();
+    await page.getByRole("button", { name: "完成设置", exact: true }).click();
     await page.getByRole("complementary", { name: "项目与终端" }).waitFor();
     assert.deepEqual(f.errors, []);
     console.log("PASS macOS exit: explicit binding, cancellation, save failures, stop-before-start, disconnect recovery, lost start response and network completion gate");
@@ -181,7 +181,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
   const { page, state, errors, browser } = fixture;
   try {
     await page.getByRole("button", {name:"更改环境设置"}).click();
-    assert.equal(await page.getByRole("complementary", { name: "项目与终端" }).count(), 0);
+    assert.equal(await page.getByRole("complementary", { name: "项目与终端" }).count(), 1);
     const guest = page.locator(".guest-system-picker");
     const storage = page.getByRole("region", { name: "环境存储目录" });
     await storage.getByText("82 GiB", {exact:true}).waitFor();
@@ -189,7 +189,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     await storage.getByText("系统镜像和虚拟磁盘保存在这里。建议沿用默认目录，或选择本地磁盘上的专用空文件夹。").waitFor();
     assert.equal(await storage.getByText("当前环境目录", { exact: true }).count(), 0);
     assert.equal(await storage.getByText("新存储位置", { exact: true }).count(), 0);
-    await page.locator(".initialization-content").evaluate(async element => {
+    await page.locator(".cc-setup-panel").evaluate(async element => {
       await Promise.all(element.getAnimations({ subtree: true })
         .filter(animation => animation.animationName === "initialization-enter")
         .map(animation => animation.finished));
@@ -200,7 +200,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     await page.getByText("了解系统镜像下载方式").click();
     await page.getByText(/系统镜像通过主机网络下载.*系统代理或 TUN/).waitFor();
     if (evidence) await page.screenshot({ path: `${evidence}/${platform}-system.png`, fullPage: true });
-    await page.getByRole("button", { name: "保存并进入工作台" }).click();
+    await page.getByRole("button", { name: "保存并继续" }).click();
     await page.getByRole("heading", { name: "准备启动 CCBox" }).waitFor();
     if (evidence) await page.screenshot({ path: `${evidence}/${platform}-home.png`, fullPage: true, animations: "disabled" });
     assert.equal(await page.getByLabel("订阅链接", { exact: true }).count(), 0);
@@ -209,7 +209,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     await page.getByRole("button", { name: "上一步", exact: true }).click();
     await page.getByRole("button", { name: "更改环境设置" }).click();
     await guest.getByText("Debian 13", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "保存并进入工作台" }).click();
+    await page.getByRole("button", { name: "保存并继续" }).click();
     await page.getByRole("heading", { name: "准备启动 CCBox" }).waitFor();
     assert.equal(await page.getByLabel("订阅链接", { exact: true }).count(), 0);
     await page.getByRole("button", { name: "首次启动 CCBox 环境" }).click();
@@ -217,7 +217,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     const progress = page.getByRole("region", { name: "环境安装进度" });
     await progress.getByText("25 MiB / 100 MiB", { exact: true }).waitFor();
     assert.equal(await progress.getByRole("progressbar").getAttribute("aria-valuenow"), "25");
-    assert.equal(await page.getByRole("complementary", { name: "项目与终端" }).count(), 0);
+    assert.equal(await page.getByRole("complementary", { name: "项目与终端" }).count(), 1);
     await page.reload();
     await progress.getByText("25 MiB / 100 MiB", { exact: true }).waitFor();
     assert.equal(starts, 1, "refresh must not restart the accepted installation");
@@ -246,11 +246,11 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     assert.equal(starts, 2, "network recovery must not restart installation");
     state.status.job = { id: "install-2", kind: "start", running: false };
     Object.assign(state.status, { ready: true, vm_running: true, safety: { gate: { mode: "open", until: new Date(Date.now() + 3600000).toISOString() } } });
-    await page.getByRole("button", { name: "进入工作台", exact: true }).click();
+    await page.getByRole("button", { name: "完成设置", exact: true }).click();
     await page.getByRole("alert").filter({ hasText: "网络检查" }).waitFor();
-    assert.equal(await page.getByRole("complementary", { name: "项目与终端" }).count(), 0, "server completion rejection must keep initialization visible");
+    assert.equal(await page.locator(".cc-setup-panel").count(), 1, "server completion rejection must keep initialization visible");
     rejectComplete = false;
-    await page.getByRole("button", { name: "进入工作台", exact: true }).click();
+    await page.getByRole("button", { name: "完成设置", exact: true }).click();
     await page.getByRole("complementary", { name: "项目与终端" }).waitFor();
     await page.evaluate(() => window.cageNativeAction("settings"));
     await page.getByRole("region", { name: "设置", exact: true }).waitFor();
@@ -289,12 +289,12 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     assert.equal(await input.inputValue(), "/preview/default-state");
     await input.fill("/preview/chosen-state");
     assert.equal(writes, 0, "editing must not save before Next");
-    await f.page.getByRole("button", { name: "保存并进入工作台" }).click();
+    await f.page.getByRole("button", { name: "保存并继续" }).click();
     await f.page.getByRole("alert").filter({ hasText: "请选择专用空文件夹" }).waitFor();
     assert.equal(await input.inputValue(), "/preview/chosen-state");
     assert.equal(await f.page.getByRole("heading", { name: "选择你的线路" }).count(), 0);
     fail = false;
-    await f.page.getByRole("button", { name: "保存并进入工作台" }).click();
+    await f.page.getByRole("button", { name: "保存并继续" }).click();
     await f.page.getByRole("button", { name: "首次启动 CCBox 环境" }).click();
     await f.page.getByRole("heading", { name: "选择你的线路" }).waitFor();
     assert.equal(location.directory, "/preview/chosen-state");
@@ -339,20 +339,18 @@ for (const mode of ["manual", "subscription", "yaml"]) {
   try {
     await f.page.getByRole("button", {name:"更改环境设置"}).click();
     const { page } = f;
-    await page.getByRole("button", { name: "保存并进入工作台" }).click();
+    await page.getByRole("button", { name: "保存并继续" }).click();
     await page.getByRole("heading", { name: "准备启动 CCBox" }).waitFor();
-    assert.equal(await page.getByLabel("订阅链接", { exact: true }).count(), 0);
     assert.deepEqual(prematureActions, []);
-    await page.getByRole("button", { name: "首次启动 CCBox 环境" }).click();
-    const importer = page.getByRole("region", { name: "导入节点", exact: true });
-    const config = page.getByRole("region", { name: "配置代理", exact: true });
+    const config = page.locator(".cc-home .cc-first-route");
+    const importer = config.getByRole("region", { name: "导入订阅", exact: true });
     await importer.waitFor();
     await config.waitFor();
     assert.deepEqual(prematureActions, []);
     assert.equal(await page.getByRole("tablist", { name: "代理管理" }).count(), 0);
     assert.equal(await page.getByRole("heading", { name: "可用节点", exact: true }).count(), 0);
     assert.equal(await page.getByRole("button", { name: "日志与诊断", exact: true }).count(), 0);
-    const start = page.getByRole("button", { name: "创建并启动环境", exact: true });
+    const start = config.getByRole("button", { name: "下一步", exact: true });
     assert.equal(await start.count(), 0);
     if (mode === "manual") {
       await importer.getByRole("button", { name: "手动节点", exact: true }).click();
@@ -370,15 +368,16 @@ for (const mode of ["manual", "subscription", "yaml"]) {
       });
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     }
-    await page.getByRole("button", { name: "导入并验证", exact: true }).click();
+    await importer.getByRole("button", { name: mode === "subscription" ? "导入订阅" : "导入并验证", exact: true }).click();
     await importer.getByRole("button", { name: "继续导入", exact: true }).waitFor();
-    assert.ok(await start.isDisabled(), "import alone must not enable guest installation");
-    assert.match(await config.getByRole("combobox", { name: "最终出口", exact: true }).innerText(), /本机测试代理/);
+    assert.equal(applied,false);
+    assert.deepEqual(prematureActions, ["/api/proxy/import"]);
+    assert.match(await config.getByRole("combobox", { name: "选择节点", exact: true }).innerText(), /本机测试代理/);
     if (evidence && mode === "yaml") await page.screenshot({ path: `${evidence}/windows-proxy-config-narrow.png`, fullPage: true });
-    await config.getByRole("button", { name: "应用代理", exact: true }).click();
-    await page.getByText("已完成", { exact: true }).waitFor();
-    await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent === '创建并启动环境' && !button.disabled));
+    await page.route("**/api/start", r => r.fulfill({json:{id:"installed",kind:"start",running:true}}));
+    await Promise.all([page.waitForRequest("**/api/start"), start.click()]);
+    assert.deepEqual(prematureActions, ["/api/proxy/import", "/api/proxy/route", "/api/environment/initialization", "/api/start"]);
     assert.deepEqual(f.errors, []);
-    console.log(`PASS first proxy (${mode}): two on-page steps, selection and direct apply unlock installation`);
+    console.log(`PASS first proxy (${mode}): Next applies the selected node and starts installation from the workbench`);
   } finally { await f.browser.close(); }
 }

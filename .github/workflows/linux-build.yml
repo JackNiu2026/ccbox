@@ -148,7 +148,14 @@ jobs:
           fi
           runuser -u cage -- bwrap --unshare-user --unshare-pid --ro-bind / / --proc /proc --dev /dev -- true
           version=$(cat VERSION)
-          bash scripts/test-linux-install.sh "_output/releases/$version/linux/CCBox-$version-linux-amd64.deb"
+          package="_output/releases/$version/linux/CCBox-$version-linux-amd64.deb"
+          if [[ "$CAGE_RELEASE" != true && "$CCBOX_PACKAGE_MODE" == lite ]]; then
+            mkdir -p _output/test-update
+            CCBOX_PACKAGE_MODE=update CCBOX_LINUX_TEST_UPDATE=1 bash scripts/package-linux.sh
+            bash scripts/test-linux-install.sh "$package" "_output/test-update/CCBox-$version-linux-amd64.deb"
+          else
+            bash scripts/test-linux-install.sh "$package"
+          fi
       - name: Record release candidate identity
         env:
           CCBOX_PACKAGE_MODE: ${{ steps.media.outputs.mode }}

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,7 @@ const onlineSessionPurpose = "online session v1"
 
 var (
 	onlineMu          sync.Mutex
+	errSessionUnsaved = errors.New("账户已创建，但本机未能保存线上会话，请重新登录")
 	errOnlineDisabled = errors.New("此版本未接入 CCBox 线上账户")
 	errOnlineNetwork  = errors.New("无法连接 CCBox 账户服务，请检查网络后重试")
 	errOnlineSignedIn = errors.New("线上账户登录已失效，请在「设置 → 账户」重新登录")
@@ -36,9 +38,10 @@ var (
 
 // onlineError carries the service's message and machine-readable code.
 type onlineError struct {
-	Status  int
-	Code    string
-	Message string
+	RetryAfter int
+	Status     int
+	Code       string
+	Message    string
 }
 
 func (e *onlineError) Error() string { return e.Message }
@@ -97,6 +100,11 @@ func onlineCall(ctx context.Context, path, token string, body map[string]string,
 		return err
 	}
 	req.Header.Set("Content-Type", "application/json")
+	// Older servers ignore the header and retain their local model. Older
+	// clients never send it, so a server upgrade cannot change their provider.
+	if path == "/v1/account/translate" {
+		req.Header.Set("X-CCBox-Translation", "deepseek")
+	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
@@ -121,7 +129,8 @@ func onlineCall(ctx context.Context, path, token string, body map[string]string,
 		if json.Unmarshal(payload, &reply) != nil || reply.Error == "" {
 			return errOnlineNetwork
 		}
-		return &onlineError{Status: response.StatusCode, Code: reply.Code, Message: reply.Error}
+		retryAfter, _ := strconv.Atoi(response.Header.Get("Retry-After"))
+		return &onlineError{Status: response.StatusCode, Code: reply.Code, Message: reply.Error, RetryAfter: retryAfter}
 	}
 	if out == nil {
 		return nil
@@ -553,7 +562,9 @@ func (s *Server) createWithContact(mode, username, password, avatar, contact str
 	}
 	// If saving the session fails the local account still exists; signing in
 	// again from settings recovers it.
-	_ = s.saveOnlineSession(reply)
+	if err := s.saveOnlineSession(reply); err != nil {
+		return errSessionUnsaved
+	}
 	return nil
 }
 

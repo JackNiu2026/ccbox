@@ -106,7 +106,7 @@ try {
     assert.deepEqual(await layout(), baseline, title);
     if (name === "线路") {
       const lines = page.getByRole("region", { name: "线路管理", exact: true });
-      const subscriptions = lines.getByRole("region", { name: "订阅", exact: true });
+      const subscriptions = lines.getByRole("region", { name: "IP订阅", exact: true });
       const nodes = lines.getByRole("region", { name: "节点", exact: true });
       await nodes.getByRole("heading", { name: "节点", exact: true }).waitFor();
       await lines.getByRole("button", { name: /订阅来源/ }).click();

@@ -208,6 +208,11 @@ func TestVirtualizationStaleAndCompound(t *testing.T) {
 }
 
 func TestInstallationResources(t *testing.T) {
+	low := installationResources{diskKnown: true, freeGiB: 8}
+	warnings := strings.Join(low.apply(host.VirtualizationReport{Ready: true}).Warnings, " ")
+	if strings.Contains(warnings, "下载镜像") || !strings.Contains(warnings, "存储位置") {
+		t.Fatalf("disk advice must cover bundled images and offer a recovery path: %s", warnings)
+	}
 	for _, tc := range []struct {
 		space   installationResources
 		blocked bool

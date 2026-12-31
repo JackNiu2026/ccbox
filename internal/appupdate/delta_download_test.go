@@ -30,7 +30,10 @@ func TestWindowsDeltaTransfer(t *testing.T) {
 	assetFor := func(name string, data []byte) asset {
 		return asset{Name: name, Size: int64(len(data)), State: "uploaded", URL: catalog.DownloadBase("1.5.0") + name, Digest: "sha256:" + digest(data)}
 	}
-	for _, mode := range []string{"success", "resume", "recovered", "interrupted", "full-no-space", "full-resume", "reuse", "missing", "base-changed", "patch-changed", "corrupt-command", "disk-full", "cancel", "limited", "removed"} {
+	backoff := downloadBackoff
+	downloadBackoff = 0
+	defer func() { downloadBackoff = backoff }()
+	for _, mode := range []string{"success", "resume", "recovered", "interrupted", "full-no-space", "full-resume", "reuse", "missing", "base-changed", "patch-changed", "corrupt-command", "disk-full", "cancel", "limited", "removed", "old-download", "server-error", "short-body", "bad-range", "gone", "cancel-patch", "temporary"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := t.TempDir()
 			job := filepath.Join(dir, "download-resume")
@@ -39,6 +42,9 @@ func TestWindowsDeltaTransfer(t *testing.T) {
 			}
 			archive := filepath.Join(job, "Cage-setup.exe")
 			file := filepath.Join(dir, "delta-base.bin")
+			if mode == "old-download" {
+				file = archive
+			}
 			data := bytes.Clone(buf.Bytes())
 			if mode == "corrupt-command" {
 				data[80] ^= 0x40
@@ -70,7 +76,7 @@ func TestWindowsDeltaTransfer(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if mode == "resume" {
+			if mode == "resume" || mode == "bad-range" {
 				if err := host.CreatePrivateFile(filepath.Join(job, "payload.delta."+digest(data)[:16]+".part"), data[:101]); err != nil {
 					t.Fatal(err)
 				}
@@ -95,6 +101,24 @@ func TestWindowsDeltaTransfer(t *testing.T) {
 			client := &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
 				if r.URL.String() == patch.URL {
 					patchCalls++
+					switch mode {
+					case "temporary":
+						if patchCalls > 1 {
+							return small.RoundTrip(r)
+						}
+						fallthrough
+					case "server-error":
+						return &http.Response{StatusCode: 503, Header: http.Header{}, Body: http.NoBody}, nil
+					case "gone":
+						return &http.Response{StatusCode: 410, Header: http.Header{}, Body: http.NoBody}, nil
+					case "short-body":
+						return &http.Response{StatusCode: 200, Header: http.Header{}, Body: http.NoBody}, nil
+					case "bad-range":
+						return &http.Response{StatusCode: 206, Header: http.Header{}, Body: http.NoBody}, nil
+					case "cancel-patch":
+						cancel()
+						return nil, context.Canceled
+					}
 					if mode == "removed" || mode == "limited" {
 						code := 404
 						if mode == "limited" {
@@ -116,7 +140,7 @@ func TestWindowsDeltaTransfer(t *testing.T) {
 				return 4 << 30, true
 			}
 			err := downloadRelease(ctx, client, c, digest(target), archive, func(int64, int64) {}, func() {}, free)
-			if mode == "full-no-space" || mode == "disk-full" || mode == "cancel" || mode == "limited" {
+			if mode == "full-no-space" || mode == "disk-full" || mode == "cancel" || mode == "cancel-patch" || mode == "limited" {
 				if err == nil || len(large.requests) != 0 || mode == "disk-full" && (!errors.Is(err, errUpdateSpace) || patchCalls != 0) {
 					t.Fatalf("unexpected fallthrough %v", err)
 				}
@@ -129,7 +153,11 @@ func TestWindowsDeltaTransfer(t *testing.T) {
 				t.Fatalf("unverified result %v", err)
 			}
 			switch mode {
-			case "success", "resume", "interrupted":
+			case "temporary":
+				if len(large.requests) != 0 || patchCalls != 2 {
+					t.Fatal("transient failure did not resume patch first")
+				}
+			case "success", "resume", "interrupted", "old-download":
 				if len(large.requests) != 0 || patchCalls != 1 || mode == "resume" && small.requests[0] != "bytes=101-" {
 					t.Fatal("patch not used or resumed")
 				}
@@ -138,6 +166,9 @@ func TestWindowsDeltaTransfer(t *testing.T) {
 					t.Fatal("lost verified archive")
 				}
 			default:
+				if (mode == "server-error" || mode == "short-body") && patchCalls != downloadAttempts {
+					t.Fatal("did not exhaust patch retries before fallback")
+				}
 				if len(large.requests) != 1 || mode == "full-resume" && (large.requests[0] != "bytes=100-" || patchCalls != 0) {
 					t.Fatal("missing full fallback")
 				}

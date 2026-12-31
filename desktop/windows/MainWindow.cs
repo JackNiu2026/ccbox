@@ -119,8 +119,16 @@ internal sealed class MainWindow : Form
             PublishVisibility();
         };
         VisibleChanged += (_, _) => PublishVisibility();
+        // A move also raises these events. Do not persist a DPI transition,
+        // automatic startup layout, minimize, or maximize as a chosen size.
+        Size originalSize = Size.Empty;
+        int originalDpi = 0;
+        ResizeBegin += (_, _) => { originalSize = Size; originalDpi = DeviceDpi; };
+        ResizeEnd += (_, _) => {
+            if (WindowState == FormWindowState.Normal && DeviceDpi == originalDpi && Size != originalSize)
+                SaveWindowPlacement();
+        };
         FormClosing += (_, e) => {
-            SaveWindowPlacement();
             if (allowQuit || e.CloseReason != CloseReason.UserClosing) return;
             e.Cancel = true;
             if (!Visible || WindowState == FormWindowState.Minimized) RestoreWindow();
@@ -130,7 +138,7 @@ internal sealed class MainWindow : Form
             // The workbench still owns stop, memory backup and account cleanup.
             else if (choice == CloseChoice.Quit) BeginInvoke(RequestQuit);
         };
-        VisibleChanged += (_, _) => { if (!Visible) { gpu?.HideAll(); cashier?.Close(); } };
+        VisibleChanged += (_, _) => { if (!Visible) gpu?.HideAll(); };
         Resize += (_, _) => { if (WindowState == FormWindowState.Minimized) gpu?.HideAll(); };
         FormClosed += (_, _) => { ReleaseDisplay(); lifetime.Cancel(); updater.Dispose(); tray.Dispose(); trayMenu.Dispose(); web.Dispose(); };
     }
@@ -145,20 +153,20 @@ internal sealed class MainWindow : Form
         var work = Screen.FromHandle(Handle).WorkingArea;
         MinimumSize = WindowLayout.Minimum(work, DeviceDpi);
         StartPosition = FormStartPosition.Manual;
+        WindowState = FormWindowState.Normal;
         Bounds = WindowLayout.Bounds(work, DeviceDpi, saved);
-        if (saved?.Maximized == true) WindowState = FormWindowState.Maximized;
     }
 
     private void SaveWindowPlacement()
     {
-        var bounds = WindowState == FormWindowState.Normal ? Bounds : RestoreBounds;
+        var bounds = Bounds;
         if (bounds.Width <= 0 || bounds.Height <= 0) return;
         try
         {
             Directory.CreateDirectory(Backend.Root);
             File.WriteAllText(Path.Combine(Backend.Root, "window-placement.json"),
                 JsonSerializer.Serialize(new WindowPlacement(bounds.X, bounds.Y, bounds.Width, bounds.Height, DeviceDpi,
-                    restoreState == FormWindowState.Maximized, LayoutVersion: WindowLayout.CurrentVersion)));
+                    Maximized: false, LayoutVersion: WindowLayout.CurrentVersion)));
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
@@ -236,6 +244,7 @@ internal sealed class MainWindow : Form
     private void Error(string text)
     {
         ReleaseDisplay();
+        cashier?.Dispose();
         _ = Backend.Report(text);
         message.Text = text; status.Show(); status.BringToFront(); retry.Show(); web.Hide();
     }
@@ -260,7 +269,7 @@ internal sealed class MainWindow : Form
             core.Settings.IsStatusBarEnabled = false; core.Settings.IsZoomControlEnabled = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             core.Settings.IsPasswordAutosaveEnabled = false; core.Settings.IsGeneralAutofillEnabled = false;
-            core.NavigationStarting += (_, e) => { ReleaseDisplay(); cashier?.Close(); if (!UpdatePolicy.IsWorkbench(e.Uri, expectedPort)) e.Cancel = true; };
+            core.NavigationStarting += (_, e) => { ReleaseDisplay(); cashier?.Dispose(); if (!UpdatePolicy.IsWorkbench(e.Uri, expectedPort)) e.Cancel = true; };
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.DownloadStarting += (_, e) => e.Cancel = true;
             core.PermissionRequested += (_, e) =>
@@ -466,19 +475,30 @@ internal sealed class MainWindow : Form
                     if (Backend.ClientOnly || !CheckoutPolicy.Token(ticket) || !CheckoutPolicy.Token(connection)) break;
                     if (request.Text("operation") == "close")
                     {
-                        if (cashier?.Ticket == ticket) cashier.Close();
+                        if (cashier?.Ticket == ticket) cashier.Dispose();
+                        result = true;
+                        break;
+                    }
+                    if (request.Text("operation") is "place" or "hide")
+                    {
+                        if (cashier?.Ticket != ticket) break;
+                        double Number(string name) => request.TryGetProperty(name, out var value) &&
+                            value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? number : double.NaN;
+                        var bounds = request.Text("operation") == "hide" ? Rectangle.Empty :
+                            CheckoutPolicy.Placement(Number("x"), Number("y"), Number("width"), Number("height"),
+                                Number("dpr"), web.ClientSize.Width, web.ClientSize.Height);
+                        if (!bounds.IsEmpty) bounds.Offset(web.Location);
+                        cashier.Place(bounds, web.ZoomFactor);
                         result = true;
                         break;
                     }
                     if (request.Text("operation") != "open" || !Visible) break;
-                    if (cashier?.Ticket == ticket) { cashier.Activate(); result = true; break; }
-                    cashier?.Close();
-                    var dialog = cashier = new AlipayCheckout(ticket);
-                    dialog.FormClosed += (_, _) => { if (cashier == dialog) cashier = null; };
-                    dialog.Show(this);
-                    dialog.Location = new Point(Left + (Width - dialog.Width) / 2, Top + (Height - dialog.Height) / 2);
-                    result = await dialog.OpenAsync(web.CoreWebView2, expectedPort, connection);
-                    if (result is false && !dialog.IsDisposed) dialog.Close();
+                    cashier?.Dispose();
+                    var panel = cashier = new AlipayCheckout(ticket);
+                    panel.Disposed += (_, _) => { if (cashier == panel) cashier = null; };
+                    Controls.Add(panel);
+                    result = await panel.OpenAsync(web.CoreWebView2, expectedPort, connection);
+                    if (result is false && !panel.IsDisposed) panel.Dispose();
                     break;
                 }
                 case "ccboxDisplay":
@@ -791,7 +811,7 @@ internal sealed class MainWindow : Form
         (() => {
           if (window !== window.top || location.protocol !== 'http:' || location.hostname !== 'localhost') return;
           window.cageNativeIMEAvailable = true;
-          window.ccboxAlipayWindow = true;
+          window.ccboxAlipayInline = true;
           const pending = new Map();
           const fileActions = new Set([
             'uploadHostFiles', 'chooseUploadFiles', 'clipboardSyncRead', 'clipboardSyncWrite',

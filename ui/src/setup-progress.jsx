@@ -19,7 +19,36 @@ function bytes(value) {
   return `${Number(value.toFixed(unit && value < 100 ? 1 : 0))} ${units[unit]}`;
 }
 
-export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected, embedded = false }) {
+function duration(seconds) {
+  const parts = [Math.floor(seconds / 60) % 60, seconds % 60];
+  if (seconds >= 3600) parts.unshift(Math.floor(seconds / 3600));
+  return parts.map(value => String(value).padStart(2, "0")).join(":");
+}
+
+const quietLimit = 60;
+
+export function InstallMeter({ job, heading, disconnected, percent = null, meter }) {
+  const activity = job.install_activity;
+  const quiet = activity?.quiet;
+  const waiting = quiet >= quietLimit;
+  const feedback = disconnected ? tr("连接已中断，等待重新连接以确认安装状态") :
+    waiting ? tr("已有 {0} 未收到新反馈，可查看操作详情", duration(quiet)) :
+    !activity ? "" : quiet > 0 ? tr("{0} 秒前收到安装反馈", quiet) : tr("刚刚收到安装反馈");
+  return <>
+    <div role="progressbar" aria-label={heading}
+      aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}
+      aria-valuetext={percent !== null ? `${percent}%，${meter}` : meter || undefined}
+      className={`setup-meter${percent !== null ? "" : disconnected || waiting ? " setup-meter-waiting" : " setup-meter-active"}`}>
+      <span style={percent !== null ? { width: `${percent}%` } : undefined} />
+    </div>
+    {feedback && <div className="setup-activity" data-waiting={disconnected || waiting}>
+      {!disconnected && activity && <span>{tr("已用时 {0}", duration(activity.elapsed))}</span>}
+      <span>{feedback}</span>
+    </div>}
+  </>;
+}
+
+export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected, submitting, embedded = false }) {
   const { phase, label, received, total, bytes_per_second, operation } = job.setup_progress;
   const native = job.kind === "guest-install";
   const windows = native && job.setup_progress.system === "windows-11";
@@ -28,7 +57,9 @@ export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected, e
   const Icon = booting ? Box : stage?.[2] || Box;
   const hasBytes = Number.isFinite(received) && received >= 0;
   const knownSize = hasBytes && Number.isFinite(total) && total > 0 && received <= total;
-  const minutes = knownSize && bytes_per_second > 0 && total > received && operation !== "verify"
+  const showSpeed = !disconnected && !(job.install_activity?.quiet >= quietLimit) &&
+    operation !== "verify" && Number.isFinite(bytes_per_second) && bytes_per_second > 0;
+  const minutes = knownSize && showSpeed && total > received
     ? Math.ceil((total - received) / bytes_per_second / 60) : 0;
   const percent = knownSize ? Math.floor(received / total * 100) : null;
   const failed = Boolean(job.error);
@@ -54,16 +85,12 @@ export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected, e
           <h2>{heading}{operation === "prefetch" && job.setup_progress.package_count > 0 && ` (${job.setup_progress.package_index}/${job.setup_progress.package_count})`}</h2>
           {minutes > 0 && !failed && <span className="setup-transfer-bytes">{tr("预计还需 {0} 分钟", minutes)} · </span>}
           {meter && <span className="setup-transfer-bytes">{meter}</span>}
-          {hasBytes && operation !== "verify" && Number.isFinite(bytes_per_second) && bytes_per_second > 0 && <span className="setup-transfer-bytes"> · {bytes(bytes_per_second)}/s</span>}
+          {hasBytes && showSpeed && <span className="setup-transfer-bytes"> · {bytes(bytes_per_second)}/s</span>}
         </div>
         {knownSize && <strong className="setup-transfer-number">{percent}<small>%</small></strong>}
       </div>
-      {!failed && !waitingForWindows && (!embedded || knownSize) && <div role="progressbar" aria-label={heading}
-        aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent ?? undefined}
-        aria-valuetext={knownSize ? `${percent}%，${meter}` : meter || undefined}
-        className={knownSize ? "setup-meter" : "setup-meter setup-meter-active"}>
-        <span style={knownSize ? { width: `${received / total * 100}%` } : undefined} />
-      </div>}
+      {!failed && !waitingForWindows && job.running && <InstallMeter job={job} heading={heading}
+        disconnected={disconnected} percent={percent} meter={meter} />}
       {windows && operation === "account" && <p className="setup-transfer-hint">为虚拟 Windows 设置新的本地管理员名称和密码。安装后用此账户登录客机，并在继续安装时再次输入。</p>}
       {waitingForWindows && <p className="setup-transfer-hint">在虚拟机连接（VMConnect）窗口选择 Windows 版本、磁盘和区域，使用安装前设置的本地管理员登录桌面，再回到 CCBox 继续。本轮 PowerShell 创建窗口会自动关闭。</p>}
       {windows && operation === "credentials" && <p className="setup-transfer-hint">确认客机已登录桌面，在 PowerShell 安装窗口输入客机管理员账户。请保持该窗口开启，等待组件安装结束。</p>}
@@ -76,8 +103,8 @@ export function SetupProgress({ job, onDetails, onStop, onRetry, disconnected, e
     <div className="setup-transfer-actions">
       <button className="text-button" type="button" onClick={onDetails}>{tr("操作详情")}</button>
       {canContinue
-        ? <button type="button" className="primary" onClick={onRetry} disabled={disconnected}>{tr(waitingForWindows && !failed ? "已进入桌面，继续安装" : "继续安装")}</button>
-        : onStop && <button type="button" onClick={onStop} disabled={disconnected}>{tr("停止安装")}</button>}
+        ? <button type="button" className="primary" onClick={onRetry} disabled={disconnected || submitting}>{tr(waitingForWindows && !failed ? "已进入桌面，继续安装" : "继续安装")}</button>
+        : onStop && <button type="button" onClick={onStop} disabled={disconnected || submitting}>{tr("停止安装")}</button>}
     </div>
   </section>;
 }

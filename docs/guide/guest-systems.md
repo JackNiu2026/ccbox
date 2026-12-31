@@ -5,6 +5,8 @@ group: 开始使用
 order: 1.5
 keywords: 客机 客户机 克隆 本机 系统选择 macOS Windows Debian Ubuntu Linux Hyper-V Apple Silicon IPSW ISO ESD 原生开发 PowerShell
 ---
+CCBox 1.4.1 首装包在所有主机上只新建 Debian 13 环境。下文的其他系统适用于已有环境、待续装任务和提供系统选择入口的旧版或专用构建。升级会保留原来的客机系统与磁盘。
+
 ## 在熟悉的系统里开发
 
 开发 Mac 应用时，需要 macOS 的工具链；处理 Windows 项目时，也希望使用 PowerShell 和 Windows 程序。CCBox 让这些工具运行在独立的虚拟机中，同时把终端、浏览器、编辑器和官方 Claude Desktop 放在同一个工作台里。你可以继续使用熟悉的系统，按项目需要共享文件，并独立管理工作环境的网络。

@@ -522,12 +522,33 @@ func (s *Store) withSession(token, device string, now time.Time, change func(sta
 	return failure
 }
 
+// readSession confines the decoded session cache to projections that do not
+// mutate user data. session still handles expiry, revocation and hourly touches.
+func (s *Store) readSession(token, device string, now time.Time, read func(string, userRecord)) error {
+	if !ValidDevice(device) {
+		return ErrSession
+	}
+	var failure error
+	err := s.accessLedger(&s.sessionReads, func(state *ledger) (bool, error) {
+		id, user, touched, err := s.session(state, token, device, now)
+		if err != nil {
+			failure = err
+		} else {
+			read(id, user)
+		}
+		return touched, nil
+	})
+	if err != nil {
+		return err
+	}
+	return failure
+}
+
 // Account returns the signed-in account.
 func (s *Store) Account(token, device string, now time.Time) (AccountInfo, error) {
 	var info AccountInfo
-	err := s.withSession(token, device, now, func(_ *ledger, id string, user *userRecord) (bool, error) {
-		info = s.accountInfo(id, *user, device, now)
-		return false, nil
+	err := s.readSession(token, device, now, func(id string, user userRecord) {
+		info = s.accountInfo(id, user, device, now)
 	})
 	return info, err
 }
@@ -537,14 +558,13 @@ func (s *Store) Account(token, device string, now time.Time) (AccountInfo, error
 func (s *Store) ServiceEvents(token, device string, now time.Time) ([]EntitlementEvent, int64, error) {
 	events := []EntitlementEvent{}
 	var expires int64
-	err := s.withSession(token, device, now, func(_ *ledger, _ string, u *userRecord) (bool, error) {
+	err := s.readSession(token, device, now, func(_ string, u userRecord) {
 		expires = u.Expires
 		for i := len(u.Events) - 1; i >= 0 && len(events) < 50; i-- {
 			e := u.Events[i]
 			e.Ref, e.Note = "", ""
 			events = append(events, e)
 		}
-		return false, nil
 	})
 	return events, expires, err
 }

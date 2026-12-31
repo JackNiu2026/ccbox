@@ -42,6 +42,7 @@ var (
 
 type aliGateway struct {
 	merchant, app, buyer string
+	mode                 string
 	key                  *rsa.PrivateKey
 	platform             *rsa.PublicKey
 	client               *http.Client
@@ -51,6 +52,13 @@ func loadAliConfig() (*aliGateway, error) {
 	env := func(k string) string { return os.Getenv("CCBOX_ALIPAY_" + k) }
 	g := &aliGateway{merchant: env("SELLER_ID"), app: env("APPID"), buyer: env("BUYER"), client: &http.Client{Timeout: 7 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 	if !regexp.MustCompile("^2088[0-9]{12}$").MatchString(g.merchant) || !regexp.MustCompile("^[0-9]{16}$").MatchString(g.app) || (g.buyer != "all" && g.buyer != "paused" && !regexp.MustCompile("^[0-9a-f]{32}$").MatchString(g.buyer)) {
+		return nil, errAliConfig
+	}
+	switch g.mode = env("CHECKOUT"); g.mode {
+	case "", "page":
+		g.mode = "page"
+	case "precreate", "precreate_then_page":
+	default:
 		return nil, errAliConfig
 	}
 	path := env("PRIVATE_KEY_FILE")
@@ -125,7 +133,7 @@ func (g *aliGateway) params(method string, biz map[string]any) (url.Values, erro
 		return nil, e
 	}
 	v := url.Values{"method": {method}, "app_id": {g.app}, "charset": {"utf-8"}, "sign_type": {"RSA2"}, "format": {"JSON"}, "version": {"1.0"}, "timestamp": {time.Now().In(aliZone).Format(aliTime)}, "biz_content": {string(raw)}}
-	if method == "alipay.trade.page.pay" {
+	if method == "alipay.trade.page.pay" || method == "alipay.trade.precreate" {
 		v.Set("notify_url", "https://ccbox.org"+aliNotifyPath)
 	}
 	hash := sha256.Sum256([]byte(aliCanonical(v, false)))
@@ -160,17 +168,31 @@ func validAliQR(code string) bool {
 	return err == nil && len(code) <= 512 && u.Scheme == "https" && u.Host == "qr.alipay.com" && u.User == nil && len(u.Path) > 1 && u.Fragment == "" && !strings.ContainsAny(code, " \\")
 }
 
-func (g *aliGateway) Create(_ context.Context, i payment.Intent) (payment.Checkout, error) {
+func (g *aliGateway) Create(ctx context.Context, i payment.Intent) (payment.Checkout, error) {
 	if i.Channel != payment.Alipay || i.Merchant != g.merchant || i.Currency != "CNY" || !nativeOrderID.MatchString(i.Order) || i.AmountFen <= 0 || i.Expires <= time.Now().Unix() {
 		return payment.Checkout{}, errAli
 	}
 	biz := map[string]any{"out_trade_no": i.Order, "seller_id": g.merchant, "subject": i.Description, "total_amount": yuan(i.AmountFen)}
+	biz["time_expire"] = time.Unix(i.Expires, 0).In(aliZone).Format(aliTime)
+	if i.AlipayPrecreate {
+		if i.AlipayEmbed || (g.mode != "precreate" && g.mode != "precreate_then_page") {
+			return payment.Checkout{}, errAliConfig
+		}
+		biz["product_code"] = "FACE_TO_FACE_PAYMENT"
+		r, err := g.call(ctx, "alipay.trade.precreate", biz)
+		if err != nil {
+			return payment.Checkout{}, err
+		}
+		if r["out_trade_no"] != i.Order || !validAliQR(r["qr_code"]) {
+			return payment.Checkout{}, errAli
+		}
+		return payment.Checkout{QRCodeURL: r["qr_code"]}, nil
+	}
 	if i.AlipayEmbed {
 		biz["qr_pay_mode"] = "4"
 		biz["qrcode_width"] = 208
 	}
 	biz["product_code"] = "FAST_INSTANT_TRADE_PAY"
-	biz["time_expire"] = time.Unix(i.Expires, 0).In(aliZone).Format(aliTime)
 	v, e := g.params("alipay.trade.page.pay", biz)
 	if e != nil {
 		return payment.Checkout{}, e
@@ -244,6 +266,11 @@ func (g *aliGateway) call(ctx context.Context, method string, biz map[string]any
 		return nil, errAli
 	}
 	if out["code"] != "10000" && !(method == "alipay.trade.query" && out["code"] == "40004" && out["sub_code"] == "ACQ.TRADE_NOT_EXIST") {
+		if method == "alipay.trade.precreate" && out["code"] == "40006" &&
+			(out["sub_code"] == "isv.insufficient-isv-permissions" || out["sub_code"] == "isv.insufficient-user-permissions") &&
+			(out["out_trade_no"] == "" || out["out_trade_no"] == biz["out_trade_no"]) && out["qr_code"] == "" && out["trade_no"] == "" {
+			return nil, payment.ErrPrecreateDenied
+		}
 		if method == "alipay.trade.refund" && (out["trade_no"] == "" || out["trade_no"] == biz["trade_no"]) && (out["out_request_no"] == "" || out["out_request_no"] == biz["out_request_no"]) {
 			switch out["sub_code"] {
 			case "ACQ.SELLER_BALANCE_NOT_ENOUGH":

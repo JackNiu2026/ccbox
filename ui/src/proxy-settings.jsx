@@ -20,6 +20,7 @@ import {
   X,
   Route,
 } from "lucide-react";
+import { createProxyReader, waitProxyJob } from "./proxy-watch.mjs";
 import { api } from "./api";
 import { SafetyMessage } from "./safety-message";
 import { ProxyYAMLInput } from "./proxy-yaml-input";
@@ -110,7 +111,7 @@ function useSourceForm() {
   return { formDraft, setForm, mode, setMode, manual, setManual, readingFile, setReadingFile, formError, setFormError, resetForm };
 }
 
-export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty, initializing = false, standalone = false }) {
+export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty, initializing = false, standalone = false, onNext, nextDisabled, nextReason }) {
   const [linePanel, setLinePanel] = useState("");
   const [exitDirty, setExitDirty] = useState(false);
   const windowVisible = useWindowVisibility();
@@ -119,7 +120,8 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
     [search, setSearch] = useState(""),
     [source, setSource] = useState(""),
     [region, setRegion] = useState(""),
-    [error, setError] = useState(""),
+    [actionError, setError] = useState(""),
+    [readError, setReadError] = useState(""),
     [pending, setPending] = useState(""),
     [notice, setNotice] = useState(""),
     [delays, setDelays] = useState({}),
@@ -164,13 +166,18 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
     resetForm();
     setLocalSources(null);
   };
+  const error = actionError || readError;
+  const [reader] = useState(createProxyReader);
+  const observer = useRef(null);
   const alive = useRef(true),
     loading = useRef(false),
     latest = useRef(null),
     measuring = useRef(null),
     portDirty = useRef(false);
-  const reload = async () => {
-    const value = await api("/proxy");
+  const reload = async signal => {
+    const value = await reader.read(() => api("/proxy", undefined, "GET", {}, { signal: signal || AbortSignal.timeout(15000) }));
+    if (!value) return;
+    setReadError("");
     if (alive.current) {
       setProxy(value);
       if (standalone) setLinePanel(current => current || (!value.sources.some(s => s.nodes.length)
@@ -182,17 +189,17 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
   };
   useEffect(() => {
     alive.current = true;
-    return () => { alive.current = false; measuring.current?.abort(); };
+    return () => { alive.current = false; reader.invalidate(); observer.current?.abort(); measuring.current?.abort(); };
   }, []);
   useEffect(() => {
     if (!windowVisible) return;
     const tick = async () => {
-      if (loading.current || pending) return;
+      if (loading.current || pending || observer.current) return;
       loading.current = true;
       try {
         await reload();
       } catch (e) {
-        if (alive.current) setError(e.message);
+        if (alive.current) setReadError(e.message);
       } finally {
         loading.current = false;
       }
@@ -257,19 +264,22 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
     const reportError = sourceFormAction ? setFormError : setError;
     reportError("");
     setNotice("");
+    if (observer.current) return;
     setPending(action);
+    reader.invalidate();
+    const controller = new AbortController();
+    observer.current = controller;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]);
     try {
-      const job = await api(`/proxy/${action}`, input);
-      let current;
-      do {
-        await new Promise((resolve) => setTimeout(resolve, 500));
-        current = (await api("/status")).job;
-        if (current.id !== job.id)
-          throw new Error("操作已被其他任务替代，请查看当前状态");
-      } while (current.running);
+      const job = await api("/proxy/" + action, input, "POST", {}, { signal });
+      const current = await waitProxyJob(job.id, async signal =>
+        (await api("/status", undefined, "GET", {}, { signal })).job, signal);
       portDirty.current = false;
-      const updated = await reload();
+      const updated = await reload(signal);
+      signal.throwIfAborted();
+      if (!updated || !alive.current) return;
       await onApplied();
+      if (onNext && current.canceled) throw new Error(tr("操作已取消，请重试。"));
       if (current.error) {
         // If the core rejected a change, preserve the editable chain. A later
         // check may also fail after the new route was already committed.
@@ -298,10 +308,12 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
             : current.message || "已完成",
         );
         setDelays({});
+        return updated;
       }
     } catch (e) {
-      if (alive.current) reportError(e.message?.replace(/^Cage 代理/, "CCBox 代理"));
+      if (alive.current) reportError(signal.aborted ? tr("等待线路操作超时，请先查看当前状态。") : e.message?.replace(/^Cage 代理/, "CCBox 代理"));
     } finally {
+      observer.current = null;
       if (alive.current) setPending("");
     }
   };
@@ -339,7 +351,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
       try { sessionStorage.setItem(fallbackKey, JSON.stringify(savedRoute)); }
       catch { /* Storage disabled. The current view still retains the draft. */ }
     }
-    await mutate("route", { node_ids: nodeIDs, port: Number(port) });
+    return mutate("route", { node_ids: nodeIDs, port: Number(port) });
   };
   const measure = async (ids) => {
     if (measuring.current) {
@@ -499,7 +511,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
     <>
       {!initializing && <div className="section-title">
         <div className="proxy-heading">
-          <h3 id="proxy-source-title">{tr(standalone ? "订阅" : "内置代理")}</h3>
+          <h3 id="proxy-source-title">{tr(standalone ? "IP订阅" : "内置代理")}</h3>
           {standalone && <span className="cc-line-count">{proxy.sources.length} 个来源</span>}
           <button
             type="button"
@@ -625,7 +637,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
       {tab === "sources" && (
         <>
           {emptySources && (
-            <p className="field-help">添加订阅链接、本地 YAML 或手动节点后，即可选择出口。</p>
+            <p className="field-help">{tr("添加IP订阅链接、本地 YAML 或手动节点后，即可选择出口。")}</p>
           )}
           {!standalone && (
             <div className="proxy-toolbar">
@@ -740,7 +752,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
         <section className="proxy-import" aria-labelledby="proxy-import-title">
           {initializing ? <div className="proxy-step-heading">
             <h4 id="proxy-import-title" ref={importHeading} tabIndex={-1}>
-              <span aria-hidden="true">1</span>{tr("导入节点")}</h4>
+              <span aria-hidden="true">1</span>{tr(onNext ? "导入订阅" : "导入节点")}</h4>
             {!form && <button type="button" disabled={busy} onClick={openImport}>
               <Plus size={14} />{tr("继续导入")}
             </button>}
@@ -787,7 +799,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
                   value={form.url}
                   type="url"
                   aria-label={tr(form.id ? "新订阅链接（留空保留）" : "订阅链接")}
-                  autoFocus={initializing && !hasNodes && !form.id}
+                  autoFocus={initializing && !onNext && !hasNodes && !form.id}
                   autoComplete="off"
                   onChange={(e) =>
                     setForm({ ...form, url: e.target.value })
@@ -795,7 +807,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
                   placeholder="https://example.com/sub/…"
                 />
               </label>
-              {initializing && !hasNodes && <small>{tr("粘贴订阅链接，导入后再选节点。")}</small>}
+              {initializing && !onNext && !hasNodes && <small>{tr("粘贴订阅链接，导入后再选节点。")}</small>}
               {!initializing && <label>{tr("自动更新间隔")}<InlineSelect
                   aria-label={tr("自动更新间隔")}
                   value={form.interval_hours}
@@ -999,7 +1011,7 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
               }
               onClick={submit}
             >
-              {tr(form.id ? "保存来源" : "导入并验证")}
+              {tr(form.id ? "保存来源" : onNext && mode === "url" ? "导入订阅" : "导入并验证")}
             </button>
           </div>
           </>}
@@ -1007,6 +1019,46 @@ export function ProxySettings({ status, exitInfo, onApplied, onConfirm, onDirty,
       )}
     </>
   );
+  if (onNext) {
+    const proceed = async () => {
+      if (selecting.current || busy || nextDisabled || !routeValid || !proxy.core_available) return;
+      selecting.current = true;
+      setError("");
+      try {
+        const updated = await applyRoute(route);
+        if (!updated || !alive.current) return;
+        if (!updated.active || updated.selected !== route.at(-1) || updated.route_error ||
+            JSON.stringify(updated.route?.length ? updated.route : [updated.selected]) !== JSON.stringify(route)) {
+          throw new Error(updated.route_error || tr("线路未生效，请重新选择节点。"));
+        }
+        await onNext(updated);
+      } catch (e) {
+        if (alive.current) setError(e.message);
+      } finally { selecting.current = false; }
+    };
+    return <div className="proxy-manager proxy-initializing cc-first-route">
+      {sourcesPanel}
+      {notice && <div className="proxy-notice" role="status"><Check size={15}/>{notice}</div>}
+      {hasNodes && !form && <div className="proxy-node-heading">
+        <h4 ref={nodeHeading} tabIndex={-1}><span aria-hidden="true">2</span>{tr("选择节点")}</h4>
+        <InlineSelect aria-label={tr("选择节点")} value={routeValid ? route.at(-1) : ""} disabled={busy}
+          onValueChange={id => { setRouteDraft([id]); setError(""); }}>
+          <option value="" disabled>{tr("请选择节点")}</option>
+          {proxy.sources.map(src => <optgroup key={src.id} label={src.name}>
+            {src.nodes.map(node => <option key={node.id} value={node.id}>{node.name}</option>)}
+          </optgroup>)}
+        </InlineSelect>
+        <button className="cc-install-action" type="button" disabled={busy || nextDisabled || !routeValid || !proxy.core_available} onClick={proceed}>
+          {pending === "route" ? <LoaderCircle size={16} className="spin"/> : <ArrowRight size={16}/>}{tr("下一步")}
+        </button>
+      </div>}
+      {!busy && hasNodes && !form && (!proxy.core_available || nextDisabled) && <p role="status" className="field-help">
+        {!proxy.core_available ? tr("代理核心不可用，请检查 CCBox 安装文件后重试。") : nextReason || tr("正在检查环境，请稍候。")}
+      </p>}
+      {pending && <div className="proxy-progress" role="status">{tr(pending === "route" ? "正在应用节点…" : "正在导入并验证…")}</div>}
+      {error && <div role="alert" className="error-message"><SafetyMessage message={error}/></div>}
+    </div>;
+  }
   return (
     <div className={initializing ? "proxy-manager proxy-initializing" : "proxy-manager"}>
       {standalone ? <>

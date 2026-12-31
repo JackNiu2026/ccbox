@@ -49,7 +49,7 @@ export function HostCloneSummary({ pending, onChange }) {
   </div>;
 }
 
-export function GuestSystemPicker({ system, onChange, preserveOnUnmount = false, deferMatch = false, initializing = false, hostCheck = 0 }) {
+export function GuestSystemPicker({ system, onChange, preserveOnUnmount = false, deferMatch = false, initializing = false, hostCheck = 0, bundled = false, prepared = false }) {
   const [view, setView] = useState(null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
@@ -101,8 +101,9 @@ export function GuestSystemPicker({ system, onChange, preserveOnUnmount = false,
   }
   return (
     <div className="guest-system-picker">
+      {!prepared && <>
       <span>{tr("客户机系统")}</span>
-      {initializing ? <strong>{names[os]}</strong> : <InlineSelect aria-label={tr("客户机系统")} value={system.clone ? "host" : os} disabled={system.pending}
+      {initializing ? <strong>{names[os]}{bundled && <small className="cc-image-included">{tr("已内置系统镜像")}</small>}</strong> : <InlineSelect aria-label={tr("客户机系统")} value={system.clone ? "host" : os} disabled={system.pending}
         onValueChange={(value) => onChange({ guest_system: value === "host" ? view.system : value, clone: value === "host", clone_key: "", clone_ready: false, media: "", sha256: "", editor_terms: false })}>
         {Boolean(view.system) && <option value="host" disabled={!view.available}>自动匹配本机系统版本{view.available ? "" : "（暂不可用）"}</option>}
         <option value="debian-13">Debian 13</option>
@@ -110,8 +111,9 @@ export function GuestSystemPicker({ system, onChange, preserveOnUnmount = false,
         {!view.host_match_only && <option value="macos" disabled={view.system !== "macos" || !view.available}>macOS{view.system === "macos" ? view.available ? "" : "（暂不可用）" : "（需要兼容的 Mac）"}</option>}
         <option value="windows-11" disabled={view.system !== "windows-11" || !view.available}>Windows 11{view.system === "windows-11" ? view.available ? "" : "（暂不可用）" : "（需要 Windows 11 与 Hyper-V）"}</option>
       </InlineSelect>}
+      </>}
       {system.clone && !system.activate && (deferMatch ? <small className="guest-install-fields">CCBox 会检测本机系统版本，在下一步显示匹配的官方镜像、下载量与空间要求。</small> : <HostCloneSummary pending={system.pending} onChange={onChange} />)}
-      {!system.activate && <details className="guest-install-fields cc-image-help">
+      {!prepared && !bundled && !system.activate && <details className="guest-install-fields cc-image-help">
         <summary>{tr("了解系统镜像下载方式")}</summary>
         <small>{tr("系统镜像通过主机网络下载，遵循主机系统代理或 TUN 设置，不使用 CCBox 的客机代理。使用 Clash 等软件时，请先开启系统代理或 TUN；代理规则决定镜像网站的实际出口。")}</small>
       </details>}

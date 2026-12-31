@@ -6,16 +6,16 @@ try {
   let starts = 0;
   await page.route("**/api/start", (route) => {
     starts++;
-    state.status.job = { id: "setup-" + starts, kind: "start", running: true, message: "正在准备基础环境",
-      setup_progress: { phase: "image", label: "下载 Debian 13 基础镜像", received: 25 * 1048576, total: 100 * 1048576 } };
+    state.status.job = { id: "setup-" + starts, kind: "start", running: true, power: { steps: [{ id: "tools", state: "running" }] }, message: "正在准备基础环境",
+      setup_progress: { phase: "tools", label: "下载开发工具", received: 25 * 1048576, total: 100 * 1048576 } };
     return route.fulfill({ json: state.status.job });
   });
   await page.getByRole("button", { name: "启动 CCBox 环境", exact: true }).click();
-  const panel = page.getByRole("region", { name: "环境安装进度" });
+  const panel = page.getByRole("region", { name: "首次环境安装" });
   const bar = panel.getByRole("progressbar");
   await panel.getByText("25 MiB / 100 MiB").waitFor();
   assert.equal(await bar.getAttribute("aria-valuenow"), "25");
-  assert.equal(await panel.locator('[aria-current="step"]').textContent(), "系统镜像");
+  assert.match(await panel.locator('[aria-current="step"]').innerText(), /软件安装/);
   await panel.getByRole("button", { name: "操作详情" }).click();
   await page.getByRole("dialog").waitFor();
   await page.keyboard.press("Escape");
@@ -23,10 +23,34 @@ try {
   state.status.job.setup_progress = { phase: "tools", label: "下载 code-server", received: 8 * 1048576 };
   await panel.getByText("已接收 8 MiB").waitFor();
   assert.equal(await bar.getAttribute("aria-valuenow"), null);
+  state.status.job.setup_progress = { phase: "packages", label: "正在安装 Linux 基础软件包" };
+  state.status.job.install_activity = { elapsed: 92, quiet: 3 };
+  await panel.getByText("已用时 01:32").waitFor();
+  const spinner = panel.locator(".cc-install-icon .spin");
+  await spinner.waitFor();
+  assert.equal(await spinner.evaluate(el => el.getAnimations().some(a => a.playState === "running")), true);
+  await panel.getByText("3 秒前收到安装反馈").waitFor();
+  await panel.locator(".setup-meter-active").waitFor();
+  assert.equal(await bar.getAttribute("aria-valuenow"), null);
+  if (process.env.CAGE_SETUP_SCREENSHOT) await page.screenshot({ path: process.env.CAGE_SETUP_SCREENSHOT.replace(".png", "-packages.png") });
+  state.status.job.install_activity = { elapsed: 149, quiet: 60 };
+  await panel.getByText("已有 01:00 未收到新反馈，可查看操作详情").waitFor();
+  assert.equal(await spinner.count(), 1, "still waiting for a running job");
+  assert.equal(await panel.locator(".setup-meter-active").count(), 0);
+  state.status.job.install_activity = { elapsed: 150, quiet: 0 };
   state.status.job.setup_progress = { phase: "services", label: "正在配置浏览器与终端" };
   await panel.getByRole("heading", { name: "正在配置浏览器与终端" }).waitFor();
+  await panel.locator(".setup-meter-active").waitFor();
+  await panel.getByText("刚刚收到安装反馈").waitFor();
   assert.equal(await bar.getAttribute("aria-valuenow"), null);
   assert.equal(await panel.locator(".setup-transfer-bytes").count(), 0);
+  const offline = route => route.fulfill({ status: 503, body: "暂时无法获取安装状态" });
+  await page.route("**/api/status", offline);
+  await panel.getByText("连接已中断，等待重新连接以确认安装状态").waitFor();
+  assert.equal(await spinner.count(), 0);
+  assert.equal(await panel.locator(".setup-meter-active").count(), 0);
+  await page.unroute("**/api/status", offline);
+  await panel.locator(".setup-meter-active").waitFor();
   await panel.getByRole("button", { name: "停止安装" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "取消" }).click();
   assert.equal(state.requests.filter(r => r.path === "/stop").length, 0);
@@ -34,15 +58,16 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
   state.status.job = { ...state.status.job, running: false, error: "下载重试次数已用尽，未完成文件已保存" };
   await panel.getByRole("alert").waitFor();
+  assert.equal(await spinner.count(), 0);
   assert.equal(await bar.count(), 0);
-  await panel.getByText("可手动继续安装，已保存的下载会尝试续传。").waitFor();
+  assert.match(await panel.getByRole("alert").innerText(), /下载重试次数已用尽，未完成文件已保存/);
   assert.equal(starts, 1);
-  await panel.getByRole("button", { name: "继续安装" }).click();
+  await panel.getByRole("button", { name: "重试安装" }).click();
   await panel.getByText("25 MiB / 100 MiB").waitFor();
   assert.equal(starts, 2);
   state.status.job = { ...state.status.job, running: false, error: "下载再次中断，未完成文件已保存" };
   await panel.getByRole("alert").waitFor();
-  await panel.getByRole("button", { name: "继续安装" }).click();
+  await panel.getByRole("button", { name: "重试安装" }).click();
   await panel.getByText("25 MiB / 100 MiB").waitFor();
   assert.equal(starts, 3);
   await panel.getByRole("button", { name: "停止安装" }).click();
@@ -110,7 +135,7 @@ try {
     },
   });
   try {
-    const language = page.locator(".initialization-brand select");
+    const language = page.locator(".cc-install-banner select");
     await language.waitFor();
     assert.deepEqual(await language.locator("option").allTextContents(), ["简体中文", "繁體中文", "English"]);
     await page.waitForFunction(() => localStorage.getItem("ccbox-interface-language") === "zh-CN");

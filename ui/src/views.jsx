@@ -1,3 +1,4 @@
+import { ScreenTranslation } from "./screen-translation";
 import { terminalOutput } from "./terminal-output.mjs";
 import { isMac, terminalModifier } from "./platform.mjs";
 import React, {
@@ -34,7 +35,7 @@ import "@xterm/xterm/css/xterm.css";
 const terminalAccountRequest = (path, options) => api("/cli" + path, options.body);
 
 export const RemoteView = forwardRef(function RemoteView(
-  { visible, focused = true, keyboard, guestPlatform = "linux", systemClipboard = true, tabId, copyScope = tabId, onStatus, onFallback, desktop = false, desktopInstance = "", zoom = 1 },
+  { visible, focused = true, keyboard, guestPlatform = "linux", systemClipboard = true, tabId, copyScope = tabId, translatePage = false, onStatus, onFallback, desktop = false, desktopInstance = "", desktopInline = false, zoom = 1 },
   ref,
 ) {
   const windowVisible = useWindowVisibility();
@@ -110,6 +111,11 @@ export const RemoteView = forwardRef(function RemoteView(
               : undefined,
           },
         );
+        // Older controllers may omit the distribution during reconnect.
+        // Use the same platform classification as the keyboard path below.
+        const fullscreenBrowser = !desktop && !/^(windows|darwin|macos)/.test(guestPlatform || "");
+        const initialScale = display_scale === 1.5 ? 1.5 : 2;
+        if (fullscreenBrowser) client._display.fullscreenScale = initialScale;
         rfb.current = client;
         client.addEventListener("ccboxdisplaybacklog", () => {
           if (!disposed) reportDiagnostic("frontend", "Local browser VNC decode backlog reached 2 MiB. Requested incremental updates.");
@@ -141,6 +147,7 @@ export const RemoteView = forwardRef(function RemoteView(
           sizeSync = displaySizeSync(
             async (size) => {
               const reply = await api(desktop ? desktopPrefix + "/resize" : "/browser/resize", size);
+              if (fullscreenBrowser && !disposed) client._display.fullscreenScale = reply?.scale || initialScale;
               // The guest kept its own density: size the display for that one.
               if (size.scale !== undefined && reply?.scale !== size.scale && followScreen) {
                 followScreen = false;
@@ -257,7 +264,7 @@ export const RemoteView = forwardRef(function RemoteView(
             onStatus: (t) => current.current.onStatus(t),
             onFallback: (...args) => current.current.onFallback(...args),
           });
-          if (current.current.visible && !document.activeElement?.closest(".chrome")) client.focus();
+          if (current.current.visible && !document.activeElement?.closest(".chrome, .inline-tools, .translation-notice")) client.focus();
         });
         client.addEventListener("disconnect", () => {
           stopDisplay?.();
@@ -292,16 +299,18 @@ export const RemoteView = forwardRef(function RemoteView(
       client?.disconnect();
       rfb.current = null;
     };
-  }, [attempt, screenVisible, desktop, desktopInstance]);
+  }, [attempt, screenVisible, desktop, desktopInstance, guestPlatform]);
   useEffect(() => {
     if (focused && screenVisible && connection === "connected") {
-      const t = setTimeout(() => { if (!document.activeElement?.closest(".chrome")) rfb.current?.focus(); }, 80);
+      const t = setTimeout(() => { if (!document.activeElement?.closest(".chrome, .inline-tools, .translation-notice")) rfb.current?.focus(); }, 80);
       return () => clearTimeout(t);
     }
   }, [focused, screenVisible, connection]);
+  const translate = connection === "connected" && screenVisible && focused && (desktop || translatePage);
   return (
     <div className={`remote-view ${visible ? "" : "concealed"}`}>
       <div className="remote-canvas" ref={box} />
+      {translate && <ScreenTranslation instance={desktop ? desktopInstance : ""} desktopInline={desktop && desktopInline} tab={desktop ? null : translatePage} />}
       {sizeError && connection === "connected" && (
         <div className="remote-size-warning connection-banner" role="alert">
           画面尺寸未能同步，显示比例可能不准确。

@@ -148,7 +148,7 @@ try {
     const region = f.page.getByRole("region", { name: "完成安装检查" });
     const open = region.getByRole("button", { name: "打开工作区授权" });
     const dialog = f.page.getByRole("dialog", { name: "允许客机访问所选项目" });
-    const enter = f.page.getByRole("button", { name: "进入工作台", exact: true });
+    const enter = f.page.getByRole("button", { name: "完成设置", exact: true });
     await f.page.getByRole("heading", { name: "正在准备你的环境" }).waitFor();
     assert.equal(await open.count(), 0, "do not start approval while another job runs");
     f.state.status.job.running = false;

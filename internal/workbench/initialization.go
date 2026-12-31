@@ -7,14 +7,13 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"runtime"
 	"time"
 
+	"github.com/lima-vm/lima/v2/pkg/limatype/filenames"
 	"github.com/sylvinus/agent-vm/internal/cage"
 	"github.com/sylvinus/agent-vm/internal/guestos"
 	"github.com/sylvinus/agent-vm/internal/hostimage"
 	"github.com/sylvinus/agent-vm/internal/hostproxy"
-	"github.com/sylvinus/agent-vm/internal/limaembed"
 	"github.com/sylvinus/agent-vm/internal/vm"
 )
 
@@ -28,15 +27,16 @@ type initializationRecord struct {
 }
 
 type initializationView struct {
-	StorageMissing bool `json:"storage_missing,omitempty"`
-	CLIChosen      bool `json:"cli_chosen,omitempty"`
-	DeferCLI       bool `json:"defer_cli,omitempty"`
-	Lite           bool `json:"lite,omitempty"`
-	Full           bool `json:"full,omitempty"`
-	Required       bool `json:"required"`
-	Started        bool `json:"started"`
-	Tracked        bool `json:"tracked"`
-	Prepared       bool `json:"prepared"`
+	HomeInstallation string `json:"home_installation,omitempty"`
+	StorageMissing   bool   `json:"storage_missing,omitempty"`
+	CLIChosen        bool   `json:"cli_chosen,omitempty"`
+	DeferCLI         bool   `json:"defer_cli,omitempty"`
+	Lite             bool   `json:"lite,omitempty"`
+	Full             bool   `json:"full,omitempty"`
+	Required         bool   `json:"required"`
+	Started          bool   `json:"started"`
+	Tracked          bool   `json:"tracked"`
+	Prepared         bool   `json:"prepared"`
 }
 
 func (s *Server) initializationState() (initializationView, error) {
@@ -62,7 +62,13 @@ func (s *Server) initializationState() (initializationView, error) {
 			}
 		}
 		unboundMac := pending != nil && pending.System == guestos.MacOS && s.macosGuest == nil
-		return initializationView{CLIChosen: record.CLIChosen, DeferCLI: record.DeferCLI, Required: (!record.Completed && !record.MediaReady) || s.macSetupPending() || unboundMac, Started: record.Started || unboundMac, Tracked: true, Prepared: prepared}, nil
+		needsSetup := !record.Completed && !record.MediaReady
+		// A stale begin record can predate the restored disk. Never bypass a
+		// started install, an unfinished clone, or a guest waiting for activation.
+		if needsSetup && !record.Started && pending == nil && prepared && s.windowsGuest == nil && s.macosGuest == nil && s.retainedGuestDisk() {
+			needsSetup = false
+		}
+		return initializationView{CLIChosen: record.CLIChosen, DeferCLI: record.DeferCLI, Required: needsSetup || s.macSetupPending() || unboundMac, Started: record.Started || unboundMac, Tracked: true, Prepared: prepared}, nil
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return initializationView{}, err
@@ -77,6 +83,19 @@ func (s *Server) initializationState() (initializationView, error) {
 	}
 	prepared := s.environmentPrepared()
 	return initializationView{Required: pending != nil || !prepared, Started: pending != nil, Prepared: prepared}, nil
+}
+
+func (s *Server) retainedGuestDisk() bool {
+	dir := s.instanceDir()
+	if _, err := os.Lstat(filepath.Join(dir, cage.LimaInitialProvision)); !errors.Is(err, os.ErrNotExist) {
+		return false
+	}
+	for _, name := range []string{filenames.Disk, filenames.DiffDiskLegacy} {
+		if info, err := os.Lstat(filepath.Join(dir, name)); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // A pending component may outlive setup. Respect the original choice even
@@ -174,6 +193,11 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 		}
 		state.Lite = state.Required && vm.LiteInstaller()
 		state.Full = state.Required && vm.FullInstaller()
+		// Prepared also covers a base image awaiting its first clone. Give the
+		// workbench this distinction before it paints the first status snapshot.
+		if state.Prepared && !state.Required && !state.StorageMissing && s.windowsGuest == nil && s.macosGuest == nil {
+			state.HomeInstallation = s.homeInstallation()
+		}
 		jsonReply(w, state)
 		return
 	}
@@ -205,7 +229,11 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 			}
 			transport := hostproxy.NewTransport()
 			defer transport.CloseIdleConnections()
-			return s.prepareLiteMedia(input.guestInstallRequest, plan, transport)
+			source, err := vm.BundledDebianPath()
+			if err != nil {
+				return err
+			}
+			return s.prepareLiteMedia(input.guestInstallRequest, plan, transport, source)
 		})
 		return
 	}
@@ -294,13 +322,7 @@ func (s *Server) lockForInitialization(w http.ResponseWriter, r *http.Request) b
 	return false
 }
 
-func liteImagePlan() (hostimage.Plan, error) {
-	template, err := limaembed.ReadImageTemplate("debian-13")
-	if err != nil {
-		return hostimage.Plan{}, err
-	}
-	return hostimage.PinnedLinux(hostimage.Identity{System: "debian-13", Version: "13", Arch: runtime.GOARCH}, template)
-}
+func liteImagePlan() (hostimage.Plan, error) { return vm.DebianImagePlan() }
 
 func (s *Server) liteMediaPresent() bool {
 	plan, err := liteImagePlan()
@@ -318,7 +340,7 @@ func (s *Server) liteMediaPresent() bool {
 
 // Only host-owned installation media may be prepared before the user picks
 // a route. Starting a guest still goes through the normal admission checks.
-func (s *Server) prepareLiteMedia(input guestInstallRequest, plan hostimage.Plan, transport http.RoundTripper) error {
+func (s *Server) prepareLiteMedia(input guestInstallRequest, plan hostimage.Plan, transport http.RoundTripper, source string) error {
 	lease, loc, err := cage.AcquireStorageUse(s.profile)
 	if err != nil {
 		return err
@@ -345,10 +367,23 @@ func (s *Server) prepareLiteMedia(input guestInstallRequest, plan hostimage.Plan
 	}
 	job := s.jobs.execution()
 	job.setSetupProgress(&SetupProgress{Phase: "image", System: "debian-13", Label: "正在准备 Debian 13 系统镜像"})
-	if err := downloadLiteImage(s.operationContext(), cache, plan, job, transport); err != nil {
-		return err
+	if source != "" {
+		job.setSetupProgress(&SetupProgress{Phase: "image", System: "debian-13", Operation: "verify", Label: "正在校验内置 Debian 13 镜像"})
+		if _, err := hostimage.ImportBundled(s.operationContext(), cache, plan, job, source, func(size int64) error {
+			required := hostCloneSystemReserve(plan) + int((size-1)/(1<<30)) + 1
+			if free, ok := installFreeGiB(cache); ok && free < required {
+				return fmt.Errorf("存储空间不足，复制镜像至少需要 %d GiB 可用空间，当前有 %d GiB", required, free)
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("内置镜像准备失败，请检查可用空间和首装包：%w", err)
+		}
+	} else {
+		if err := downloadLiteImage(s.operationContext(), cache, plan, job, transport); err != nil {
+			return err
+		}
+		prepareLitePackages(s.operationContext(), cache, plan.Host.Arch, job, transport)
 	}
-	prepareLitePackages(s.operationContext(), cache, plan.Host.Arch, job, transport)
 	if err := s.operationContext().Err(); err != nil {
 		return err
 	}

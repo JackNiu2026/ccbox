@@ -169,11 +169,20 @@ func Run(configPath string, args []string, output io.Writer) int {
 	if linuxInstall {
 		progress = func() {}
 	}
-	state.Phase, state.Message, state.TotalBytes = "downloading", "正在下载更新", c.Archive.Size
-	progress()
+	state.Phase = "downloading"
+	usedPatch := false
 	err = downloadRelease(ctx, client, *c, digest, archive, func(n, total int64) {
 		state.TotalBytes = total
 		state.ReceivedBytes, state.Message = n, "正在下载更新"
+		if c.Delta != nil && total == c.Delta.Size {
+			usedPatch = true
+			state.Message = "正在下载增量补丁"
+			if n == total {
+				state.Message = "正在重建并校验宿主程序"
+			}
+		} else if usedPatch {
+			state.Message = "增量更新未完成，正在下载完整宿主包"
+		}
 		progress()
 	}, func() {
 		state.Message = "连接中断，正在从已下载的位置继续"
@@ -273,6 +282,8 @@ func allowedURL(u *url.URL, redirect bool) bool {
 // transientError marks failures that a later attempt can continue from.
 type transientError struct{ error }
 
+type downloadResponseError struct{ error }
+
 func (e *transientError) Unwrap() error { return e.error }
 
 func request(ctx context.Context, client *http.Client, raw string) (*http.Response, error) {
@@ -323,7 +334,7 @@ func requestFrom(ctx context.Context, client *http.Client, raw string, offset in
 			if resp.StatusCode >= 500 {
 				return nil, &transientError{err}
 			}
-			return nil, err
+			return nil, &downloadResponseError{err}
 		}
 	}
 	return resp, nil
@@ -513,7 +524,7 @@ func download(ctx context.Context, client *http.Client, a asset, digest, path st
 			if resp.StatusCode == http.StatusPartialContent {
 				expected = a.Size - offset
 				if !strings.HasPrefix(resp.Header.Get("Content-Range"), fmt.Sprintf("bytes %d-", offset)) {
-					err = errors.New("更新源返回了错误的续传位置")
+					err = errUpdateRange
 				}
 			} else if offset > 0 {
 				err = restart()
@@ -541,6 +552,11 @@ func download(ctx context.Context, client *http.Client, a asset, digest, path st
 				cancel()
 				return errUpdateSpace
 			}
+			if w.writeErr != nil {
+				watchdog.Stop()
+				cancel()
+				return errors.New("无法写入更新文件，请检查磁盘空间与权限")
+			}
 			if err != nil || offset < a.Size {
 				err = &transientError{errors.New("发行包下载中断或实际大小不匹配")}
 			}
@@ -553,14 +569,14 @@ func download(ctx context.Context, client *http.Client, a asset, digest, path st
 		}
 		if offset > a.Size {
 			discard = true
-			return errors.New("发行包下载中断或实际大小不匹配")
+			return errUpdateSize
 		}
 		var transient *transientError
 		if err != nil && !stalled && !errors.As(err, &transient) {
 			return err
 		}
 		if stalled && err != nil {
-			err = errors.New("更新下载长时间没有收到数据，已保留已下载的部分，可稍后继续")
+			err = &transientError{errors.New("更新下载长时间没有收到数据，已保留已下载的部分，可稍后继续")}
 		}
 		last = err
 	}
@@ -585,14 +601,16 @@ func download(ctx context.Context, client *http.Client, a asset, digest, path st
 }
 
 type progressWriter struct {
-	writer io.Writer
-	notify func(int64)
-	total  int64
-	last   time.Time
+	writer   io.Writer
+	writeErr error
+	notify   func(int64)
+	total    int64
+	last     time.Time
 }
 
 func (w *progressWriter) Write(p []byte) (int, error) {
 	n, err := w.writer.Write(p)
+	w.writeErr = err
 	w.total += int64(n)
 	if n > 0 && time.Since(w.last) >= 250*time.Millisecond {
 		w.last = time.Now()

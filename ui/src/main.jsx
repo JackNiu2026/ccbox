@@ -16,6 +16,8 @@ import {
 import { api, normalizeURL, native, nativeAvailable } from "./api";
 import { clientKeyboard, clientStorageKey, getClientContext, isRemoteClient, runtimeURL, runtimeSocketURL } from "./client-context.mjs";
 import { shareClipboard } from "./shared-clipboard.mjs";
+import { isClaudeChat } from "./translation.mjs";
+import { TranslationScope, TranslationSlot } from "./translation-shortcut";
 import { RemoteView, TerminalView, Modal } from "./views";
 import { PanelHeader, SettingsPanel } from "./settings";
 import { SetupProgress } from "./setup-progress";
@@ -70,14 +72,24 @@ import { guestCapability } from "./guest-capabilities.mjs";
 import "./refresh.css";
 import { TrialIndicator, LicenseReminder, RedeemDialog } from "./desktop-license";
 import { ServiceCenter } from "./service-center";
-import { connectionView, startObservation, trayStatus } from "./control-center.mjs";
+import { componentUpdateBlocked, connectionView, startObservation, trayStatus } from "./control-center.mjs";
 import { ControlCenter } from "./control-center.jsx";
 import { useExitInfo } from "./exit-info.jsx";
 import { useSSHNavigation } from "./remote-hosts";
 import { StartupStage } from "./startup-stage.jsx";
 import "./control-center.css";
 
-function App({ firstLaunch }) {
+function readActiveTab() {
+  try { return localStorage.getItem(clientStorageKey("cage-active")) || ""; }
+  catch { return ""; }
+}
+
+function rememberActiveTab(id) {
+  try { localStorage.setItem(clientStorageKey("cage-active"), id); }
+  catch { /* The React layout remains available for this session. */ }
+}
+
+function App({ firstLaunch, established = false }) {
   const { account } = useAccount();
   const [, refreshClientPreferences] = useState(0);
   useEffect(() => {
@@ -114,6 +126,7 @@ function App({ firstLaunch }) {
   });
   const appUpdates = useAppUpdates();
   const [recoveringEditor, setRecoveringEditor] = useState(false);
+  const installMonitor = firstLaunch?.monitor;
   const windowVisible = useWindowVisibility();
   const windowVisibleRef = useRef(windowVisible);
   windowVisibleRef.current = windowVisible;
@@ -121,7 +134,7 @@ function App({ firstLaunch }) {
     [settings, setSettings] = useState(null),
     [proxy, setProxy] = useState(null),
     [tabs, setTabs] = useState([]),
-    [layout, setLayout] = useState(() => ({ active: localStorage.getItem(clientStorageKey("cage-active")) || "" })),
+    [layout, setLayout] = useState(() => ({ active: readActiveTab() })),
     [browser, setBrowser] = useState({ tabs: [] }),
     [browserSettingsRevision, setBrowserSettingsRevision] = useState(0),
     [settingsOpen, setSettingsOpen] = useState(false),
@@ -218,10 +231,10 @@ function App({ firstLaunch }) {
   const setupProgress = status?.job?.setup_progress && (busy || status.job.error);
   // A Lite client enters the regular workbench after verifying the image.
   // Keep the card in place through the final service and network checks.
-  const homeInstall = Boolean(firstLaunch?.fresh || firstLaunch?.installing ||
-    (!isRemoteClient() && (status?.home_installation || (setupProgress && status.job.kind === "start"))));
+  const homeInstall = Boolean(firstLaunch?.panel || firstLaunch?.fresh || firstLaunch?.installing || (firstLaunch && needsProxySetup(settings, status, proxy)) ||
+    (!isRemoteClient() && ((!established && status?.home_installation) || (setupProgress && status.job.kind === "start"))));
   const installJob = homeInstall && status?.job?.kind === "start";
-  const standaloneSetup = setupProgress && (!homeInstall || status.job.kind === "guest-install");
+  const standaloneSetup = !firstLaunch?.panel && setupProgress && (!homeInstall || status.job.kind === "guest-install");
   const cliSessions = useCLISessions(Boolean(status && !busy && !storageRecovery && guestCapability(status, "claude-cli")), windowVisible);
   useEffect(() => {
     if (storageRecovery) {
@@ -423,7 +436,7 @@ function App({ firstLaunch }) {
     setHome(false);
     if (tab?.kind === "browser-settings") setLayout({ active: id });
     else setActive(id);
-    if (!tab?.incognito) localStorage.setItem(clientStorageKey("cage-active"), id);
+    if (!tab?.incognito) rememberActiveTab(id);
     if (tab?.kind === "terminal") {
       setSelectedProject(tab.workspace);
       // A previously active tab need not trigger a React visibility change.
@@ -792,8 +805,13 @@ function App({ firstLaunch }) {
       notify(error.message);
     }
   };
-  const switchNetwork = async (action) => {
-    if (action === "first") return firstLaunch.start(proxy);
+  const switchNetwork = async (action, applied) => {
+    if (applied) {
+      settingsGeneration.current++;
+      setProxy(applied);
+      await refreshStatus.current?.();
+    }
+    if (action === "first") return firstLaunch.start(applied || proxy, Boolean(applied));
     if (action === "lines") return openSettings("lines");
     if (action === "activate") {
       await api("/environment/guest-systems/activate", {});
@@ -1026,7 +1044,7 @@ function App({ firstLaunch }) {
                   setGuestSystem(previous => ({ ...previous, activate:true }));
               }).catch(error => { if (live) notify(error.message); });
           }
-          if (next.job.error) notify(next.job.error);
+          if (next.job.error && !(next.home_installation && next.job.kind === "proxy")) notify(next.job.error);
         }
         // Session reads never hold the gate/status polling loop open.
         const identity = JSON.stringify([next.environment_identity_directory, next.guest_system, next.safety?.gate?.run_id]);
@@ -1091,6 +1109,9 @@ function App({ firstLaunch }) {
       clearTimeout(timer);
     };
   }, []);
+  useEffect(() => {
+    if (serverStatus) installMonitor?.current?.(serverStatus);
+  }, [serverStatus, installMonitor]);
   useEffect(() => {
     if (windowVisible) refreshStatus.current?.();
   }, [windowVisible]);
@@ -1171,7 +1192,7 @@ function App({ firstLaunch }) {
       (current?.title && current.title !== "新标签页"
         ? current.title + " · "
         : "") + "CCBox";
-    if (active && !current?.incognito) localStorage.setItem(clientStorageKey("cage-active"), active);
+    if (active && !current?.incognito) rememberActiveTab(active);
   }, [current?.url, current?.title, current?.incognito, active]);
   useEffect(() => {
     if (!toast) return;
@@ -1689,13 +1710,21 @@ function App({ firstLaunch }) {
       <StartupStage fatal={fatal} retrying={Boolean(connectionError)} />
       {dialogs}
     </>;
-  const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError), activate: guestSystem?.activate };
+  const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError || firstLaunch?.disconnected), activate: guestSystem?.activate };
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
   const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": "Claude 账号管理", store: "产品订购" };
   const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
   const openStore = storeAvailable ? fromSidebar(() => setManagementPage("store")) : undefined;
+  const inlineUpdate = dashboard && !page && !homeInstall && componentUpdateBlocked(status);
+  const updateNotice = status.environment_update_required && !busy && (
+    <div className={inlineUpdate ? "cc-recovery" : "environment-update-banner"} role="status">
+      <span>{status.environment_update_error || "环境组件需要更新。请先保存编辑器中的文件。"}</span>
+      <button onClick={() => openSettings("project")}>{tr("查看并更新")}</button>
+    </div>
+  );
   const homeAlerts = showHome && !page && <>
+    {inlineUpdate && updateNotice}
     {status.project_error && (
       <div className="start-error" role="alert">
         <strong>{tr("部分共享文件夹尚未连接")}</strong>
@@ -1716,7 +1745,8 @@ function App({ firstLaunch }) {
         ) : <p>{status.project_error}</p>}
       </div>
     )}
-    {!storageRecovery && !setupProgress && !installJob && status.job?.error && (
+    {!storageRecovery && !setupProgress && !installJob && !(homeInstall && status.job?.kind === "proxy") && status.job?.error &&
+      !(inlineUpdate && status.job.error === status.environment_update_error) && (
       <div className="start-error" role="alert">
         <strong>{status.job.message || "本次操作未完成"}</strong>
         <p><SafetyMessage message={status.job.error} /></p>
@@ -1743,6 +1773,7 @@ function App({ firstLaunch }) {
       <div className="workbench-shell cc-shell">
         {!sidebarCollapsed && (
           <WorkspaceSidebar
+            installing={homeInstall}
             storeAvailable={storeAvailable}
             page={page}
             fileSharesAvailable={Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote")}
@@ -1888,23 +1919,19 @@ function App({ firstLaunch }) {
               sidebarCollapsed={sidebarCollapsed}
               onExpand={() => persist("cage-sidebar-collapsed", false, setSidebarCollapsed)}
             />}
-            {status.environment_update_required && !busy && (
-              <div className="environment-update-banner" role="status">
-                <span>{status.environment_update_error || "环境组件需要更新。请先保存编辑器中的文件。"}</span>
-                <button onClick={() => openSettings("project")}>{tr("查看并更新")}</button>
-              </div>
-            )}
+            {!inlineUpdate && !page && updateNotice}
             {!storageRecovery && (status.vm_running || terminal) && (
               <>
                 {macGuest && !desktopOpen && !showHome && webPanes.length > 0 && (
                   <section className={`pane-lane browser-lane split-${paneSide(webPanes[0].id)}`}>
-                    {status.ready && <MacOSAppWindow key="chrome" browser onOpenPage={openBrowserPage} visible={!page} uploads={desktopFiles.uploads}
+                    {status.ready && <MacOSAppWindow key="chrome" browser translatePage={isClaudeChat(liveBrowser) && liveBrowser} onOpenPage={openBrowserPage} visible={!page} uploads={desktopFiles.uploads}
                       keyboard={status.keyboard} remoteRef={remote} onStatus={notify}
                       sidebarCollapsed={sidebarCollapsed} onExpand={() => persist("cage-sidebar-collapsed", false, setSidebarCollapsed)}
                       onFallback={(text, message) => setTransfer({ text, message })} />}
                   </section>
                 )}
                 {!macGuest && !desktopOpen && !showHome && webPanes.length > 0 && (
+                  <TranslationScope split={dualBrowser}>
                   <section className={`pane-lane browser-lane ${browserTabLayout === "vertical" ? "vertical-browser" : ""} ${dualBrowser ? "" : "split-" + paneSide(webPanes[0].id)}`}>
                     {browserTabLayout === "vertical" && <BrowserTabRail tabs={browserTabs} metadata={metadata}
                       active={liveBrowser?.id} ready={status.ready} busy={busy} splitDrag={splitDrag}
@@ -1920,9 +1947,10 @@ function App({ firstLaunch }) {
                       trayState === "online" && liveBrowserVisible && assistTarget(liveBrowser, browser.active) &&
                       <BrowserAssist tab={liveBrowser} terminals={assistants}
                         key={JSON.stringify([liveBrowser.id, liveBrowser.document, liveBrowser.url, status.safety?.gate?.run_id, assistants.map(t => t.sessionId)])} />}
-                    <div className="pane-body" onPointerDownCapture={() => {
+                    <div className="pane-body translation-stage" onPointerDownCapture={() => {
                       if (!dualBrowser && liveBrowser?.id !== active) focusHeader(liveBrowser);
                     }}>
+                      <TranslationSlot />
                       {status.ready && liveBrowser?.kind === "browser-settings" && <BrowserSettingsPage
                         key={`${liveBrowser.id}:${browserSettingsRevision}`} tab={liveBrowser} tabs={tabs}
                         currentHome={settings.browser_home_url} layout={browserTabLayout}
@@ -1931,6 +1959,7 @@ function App({ firstLaunch }) {
                         onSaved={next => setSettings(previous => ({ ...previous, ...next }))}
                         onInternal={openInternalPage} onOpenPage={openSettingsPageResult} onConfirm={confirm} />}
                       {status.ready && <RemoteView ref={remote} visible={Boolean(liveBrowserVisible && !settingsOpen && liveBrowser?.kind !== "browser-settings")}
+                        translatePage={!dualBrowser && isClaudeChat(liveBrowser) && liveBrowser}
                         copyScope={webPanes.map(tab => `${tab.id}:${tab.document || ""}`).join("|")}
                         focused={dualBrowser || liveBrowser?.id === active} keyboard={status.keyboard}
                         guestPlatform={status.guest_system} systemClipboard={browser.capabilities?.systemClipboard !== false}
@@ -1944,6 +1973,7 @@ function App({ firstLaunch }) {
                       {status.ready && !splitReady && <div className="view-overlay">{tr("正在调整浏览器布局…")}</div>}
                     </div>
                   </section>
+                  </TranslationScope>
                 )}
                 {tabs.filter(t => t.kind === "terminal").map(tab => {
                   const visible = !desktopOpen && !showHome && panes.some(pane => pane.id === tab.id);
@@ -1982,14 +2012,17 @@ function App({ firstLaunch }) {
                     <p className="welcome-subtitle"><SafetyMessage message={status.storage_recovery.error} /></p>
                     <p className="field-help">{tr("在设置中恢复环境存储后，再启动浏览器和终端。诊断包可以从同一页面导出。")}</p>
                     <button className="primary" onClick={() => openSettings("project")}>{tr("恢复环境存储")}</button>
-                  </> : standaloneSetup ? <>
+                  </> : firstLaunch?.panel ? <section className="cc-setup-panel initialization" aria-label={tr("工作台首页")}>
+                    {sidebarButton()}
+                    {firstLaunch.panel}
+                  </section> : standaloneSetup ? <>
                     <h1>{status.job.error ? "环境安装未完成" : "正在安装 CCBox 环境"}</h1>
                     <SetupProgress job={status.job} onDetails={() => setDetails(true)}
                       onStop={stop} onRetry={() => startEnvironment(status.job.kind === "guest-install" ? { guest_system: status.job.setup_progress.system } : {})} disconnected={Boolean(connectionError)} />
                   </> : <ControlCenter alerts={homeAlerts} exitInfo={exitInfo} status={status} proxy={proxy} settings={settings}
                     guest={guestSystem} view={connection} options={connectionOptions}
                     homeInstall={homeInstall} installJob={firstLaunch?.job || status.job}
-                    onInstallDetails={firstLaunch?.details || (() => setDetails(true))}
+                    onInstallDetails={firstLaunch?.details || (() => setDetails(true))} onConfirm={confirm}
                     startDisabled={firstLaunch ? Boolean(firstLaunch.installing) : (!account?.guest_system && status.local_vm_storage && !isRemoteClient() && guestSystem === undefined) || !validGuestChoice(guestSystem)}
                     installing={firstLaunch?.installing} onStop={firstLaunch?.installing ? firstLaunch.stop : stop} onEditSetup={firstLaunch?.edit} onSwitch={switchNetwork} onSafety={() => setSafetyOpen(true)}
                     onLines={() => openSettings("lines")}
@@ -2001,7 +2034,7 @@ function App({ firstLaunch }) {
                     {firstLaunch?.content}
                     {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={openStore || openRedemption} />}
                     {!firstLaunch && !busy && !running && !account?.guest_system && status.local_vm_storage && !isRemoteClient() &&
-                      <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} initializing={homeInstall} />}
+                      <GuestSystemPicker system={guestSystem} onChange={setGuestSystem} initializing={homeInstall} prepared={homeInstall} />}
                     {running && macGuest && <div className="cc-tools"><MacOSLogin disabled={!status.ready || busy} /></div>}
                     {running && <div className="cc-keyboard-menu" ref={terminalTrigger} data-terminal-location="home-keyboard"
                       tabIndex={-1}>{terminalMenuAt("home-keyboard")}</div>}
@@ -2246,5 +2279,9 @@ function App({ firstLaunch }) {
 export default function Workbench() {
   useInterfaceLanguage();
   useEffect(restoreInterfaceLanguage, []);
-  return <AccountProvider><AppearanceProvider><AccountGate><InitializationGate renderFirstHome={firstLaunch => <App firstLaunch={firstLaunch} />}><App /></InitializationGate></AccountGate></AppearanceProvider></AccountProvider>;
+  return <AccountProvider><AppearanceProvider><AccountGate>
+    <InitializationGate renderFirstHome={firstLaunch => <App firstLaunch={firstLaunch} />}>
+      {initial => <App established={initial?.prepared && !initial.home_installation} />}
+    </InitializationGate>
+  </AccountGate></AppearanceProvider></AccountProvider>;
 }

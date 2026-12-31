@@ -1,0 +1,17 @@
+name: ccbox-translation
+services:
+  libretranslate:
+    build: .
+    image: ccbox/libretranslate:1.11.0-en-zh
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:5500:5000"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "python", "probe.py", "--health"]
+      interval: 30s
+      timeout: 10s
+      retries: 4
+      start_period: 60s

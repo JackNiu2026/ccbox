@@ -110,7 +110,7 @@ try {
         $qemuSource = Join-Path $repository '_output/windows-qemu-sources/full-source.tar.gz'
     }
     Enter-CiPhase $(if ($Release) { 'Build and sign the application' } else { 'Build the application' })
-    & (Join-Path $PSScriptRoot 'build-windows.ps1') -Release:$Release
+    & (Join-Path $PSScriptRoot 'build-windows.ps1') -Release:$Release -OutputDirectory "$repository/_output/windows-amd64/app"
     Enter-CiPhase 'Go, PowerShell media and desktop shell tests'
     Invoke-BuildTool 'go' @('test', './internal/guestos', '-run', '^TestWindows(HostEnrollment|UserToolACL)', '-count=1')
     Invoke-BuildTool 'go' @('test', './internal/hostproxy', './internal/guestos', './cmd/cage', '-run', '^Test(ParallelPackage|DownloadLockCancellationAndReuse|WindowsPackageDownloadUsesBundledHostDownloader|HostDownloadParentExitCancels)', '-count=1')
@@ -142,18 +142,21 @@ try {
         Invoke-BuildTool 'go' @('vet', './cmd/cage', './internal/cage', './internal/workbench', './internal/appupdate', './internal/host')
     }
     Enter-CiPhase 'Package the installer'
-    $packageArguments = @{ Release = $Release; UnsignedPreview = $UnsignedPreview; SkipBuild = $true }
+    # Each isolated workflow job uploads one primary artifact at the established path.
+    $version = Get-CageVersion $repository
+    $packageArguments = @{ Release = $Release; UnsignedPreview = $UnsignedPreview; SkipBuild = $true
+        AppDirectory = "$repository/_output/windows-amd64/app"; OutputDirectory = "$repository/_output/releases/$version/windows" }
     if ($candidate) { $packageArguments.QemuSourceArchive = $qemuSource }
     & (Join-Path $PSScriptRoot 'package-windows.ps1') @packageArguments
-    $version = Get-CageVersion $repository
     $suffix = if ($candidate) { '' } else { '-unsigned' }
     $installTests = @{ Installer = "$repository/_output/releases/$version/windows/CCBox-$version-windows-amd64-setup$suffix.exe" }
     $installTests.PreviousLite = $false
     if (!$candidate -and $env:CCBOX_PACKAGE_MODE -eq 'lite' -and $env:CCBOX_TEST_LITE_UPGRADE -eq 'true') {
         $installTests.PreviousLite = $true
     }
-    if (!$candidate -and $env:CCBOX_PACKAGE_MODE -eq 'full') {
-        Enter-CiPhase 'Build a separate lightweight upgrade for the installed full package'
+    if (!$candidate -and $env:CCBOX_PACKAGE_MODE -in @('full', 'lite')) {
+        Enter-CiPhase 'Build a separate host update for the first installation'
+        $installMode = $env:CCBOX_PACKAGE_MODE
         $image = $env:CCBOX_BASE_IMAGE_FILE
         $pin = $env:CCBOX_BASE_IMAGE_SHA512
         $updateRoot = Join-Path $repository '_output/windows-test-update'
@@ -165,7 +168,7 @@ try {
             & (Join-Path $PSScriptRoot 'package-windows.ps1') -SkipBuild -AppDirectory "$updateRoot/app" -OutputDirectory "$updateRoot/package"
             $installTests.UpdateInstaller = "$updateRoot/package/CCBox-$version-windows-amd64-setup-unsigned.exe"
         } finally {
-            $env:CCBOX_PACKAGE_MODE = 'full'
+            $env:CCBOX_PACKAGE_MODE = $installMode
             $env:CCBOX_BASE_IMAGE_FILE = $image
             $env:CCBOX_BASE_IMAGE_SHA512 = $pin
         }

@@ -22,6 +22,7 @@ type claudeDesktopState struct {
 	Running           bool    `json:"running"`
 	Failed            bool    `json:"failed"`
 	Managed           bool    `json:"managed"`
+	InlineTranslation bool    `json:"inline_translation,omitempty"`
 	NativeUserSession bool    `json:"native_user_session,omitempty"`
 	DisplayScale      float64 `json:"display_scale,omitempty"`
 	FailureReason     string  `json:"failure_reason,omitempty"`
@@ -36,7 +37,7 @@ package=run('dpkg-query','-W','-f=${Status}\n${Version}','claude-desktop').split
 installed=bool(package and package[0]=='install ok installed')
 state=run('systemctl','is-active','cage-claude-desktop.service')
 result=run('systemctl','show','--property=Result','--value','cage-claude-desktop.service') if state=='failed' else ''
-print(json.dumps({'installed':installed,'version':package[1] if installed else '', 'running':state=='active','failed':state=='failed','managed':Path('/run/cage-desktop/keyring-ready').exists(),'failure_reason':'oom-kill' if result=='oom-kill' else ''}))
+print(json.dumps({'installed':installed,'version':package[1] if installed else '', 'running':state=='active','failed':state=='failed','managed':Path('/run/cage-desktop/keyring-ready').exists(),'inline_translation':Path('/run/cage-desktop/translation.sock').is_socket(),'failure_reason':'oom-kill' if result=='oom-kill' else ''}))
 CAGE_DESKTOP_STATE`
 
 func (s *Server) claudeDesktopStatus(w http.ResponseWriter, r *http.Request) {

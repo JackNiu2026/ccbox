@@ -19,9 +19,9 @@
 ## 测试与发行
 
 1. **测试单个平台**。在 Three-platform checks and test packages 中选择 `windows`、`macos`、`linux` 或 `all`。需要 Intel Mac 时选择 `macos` 或 `all` 并勾选 `macos_intel`。Windows 在 2022 和 2025 两个环境验证，成功包仅上传 2025 的一份。Mac 仍验证签名 ZIP，需要额外下载这份测试 ZIP 时才勾选 `upload_macos_zip`。
-2. **生成安装包**。默认生成用于在线安装的 CCBox 安装包。仅制作应用更新时勾选 `update_only`。详见[首次运行验收](../first-run.md)。
+2. **生成安装包**。1.4.1 默认生成内置一份 Debian 13 镜像的首装包，工具联网安装。仅制作应用更新时勾选 `update_only`。详见[首次运行验收](../first-run.md)。
 3. **发布前验收**。日常检查只覆盖部分模块。按目标版本验证各平台、已有用户环境升级和恢复，核对安装包、签名状态、摘要、对应源码及许可文件。只将正式流程中已验收的文件交给发布者。见[Linux 签名](../ccbox-linux-signing.md)和[网站部署](../../deploy/website/README.md)。
-4. **区分下载与更新**。`www/src/data/editions.json` 记录按平台提供的安装包，`www/src/data/release.json` 管理独立的更新清单等信息。两处版本可能不同。不得用测试包或未签名安装包推进自动更新。
+4. **区分下载与更新**。`www/src/data/editions.json` 记录按平台提供的安装包，`www/src/data/release.json` 管理独立的更新清单等信息。两处版本可能不同。仅更新清单时保留已审核的首装目录。构建产物中的 `downloads/installers.json` 保存按平台合并的首装候选目录。发布验收后将获批的首装记录及其独立 version、bundled 标记写回 editions.json，其余平台和历史完整包记录保持不变。不得用测试包或未签名安装包推进自动更新。
 
 ## 清理前检查
 

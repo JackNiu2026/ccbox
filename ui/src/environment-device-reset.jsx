@@ -65,6 +65,7 @@ export function EnvironmentDeviceReset({ status, onConfirm }) {
     {error && <p role="alert">{error}</p>}
     {message && <p role="status">{message}</p>}
     {jobId && <p role="status">{status.job?.message || "正在处理环境…"}</p>}
+    {info?.result_warning && <p role="alert">{info.result_warning}</p>}
     {info && !info.supported && <p role="status">{info.unsupported_reason}</p>}
     {info?.supported && <div className="settings-group">
       {info.targets.filter((target) => target.present).map((target) => <label key={target.id}>

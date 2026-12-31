@@ -6,25 +6,34 @@ namespace Cage.Windows;
 
 // A top-level, in-private cashier. No workbench scripts, cookies or native bridge
 // are installed in the provider's view. Closing it never changes the order.
-internal sealed class AlipayCheckout : Form
+internal sealed class AlipayCheckout : Panel
 {
     internal readonly string Ticket;
-    private readonly WebView2 view = new() { Dock = DockStyle.Fill, Visible = false };
-    private readonly Label notice = new() { Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleCenter,
-        Text = "正在加载支付宝收银台…" };
-    private const string Unavailable = "支付宝收银台加载失败。\n请关闭此窗口，重试或手动选择“在浏览器中打开支付宝”。";
+    private readonly WebView2 view = new() { Dock = DockStyle.Fill, TabStop = false };
+    private readonly TaskCompletionSource<bool> loaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private bool ready, placed;
 
     public AlipayCheckout(string ticket)
     {
         Ticket = ticket;
-        Text = "CCBox · 支付宝扫码支付";
-        StartPosition = FormStartPosition.CenterParent;
-        AutoScaleMode = AutoScaleMode.Dpi;
-        AutoScaleDimensions = new SizeF(96, 96);
-        ClientSize = new Size(380, 390);
-        ShowInTaskbar = false;
+        Visible = false;
+        Size = new Size(240, 240);
+        Disposed += (_, _) => loaded.TrySetResult(false);
         Controls.Add(view);
-        Controls.Add(notice);
+    }
+
+    // The provider is a top-level document inside a child control, never a
+    // popup or a frame of the workbench. Hide when the slot is occluded.
+    public void Place(Rectangle bounds, double zoom)
+    {
+        placed = !bounds.IsEmpty;
+        if (placed)
+        {
+            Bounds = bounds;
+            view.ZoomFactor = zoom;
+            BringToFront();
+        }
+        Visible = placed && ready;
     }
 
     internal async Task<bool> OpenAsync(CoreWebView2 workbench, int port, string connection)
@@ -65,16 +74,19 @@ internal sealed class AlipayCheckout : Form
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.DownloadStarting += (_, e) => e.Cancel = true;
             core.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
-            core.NavigationStarting += (_, e) => e.Cancel = !CheckoutPolicy.Allowed(e.Uri);
+            core.NavigationStarting += (_, e) => {
+                e.Cancel = !CheckoutPolicy.Allowed(e.Uri);
+                if (e.Cancel) loaded.TrySetResult(false);
+            };
             core.NavigationCompleted += (_, e) => {
                 if (IsDisposed) return;
                 var ok = e.IsSuccess && e.HttpStatusCode is >= 200 and < 400 && CheckoutPolicy.Allowed(core.Source);
-                notice.Text = Unavailable;
-                notice.Visible = !ok;
-                view.Visible = ok;
+                ready = ok;
+                Visible = placed && ready;
+                loaded.TrySetResult(ok);
             };
             core.Navigate(target);
-            return true;
+            return await loaded.Task.WaitAsync(TimeSpan.FromSeconds(20));
         }
         catch (Exception) { return false; } // Never forward signed URLs or cookies to diagnostics.
     }

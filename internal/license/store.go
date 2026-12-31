@@ -1,6 +1,7 @@
 package license
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/sha256"
@@ -12,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sylvinus/agent-vm/internal/host"
@@ -44,13 +46,23 @@ func codeDays(days int) int {
 	return days
 }
 
+// Only Account and ServiceEvents may reuse a decoded ledger. Compare exact
+// contents under the inter-process lock so a logout or admin edit in another
+// process takes effect immediately, even for same-size atomic replacements.
+type sessionCache struct {
+	mu    sync.Mutex
+	data  []byte
+	state ledger
+}
+
 type Store struct {
-	commerce *sql.DB
-	native   payment.Native
-	alipay   payment.Native
-	dir      string
-	key      ed25519.PrivateKey
-	sandbox  bool
+	sessionReads sessionCache
+	commerce     *sql.DB
+	native       payment.Native
+	alipay       payment.Native
+	dir          string
+	key          ed25519.PrivateKey
+	sandbox      bool
 	// MaxDevices limits devices signed in to one account; 0 uses
 	// DefaultMaxDevices.
 	MaxDevices int
@@ -111,6 +123,10 @@ type ledger struct {
 func NewStore(dir string, key ed25519.PrivateKey) *Store { return &Store{dir: dir, key: key} }
 
 func (s *Store) update(change func(*ledger) (bool, error)) error {
+	return s.accessLedger(nil, change)
+}
+
+func (s *Store) accessLedger(cache *sessionCache, change func(*ledger) (bool, error)) error {
 	if len(s.key) != ed25519.PrivateKeySize {
 		return errors.New("invalid license signing key")
 	}
@@ -125,10 +141,17 @@ func (s *Store) update(change func(*ledger) (bool, error)) error {
 	if err := lockLedger(lock); err != nil {
 		return err
 	}
+	if cache != nil {
+		// Synchronize Go memory access in addition to the OS ledger lock.
+		cache.mu.Lock()
+		defer cache.mu.Unlock()
+	}
 	path := filepath.Join(s.dir, "ledger.json")
 	current := ledger{Sandbox: s.sandbox, Codes: map[string]codeRecord{}, Expires: map[string]int64{}}
 	data, err := os.ReadFile(path)
-	if err == nil {
+	if err == nil && cache != nil && len(data) > 0 && bytes.Equal(data, cache.data) {
+		current = cache.state
+	} else if err == nil {
 		if err := json.Unmarshal(data, &current); err != nil {
 			return err
 		}
@@ -151,6 +174,15 @@ func (s *Store) update(change func(*ledger) (bool, error)) error {
 		return err
 	}
 	changed, err := change(&current)
+	if cache != nil {
+		// Expiration cleanup and hourly session touches can mutate maps.
+		// Never reuse those maps after a failed or pending write.
+		if changed || err != nil {
+			cache.data, cache.state = nil, ledger{}
+		} else {
+			cache.data, cache.state = data, current
+		}
+	}
 	if err != nil || !changed {
 		return err
 	}

@@ -84,6 +84,9 @@ var browserVault string
 //go:embed browser-assist.mjs
 var browserAssist string
 
+//go:embed browser-inline.mjs
+var browserInline string
+
 //go:embed browser-agent.mjs
 var browserAgent string
 
@@ -147,8 +150,13 @@ func splitExtensionScript() string {
 		"sudo tee \"$split_directory\"/control.js >/dev/null <<'CAGE_CONTROL'\n" + splitControl + "\nCAGE_CONTROL\n"
 }
 
+func inlineBrowserScript() string {
+	return "sudo tee /usr/local/lib/browser-inline.mjs >/dev/null <<'CCBOX_INLINE'\n" + browserInline + "\nCCBOX_INLINE\n"
+}
+
 func browserClipboardScript() string {
-	return sharedClipboardScript() + "sudo tee /usr/local/lib/browser-assist.mjs >/dev/null <<'CAGE_BROWSER_ASSIST'\n" + browserAssist + "\nCAGE_BROWSER_ASSIST\n" + "sudo tee /usr/local/lib/browser-clipboard.mjs >/dev/null <<'CAGE_BROWSER_CLIPBOARD'\n" + browserClipboard + "\nCAGE_BROWSER_CLIPBOARD\n"
+	return sharedClipboardScript() + inlineBrowserScript() +
+		"sudo tee /usr/local/lib/browser-assist.mjs >/dev/null <<'CAGE_BROWSER_ASSIST'\n" + browserAssist + "\nCAGE_BROWSER_ASSIST\n" + "sudo tee /usr/local/lib/browser-clipboard.mjs >/dev/null <<'CAGE_BROWSER_CLIPBOARD'\n" + browserClipboard + "\nCAGE_BROWSER_CLIPBOARD\n"
 }
 
 //go:embed browser-audit.mjs
@@ -397,7 +405,12 @@ fi`
 	body := c.EnvironmentScript() + "\n" + strings.Replace(componentStartScript(), "\n"+probe+"\n", "\n"+initialProbe+"\n", 1)
 	script := c.GuestProfile.Linux(markGuestStart(body))
 	const start = "sudo systemctl restart cage-display cage-window-manager cage-browser cage-webvnc"
-	return strings.Replace(script, start, c.displayPrelude()+start, 1)
+	const clearOverlay = `if [ -f /run/systemd/system/cage-browser.service.d/ccbox-translation.conf ]; then
+  sudo rm -f -- /run/systemd/system/cage-browser.service.d/ccbox-translation.conf
+  sudo systemctl daemon-reload
+fi
+`
+	return strings.Replace(script, start, clearOverlay+c.displayPrelude()+start, 1)
 }
 
 // A saved, explicit rendering policy wins over automatic selection.
@@ -498,8 +511,17 @@ type GuestManifest struct {
 }
 
 var guestRevision = sync.OnceValue(func() string {
-	payload := strings.Join([]string{"cage-guest-protocol-1", guestDependencies, guestEnv, componentStartScript(), ToolInstallPrelude()}, "\x00")
-	return fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
+	// The host supplies the current inline engine at launch. Its JS changes
+	// must not invalidate an otherwise compatible environment.
+	components := strings.Replace(componentStartScript(), inlineBrowserScript(), "", 1)
+	payload := strings.Join([]string{"cage-guest-protocol-1", guestDependencies, guestEnv, components, ToolInstallPrelude()}, "\x00")
+	revision := fmt.Sprintf("%x", sha256.Sum256([]byte(payload)))
+	// Preserve the published 1.4.1 identity when only the inline engine is
+	// excluded. Any other component change still produces a new revision.
+	if revision == "6e36036d908386243e76f5a07068671f43758322dd989170bf90e3d0cfa367c2" {
+		return "93bace504515850077064504ff504fafed51900583effb3e3830ac7d7d3507ae"
+	}
+	return revision
 })
 
 func RequiredGuestManifest() GuestManifest {
@@ -518,10 +540,18 @@ func (m GuestManifest) CanUpdateTools() bool {
 	const shipped131 = "00680e4cbf0ed4a7f4262ec366cf4bcdd5b3a5d4db01fe75276f5c1bbd681575"
 	const shipped140 = "6a488a73d64228a411dce3a6f75d9b05c7bf1a9c3afad1985ad9bd979569683d"
 	const liteGPU140 = "6e6deb69f6bdebd3d71d49fa077ad5117653727bebb003b775d8cb71b4839a99"
+	// ccbox-v1.4.0-build.2 and build.3 predate the optional /claude-reply
+	// endpoint. Existing connections and tool prerequisites are unchanged.
+	const unified140 = "bf2b3f1a71be93e518d6fe8b51d3a45d01c9208c0655782c00a2bb86f32c6421"
+	// Existing 1.4.1 guests can load the bundled adapter on normal startup.
+	const inline141 = "93bace504515850077064504ff504fafed51900583effb3e3830ac7d7d3507ae"
+	const prior141 = "c3c1fd30b11bb1a10dc33b4279ec6d2befd9fa46363bead63235d0d656435858"
+	const sidebar141 = "7e7cc872da7369c79cfc0075dc8311808cc33a4e2b97232c4de53cb74d622013"
 	return m.Current() || (!m.Updating && m.Protocol == 1 &&
-		((m.AppVersion == "1.3.0" && m.Revision == shipped130) ||
+		((m.AppVersion == "1.4.1" && (m.Revision == prior141 || m.Revision == sidebar141 || m.Revision == inline141)) ||
+			(m.AppVersion == "1.3.0" && m.Revision == shipped130) ||
 			(m.AppVersion == "1.3.1" && m.Revision == shipped131) ||
-			(m.AppVersion == "1.4.0" && (m.Revision == shipped140 || m.Revision == liteGPU140))))
+			(m.AppVersion == "1.4.0" && (m.Revision == shipped140 || m.Revision == liteGPU140 || m.Revision == unified140))))
 }
 
 // These 0.20.0 builds use the same control protocol. Their existing disks can

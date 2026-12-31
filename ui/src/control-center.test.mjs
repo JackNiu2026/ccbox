@@ -9,6 +9,20 @@ const status = { vm_running: true, ready: true, safety: {
 } };
 const view = (overrides = {}, options = {}) => connectionView({ ...status, ...overrides }, options, now);
 
+test("component maintenance takes priority over retrying the network after a failed attach", () => {
+  const blocked = { vm_running:true, ready:false, environment_update_required:true,
+    job:{kind:"start", running:false, error:"环境组件需要更新"},
+    safety:{gate:{mode:"closed"}, error:"环境组件需要更新，外网保持关闭"} };
+  const current = view(blocked);
+  assert.equal(current.title, "环境组件需要更新");
+  assert.equal(current.action, null);
+  assert.equal(current.ready, false);
+  assert.equal(powerAction(blocked, current, false), "stop");
+  assert.equal(view(blocked, {disconnected:true}).title, "工作台连接中断");
+  assert.equal(view({...blocked,job:{kind:"environment-update",running:true}}).title, "正在应用更改");
+  assert.equal(view({...blocked,environment_update_required:false}).action, "restart");
+});
+
 test("one master switch stops a running environment regardless of network status", () => {
   const power = (options = {}, disconnected = false) =>
     powerAction({ ...status, ...options }, view(options, { disconnected }), disconnected);

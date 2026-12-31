@@ -207,6 +207,52 @@
 .cc-progress :is([data-state="skipped"], [data-state="paused"]) { color: var(--muted); }
 .cc-service-status { display: flex; align-items: center; gap: 6px; min-height: 36px; font-size: .92rem; }
 .cc-install-card { padding: 22px var(--cc-pad) 20px; }
+.cc-scroll:has(.cc-install-card) { overflow-y: auto; }
+.cc-setup-panel.initialization {
+  padding: 0;
+  --cc-pad: clamp(20px, 3.2cqi, 36px);
+  overflow: visible;
+  height: auto;
+  background: transparent;
+  line-height: 1.6;
+}
+.cc-install-setup { display: grid; grid-template-columns: minmax(0,1fr); gap: clamp(12px, 1.6cqi, 20px); }
+.cc-setup-panel .cc-install-card { background: var(--paper); border-radius: clamp(16px, 2cqi, 22px); }
+.cc-install-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 8px 4px; }
+.cc-install-banner h1 { font-size: clamp(24px, 3.3cqi, 34px); letter-spacing: -.04em; color: var(--strong); margin: 0 auto 0 0; line-height: 1.3; }
+.cc-install-banner label { font-size: 13px; color: var(--muted); }
+.cc-install-banner select { background: var(--paper); color: var(--strong); margin-left: 8px; border: 1px solid var(--line); padding: 6px; border-radius: 8px; }
+.cc-setup-panel .initialization-title { margin-bottom: 20px; }
+.cc-setup-panel .initialization-actions { margin-top: 16px; padding-top: 16px; flex-wrap: wrap; }
+.cc-setup-panel .initialization-actions .primary { background: var(--strong); color: var(--paper); }
+.cc-setup-panel .initialization-support { margin-top: 12px; }
+.cc-setup-panel .guest-system-picker { margin-bottom: 14px; }
+.cc-setup-panel .initialization-storage { padding-top: 14px; }
+.cc-setup-panel .initialization-storage p { margin: 6px 0 10px; }
+.cc-install-banner p[role=alert] { color: var(--danger); flex-basis: 100%; }
+.cc-home .cc-install-head > button:not(.cc-install-action) { border: 1px solid var(--line); }
+.cc-install-card ~ .guest-system-picker .virtualization-ready { display: none; }
+.cc-route-setup { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 16px; }
+.cc-first-route.proxy-manager { margin: 0; min-width: 0; }
+.cc-first-route .proxy-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.cc-first-route .proxy-tabs button { border-radius: 8px; padding: 7px 12px; color: var(--muted); }
+.cc-first-route .proxy-tabs button.selected { background: var(--cc-ground); color: var(--strong); font-weight: 600; }
+.cc-first-route .proxy-node-heading {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center;
+  gap: 14px; margin: 14px 0 0;
+}
+.cc-first-route .proxy-node-heading .inline-select-trigger {
+  border-radius: 9px; border: 1px solid var(--line); padding: 9px 12px; min-height: 40px;
+}
+.cc-first-route .proxy-form-actions button.primary { background: var(--strong); color: var(--paper); border-radius: 10px; min-height: 40px; padding: 9px 18px; }
+.cc-first-route .proxy-form-actions button.primary:hover:not(:disabled) { background: color-mix(in srgb, var(--strong) 85%, var(--paper)); }
+.cc-first-route :is(.field-help, .proxy-progress, .proxy-notice) { font-size: .94rem; margin-block: 8px 0; }
+.cc-first-route .proxy-form-actions { margin-top: 10px; }
+.cc-first-route .proxy-import input:focus-visible, .cc-first-route button:focus-visible { outline: 2px solid var(--cc-green); outline-offset: 2px; }
+@container (max-width: 560px) {
+  .cc-first-route .proxy-node-heading { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .cc-first-route .proxy-tabs button { padding-inline: 8px; }
+}
 .cc-install-head { display: flex; align-items: center; gap: 16px; }
 .cc-install-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .cc-install-copy h2 { margin: 0; font-size: 1.3rem; font-weight: 650; color: var(--strong); }
@@ -216,14 +262,18 @@
   display: grid; place-items: center; color: var(--ink);
 }
 .cc-install-icon[data-error=true], .cc-install-copy-text[role=alert] { color: var(--danger); }
+.cc-install-icon .spin { color: var(--cc-green); }
+@media (prefers-reduced-motion: reduce) {
+  .cc-install-icon .spin { animation: none; }
+}
 .cc-home button.cc-install-action {
   background: var(--strong); color: var(--paper); display: inline-flex; align-items: center; justify-content: center;
   gap: 10px; padding: 10px 17px; min-height: 40px; border-radius: 12px; font-weight: 550;
 }
 .cc-home button.cc-install-action:hover:not(:disabled) { background: color-mix(in srgb, var(--strong) 85%, var(--paper)); }
 .cc-install-steps {
-  display: flex; align-items: center; list-style: none; margin: 20px 0 0;
-  padding: 17px 0 0; border-top: 1px solid var(--line);
+  display: flex; align-items: center; list-style: none; margin: 0 0 22px;
+  padding: 0 0 18px; border-bottom: 1px solid var(--line);
 }
 .cc-install-steps li { display: flex; align-items: center; color: var(--muted); font-size: .92rem; gap: 8px; }
 .cc-install-steps li:not(:last-child) { flex: 1; }
@@ -242,10 +292,6 @@
 .cc-install-card .setup-meter span { background: var(--cc-green); }
 .cc-install-card .text-button { font-size: .93rem; padding: 4px 0; color: var(--muted); }
 .cc-install-card .cc-install-info, .cc-install-card .setup-transfer-actions { display:flex; align-items:center; gap:18px; margin-top:8px; }
-.cc-install-total { display:flex; align-items:center; gap:14px; margin-top:18px; color:var(--muted); font-size:.94rem; }
-.cc-install-total b { color:var(--strong); font-weight:600; font-variant-numeric:tabular-nums; }
-.cc-install-total .setup-meter { flex:1; margin:0; height:7px; }
-.cc-install-total .setup-meter span { transition:width .35s ease; }
 .cc-install-card ~ .guest-system-picker { order: 3; }
 @container (max-width: 610px) {
   .cc-install-head { flex-wrap: wrap; gap: 12px; }

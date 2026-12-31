@@ -236,8 +236,16 @@ func (s *Server) environmentStorage(w http.ResponseWriter, r *http.Request) {
 		if s.windowsGuest != nil {
 			runtime = guestos.WindowsStorageRuntime(s.profile)
 		}
-		_, err = cage.MoveStorageWithRuntime(s.operationContext(), s.profile, input.Directory, current, runtime, func(copied, total int64) {
-			s.setMessage(fmt.Sprintf("正在迁移环境数据 · %.1f / %.1f GiB", float64(copied)/(1<<30), float64(total)/(1<<30)))
+		_, err = cage.MoveStorageWithProgress(s.operationContext(), s.profile, input.Directory, current, runtime, func(p cage.StorageProgress) {
+			if p.Phase == "switch" {
+				s.setMessage("正在切换存储位置…")
+				return
+			}
+			phase := "复制"
+			if p.Phase == "verify" {
+				phase = "校验"
+			}
+			s.setMessage(fmt.Sprintf("正在%s环境数据 · 逻辑大小 %.1f / %.1f GiB（实际占用取决于稀疏文件）", phase, float64(p.Bytes)/(1<<30), float64(p.Total)/(1<<30)))
 		})
 		if err != nil {
 			if _, recoveryErr := cage.GetStorageLocation(s.profile); errors.Is(recoveryErr, cage.ErrStorageRuntimeRecovery) {

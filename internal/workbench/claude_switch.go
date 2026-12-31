@@ -263,9 +263,7 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 		if !strings.HasPrefix(result.Transcript, "/") && !(s.windowsGuest != nil && windowsCLIAbsolutePath(result.Transcript)) {
 			return fail(errors.New("原会话历史未确认，未启动目标账号"))
 		}
-		if old := s.terminals.get(record.TerminalID); old != nil {
-			s.terminals.remove(old.id)
-		}
+		oldTerminal := record.TerminalID
 		record.Executions = append(record.Executions, sw.Source)
 		record.CLIID, record.Account, record.AccountLabel = sw.TargetID, sw.Target, sw.TargetLabel
 		record.GuestConfig, record.Connection, record.TerminalID = "", "", ""
@@ -273,7 +271,7 @@ func (s *Server) switchClaudeAccount(ctx context.Context, id string, input claud
 		record.ResumeTranscript = result.Transcript
 		record.AccountFailure = ""
 		sw.Phase, sw.Error = "prepared", ""
-		if err := s.saveClaudeSwitch(record); err != nil {
+		if err := s.commitClaudeHandoff(record, oldTerminal); err != nil {
 			return err
 		}
 	}
@@ -365,6 +363,15 @@ func (s *Server) cancelClaudeSwitch(ctx context.Context, id, requestID string) e
 }
 
 // Preserve metadata written concurrently while committing execution ownership.
+func (s *Server) commitClaudeHandoff(record *mobileRecord, oldTerminal string) error {
+	if err := s.saveClaudeSwitch(record); err != nil {
+		return err
+	}
+	if oldTerminal != "" {
+		s.terminals.remove(oldTerminal)
+	}
+	return nil
+}
 func (s *Server) saveClaudeSwitch(record *mobileRecord) error {
 	m := &s.mobileCLI
 	m.mu.Lock()

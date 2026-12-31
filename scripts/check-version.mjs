@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseVersion } from './release-version.mjs';
+
 const root=fileURLToPath(new URL('../',import.meta.url));
 const version=fs.readFileSync(path.join(root,'VERSION'),'utf8').trim();
-assert.match(version,/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/);
+parseVersion(version);
 for(const directory of ['ui','www']){
  const pkg=JSON.parse(fs.readFileSync(path.join(root,directory,'package.json'),'utf8'));
  const lock=JSON.parse(fs.readFileSync(path.join(root,directory,'package-lock.json'),'utf8'));

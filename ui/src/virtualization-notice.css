@@ -27,3 +27,8 @@
 .virtualization-message { color: var(--success) !important; }
 .virtualization-error { color: var(--danger) !important; }
 .virtualization-ready { color: var(--success) !important; }
+.virtualization-warning {
+  color: var(--ink) !important;
+  border-left: 3px solid var(--warning, #b7791f);
+  padding-left: 8px;
+}

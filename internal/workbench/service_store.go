@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/sylvinus/agent-vm/internal/license"
+	"github.com/sylvinus/agent-vm/internal/payment"
 )
 
 // Only the local unlocked desktop may use the host account session. Browsing
@@ -88,8 +89,33 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	onlineMu.Lock()
 	if err := s.signedInCallLocked(r.Context(), "/v1/account/orders", body, &reply); err != nil {
 		onlineMu.Unlock()
-		if in.Action == "pay" && in.Channel == "wechat" && onlineCode(err) == "wechat_unavailable" {
+		var remote *onlineError
+		if errors.As(err, &remote) && remote.Status == http.StatusTooManyRequests {
+			if remote.RetryAfter > 0 {
+				w.Header().Set("Retry-After", strconv.Itoa(remote.RetryAfter))
+			}
+			http.Error(w, err.Error(), http.StatusTooManyRequests)
+			return
+		}
+		if onlineCode(err) == "order_accepted" {
+			w.Header().Set("X-Cage-Recovery", "order_accepted")
+			http.Error(w, license.ErrOrderAccepted.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		if in.Action == "pay" && onlineCode(err) == "payment_pending" {
+			http.Error(w, license.ErrNativeBusy.Error(), http.StatusServiceUnavailable)
+			return
+		}
+		if errors.Is(err, errOnlineNetwork) && in.Action != "list" {
+			http.Error(w, err.Error(), http.StatusGatewayTimeout)
+			return
+		}
+		if (in.Action == "pay" || in.Action == "create") && in.Channel == "wechat" && onlineCode(err) == "wechat_unavailable" {
 			http.Error(w, license.ErrWeChatUnavailable.Error(), http.StatusUnprocessableEntity)
+			return
+		}
+		if in.Action == "pay" && in.Channel == "alipay" && onlineCode(err) == "alipay_unavailable" {
+			http.Error(w, payment.ErrPrecreateDenied.Error(), http.StatusUnprocessableEntity)
 			return
 		}
 		if onlineCode(err) == "product_changed" || onlineCode(err) == "account_changed" {
@@ -124,13 +150,22 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	reply.AlipayFrame = ""
 	target, frame := reply.AlipayURL, reply.AlipayFrameURL
 	reply.AlipayURL, reply.AlipayFrameURL = "", ""
+	if in.Action == "pay" && (in.Channel == "wechat" || in.Channel == "alipay") && target == "" && frame == "" &&
+		reply.WechatQR == "" && reply.AlipayQR == "" && !slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
+		return o.ID == in.Target && o.Status != "" && o.Status != "pending"
+	}) {
+		// No verified payment material. Reconcile instead of showing a blank
+		// cashier or encouraging the buyer to submit the order again.
+		http.Error(w, license.ErrNativeBusy.Error(), http.StatusServiceUnavailable)
+		return
+	}
 	if reply.WechatQR != "" {
 		match := slices.ContainsFunc(reply.Orders, func(o license.Order) bool {
 			return o.ID == in.Target && o.PayChannel == "wechat" && o.Status == "pending" &&
 				o.Product.Kind == license.LicenseProduct && reply.ServerTime > 0 && o.Expires > reply.ServerTime
 		})
 		if !match || in.Action != "pay" || in.Channel != "wechat" || !reply.WechatPayments || reply.MockPayments ||
-			target != "" || frame != "" || reply.AlipayQR != "" || !validWeChatPNG(reply.WechatQR) {
+			target != "" || frame != "" || reply.AlipayQR != "" || !validPaymentPNG(reply.WechatQR) {
 			requestError(w, errors.New("微信付款码与订单不匹配，请刷新订单"))
 			return
 		}
@@ -147,8 +182,8 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case in.Checkout == "embed" && target == "" && reply.AlipayEmbed && frame != "" && reply.AlipayQR == "" && validPageMode(frame, in.Target, true, order.Product.Price) && order.Expires > reply.ServerTime && reply.ServerTime > 0:
 			reply.AlipayFrame = s.aliFrame.issue(epoch, frame, order.ID, in.Username, order.Expires-reply.ServerTime)
-		case in.Checkout == "embed" && reply.AlipayEmbed && target == "" && frame == "" && reply.AlipayQR != "":
-			// A pre-existing QR from an earlier build cannot be converted.
+		case in.Checkout == "embed" && reply.AlipayEmbed && target == "" && frame == "" && reply.ServerTime > 0 && order.Expires > reply.ServerTime && validPaymentPNG(reply.AlipayQR):
+			// Authenticated precreate QR. Never expose signed URLs in store JSON.
 		case in.Checkout == "browser" && frame == "" && reply.AlipayQR == "" && validPageMode(target, in.Target, false, order.Product.Price):
 			if launchPagePay(target, in.Target) != nil {
 				requestError(w, errors.New("未能确认支付宝收银台已打开，请检查默认浏览器。若已付款请刷新状态，未付款请在原订单重试"))
@@ -163,7 +198,7 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	jsonReply(w, reply)
 }
 
-func validWeChatPNG(encoded string) bool {
+func validPaymentPNG(encoded string) bool {
 	if len(encoded) > 64<<10 {
 		return false
 	}

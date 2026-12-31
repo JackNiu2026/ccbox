@@ -4,7 +4,7 @@ import { api, native, nativeAvailable } from "./api";
 import { translate as tr } from "./message-catalog.mjs";
 import { storageDefault } from "./control-center.mjs";
 
-export function InitializationStorage({ value, onChange, disabled, debian }) {
+export function InitializationStorage({ value, onChange, disabled, debian, bundled }) {
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
   useEffect(() => {
@@ -17,6 +17,7 @@ export function InitializationStorage({ value, onChange, disabled, debian }) {
   }, [Boolean(value), onChange, attempt]);
   const locked = disabled || !value || value.location.has_environment;
   async function choose() {
+    setError("");
     try {
       const picked = await native("chooseFolder", { purpose: "environmentStorage", volumeInfo:true });
       const directory = typeof picked === "string" ? picked : picked?.directory;
@@ -37,9 +38,9 @@ export function InitializationStorage({ value, onChange, disabled, debian }) {
     {value?.volume?.directory !== value?.directory && Number.isFinite(value?.location.free_gib) && value.directory.trim() === storageDefault(value.location) &&
       <p className="cc-disk-hint">{tr("此磁盘可用空间")} <strong>{value.location.free_gib} GiB</strong></p>}
     {debian && value?.location.disk_limit_gib > 0 && <p>
-      {tr("虚拟磁盘上限")} {value.location.disk_limit_gib} GiB · {tr("按实际使用量占用空间，镜像下载量将在连接后显示。")}
+      {tr("虚拟磁盘上限")} {value.location.disk_limit_gib} GiB · {tr(bundled ? "按实际使用量占用空间。" : "按实际使用量占用空间，镜像下载量将在连接后显示。")}
     </p>}
     {value?.location.has_environment && <p>{tr("已有虚拟磁盘，继续使用原存储目录。完成初始化后可在设置中迁移。")}</p>}
-    {error && <p role="alert">{error}<button onClick={() => { setError(""); retry(value => value + 1); }}>{tr("重新读取")}</button></p>}
+    {error && <p role="alert">{error}<button disabled={disabled} onClick={value ? choose : () => { setError(""); retry(n => n + 1); }}>{tr(value ? "重新选择文件夹" : "重新读取")}</button></p>}
   </section>;
 }

@@ -40,6 +40,50 @@ func initializationRequest(s *Server, action string, trusted bool, deferCLI ...b
 	return w
 }
 
+func TestUpgradeDistinguishesRetainedDiskFromInterruptedSetup(t *testing.T) {
+	s := testServer(t)
+	if err := os.MkdirAll(s.instanceDir(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	disk := filepath.Join(s.instanceDir(), "disk")
+	if err := os.WriteFile(disk, []byte("existing data"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(s.profile, "initialization.json")
+	read := func(required bool, handoff string) {
+		t.Helper()
+		res := initializationRequest(s, "", true)
+		var view initializationView
+		if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &view) != nil || !view.Prepared || view.Required != required || view.HomeInstallation != handoff {
+			t.Fatalf("required=%v handoff=%q: %s", required, handoff, res.Body)
+		}
+	}
+	save := func(record initializationRecord) {
+		t.Helper()
+		if err := writePrivate(path, record); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save(initializationRecord{Version: 1}) // begin was recorded, install never started
+	read(false, "")
+	marker := filepath.Join(s.instanceDir(), cage.LimaInitialProvision)
+	if err := os.WriteFile(marker, []byte("pending"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	read(true, "")
+	save(initializationRecord{Version: 1, Started: true})
+	read(true, "")
+	save(initializationRecord{Version: 1, MediaReady: true})
+	read(false, "resume")
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	read(false, "")
+	if data, err := os.ReadFile(disk); err != nil || string(data) != "existing data" {
+		t.Fatalf("upgrade modified retained disk: %q %v", data, err)
+	}
+}
+
 func TestUntrackedInitializationRecognizesExistingLimaDisk(t *testing.T) {
 	s := testServer(t)
 	view, err := s.initializationState()
@@ -259,7 +303,54 @@ func TestChangeCLIChoiceBeforeProvisioning(t *testing.T) {
 	}
 }
 
-func TestLiteMediaBeforeGuestNetwork(t *testing.T) {
+func TestBundledDebianOfflinePreparationBeforeNetworkSelection(t *testing.T) {
+	s := testServer(t)
+	plan, err := liteImagePlan()
+	if err != nil {
+		t.Fatal(err)
+	}
+	const payload = "isolated pinned debian image"
+	plan.Digest = fmt.Sprintf("sha512:%x", sha512.Sum512([]byte(payload)))
+	source := filepath.Join(t.TempDir(), "base.qcow2")
+	run := func() Job {
+		_, err := s.submitJob("setup", func() error {
+			return s.prepareLiteMedia(guestInstallRequest{System: "debian-13"}, plan, browserTransport(func(r *http.Request) (*http.Response, error) {
+				t.Error("unexpected network request", r.URL.Host)
+				return nil, fmt.Errorf("offline")
+			}), source)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return awaitJobIdle(t, &s.jobs)
+	}
+	for _, data := range []string{"", "bad image", payload} {
+		if data != "" {
+			if err := os.WriteFile(source, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		result := run()
+		if (result.Error == "") != (data == payload) {
+			t.Fatal(result.Error, data)
+		}
+	}
+	cache := filepath.Join(s.profile, "state", "guest-media", "debian-13")
+	disk, err := os.ReadFile(plan.CachedPath(cache))
+	if err != nil || string(disk) != payload || s.vmRunning() || s.homeInstallation() != "pending" {
+		t.Fatal("bad media handoff", err)
+	}
+	var record initializationRecord
+	data, err := os.ReadFile(filepath.Join(s.profile, "initialization.json"))
+	if err != nil || json.Unmarshal(data, &record) != nil || !record.MediaReady || record.Started {
+		t.Fatalf("expected prepared media awaiting network selection: %+v, %v", record, err)
+	}
+	if _, err := os.Stat(s.trialPath()); !os.IsNotExist(err) {
+		t.Fatal("trial started during setup")
+	}
+}
+
+func TestLegacyOnlineLiteMediaPrefetchBeforeGuestNetwork(t *testing.T) {
 	s := testServer(t)
 	plan, err := liteImagePlan()
 	if err != nil || !strings.HasPrefix(plan.Digest, "sha512:") || !strings.HasPrefix(plan.URL, "https://cloud.debian.org/") {
@@ -292,7 +383,7 @@ func TestLiteMediaBeforeGuestNetwork(t *testing.T) {
 					body = "corrupt"
 				}
 				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body))}, nil
-			}))
+			}), "")
 		})
 		if err != nil {
 			t.Fatal(err)

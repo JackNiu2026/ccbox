@@ -163,3 +163,7 @@ ccbox-license transfer /var/lib/ccbox-license/state /var/lib/ccbox-license/signi
 - 其余页面使用 `/users`、`/codes`、`/products`、`/audit`、`/settings`、`/batches`、`/reminders`、`/search`、`/updates`。
 - 旧书签只对 GET 和 HEAD 的 `/admin/license` 和 `/admin/license/` 临时重定向到新域名根路径，保留浏览器片段。旧 API 不重定向。原有登录会话不跨域，需重新登录。
 - 管理 API 统一使用新域名下的 `/api/`。未设置独立域名时，沿用本文前述的 `/admin/license/` 与片段导航，适用于本地测试或原路径部署。
+
+## 在线翻译
+
+1.4.1 的账户翻译接口需要部署同机 [LibreTranslate 服务](translation/README.md)。接口沿用设备绑定的 CCBox 会话。

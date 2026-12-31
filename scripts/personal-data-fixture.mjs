@@ -20,6 +20,12 @@ const entries = [
   '.ccbox/state/lima/native/macos-disk.img',
   '.ccbox/state/container/environment/storage.json',
   '.ccbox-workspace/project.txt',
+  ...['BoxData','CageData','custom-storage'].flatMap(folder => [
+    folder + '/state/guest-media/debian-13/base.qcow2',
+    folder + '/initialization.json',
+    folder + '/state/lima/persistent/disk',
+    folder + '/environment.json',
+  ]),
 ];
 const digest = (data) => createHash('sha256').update(data).digest('hex');
 

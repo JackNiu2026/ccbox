@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +65,24 @@ test('parses canonical SemVer and rejects ambiguous or unsupported forms', () =>
   assert.deepEqual(parseVersion('1.0.0-01a'), { major: 1n, minor: 0n, patch: 0n, prerelease: ['01a'] });
   for (const invalid of [null, 1, '', 'v1.2.3', '1.2', '01.2.3', '1.02.3', '1.2.03', '1.2.3-01', '1.2.3-a.00', '1.2.3-', '1.2.3-a..b', '1.2.3+build', '1.2.3-a+b', ' 1.2.3', '1.2.3\n', '1.2.3-中文']) {
     assert.throws(() => parseVersion(invalid), /version|SemVer|prerelease/i, String(invalid));
+  }
+});
+
+test('source checks reject noncanonical versions even when all package versions agree', t => {
+  const root = fixture(t);
+  mkdirSync(join(root, 'scripts'));
+  for (const name of ['check-version.mjs', 'release-version.mjs']) {
+    copyFileSync(new URL(name, import.meta.url), join(root, 'scripts', name));
+  }
+  const check = () => spawnSync(process.execPath, ['scripts/check-version.mjs'], { cwd: root, encoding: 'utf8' });
+  const valid = check();
+  assert.equal(valid.status, 0, valid.stderr);
+  const files = versionFiles(root, '1.4.1');
+  for (const invalid of ['1.4.01', '1.4.1-rc.01', '1.4.1-rc..1']) {
+    for (const [path, text] of files) writeFileSync(path, text.replaceAll('1.4.1', invalid));
+    const result = check();
+    assert.equal(result.status, 1, invalid);
+    assert.match(result.stderr, /invalid version|invalid numeric prerelease/i);
   }
 });
 

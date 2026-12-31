@@ -1,3 +1,4 @@
+.cc-image-included { margin-inline-start: 12px; font-weight: 400; color: var(--muted); }
 .guest-system-picker {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);

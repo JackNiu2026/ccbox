@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -19,6 +20,41 @@ type liteShell struct {
 	vm.Backend
 	calls, code int
 	t           *testing.T
+}
+
+// Exercise the actual package selection in Bash without invoking sudo or APT.
+func TestLitePackageTransactions(t *testing.T) {
+	part := func(start, end string) string {
+		_, tail, ok := strings.Cut(agentvm.SetupScript, start)
+		body, _, found := strings.Cut(tail, end)
+		if !ok || !found {
+			t.Fatalf("missing script section %q", start)
+		}
+		return start + body
+	}
+	script := `set -euo pipefail
+CLAUDE_CAGE=$1 ccbox_offline=$2 INSTALL_PYTHON=$3 CAGE_SETUP_PROGRESS=1
+INSTALL_CODE_SERVER=0 INSTALL_GH=0
+apt_get() { echo "APT $*"; }
+` + part("\napt_get update\n", "\n# sshfs ") +
+		part("\nif [[ \"$INSTALL_PYTHON\"", "\nif [[ \"$INSTALL_RUBY\"") +
+		part("\n  if [[ \"${CLAUDE_CAGE:-}\" == 1 && \"$ccbox_offline\" == 0 ]]; then\n    # Only NodeSource", "\nfi\n\nif [[ \"$INSTALL_CHROMIUM\"")
+	for _, tc := range []struct {
+		mode     string
+		installs int
+	}{
+		{"101", 1}, {"100", 1}, {"111", 3}, {"001", 2}, {"000", 1},
+	} {
+		out, err := exec.Command("bash", "-c", script, "fixture", tc.mode[:1], tc.mode[1:2], tc.mode[2:]).CombinedOutput()
+		log := string(out)
+		if err != nil || strings.Count(log, "APT install ") != tc.installs+1 || !strings.Contains(log, "APT install -y --no-install-recommends git ") ||
+			strings.Contains(log, "python3-dev") != (tc.mode[2] == '1') ||
+			strings.Contains(log, " python3") != (tc.mode[0] == '1' || tc.mode[2] == '1') ||
+			strings.Contains(log, "CAGE_APT_BASE_PYTHON") != (tc.mode == "101") ||
+			strings.Contains(log, "nodesource.list -o Dir::Etc::sourceparts=- -o APT::Get::List-Cleanup=0") != strings.HasPrefix(tc.mode, "10") {
+			t.Errorf("cage/offline/python %s: %v\n%s", tc.mode, err, log)
+		}
+	}
 }
 
 func (b *liteShell) Shell(ctx context.Context, name string, o vm.ShellOpts) (int, error) {

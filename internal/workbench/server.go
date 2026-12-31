@@ -417,6 +417,8 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("GET /api/account/online", s.onlineAccountRoute)
 	mux.HandleFunc("POST /api/account/online", s.onlineAccountRoute)
 	mux.HandleFunc("POST /api/account/promotions", s.servicePromotions)
+	mux.HandleFunc("POST /api/account/translate", s.translate)
+	mux.HandleFunc("POST /api/account/claude-reply", s.claudeReply)
 	mux.HandleFunc("GET /api/account/store", s.serviceStore)
 	mux.HandleFunc("GET "+aliFramePath+"{ticket}", s.serveAlipayFrame)
 	mux.HandleFunc("POST /api/account/store", s.serviceStore)

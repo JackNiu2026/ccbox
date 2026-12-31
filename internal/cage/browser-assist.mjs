@@ -139,3 +139,81 @@ export async function assist(send, current, input) {
   if (!data || data.length>60000) throw Error("Screenshot too large");
   return {image:data};
 }
+
+// Fixed, read-only translation operation. Never route it through assist() or
+// allow the caller to supply selectors, scripts, or a browser action.
+function lastClaudeResponse(path) {
+  const hidden = {text:"", state:"hidden"};
+  if (location.origin !== "https://claude.ai" || location.pathname !== path) return {text:"",state:"changed"};
+  if (document.hidden || document.querySelector('input[type=password], [role=dialog][aria-modal=true]')) return hidden;
+  const users = '[data-testid="user-message"],[data-message-author-role="user"]';
+  const assistants = '[data-message-author-role="assistant"],[data-testid="assistant-message"],.font-claude-response';
+  const cards = '[data-testid="ask-user-question"],[data-testid="question-card"],[role="radiogroup"],[role="group"]:has([role="checkbox"]),fieldset:has(input[type=checkbox],input[type=radio])';
+  const ignored = 'nav,aside,header,footer,iframe,pre,code,[contenteditable=true],[hidden],[aria-hidden=true],[data-testid*="artifact"],[data-testid*="preview"],[data-testid*="tool-result"],[role=dialog]';
+  const roots = users+","+assistants+","+cards;
+  const visible = el => {
+    const box = el.getBoundingClientRect();
+    return box.width && box.height && box.bottom > 0 && box.top < innerHeight &&
+      box.right > 0 && box.left < innerWidth && getComputedStyle(el).visibility === "visible";
+  };
+  const nodes = [...document.querySelectorAll(roots)].filter(node =>
+    !node.closest(ignored) && !node.parentElement?.closest(roots) && visible(node) &&
+    (!node.closest("form") || node.matches(cards)));
+  const messages = nodes.filter(node => !node.matches(users));
+  const last = messages.at(-1);
+  if (!last) {
+    if (nodes.length) return {text:"",state:"pending"};
+    // Code cards sometimes have no semantic message wrapper. Only allow
+    // local recognition on a verified, visible session with no known roots.
+    if (path.startsWith("/code/") && !document.querySelector(roots+",[role=dialog]"))
+      return {text:"",state:"visual"};
+    return hidden;
+  }
+  // Only the isolated world sees these opaque IDs. No prompt, page URL or
+  // guest-provided identifier is used as a message key.
+  const ids = globalThis.ccboxReplyIds ??= new WeakMap();
+  if (!ids.has(last)) ids.set(last,crypto.randomUUID());
+  const result = [];
+  function visit(el) {
+    if (el.nodeType === Node.TEXT_NODE) { result.push(el.nodeValue); return; }
+    if (el.nodeType !== Node.ELEMENT_NODE || el.matches(users) || el.matches(ignored) ||
+        el.matches('script,style,svg,textarea,input,select,[role=textbox]') ||
+        (el.matches('button,[role=button]') && !el.matches('[role=radio],[role=checkbox],[role=option]')) ||
+        !visible(el)) return;
+    for (const child of el.childNodes) visit(child);
+    if (el.matches('p,li,br,h1,h2,h3,h4,div,label,[role=radio],[role=checkbox],[role=option]')) result.push("\n");
+  }
+  for (const node of messages) { visit(node); result.push("\n"); }
+  const text = result.join("").replace(/\n{3,}/g, "\n\n").trim();
+  if (text.length > 200000) return {text:"",state:"oversize"};
+  return text ? {text, message:ids.get(last)} : hidden;
+}
+
+export async function claudeReply(send, current, input) {
+  const inline = input.inline;
+  if (inline && (!/^[a-f0-9-]{36}$/.test(inline.session) || !["both","zh","off"].includes(inline.mode) ||
+      !Array.isArray(inline.updates) || inline.updates.length > 8 ||
+      inline.updates.some(v=>typeof v.text!=="string" || v.text.length>12000 || !/^[a-f0-9-]{36}$/.test(v.key))))
+    throw Error("Invalid translation");
+  function guard() {
+    const tab = current();
+    if (!tab || !tab.id || !tab.document || tab.kind !== "web" || tab.incognito || tab.login || tab.blocked ||
+        tab.id !== input.id || tab.document !== input.document) throw Error("Chat changed");
+    const url = new URL(tab.url);
+    if (url.origin !== "https://claude.ai" || url.username || url.password ||
+        (!/^\/(?:chat\/|code\/session_)[\w-]+\/?$/.test(url.pathname) &&
+          !(inline && /^\/(?:new|code(?:\/new)?)?\/?$/.test(url.pathname))) || url.pathname !== input.path) throw Error("Not a chat");
+  }
+  guard();
+  const {frameTree:{frame}} = await send("Page.getFrameTree", {});
+  const {executionContextId} = await send("Page.createIsolatedWorld", {frameId:frame.id,worldName:"ccbox-translation"});
+  const fn = inline ? (await import("./browser-inline.mjs")).inlineClaude : lastClaudeResponse;
+  guard();
+  const {result,exceptionDetails} = await send("Runtime.evaluate", {
+    contextId:executionContextId, returnByValue:true, timeout:1200,
+    expression:"(" + fn.toString() + ")(" + JSON.stringify(input.path) + (inline ? ","+JSON.stringify(inline) : "") + ")",
+  });
+  guard();
+  if (exceptionDetails || typeof result?.value?.text !== "string") throw Error("Unable to read reply");
+  return result.value;
+}

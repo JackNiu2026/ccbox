@@ -4,6 +4,7 @@ import { Archive, ArrowLeft, ArrowRight, ChevronRight, FolderOpen,
 import { WorkspaceTabs } from "./workspace-tabs";
 import { BrowserFavorites } from "./browser-favorites";
 import { BrowserDownloads } from "./browser-downloads";
+import { TranslationShortcut } from "./translation-shortcut";
 import { BrowserCookies } from "./browser-cookies";
 import { BrowserAddressBar, BrowserHistoryDialog } from "./browser-history";
 import { translate as tr } from "./message-catalog.mjs";
@@ -184,6 +185,7 @@ export function BrowserHeader({ tab, tabs, metadata, ready, busy, focused, compa
         </button>
       </div>
       <BrowserAddressBar key={tab.id} tab={tab} ready={ready} historyEnabled={historyEnabled} onNavigate={onNavigate} />
+      <TranslationShortcut tab={tab} />
       <BrowserFavorites current={tab} shortcuts={focused} ready={ready && !busy} onOpen={onOpen} />
       <BrowserDownloads downloads={downloads} ready={ready && !busy} onStatus={onStatus} onConfirm={onConfirm} />
       <button className="icon-button browser-more-trigger" aria-label="浏览器菜单" title="浏览器菜单"

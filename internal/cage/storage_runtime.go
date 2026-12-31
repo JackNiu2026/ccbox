@@ -76,5 +76,5 @@ func CopyStorageFile(ctx context.Context, source, target string) error {
 	if !info.Mode().IsRegular() {
 		return errors.New("环境磁盘需要真实本地文件")
 	}
-	return copyStorageFile(ctx, source, target, info, make([]byte, 1<<20), make([]byte, 1<<20), func(int) {})
+	return copyStorageFile(ctx, source, target, info, make([]byte, 1<<20), make([]byte, 1<<20), func(int) {}, nil)
 }

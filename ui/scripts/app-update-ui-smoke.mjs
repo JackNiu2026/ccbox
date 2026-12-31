@@ -67,6 +67,11 @@ try {
   await page.screenshot({ path: `${output}/downloading.png` });
   await publish({ ...update, receivedBytes: 110 });
   await page.getByRole("button", { name: "正在下载更新 100%", exact: true }).waitFor();
+  await publish({ ...update, message: "正在下载增量补丁", receivedBytes: 12, totalBytes: 48 });
+  await page.getByRole("button", { name: "正在下载增量补丁 25%", exact: true }).waitFor();
+  await publish({ ...update, message: "增量更新未完成，正在下载完整宿主包", receivedBytes: 0, totalBytes: 500 });
+  await page.getByRole("button", { name: "增量更新未完成，正在下载完整宿主包 0%", exact: true }).waitFor();
+  assert.equal(count("install"), 1, "fallback does not submit a second installation");
   await publish({ ...update, totalBytes: 0 });
   assert.equal(await page.getByRole("progressbar").getAttribute("aria-valuenow"), null, "unknown totals must stay indeterminate");
   await publish({ ...update, phase: "verifying" });

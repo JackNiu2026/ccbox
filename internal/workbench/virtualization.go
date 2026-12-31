@@ -197,7 +197,7 @@ func (r installationResources) apply(report host.VirtualizationReport) host.Virt
 		return host.VirtualizationReport{State: "disk", Summary: "环境所在磁盘可用空间不足 1 GiB，请释放空间或选择其他存储位置后重试。请保留原有环境文件。"}
 	}
 	if r.diskKnown && r.freeGiB < cage.MinDiskGiB {
-		report.Warnings = append(report.Warnings, fmt.Sprintf("当前环境所在磁盘剩余 %d GiB，建议预留至少 %d GiB，下载镜像还需额外空间。", r.freeGiB, cage.MinDiskGiB))
+		report.Warnings = append(report.Warnings, fmt.Sprintf("当前磁盘剩余 %d GiB，建议为系统镜像和环境文件预留至少 %d GiB。可释放空间或更换存储位置。", r.freeGiB, cage.MinDiskGiB))
 	}
 	if r.commitKnown && r.memoryGiB > 0 && r.commit < uint64(r.memoryGiB)<<30 {
 		report.Warnings = append(report.Warnings, fmt.Sprintf("Windows 可提交内存不足 %d GiB，请先关闭占用内存较多的程序。", r.memoryGiB))

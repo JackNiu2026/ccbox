@@ -720,6 +720,7 @@ export function SettingsPanel({
                   <h3>{tr("环境与恢复")}</h3>
                   <p>{isRemoteClient() ? "项目位于云端，CCBox 中的改动会直接保存到云端文件。" : "本机与 CCBox 中的改动会双向同步。"}</p>
                 </div>
+                {status.environment_update_required && !status.storage_recovery?.required && <EnvironmentVersions status={status} onConfirm={onConfirm} />}
                 {status.local_vm_storage && !isRemoteClient() && <EnvironmentStorage status={status} onConfirm={onConfirm} />}
                 <div className="setting-summary-row">
                   <span>{tr("当前项目")}</span>
@@ -738,7 +739,7 @@ export function SettingsPanel({
                   </div>
                 </div>
                 <p className="footnote">{tr("切换项目只改变新终端和文件编辑器的起始位置；已有终端、网页和登录态会保留。")}</p>
-                {!status.storage_recovery?.required && <EnvironmentVersions status={status} onConfirm={onConfirm} />}
+                {!status.environment_update_required && !status.storage_recovery?.required && <EnvironmentVersions status={status} onConfirm={onConfirm} />}
                 {!status.storage_recovery?.required && <EnvironmentCache status={status} onConfirm={onConfirm} />}
                 {status.guest_system === "macos" && <section aria-label="客机系统权限">
                   <h4>客机系统权限</h4>

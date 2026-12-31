@@ -4,6 +4,16 @@ namespace Cage.Windows;
 
 internal static class CheckoutPolicy
 {
+    public static System.Drawing.Rectangle Placement(double x, double y, double width, double height,
+        double scale, int maxWidth, int maxHeight)
+    {
+        if (!(x >= 0 && y >= 0 && width is >= 208 and <= 244 && height is >= 208 and <= 244 &&
+              scale is >= 0.5 and <= 8 && (x + width) * scale <= maxWidth + 0.5 && (y + height) * scale <= maxHeight + 0.5))
+            return System.Drawing.Rectangle.Empty;
+        return System.Drawing.Rectangle.FromLTRB((int)Math.Round(x * scale), (int)Math.Round(y * scale),
+            (int)Math.Round((x + width) * scale), (int)Math.Round((y + height) * scale));
+    }
+
     public static bool Allowed(string? raw) =>
         Uri.TryCreate(raw, UriKind.Absolute, out var uri) && uri.Scheme == "https" &&
         uri.IsDefaultPort && uri.UserInfo.Length == 0 &&

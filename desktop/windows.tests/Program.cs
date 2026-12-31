@@ -87,8 +87,8 @@ Check(WindowLayout.Bounds(new(0, 0, 3840, 2080), 144, null).Size == new System.D
     "default logical dimensions must scale once with DPI");
 Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, new(358, 108, 1843, 1224, 96, false)).Size == new System.Drawing.Size(1280, 850),
     "old automatic 85% layout followed the user across upgrades");
-Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, new(20, 10, 1700, 1100, 96, false)) == new System.Drawing.Rectangle(20, 10, 1700, 1100),
-    "a custom window placement was reset");
+Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, new(20, 10, 1700, 1100, 96, false)) == new System.Drawing.Rectangle(430, 170, 1700, 1100),
+    "custom size should be centered without reusing the previous position");
 Check(WindowLayout.Bounds(new(0, 0, 2560, 1392), 96, new(498, 153, 1782, 1183, 96, false, LayoutVersion: 1))
     == new System.Drawing.Rectangle(640, 271, 1280, 850), "moved automatic window remained oversized after reinstall");
 Check(CheckoutPolicy.Allowed("https://cashier.alipay.com/pay"), "expected cashier rejected");
@@ -98,12 +98,26 @@ foreach (var unsafeAddress in new[] { "http://cashier.alipay.com/", "https://cas
 Check(CheckoutPolicy.Gateway("<iframe src=\"https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay&amp;a=1\"></iframe>") ==
     "https://openapi.alipay.com/gateway.do?method=alipay.trade.page.pay&a=1", "gateway escaping changed");
 Check(CheckoutPolicy.Gateway("<iframe src=\"https://other.example/\"></iframe>") == null, "foreign gateway accepted");
+Check(CheckoutPolicy.Placement(100, 120, 240, 240, 1.5, 1200, 900) == new System.Drawing.Rectangle(150, 180, 360, 360),
+    "inline checkout must follow page DPI");
+foreach (double x in new[] { -1, 790, double.NaN, double.PositiveInfinity })
+    Check(CheckoutPolicy.Placement(x, 50, 240, 240, 1.5, 1200, 900).IsEmpty, "invalid cashier placement");
+Check(CheckoutPolicy.Placement(1, 1, 700, 700, 1, 1200, 900).IsEmpty, "oversized cashier");
+Check(CheckoutPolicy.Placement(1, 1, 180, 240, 1, 1200, 900).IsEmpty, "cropped QR");
 var previousWindow = new WindowPlacement(484, 191, 1660, 1037, 96, true, LayoutVersion: 2);
 var defaultWindow = WindowLayout.ForStartup(previousWindow);
 Check(defaultWindow is null && WindowLayout.Bounds(new(0, 0, 2560, 1392), 96, defaultWindow)
     == new System.Drawing.Rectangle(640, 271, 1280, 850), "first upgrade must reset the old maximized placement once");
 var adjustedWindow = previousWindow with { LayoutVersion = WindowLayout.CurrentVersion };
-Check(WindowLayout.ForStartup(adjustedWindow) == adjustedWindow, "subsequent launches must remember user sizing and maximization");
+Check(WindowLayout.ForStartup(adjustedWindow) is not { Maximized: true }, "must never reopen maximized");
+Check(WindowLayout.Bounds(new(0,0,1280,680),192,null).Width < 1280, "high DPI must not force full-screen sizing");
+var userWindow = adjustedWindow with { Maximized = false, X = 0, Y = 100 };
+Check(WindowLayout.Bounds(new(-1920, 0, 1920, 1080), 96, WindowLayout.ForStartup(userWindow))
+    == new System.Drawing.Rectangle(-1790, 21, 1660, 1037), "remember manual size and center on the current display");
+Check(WindowLayout.ForStartup(userWindow with {LayoutVersion=3, Maximized=true}) == null,
+    "a maximized v1.4.0 window must return to the normal default");
+Check(WindowLayout.Bounds(new(0,0,1920,1040),96,WindowLayout.ForStartup(userWindow with {Width=1920, Height=1040, LayoutVersion=3}))
+    == WindowLayout.Bounds(new(0,0,1920,1040),96,null), "legacy screen-sized placements should not cover the desktop");
 var manuallySized = new WindowPlacement(358, 108, 1843, 1224, 96, false, LayoutVersion: 2);
 Check(WindowLayout.Bounds(new(0, 0, 2560, 1440), 96, manuallySized).Width == 1843,
     "the legacy size correction was applied again to a new user preference");

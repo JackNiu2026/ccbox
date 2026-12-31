@@ -116,8 +116,8 @@ cat > "$stage/安装说明 - Read Me.txt" <<EOF
 CCBox — 本机隔离编码工作区
 
 1. 将 ccBox.app 拖入 Applications（应用程序）。
-2. 从应用程序打开 CCBox，设置本地账户，并按首次引导选择客机系统、存储位置和代理。
-3. 添加自己的 Clash/Mihomo YAML 订阅或配置并选择节点，创建和启动环境。首次需下载系统镜像和工具，请保持网络连接。
+2. 首装包在工作台确认存储位置，点击「开始安装」校验并复制内置 Debian 13。宿主更新包只适用于已有环境。
+3. 在「配置网络线路」导入自己的订阅或配置并选择节点，点击「下一步」联网安装工具。
 4. 打开项目或新建终端，输入 claude，并在 CCBox 浏览器内登录自己的 Claude 账户。
 
 需要 ${chip_zh}、macOS 14 或更新版本。无需安装 Go、Node.js 或 Clash。
@@ -127,9 +127,8 @@ CCBox — 本机隔离编码工作区
 用原 macOS 帐户启动并沿用原配置与数据盘。若意外出现首次设置，请先核对原存储位置。
 
 Drag ccBox.app into Applications, then open it from Applications.
-Complete the local account and environment setup, add your own Clash/Mihomo
-YAML subscription or configuration, select a node, and start the environment.
-Initial setup downloads the selected guest system and developer tools.
+For the first installer, confirm storage and start installation to copy Debian 13.
+Select a network route to install tools online. Host updates require an existing environment.
 Requires $chip and macOS 14+. Your own proxy and Claude account are required.
 To upgrade, save your work, stop the environment, and quit CCBox. Replace the app
 in its original location and reopen it with the same macOS account.

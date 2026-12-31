@@ -131,9 +131,9 @@ if (platform === "windows") {
     await page.waitForFunction(path => document.querySelector("#initialization-directory")?.value === path, selected);
     await button("使用新目录").click();
     await button("确认使用").click();
-    await page.getByRole("heading", {name:"为 CCBox 准备独立环境"}).waitFor();
+    await page.getByRole("heading", {name:"欢迎使用 CCBox"}).waitFor();
     await page.waitForFunction(path=>document.querySelector("#initialization-directory")?.value===path,selected);
-    assert.equal(await page.getByRole("region",{name:"工作台首页"}).count(),0);
+    assert.equal(await page.getByRole("region",{name:"工作台首页"}).count(),1);
     assert.deepEqual(saves[1], {directory:selected, previous:old, missing:true, migrate:false});
     assert.equal(saves.length, 2);
     assert.deepEqual(f.errors, []);

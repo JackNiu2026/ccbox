@@ -20,7 +20,7 @@ export async function openTestWorkspace(page, profile) {
     });
   }
   const first = page.getByLabel("用户名", { exact: true });
-  const setup = page.getByRole("button", { name: "保存并进入工作台" });
+  const setup = page.getByRole("button", { name: "保存并继续", exact:true });
   const settings = page.getByRole("button", { name: /^设置/ });
   await first.or(setup).or(settings).first().waitFor();
   if (await first.isVisible()) {

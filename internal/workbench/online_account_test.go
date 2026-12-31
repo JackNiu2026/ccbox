@@ -143,7 +143,7 @@ func TestServiceStore(t *testing.T) {
 	if err := s.createWithOnline("register", "store-buyer", "password1", "", request); err != nil {
 		t.Fatal(err)
 	}
-	check := func(trusted bool, body string, status int, want string) {
+	check := func(trusted bool, body string, status int, want string) http.Header {
 		t.Helper()
 		method := "GET"
 		if body != "" {
@@ -159,6 +159,7 @@ func TestServiceStore(t *testing.T) {
 		if w.Code != status || !strings.Contains(w.Body.String(), want) {
 			t.Fatal(w.Code, w.Body.String())
 		}
+		return w.Header()
 	}
 	check(false, "", 403, "")
 	check(true, "", 200, `"price_fen":3900`)
@@ -176,6 +177,11 @@ func TestServiceStore(t *testing.T) {
 		if in["target"] == "denied" {
 			out.WriteHeader(422)
 			jsonReply(out, map[string]string{"code": "wechat_unavailable", "error": "gateway internals"})
+			return out.Result(), nil
+		}
+		if in["target"] == "uncertain" {
+			out.WriteHeader(503)
+			jsonReply(out, map[string]string{"code": "payment_pending", "error": "gateway internals"})
 			return out.Result(), nil
 		}
 		reply := map[string]any{"wechat_payments": true, "orders": []license.Order{}}
@@ -197,6 +203,7 @@ func TestServiceStore(t *testing.T) {
 	check(true, `{"action":"create","target":"ccbox-7d","revision":1,"username":"store-buyer","channel":"wechat"}`, 200, `"wechat_payments":true`)
 	const wechat = `{"action":"pay","target":"native-order","username":"store-buyer","channel":"wechat"}`
 	check(true, strings.Replace(wechat, "native-order", "denied", 1), 422, "微信支付暂不可用")
+	check(true, strings.Replace(wechat, "native-order", "uncertain", 1), 503, "支付结果待核对")
 	check(true, strings.Replace(wechat, "native-order", "another", 1), 400, "微信付款码与订单不匹配")
 	check(true, strings.Replace(wechat, `"action"`, `"revision":2,"action"`, 1), 400, "微信付款码与订单不匹配")
 	check(true, wechat, 200, `"wechat_qr":"iVBOR`)
@@ -211,10 +218,16 @@ func TestServiceStore(t *testing.T) {
 			t.Fatal("incorrect Alipay checkout request")
 		}
 		out := httptest.NewRecorder()
+		if in["revision"] == "3" {
+			out.WriteHeader(422)
+			jsonReply(out, map[string]string{"code": "alipay_unavailable", "error": "gateway internals"})
+			return out.Result(), nil
+		}
 		response["orders"] = []license.Order{order}
 		jsonReply(out, response)
 		return out.Result(), nil
 	})}
+	check(true, strings.Replace(pay, "{", `{"revision":3,`, 1), 422, "支付宝未授权扫码收款")
 	check(true, pay, 200, `"alipay_frame":"`)
 	testEmbeddedTicket(t, s)
 	order.ID = "different"
@@ -227,8 +240,39 @@ func TestServiceStore(t *testing.T) {
 	check(true, pay, 400, "与订单不匹配")
 	order.Product.Price = 3900
 	delete(response, "alipay_frame_url")
+	check(true, pay, 503, "支付结果待核对")
+	response["alipay_qr"] = "not-a-png"
+	check(true, pay, 400, "与订单不匹配")
+	png, err := qrcode.Encode("https://qr.alipay.com/fixture", qrcode.Medium, 256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response["alipay_qr"] = base64.StdEncoding.EncodeToString(png)
+	check(true, pay, 200, `"alipay_qr":"iVBOR`)
+	response["server_time"] = order.Expires
+	check(true, pay, 400, "与订单不匹配")
+	delete(response, "alipay_qr")
+	response["server_time"] = time.Now().Unix()
 	response["alipay_url"] = "https://example.invalid"
 	check(true, pay, 400, "与订单不匹配")
+	for _, tc := range []struct {
+		status             int
+		code, header, want string
+	}{
+		{429, "rate_limited", "Retry-After", "23"},
+		{503, "order_accepted", "X-Cage-Recovery", "order_accepted"},
+	} {
+		activationHTTP = &http.Client{Transport: activationTransport(func(r *http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
+			w.Header().Set("Retry-After", "23")
+			w.WriteHeader(tc.status)
+			jsonReply(w, map[string]string{"code": tc.code, "error": "订单"})
+			return w.Result(), nil
+		})}
+		if got := check(true, body, tc.status, "订单").Get(tc.header); got != tc.want {
+			t.Fatalf("%s: %s", tc.header, got)
+		}
+	}
 	s.account.lock()
 	check(true, body, 403, "")
 }
@@ -604,5 +648,41 @@ func TestExpiredTrialContactThroughDesktop(t *testing.T) {
 	user, err := store.User(reply.Account.ID, time.Now())
 	if err != nil || user.Contact != "test@example.org" {
 		t.Fatal("missing contact", err)
+	}
+}
+
+func TestCreatedAccountSurvivesSessionWriteFailure(t *testing.T) {
+	store, public, err := license.NewPaymentSandbox(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, client := licensePublicKey, activationHTTP
+	t.Cleanup(func() { licensePublicKey, activationHTTP = key, client })
+	licensePublicKey = base64.RawURLEncoding.EncodeToString(public)
+	activationHTTP = fakeAccountService(t, store)
+	s := onlineTestServer(t)
+	if err = os.Mkdir(s.onlinePath(), 0700); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest("POST", "/api/account/create", strings.NewReader(`{"username":"buyer","password":"password1","confirm_password":"password1"}`))
+	r.SetPathValue("action", "create")
+	r.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	s.accountAction(w, r)
+	if w.Code != 200 || !s.account.exists() || !strings.Contains(w.Body.String(), `"online_session_unsaved":true`) {
+		t.Fatalf("%v %s", w.Code, w.Body.String())
+	}
+	if err = os.Remove(s.onlinePath()); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := onlineAuthenticate(r.Context(), "login", "buyer", "password1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = s.saveOnlineSession(reply); err != nil {
+		t.Fatal(err)
+	}
+	if _, token, err := s.onlineSession(); err != nil || token == "" {
+		t.Fatal("login recovery", err)
 	}
 }

@@ -1,6 +1,6 @@
 # Windows 安装、更新与发布
 
-CCBox 的 Windows 版本面向 Windows 10 22H2（内部版本 19045）和 Windows 11 的 x64 电脑。安装后从开始菜单打开 CCBox，选择客机系统、导入自己的代理，再进入工作台。具备完整 Hyper-V 的 Windows 11 专业版、企业版或教育版可运行 Windows 11 客机，使用 PowerShell、Windows 原生工具和官方 Claude Desktop；其他受支持的 Windows 主机可使用 Debian 13。具体组合见[选择客机系统](guide/guest-systems.md)。
+CCBox 的 Windows 版本面向 Windows 10 22H2（内部版本 19045）和 Windows 11 的 x64 电脑。安装后从开始菜单打开 CCBox，1.4.1 首装包仅提供 Debian 13，在工作台确认存储位置、准备内置镜像，再导入订阅并选择节点。以下其他系统说明适用于旧版选择入口和已有环境。具备完整 Hyper-V 的 Windows 11 专业版、企业版或教育版可运行 Windows 11 客机，使用 PowerShell、Windows 原生工具和官方 Claude Desktop；其他受支持的 Windows 主机可使用 Debian 13。具体组合见[选择客机系统](guide/guest-systems.md)。
 
 ## 安装前准备
 
@@ -30,13 +30,13 @@ DISM /Online /Enable-Feature /FeatureName:HypervisorPlatform /All
 1. 从 CCBox 安装包提供方取得 `CCBox-<版本>-windows-amd64-setup.exe` 和 `SHA256SUMS`，核对 SHA-256。未签名的开发预览包带有 `-unsigned.exe` 后缀。
 2. 运行安装程序，选择安装位置。首次安装时，默认选择本地 D 盘的 `D:\CCBox`；没有本地 D 盘时使用当前用户的 `%LOCALAPPDATA%\Programs\CCBox`。已有安装沿用原目录，也可以手动选择其他位置。安装器随附 .NET 桌面运行组件、QEMU、OpenSSH 客户端和代理核心，无需另装 Go、Node.js 或 Clash。
 3. 在“快捷方式”页选择“添加桌面快捷方式”和“添加到开始菜单”。首次安装默认勾选两项，覆盖安装沿用上次选择，旧安装按已有快捷方式恢复选择。卸载会清理 CCBox 创建的快捷方式。
-4. 从选中的快捷方式启动 CCBox，选择客机系统。如果 C 盘空间有限，在工作台点击“选择环境存储位置”，选择其他磁盘的专用空文件夹，再导入代理并启动环境。镜像、工具和虚拟磁盘按所选系统准备；已有环境也可以从设置迁移。见[选盘与迁移步骤](getting-started.md#选择环境存储位置)和[客机系统指南](guide/guest-systems.md)。
+4. 从选中的快捷方式启动 CCBox。在工作台确认存储目录，点击“开始安装”。内置 Debian 13 镜像校验并复制完成后，导入订阅、选择节点，点击“下一步”继续。见[选盘与迁移步骤](getting-started.md#选择环境存储位置)和[客机系统指南](guide/guest-systems.md)。
 
 安装程序检查本机和当前用户的 WebView2 注册信息，已安装时跳过下载。缺少时先从微软下载，连接超时、下载失败或文件校验失败时自动改用 CCBox 官网。微软下载较慢时可直接点击“切换到官网”。下载期间可点“导入安装包”，也可点“复制微软下载链接”，在其他电脑下载这个版本的 x64 安装包后转移到本机。下载和导入均须通过大小、SHA-256 和微软签名校验。如果已通过其他渠道安装新版 WebView2，点击“重试”即可重新检测。静默安装不弹窗，两个来源均失败时停止安装。此步骤在替换旧程序之前完成，取消或失败不会覆盖原有环境。更新包仍要求已安装 WebView2。
 
 制作官网 Windows 下载产物时，`website-release.yml` 会将校验过的备用文件放在 `www/dist/downloads/webview2/<SHA-256>/MicrosoftEdgeWebView2RuntimeInstallerX64.exe`。上传前会用 `node www/scripts/stage-webview2.mjs --verify-staged` 复查产物。部署时请保留旧版哈希目录，避免旧安装器的备用链接失效。部署后运行 `node www/scripts/stage-webview2.mjs --verify-live`，从官网实际下载并核对大小与 SHA-256。若返回 404，请先核对静态资源部署路径。
 
-运行 `release-platforms.yml` 默认生成在线安装包。仅制作应用更新时勾选 `update_only`。官网通过 `website-release.yml` 组装，沿用原有下载路径和独立更新清单。
+运行 `release-platforms.yml` 默认生成首装包。沿用公开渠道名 `lite`，打包时按架构获取 Debian 13 GenericCloud 镜像，或通过 `CCBOX_DEBIAN_IMAGE` 提供本地文件。两种来源均按仓库模板固定的 SHA-512 校验。勾选 `update_only` 生成 `update` 宿主更新包，不携带镜像。官网沿用原有下载路径和独立更新清单。
 
 Linux 正式候选包通过兼容性测试后会[自动签名](ccbox-linux-signing.md)。从 `release-linux` 获取安装包与签名，官网组装时无需填写签名参数。历史产物缺少签名时，安装包使用 `linux_installer_signature`，应用更新使用 `linux_signature`。
 
@@ -58,7 +58,7 @@ Windows 快捷键以 `Ctrl` 为主：`Ctrl+O` 打开项目、`Ctrl+T` 新建网�
 
 ## 更新与卸载
 
-应用内更新从固定的公开 GitHub Releases 来源选择 Windows x64 安装器，并沿用预发行与正式版通道规则。检查与下载优先使用主机网络，遵循系统代理与主机代理环境变量；连接失败或等待响应超时后尝试 CCBox 所选代理。下载安装器后校验 SHA-256、版本、产品名称和 Windows 信任的 Authenticode 签名。新安装器与当前应用的发布者公钥相同，或证书主体的国家与组织均相同，才允许自动安装；后一个条件允许发布者续期证书时更换密钥。未签名开发包不能自动安装更新。
+公开安装包见 [CCBox 下载中心](https://ccbox.org/installers/)。应用内更新读取[官网更新清单](https://ccbox.org/downloads/updates.json)，仅从官网 `https://ccbox.org/downloads/` 下的受支持路径下载对应 Windows x64 安装器。GitHub 仅用于代码托管和提交对比。检查与下载优先使用主机网络，遵循系统代理与主机代理环境变量；连接失败或等待响应超时后尝试 CCBox 所选代理。下载安装器后校验 SHA-256、版本、产品名称和 Windows 信任的 Authenticode 签名。新安装器与当前应用的发布者公钥相同，或证书主体的国家与组织均相同，才允许自动安装；后一个条件允许发布者续期证书时更换密钥。未签名开发包不能自动安装更新。
 
 没有新版时隐藏更新按钮；有新版时显示金色圆形按钮。用户先保存文件并结束运行中的任务，再点击一次，按钮显示环形下载进度和百分比。校验通过后自动安装，不再二次确认。更新器先备份应用，再通过工作台统一入口停止环境、代理和控制服务，等待当前窗口退出后执行静默安装。新应用完成工作台启动确认后才认定成功；安装或启动失败时尝试恢复旧程序，保留失败原因和必要备份。磁盘空间不足、文件被其他软件占用等情况可能阻止自动恢复，应按错误信息处理。
 

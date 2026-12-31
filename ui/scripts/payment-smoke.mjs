@@ -77,7 +77,10 @@ try {
     assert.equal(await checkout.getByRole("button", { name: /支付宝/ }).isDisabled(), true);
     await shot("checkout");
     await button("确认模拟支付").click();
-    if (days === 7) await button("同步授权").click();
+    if (days === 7) {
+      await button("同步授权").waitFor();
+      assert.equal(await button("确认模拟支付").count(), 0);
+    }
     await page.getByText("授权已生效", { exact: true }).waitFor();
     if (days === 7) firstExpiry = expiry;
     else assert.equal(expiry, firstExpiry + 30 * 86400);

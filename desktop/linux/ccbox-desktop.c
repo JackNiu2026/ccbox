@@ -1436,6 +1436,11 @@ static gboolean decide_policy(WebKitWebView *web, WebKitPolicyDecision *decision
     if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
         WebKitNavigationAction *navigation = webkit_navigation_policy_decision_get_navigation_action(WEBKIT_NAVIGATION_POLICY_DECISION(decision));
         const char *uri = webkit_uri_request_get_uri(webkit_navigation_action_get_request(navigation));
+        /* The ticket wrapper's CSP and sandbox limit the payment frame.
+         * WebKitGTK identifies the main frame at response time (above).
+         * Never allow a new window or user-directed external navigation. */
+        if (checkout_allowed(uri) && !webkit_navigation_action_is_user_gesture(navigation) &&
+            valid_workbench(webkit_web_view_get_uri(web), app.port, FALSE)) return FALSE;
         if (!valid_workbench(uri, app.port, FALSE)) { webkit_policy_decision_ignore(decision); return TRUE; }
     }
     return FALSE;
