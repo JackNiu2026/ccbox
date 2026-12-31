@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { statSync, copyFileSync, mkdirSync, readdirSync, readFileSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createHash } from "node:crypto";
@@ -63,7 +63,7 @@ test("first installers use the matching Debian pin and host updates never stage 
     data.write(cpu, 120);
     const sha = createHash("sha512").update(data).digest("hex");
     media[cpu] = join(dir, cpu + ".qcow2");
-    writeFileSync(media[cpu], data);
+    writeFileSync(media[cpu], data, {mode: 0o600});
     definitions.push("- arch: '" + arch + "'\n  location: " + 'https://cloud.debian.org/images/cloud/trixie/test/debian-13-genericcloud-' + cpu +
       '-test.qcow2\n  digest: "sha512:' + sha + '"');
   }
@@ -84,6 +84,14 @@ test("first installers use the matching Debian pin and host updates never stage 
     assert.notEqual(stage("lite", cpu, media[cpu], target).status, 0, "keep existing artifact");
     const cached = stage("lite", cpu, "", join(dir, "cache-hit-" + cpu));
     assert.equal(cached.status, 0, cached.stderr);
+    if (process.platform !== "win32") {
+      for (const root of [target, join(dir, "cache-hit-" + cpu)]) {
+        const images = join(root, "base-images");
+        assert.equal(statSync(images).mode & 0o777, 0o755, "all installed users can enter the media directory");
+        assert.equal(statSync(join(images, "ccbox-base-debian13-" + cpu + ".qcow2")).mode & 0o777, 0o644);
+      }
+      assert.equal(statSync(media[cpu]).mode & 0o777, 0o600, "source permissions are unchanged");
+    }
     assert.deepEqual(readFileSync(join(target, "base-images/ccbox-base-debian13-" + cpu + ".qcow2")), readFileSync(media[cpu]));
     assert.notEqual(stage("update", cpu, media[cpu], target).status, 0);
     const clean = join(dir, "update-" + cpu);

@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { constants, createReadStream, createWriteStream } from "node:fs";
 import { pipeline } from "node:stream/promises";
-import { copyFile, mkdir, mkdtemp, lstat, rename, rm } from "node:fs/promises";
+import { chmod, copyFile, mkdir, mkdtemp, lstat, rename, rm } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -63,6 +63,12 @@ if (source || pin) {
       if (cached && source !== cached) {
         await mkdir(dirname(cached),{recursive:true});
         await copyFile(stage,cached,constants.COPYFILE_EXCL).catch(e => { if (e.code !== "EEXIST") throw e; });
+      }
+      // mkdtemp is owner-only and copyFile inherits the source permissions.
+      // The installed application may be used by a different account.
+      if (process.platform !== "win32" && (mode === "lite" || mode === "full")) {
+        await chmod(stage, 0o644);
+        await chmod(staging, 0o755);
       }
       if (await inspect(dir)) throw Error("Image directory already exists");
       await rename(staging,dir);
