@@ -14,7 +14,7 @@ try {
     page.on('pageerror', error => errors.push(error.message));
     await page.goto(origin);
     if (await page.locator('#menu').isVisible()) await page.locator('#menu').click();
-    await page.locator('#navigation nav').getByRole('link', { name: '教程', exact: true }).click();
+    await page.locator('.primary-links').getByRole('link', { name: '使用文档', exact: true }).click();
     await page.getByRole('heading', { level: 1, name: '从这里开始' }).waitFor();
     assert.equal(await page.locator('body').evaluate(body => body.scrollWidth <= innerWidth + 1), true, `${width}: guide overflows`);
     await page.screenshot({ path: `${output}/guide-${width}.png` });

@@ -426,7 +426,9 @@ test('updates keep approved first installs and partial releases replace just one
   const initial = publicInstallerCatalog(updates, hosted);
   assert.equal(initial.version, hosted.version);
   assert.equal(initial.packages.Windows.lite.version, hosted.version);
-  assert.equal(initial.packages.Windows.lite.bundled, false);
+  for (const pair of Object.values(initial.packages)) assert.equal(pair.lite.bundled, true);
+  const previous = JSON.parse(await readFile(new URL('../src/data/previous-editions.json', import.meta.url)));
+  assert.equal(publicInstallerCatalog(updates, previous).packages.Windows.lite.bundled, false);
   const editions = {lite:{linux:{downloadURL:'/downloads/'+version+'/lite/'+installer, size:42, sha256:digest('lite'), bundled:true}}};
   for (const release of [{version,editions},{...updates, editions}]) {
     const merged = publicInstallerCatalog(release, hosted);

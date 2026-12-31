@@ -14,7 +14,7 @@
 
 CCBox brings Claude on the web, Claude Desktop and Claude Code together in one workbench. Choose a separate network route for your environment, control access to local files and review startup checks.
 
-> **1.4.0 is available** · Choose the installer for your operating system and processor. First-time setup requires internet access.
+> **1.4.1 is available** · Choose the installer for your operating system and processor. First-time setup requires internet access.
 
 ## Inside the workbench
 
@@ -41,22 +41,22 @@ Browser bookmarks, private sessions, cookies, extensions, plus appearance, resou
 
 ## Before installing
 
-When creating the default environment, the wizard downloads and verifies the Debian 13 image. Software installation continues after you configure a route in the workbench. The Linux package has a detached signature.
+The installer includes the Debian 13 base image. After you configure a route in the workbench, CCBox downloads the tools it needs. The Linux package has a detached signature.
 
 CCBox requires network access for trials, sign-in, activation and online services. CCBox does not provide proxy services, Claude accounts, subscriptions or operating system licenses.
 
 ## Download and install
 
-**CCBox 1.4.0** · [Download center](https://ccbox.org/installers/) · [Release notes](https://ccbox.org/releases/#v1.4.0)
+**CCBox 1.4.1** · [Download center](https://ccbox.org/installers/) · [Release notes](https://ccbox.org/releases/#v1.4.1)
 
 | Host | Installer | Requirements |
 | --- | --- | --- |
-| Windows x64 | [EXE](https://ccbox.org/downloads/1.4.0/lite/CCBox-1.4.0-windows-amd64-setup.exe) | Windows 10 22H2 / 11 |
-| Mac · Apple Silicon | [DMG](https://ccbox.org/downloads/1.4.0/lite/CCBox-1.4.0-macos-arm64.dmg) | macOS 14+ |
-| Mac · Intel | [DMG](https://ccbox.org/downloads/1.4.0/lite/CCBox-1.4.0-macos-amd64.dmg) | macOS 14+ · VT-x |
-| Linux x86_64 | [DEB](https://ccbox.org/downloads/1.4.0/lite/CCBox-1.4.0-linux-amd64.deb) | Debian 12 / Ubuntu 22.04 / 24.04 · KVM |
+| Windows x64 | [EXE](https://ccbox.org/downloads/1.4.1/lite/CCBox-1.4.1-windows-amd64-setup.exe) | Windows 10 22H2 / 11 |
+| Mac · Apple Silicon | [DMG](https://ccbox.org/downloads/1.4.1/lite/CCBox-1.4.1-macos-arm64.dmg) | macOS 14+ |
+| Mac · Intel | [DMG](https://ccbox.org/downloads/1.4.1/lite/CCBox-1.4.1-macos-amd64.dmg) | macOS 14+ · VT-x |
+| Linux x86_64 | [DEB](https://ccbox.org/downloads/1.4.1/lite/CCBox-1.4.1-linux-amd64.deb) | Debian 12 / Ubuntu 22.04 / 24.04 · KVM |
 
-[SHA-256](https://ccbox.org/downloads/1.4.0/lite/SHA256SUMS)
+[SHA-256](https://ccbox.org/downloads/1.4.1/lite/SHA256SUMS)
 
 Match the filename and SHA-256 digest before installing. See the [installation guide](docs/guide/installation.md) for signature checks. Windows and Linux on ARM64 are currently unsupported.
 
@@ -66,11 +66,11 @@ Match the filename and SHA-256 digest before installing. See the [installation g
 
 ### 1. Confirm the system and storage location
 
-Choose a folder in the wizard and enter the workbench after image verification. The app and environment data can reside on different drives. [Installation and first launch](docs/guide/installation.md)
+Confirm the storage folder in the workbench and start installation to verify the bundled image. The app and environment data can reside on different drives. [Installation and first launch](docs/guide/installation.md)
 
 ### 2. Choose a route in the workbench
 
-Open Routes and import a subscription or local configuration, or add a node manually. Test latency, select a node and confirm the exit IP on the dashboard. [Network and proxy](docs/guide/network.md)
+In the workbench, import an IP subscription or local configuration, or add a node manually. Test latency, select a node and click Next. You can change nodes later in Routes. [Network and proxy](docs/guide/network.md)
 
 ### 3. Start the environment and open Claude
 
