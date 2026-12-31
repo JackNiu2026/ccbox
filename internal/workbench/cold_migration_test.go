@@ -476,6 +476,10 @@ func makeColdProfile(t *testing.T) (root, profile, instance string) {
 
 func TestColdMigrationRoundTrip(t *testing.T) {
 	root, src, vm := makeColdProfile(t)
+	index := aiIndex{Version: 1, Revision: 5, Profiles: []aiProfile{{ID: "0123456789abcdef01234567", Provider: "codex", Label: "test"}}, Defaults: map[string]string{}}
+	if err := writePrivate(filepath.Join(src, aiProfileFile), index); err != nil {
+		t.Fatal(err)
+	}
 	target := filepath.Join(root, "new")
 	file := filepath.Join(root, "archive.ccbox")
 	cfg := filepath.Join(src, "config.json")
@@ -519,6 +523,9 @@ func TestColdMigrationRoundTrip(t *testing.T) {
 	}
 	if err = ImportColdVM(t.Context(), file, target, migrationPass); err == nil {
 		t.Fatal("overwrote existing target")
+	}
+	if restored, e := loadAIIndex(target); e != nil || restored.Revision != index.Revision || restored.find(index.Profiles[0].ID) == nil {
+		t.Fatal("client profiles lost during migration", e)
 	}
 	name := cage.InstanceName(target, cage.EnvironmentDir(target))
 	moved := filepath.Join(target, "state", "lima", name)

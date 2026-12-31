@@ -187,7 +187,9 @@ func (s *Server) trialBlocked(path, method string) bool {
 		(desktop && (strings.HasSuffix(path, "/vnc") || strings.HasSuffix(path, "/vnc-credentials"))) ||
 		(terminal && strings.HasSuffix(path, "/stream"))
 	mobile := strings.HasPrefix(path, "/api/mobile/cli/") || strings.HasPrefix(path, "/api/mobile/browser/") || strings.HasPrefix(path, "/api/mobile/desktop/")
-	if !workload && !stream && !mobile {
+	aiWorkload := aiClientPath(path) && (method == "POST" || strings.HasPrefix(path, "/api/ai-sessions/")) &&
+		!(strings.HasPrefix(path, "/api/ai-sessions/") && strings.HasSuffix(path, "/actions"))
+	if !workload && !stream && !mobile && !aiWorkload {
 		return false
 	}
 	v := s.trialView()

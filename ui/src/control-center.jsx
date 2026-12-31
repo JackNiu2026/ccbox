@@ -212,7 +212,7 @@ function Assessment({ alerts, status, options, timezone, onDetails, onLines, onR
 
 export function ControlCenter({ alerts, status, proxy, settings, view, options, guest, exitInfo,
   startDisabled, installing, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode,
-  browserAvailable, codeAvailable, desktopAvailable, linuxDesktop,
+  browserAvailable, codeAvailable, desktopAvailable, linuxDesktop, ai,
   homeInstall, installJob, onInstallDetails, onConfirm, expandSidebar, children }) {
   const [editRoute, setEditRoute] = useState(false);
   const routePanel = useRef(null);
@@ -367,7 +367,7 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
             }} />
         </div>}
       </FirstInstallCard>
-      : <div className="cc-apps" role="group" aria-label={tr("快捷启动")}>
+      : <div className={ai?.rows.length ? "cc-apps cc-apps-expanded" : "cc-apps"} role="group" aria-label={tr("快捷启动")}>
         <AppLink kind="web" title="Claude 网页版" subtitle="在浏览器中对话" onClick={onBrowser}
           disabled={!ready || !canWork || !browserAvailable}
           disabledReason={waiting || (!browserAvailable ? "当前系统不支持" : "等待网络检测通过")} />
@@ -375,6 +375,17 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
           disabled={!canOpenDesktop} disabledReason={!desktopAvailable ? "当前系统不支持" : waiting} />
         <AppLink kind="code" title="Claude Code" subtitle="在终端中编程" onClick={onCode}
           disabled={!canWork || !codeAvailable} disabledReason={waiting || "暂不可用"} />
+        {ai?.rows.map(row => {
+          const action = row.external ? "管理" : !row.installed ? "安装" : row.session ? "回到窗口" : row.target ? "打开" : "添加账号";
+          const subtitle = row.target ? tr("{0} · {1}", tr(action), row.target.label) : tr(action);
+          return <button key={row.provider} className="cc-app-link" type="button" title={subtitle}
+            disabled={ai.busy} onClick={() => row.session || (row.installed && ai.online && !row.external)
+              ? ai.open(row) : ai.manage(row.provider)}>
+            <LauncherArt kind={row.provider} />
+            <span><strong>{row.name}</strong><small>{subtitle}</small></span>
+            <ArrowUpRight className="cc-launch-arrow" size={17} aria-hidden="true" />
+          </button>;
+        })}
       </div>}
       {children}
       {(!homeInstall || checkingInstall) ? <Assessment alerts={alerts} onLines={onLines} onRetry={() => toggle(recovery)} recovery={recovery} status={status} timezone={settings.timezone} onDetails={onSafety}

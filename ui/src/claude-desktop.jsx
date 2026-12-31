@@ -36,7 +36,7 @@ export function useDesktopZoom(automatic = false) {
   return [zoom, setZoom];
 }
 
-export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zoom, setZoom, onConfirm, onStop, onUpdate, updateVersion, busy, refresh, sidebarCollapsed, onExpand, children, automatic = false, deviceCheck = true, translation }) {
+export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zoom, setZoom, onConfirm, onStop, onUpdate, updateVersion, busy, refresh, refreshLabel, sidebarCollapsed, onExpand, children, automatic = false, deviceCheck = true, translation }) {
   const [hidden, setHidden] = useState(() => {
     try { return localStorage.getItem("cage-desktop-toolbar-hidden") === "true"; }
     catch { return false; }
@@ -59,7 +59,7 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
         {translation}
         {sidebarCollapsed && <button className="icon-button" aria-label="展开侧栏" title="展开侧栏" onClick={onExpand}><PanelLeftOpen size={15} /></button>}
         {updateVersion && updateButton}
-        <button className="icon-button" aria-label="显示 Desktop 工具栏" title="显示 Desktop 工具栏" onClick={() => toggleToolbar(false)}><ChevronDown size={15} /></button>
+        <button className="icon-button" aria-label={tr("显示 Desktop 工具栏")} title={tr("显示 Desktop 工具栏")} onClick={() => toggleToolbar(false)}><ChevronDown size={15} /></button>
       </div>
     );
   }
@@ -88,14 +88,14 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
         {deviceCheck && <DeviceCheckButton target="desktop" disabled={busy || !desktop?.running} />}
         {desktop?.running && (
           <label className="desktop-display-size">
-            显示大小
-            <InlineSelect aria-label="Desktop 显示大小" value={zoom} onValueChange={(next) => {
+            {tr("显示大小")}
+            <InlineSelect aria-label={tr("Desktop 显示大小")} value={zoom} onValueChange={(next) => {
               const value = next === "auto" ? "auto" : Number(next);
               setZoom(value);
               try { localStorage.setItem(automatic ? "cage-windows-desktop-zoom" : "cage-desktop-zoom", String(value)); } catch { /* Session-only preference. */ }
             }}>
               {automatic && <option value="auto">自适应（推荐）</option>}
-              {desktopZooms.map((value) => <option key={value} value={value}>{Math.round(value * 100)}%{value === 1 ? "（默认）" : ""}</option>)}
+              {desktopZooms.map((value) => <option key={value} value={value}>{Math.round(value * 100)}%{value === 1 ? tr("（默认）") : ""}</option>)}
             </InlineSelect>
           </label>
         )}
@@ -120,13 +120,13 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
         )}
         <button
           className="icon-button"
-          aria-label={"刷新 " + title + " 状态"}
+          aria-label={refreshLabel || "刷新 " + title + " 状态"}
           disabled={busy}
           onClick={refresh}
         >
           <RefreshCw size={15} />
         </button>
-        {desktop?.running && <button className="icon-button" aria-label="隐藏 Desktop 工具栏" title="隐藏 Desktop 工具栏" onClick={() => toggleToolbar(true)}><ChevronUp size={15} /></button>}
+        {desktop?.running && <button className="icon-button" aria-label={tr("隐藏 Desktop 工具栏")} title={tr("隐藏 Desktop 工具栏")} onClick={() => toggleToolbar(true)}><ChevronUp size={15} /></button>}
       </header>
   );
 }

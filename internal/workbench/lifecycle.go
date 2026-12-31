@@ -76,7 +76,8 @@ func (s *Server) startMonitors() {
 		for ctx.Err() == nil {
 			// Long-running maintenance jobs own their own monitor and stop it
 			// before changing guest components. Other jobs cancel observation.
-			if !s.busy() {
+			job := s.jobs.snapshot()
+			if !job.Running || job.Kind == "ai-client-maintenance" || job.Kind == "ai-client-open" {
 				s.monitorSafety()
 			}
 			select {

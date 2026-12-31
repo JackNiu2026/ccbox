@@ -293,7 +293,7 @@ function ProfileCard({ hide, profile, environment, usageEnvironment, busy, activ
   </article>;
 }
 
-export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, login, onConfirm }) {
+export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, login, onConfirm, summaryOnly = false }) {
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const [busy, setBusy] = useState(false);
   const [requestingUsage, setRequestingUsage] = useState(false);
@@ -330,6 +330,10 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
     return counts;
   }, [tabs]);
   useEffect(() => {
+    if (summaryOnly) {
+      setRequestingUsage(false);
+      return;
+    }
     let requested = false, mounted = true;
     const openPanel = () => {
       if (requested || !windowIsVisible()) return;
@@ -345,11 +349,12 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
     document.addEventListener("visibilitychange", openPanel);
     window.addEventListener("cage-window-visibility", openPanel);
     return () => { mounted = false; window.removeEventListener("cage-window-visibility", openPanel); document.removeEventListener("visibilitychange", openPanel); };
-  }, [load, running]);
+  }, [load, running, summaryOnly]);
   useEffect(() => {
+    if (summaryOnly) return;
     const timer = setInterval(() => { if (windowIsVisible()) load(undefined, true); }, checking ? 2000 : 12000);
     return () => clearInterval(timer);
-  }, [load, checking]);
+  }, [load, checking, summaryOnly]);
   const perform = async (operation) => {
     if (busy) return;
     setBusy(true);
@@ -382,7 +387,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
       await load({ action: "delete", id: profile.id });
     }
   };
-  return <section className="claude-profiles" aria-label="Claude 账号管理">
+  return <section className="claude-profiles" aria-label={tr("Claude 账号管理")}>
     <div className="section-title">
       <p>{tr("新建 Claude Code 会话按分配设置选择账号，已有会话保留原账号。网页版与桌面版需单独登录。")}</p>
     </div>
@@ -411,7 +416,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
     </details>}
     <div className="claude-add-profile">
       <button className="primary" disabled={busy || environmentBusy || !!environment}
-        onClick={() => perform(() => login())}><Plus size={16} />{accounts?.length ? "登录新账号" : "添加 Claude Code 账号"}</button>
+        onClick={() => perform(() => login())}><Plus size={16} />{tr(accounts?.length ? "登录新账号" : "添加 Claude Code 账号")}</button>
     </div>
     {(actionError || error) && <p className="account-error" role="alert">{maskedAccount(actionError || error, hide)}</p>}
     {loginNotice && <p className="claude-profile-note" role="status">{maskedAccount(loginNotice, hide)}</p>}

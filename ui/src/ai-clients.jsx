@@ -1,0 +1,214 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api } from "./api";
+import { clientRows, jobResult, openRequest } from "./client-view-state.mjs";
+import { translate as tr } from "./message-catalog.mjs";
+
+export const accountsPage = "claude-accounts";
+export const sessionPage = row => "ai-session-" + row.session.id;
+const actionNames = { install: "安装", update: "更新应用", repair: "修复应用", remove: "卸载应用" };
+
+// The existing workbench status stream owns the job lifecycle. Never resubmit
+// a mutation to recover from a lost status update or a connection change.
+export function useAIClients({ scope, job, visible, online, page, navigate, confirm, notify }) {
+  const [catalog, setCatalog] = useState(null);
+  const [index, setIndex] = useState(null);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [pending, setPending] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const revision = useRef(0);
+  const lock = useRef(false);
+  const currentPage = useRef(page);
+  const currentNavigation = useRef(navigate);
+  const currentScope = useRef(scope);
+  const focusAfterOpen = useRef(null);
+  const rows = clientRows(catalog, index);
+  const busy = saving || Boolean(pending || job?.running);
+  const installedSession = rows.some(row => row.session);
+
+  const refresh = useCallback(async () => {
+    if (!scope) return [];
+    const generation = ++revision.current;
+    const get = path => api(path, undefined, "GET", {}, {signal:AbortSignal.timeout(15000)});
+    try {
+      const next = await get("/ai-clients");
+      if (generation !== revision.current) return [];
+      setCatalog(next);
+      if (!next?.supported) {
+        setIndex(null);
+        setError("");
+        return [];
+      }
+      const profiles = await get("/ai-profiles");
+      if (generation !== revision.current) return [];
+      if (!Array.isArray(profiles?.profiles) || !Number.isSafeInteger(profiles.revision))
+        throw new Error(tr("无法读取账号资料"));
+      setIndex(profiles);
+      setError("");
+      const list = clientRows(next, profiles);
+      const target = focusAfterOpen.current;
+      if (target) {
+        focusAfterOpen.current = null;
+        const row = list.find(item => item.provider === target.provider);
+        if (row?.session?.profileId === target.profileId && currentPage.current === target.from)
+          currentNavigation.current(sessionPage(row));
+      }
+      return list;
+    } catch (e) {
+      if (generation === revision.current) {
+        setError(e.message);
+        setIndex(null);
+      }
+      return [];
+    }
+  }, [scope]);
+
+  useLayoutEffect(() => {
+    currentPage.current = page;
+    currentNavigation.current = navigate;
+  }, [page, navigate]);
+  useLayoutEffect(() => {
+    currentScope.current = scope;
+    setCatalog(null);
+    setIndex(null);
+    setError("");
+    setPending(null);
+    setFilter("all");
+    setSaving(false);
+    lock.current = false;
+    focusAfterOpen.current = null;
+    return () => { revision.current++; currentScope.current = ""; };
+  }, [scope]);
+
+  useEffect(() => {
+    if (!scope || !visible || saving || pending || job?.running) return;
+    void refresh();
+  }, [scope, visible, refresh, saving, pending, job?.running, page === accountsPage]);
+  useEffect(() => {
+    if (!visible || !installedSession || busy) return;
+    const timer = setInterval(refresh, 15000);
+    return () => clearInterval(timer);
+  }, [refresh, visible, installedSession, busy]);
+
+  useEffect(() => {
+    if (!pending || saving) return;
+    const result = jobResult(pending, job);
+    if (result === "waiting") return;
+    setPending(null);
+    if (result === "lost") notify(tr("任务状态已变化，请检查客户端。"));
+    // The next catalog refresh must verify the live session before showing it.
+    if (pending.open && result === "complete") focusAfterOpen.current = pending.open;
+  }, [pending, job, saving]);
+
+  const manage = (provider = "all") => {
+    setFilter(provider);
+    navigate(accountsPage);
+  };
+
+  const mutate = async (path, body, { open, profile = false } = {}) => {
+    if (busy || lock.current || !scope || currentScope.current !== scope) return false;
+    lock.current = true;
+    revision.current++;
+    setSaving(true);
+    try {
+      const result = await api(path, body);
+      if (currentScope.current !== scope) return false;
+      if (profile) setIndex(result);
+      else {
+        if (!result?.id) throw new Error(tr("任务状态已变化，请检查客户端。"));
+        setPending({ id: result.id, previous: job?.id, accepted: Date.now(), open });
+      }
+      return true;
+    } catch (e) {
+      if (currentScope.current === scope) notify(e.message);
+      return false;
+    } finally {
+      if (currentScope.current === scope) {
+        lock.current = false;
+        setSaving(false);
+      }
+    }
+  };
+
+  const change = async (row, profile, action, label) => {
+    if (!index) return false;
+    if (action === "purge") {
+      if (!profile?.archived || row.session || !await confirm({
+        title: tr("清除「{0}」的本地资料？", profile.label),
+        body: tr("会永久删除此资料中的登录状态、本地历史和文件。云端账号不会注销。"),
+        confirm: tr("继续"),
+      })) return false;
+      const path = "/ai-profiles/" + encodeURIComponent(profile.id) + "/actions";
+      try {
+        if (scope !== currentScope.current) return false;
+        const { ticket } = await api(path, { action:"prepare-purge", revision:index.revision, requestId:crypto.randomUUID() });
+        if (!ticket || scope !== currentScope.current || !await confirm({
+          title: tr("确认永久清除「{0}」？", profile.label),
+          body: tr("此操作无法撤销。请确认重要文件已备份。"),
+          confirm: tr("永久清除"),
+        })) return false;
+        return mutate(path, { action, ticket, revision:index.revision, requestId:crypto.randomUUID() }, {profile:true});
+      } catch (e) { notify(e.message); return false; }
+    }
+    if (action === "archive" && !await confirm({
+      title: tr("归档「{0}」？", profile.label),
+      body: tr("保留登录资料和历史记录。可随时恢复。要退出账号，请在应用内操作。"),
+      confirm: tr("归档"),
+    })) return false;
+    if (action === "confirm" && !await confirm({
+      title: tr("已在 {0} 中登录「{1}」？", row.name, profile.label),
+      body: tr("此标记仅记录你的确认。CCBox 无法核验应用内的身份。"),
+      confirm: tr("我已登录"),
+    })) return false;
+    const body = { revision:index.revision, requestId:crypto.randomUUID(), ...(label && {label}) };
+    return profile
+      ? mutate("/ai-profiles/" + encodeURIComponent(profile.id) + "/actions", {...body, action}, {profile:true})
+      : mutate("/ai-profiles", {...body, provider:row.provider}, {profile:true});
+  };
+
+  const open = async (row, profile = row.target) => {
+    if (!profile || !row.installed) return manage(row.provider);
+    if (row.session?.profileId === profile.id) return navigate(sessionPage(row));
+    if (!online || busy || !index) return;
+    const confirmed = row.session && await confirm({
+      title: tr("切换至「{0}」？", profile.label),
+      body: tr("将停止 {0} 的「{1}」窗口。请先保存工作，远程连接也会中断。", row.name, row.target?.label || tr("当前资料")),
+      confirm: tr("停止并切换"),
+    });
+    const request = openRequest(row, profile.id, confirmed);
+    if (!request) return;
+    const provider = row.provider;
+    await mutate("/ai-clients/" + provider + "/open", { ...request, requestId:crypto.randomUUID() },
+      { open:{provider,profileId:profile.id,from:page} });
+  };
+
+  const stop = async row => {
+    if (!row.session || !await confirm({
+      title: tr("停止 {0}？", row.name),
+      body: tr("请先保存工作。停止应用会中断远程连接，登录资料将保留。"),
+      confirm: tr("停止应用"),
+    })) return;
+    if (page === sessionPage(row)) manage(row.provider);
+    await mutate("/ai-sessions/" + encodeURIComponent(row.session.id) + "/actions", {action:"stop"});
+  };
+
+  const maintain = async (row, action) => {
+    if (row.external || row.session || !online || busy) return;
+    const body = { action, requestId:crypto.randomUUID() };
+    if (action !== "check") {
+      if (!row.plan?.id || (action === "update" && row.plan.canUpdate === false)) return;
+      if (!await confirm({
+        title: tr("{0} · {1}", row.name, tr(actionNames[action])),
+        body: action === "remove" ? tr("仅卸载客机中的应用，保留账号资料和共享项目。")
+          : tr("在当前 Debian 13 客机中执行软件包维护，需要管理员权限。版本 {0}。{1}", row.plan.version, row.plan.summary) +
+            " " + (row.provider === "codex" ? "persistent.oaistatic.com" : "us-central1-apt.pkg.dev"),
+        confirm: tr(actionNames[action]),
+      })) return;
+      body.planId = row.plan.id;
+    }
+    await mutate("/ai-clients/" + row.provider + "/maintenance", body);
+  };
+
+  return { rows, filter, setFilter, manage, error, index, online, busy, refresh, change, open, stop, maintain,
+    reason:catalog?.reason, job, pending, enabled:catalog?.supported === true };
+}

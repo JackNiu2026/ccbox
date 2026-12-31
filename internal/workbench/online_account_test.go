@@ -540,6 +540,14 @@ func TestTrialStartup(t *testing.T) {
 			t.Errorf("expired session allowed %s", route)
 		}
 	}
+	for _, route := range []string{"/api/ai-clients/codex/maintenance", "/api/ai-clients/antigravity/open", "/api/ai-profiles", "/api/ai-sessions/id/input", "/api/ai-sessions/id/resize"} {
+		if !s.trialBlocked(route, "POST") {
+			t.Fatal("expired trial admitted", route)
+		}
+	}
+	if !s.trialBlocked("/api/ai-sessions/id/vnc", "GET") || !s.trialBlocked("/api/ai-sessions/id/vnc-credentials", "GET") || s.trialBlocked("/api/ai-sessions/id/actions", "POST") {
+		t.Fatal("expired trial must block display but allow stopping")
+	}
 	if !s.trialBlocked("/api/claude-desktop/start", "POST") {
 		t.Error("expired desktop allowed")
 	}

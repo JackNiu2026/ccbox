@@ -31,13 +31,14 @@ var maintenanceOrigins = map[string]bool{
 }
 
 type maintenanceProxy struct {
-	token       string
-	ctx         context.Context
-	dial        func(context.Context, string, string) (net.Conn, error)
-	transport   *http.Transport
-	mu          sync.Mutex
-	connections map[net.Conn]bool
-	closed      bool
+	clientOrigin string
+	token        string
+	ctx          context.Context
+	dial         func(context.Context, string, string) (net.Conn, error)
+	transport    *http.Transport
+	mu           sync.Mutex
+	connections  map[net.Conn]bool
+	closed       bool
 }
 
 func maintenanceDestination(address string, connect bool) bool {
@@ -57,6 +58,12 @@ func maintenanceDestination(address string, connect bool) bool {
 		return connect
 	}
 	return maintenanceOrigins[host]
+}
+func (p *maintenanceProxy) allowed(address string, connect bool) bool {
+	if p.clientOrigin == "" {
+		return maintenanceDestination(address, connect)
+	}
+	return connect && (address == p.clientOrigin+":443" || address == "deb.debian.org:443")
 }
 func (p *maintenanceProxy) track(conn net.Conn) bool {
 	p.mu.Lock()
@@ -84,8 +91,14 @@ func (p *maintenanceProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Maintenance authentication required", 407)
 		return
 	}
+	// A local-only commit check. No DNS lookup or upstream connection. The
+	// temporary proxy is closed when the job or unlock generation is revoked.
+	if p.clientOrigin != "" && r.Method == http.MethodHead && r.URL.String() == "http://ccbox.invalid/commit" && p.ctx.Err() == nil {
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	if r.Method == http.MethodConnect {
-		if !maintenanceDestination(r.Host, true) {
+		if !p.allowed(r.Host, true) {
 			http.Error(w, "Not a CCBox software source", 403)
 			return
 		}
@@ -133,7 +146,7 @@ func (p *maintenanceProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Port() == "" {
 		address = net.JoinHostPort(r.URL.Hostname(), "80")
 	}
-	if r.URL.Scheme != "http" || r.URL.User != nil || !maintenanceDestination(address, false) {
+	if r.URL.Scheme != "http" || r.URL.User != nil || !p.allowed(address, false) {
 		http.Error(w, "Not a CCBox software source", 403)
 		return
 	}
@@ -259,6 +272,10 @@ func RunMaintenanceScript(ctx context.Context, configPath, script string, stdout
 }
 
 func runMaintenanceScript(ctx context.Context, configPath string, cfg cage.Config, script string, stdout, stderr io.Writer) error {
+	return runMaintenanceOrigin(ctx, configPath, cfg, cage.DebianPrepareScript+"\n"+script, "", stdout, stderr)
+}
+
+func runMaintenanceOrigin(ctx context.Context, configPath string, cfg cage.Config, script, origin string, stdout, stderr io.Writer) error {
 	profile := filepath.Dir(configPath)
 	if err := cfg.RequireManagedProxy(profile); err != nil {
 		return err
@@ -275,7 +292,7 @@ func runMaintenanceScript(ctx context.Context, configPath string, cfg cage.Confi
 	if err != nil {
 		return err
 	}
-	proxy := &maintenanceProxy{token: randomToken(), ctx: ctx, dial: egress.DialContext, connections: make(map[net.Conn]bool)}
+	proxy := &maintenanceProxy{clientOrigin: origin, token: randomToken(), ctx: ctx, dial: egress.DialContext, connections: make(map[net.Conn]bool)}
 	proxy.transport = &http.Transport{Proxy: nil, DialContext: egress.DialContext, DisableKeepAlives: true}
 	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = server.Serve(listener) }()
@@ -287,13 +304,26 @@ func runMaintenanceScript(ctx context.Context, configPath string, cfg cage.Confi
 	forward := fmt.Sprintf("127.0.0.1:%d:%s", maintenancePort, listener.Addr().String())
 	command := "sudo systemd-run --quiet --pipe --wait --collect --unit=cage-maintenance-operation --property=User=cage --property=RuntimeMaxSec=infinity --property=KillMode=control-group --setenv=HOME=/home/cage "
 	command = cfg.GuestProfile.Linux(command) + "--working-directory=" + shellescape.Quote(guestPath(s.environmentDir())) + " /bin/bash -se"
-	cmd := s.sshCommandWithForwarding(ctx, "-o", "ExitOnForwardFailure=yes", "-R", forward, "-T", s.sshTarget(), "--", command)
-	cmd.Stdin = strings.NewReader(maintenanceScript(cage.DebianPrepareScript+"\n"+script, proxy.token))
+	waitContext := ctx
+	if origin != "" {
+		// Revocation closes the proxy above. Keep the SSH waiter (and the
+		// operation lock) until any local dpkg commit has actually exited.
+		var finish context.CancelFunc
+		waitContext, finish = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Minute)
+		defer finish()
+	}
+	cmd := s.sshCommandWithForwarding(waitContext, "-o", "ExitOnForwardFailure=yes", "-R", forward, "-T", s.sshTarget(), "--", command)
+	cmd.Stdin = strings.NewReader(maintenanceScript(script, proxy.token))
 	var output failureOutput
 	cmd.Stdout = output.writer(stdout)
 	cmd.Stderr = output.writer(stderr)
 	if err = cmd.Run(); err != nil {
 		if ctx.Err() != nil {
+			// Disconnect the restricted proxy, but never kill dpkg mid-commit.
+			// The transient unit owns its lock and finishes locally.
+			if origin != "" {
+				return ctx.Err()
+			}
 			cleanup, finish := context.WithTimeout(context.Background(), 5*time.Second)
 			defer finish()
 			_, _ = s.guest(cleanup, "sudo systemctl stop cage-maintenance-operation.service")

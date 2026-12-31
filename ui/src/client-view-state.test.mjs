@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
+
+const profiles = [
+  { id: "a", provider: "codex", label: "Work" },
+  { id: "b", provider: "codex", label: "Personal" },
+  { id: "c", provider: "antigravity", label: "Work" },
+  { id: "d", provider: "antigravity", label: "Old", archived: true },
+];
+const index = { profiles, defaultByProvider: {codex:"b", antigravity:"d"} };
+const clients = [
+  {provider:"codex", installed:true, session:{id:"abc",profileId:"a"}},
+  {provider:"antigravity", installed:true},
+  {provider:"other", installed:true},
+];
+
+test("only native local Debian with an active connection can query the new providers", () => {
+  const context = {mode:"local", connection_id:"abc"};
+  assert.equal(clientScope(context, "debian-13", true), "abc");
+  for (const mode of ["none", "remote"]) assert.equal(clientScope({...context,mode}, "debian-13", true), "");
+  assert.equal(clientScope(context, "windows-11", true), "");
+  assert.equal(clientScope(context, "debian-13", false), "");
+});
+
+test("disconnect while starting invalidates only the accepted session callback, once", async () => {
+  const calls = [];
+  let begin;
+  const login = startLogin((path, body) => {
+    calls.push([path,body.action]);
+    return new Promise(resolve => {
+      if (body.action === "begin-login") begin = resolve;
+      else resolve({ok:true,expiresIn:0});
+    });
+  }, "sessionA", () => assert.fail("cancelled timer"));
+  const cancelled = login.cancel();
+  assert.equal(login.cancel(),cancelled);
+  assert.equal(calls.length,1);
+  begin({ok:true,expiresIn:300});
+  await cancelled;
+  assert.deepEqual(calls, [
+    ["/ai-sessions/sessionA/actions","begin-login"],
+    ["/ai-sessions/sessionA/actions","cancel-login"],
+  ]);
+});
+
+test("a lost login reply cancels only the matching generation", async () => {
+  const calls = [];
+  const login = startLogin(async (_, body) => {
+    calls.push(body);
+    if (body.action === "begin-login") throw new Error("lost reply");
+  }, "sessionA", () => assert.fail());
+  await assert.rejects(login.ready, /lost reply/);
+  assert.equal(calls[1].action, "cancel-login");
+  assert.equal(calls[1].requestId, calls[0].requestId);
+});
+
+test("live sessions precede defaults and provider aliases never merge", () => {
+  const rows = clientRows({supported:true,clients}, index);
+  assert.equal(rows.length,2);
+  assert.equal(rows[0].target.id,"a");
+  assert.equal(rows[1].target.id,"c");
+  assert.equal(rows[1].profiles.length,2);
+  assert.equal(clientRows({supported:false,clients},index).length,0);
+  assert.equal(clientRows({supported:true,clients:[{provider:"codex"}]},index)[0].target.id,"b");
+  assert.equal(clientRows({supported:true,clients:[{provider:"codex"}]},{profiles,lastByProvider:{codex:"b"}})[0].target.id,"b");
+  assert.equal(clientRows({supported:true,clients},null)[0].target,undefined);
+  const mismatch = {...clients[0], session:{id:"x",profileId:"c"}};
+  assert.equal(clientRows({supported:true,clients:[mismatch]},index)[0].target,undefined);
+});
+
+test("open is idempotent, switches compare live session and require confirmation", () => {
+  const [row] = clientRows({supported:true,clients}, index);
+  assert.equal(openRequest(row, "a", false),null);
+  assert.equal(openRequest(row, "b", false),null);
+  assert.deepEqual(openRequest(row, "b", true), {profileId:"b", confirmSwitch:true, expectedSessionId:"abc"});
+  assert.equal(openRequest(row, "c", true),null);
+  assert.deepEqual(openRequest({...row,session:null}, "b", false), {profileId:"b"});
+});
+
+test("display paths bind credentials, input and resize to a single live session", () => {
+  assert.deepEqual(displayPaths(false),{prefix:"",input:"/input"});
+  assert.deepEqual(displayPaths(true),{prefix:"/claude-desktop",input:"/input"});
+  for (const slot of ["2","3","4"]) {
+    const prefix = "/claude-desktop/instances/"+slot;
+    assert.deepEqual(displayPaths(true,slot),{prefix,input:prefix+"/input"});
+  }
+  for (const id of ["ai-one","ai_two"]) {
+    const prefix = "/ai-sessions/"+id;
+    assert.deepEqual(displayPaths(true,"",id),{prefix,input:prefix+"/input"});
+  }
+  for (const id of ["../foo","", "a?b","a/b"]) assert.throws(()=>displayPaths(true,"",id));
+});
+
+test("only the accepted job may trigger focus, unrelated work cannot strand the UI", () => {
+  const pending = {id:"ours",previous:"old",accepted:1000};
+  assert.equal(jobResult(pending,{id:"old"},2000),"waiting");
+  assert.equal(jobResult(pending,{id:"ours",running:true},60000),"waiting");
+  assert.equal(jobResult(pending,{id:"ours"},2000),"complete");
+  assert.equal(jobResult(pending,{id:"ours",error:"bad"},2000),"failed");
+  assert.equal(jobResult(pending,{id:"other"},2000),"lost");
+  assert.equal(jobResult(pending,{id:"old"},20000),"lost");
+});

@@ -51,7 +51,7 @@ func (m coldManifest) slots() map[string]string {
 	slots[coldMemorySettings] = filepath.Join("memory-backups", "imported", "settings.json")
 	for _, p := range []string{
 		"config.json", "account.json", "guest-profile.json", "dns.json", "password-vault.json",
-		"favorites.json", "workbench.json", "appearance.json", "claude-accounts.json", "resource-limits.json",
+		"favorites.json", "workbench.json", "appearance.json", "claude-accounts.json", aiProfileFile, "resource-limits.json",
 		"proxy/sources.json", "state/lima/_config/user", "state/lima/_config/user.pub",
 	} {
 		slots[p] = p

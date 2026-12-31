@@ -275,7 +275,7 @@ func (s *Server) routeRemote(w http.ResponseWriter, r *http.Request) bool {
 	} else {
 		session, err = s.remote.manager.Acquire(requestConnection(r))
 	}
-	if remote && strings.HasPrefix(r.URL.Path, aliFramePath) {
+	if remote && (strings.HasPrefix(r.URL.Path, aliFramePath) || aiClientPath(r.URL.Path)) {
 		http.NotFound(w, r)
 		return true
 	}

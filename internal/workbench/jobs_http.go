@@ -7,6 +7,10 @@ import (
 
 func (s *Server) launch(w http.ResponseWriter, kind string, run func() error) {
 	job, err := s.submitJob(kind, run)
+	replyJob(w, job, err)
+}
+
+func replyJob(w http.ResponseWriter, job Job, err error) {
 	switch {
 	case errors.Is(err, errLicenseRequired):
 		http.Error(w, err.Error(), http.StatusPaymentRequired)

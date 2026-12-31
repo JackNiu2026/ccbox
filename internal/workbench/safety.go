@@ -1196,7 +1196,7 @@ func (s *Server) runSafetyCheckWithRepair(repair bool) (returned error) {
 // failure drill. Lost supervision eventually closes existing guest connections.
 func (s *Server) networkMonitorBlockedLocked() bool {
 	job := s.jobs.snapshot()
-	return s.closing || s.networkPaused || (job.Running && job.Kind != "environment-tools" && job.Kind != "claude-desktop-install")
+	return s.closing || s.networkPaused || (job.Running && job.Kind != "environment-tools" && job.Kind != "claude-desktop-install" && job.Kind != "ai-client-maintenance" && job.Kind != "ai-client-open")
 }
 
 func (s *Server) monitorSafety() {

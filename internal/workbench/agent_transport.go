@@ -78,6 +78,9 @@ func AgentRequest(ctx context.Context, configPath string, target AgentTarget, me
 	default:
 		return result, &AgentError{Code: "invalid_input", Message: "Unsupported HTTP method.", NextAction: "capabilities"}
 	}
+	if aiClientPath(u.Path) {
+		return result, &AgentError{Code: "native_transport_required", Message: "Manage these clients in the local CCBox desktop."}
+	}
 	// These endpoints are internal transports, not user actions. Device
 	// enrollment/unlock must run inside the same native credential store and
 	// biometric policy as the desktop; never return its wrapping secret.

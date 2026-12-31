@@ -27,6 +27,7 @@ import { WorkspaceTabs } from "./workspace-tabs";
 import { projectSessionRows, sessionKey } from "./session-order.mjs";
 import { AccountIdentity } from "./account";
 import { GuestSystemIcon } from "./guest-system-icon";
+import { sessionPage } from "./ai-clients";
 
 const SESSION_PREVIEW_LIMIT = 5;
 
@@ -75,6 +76,7 @@ export function WorkspaceSidebar({
   onBrowser,
   page,
   onPage,
+  clientRows = [],
   fileSharesAvailable,
   storeAvailable,
   desktopOpen,
@@ -139,6 +141,10 @@ export function WorkspaceSidebar({
         </>}
       </nav>
       <div className="sidebar-scroll">{!installing && <>
+        {clientRows.filter(row => row.session).map(row =>
+          <button key={row.provider} {...nav(sessionPage(row), " client-session-link")}>
+            <span aria-hidden="true" /> <bdi>{row.name} · {row.target?.label || tr("当前资料")}</bdi>
+          </button>)}
         <div className="sidebar-section-heading">
           <span>{tr("项目")}</span>
           <span className="sidebar-section-actions">

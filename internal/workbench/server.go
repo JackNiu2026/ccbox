@@ -43,6 +43,7 @@ type controlFile struct {
 	Controller ControllerIdentity `json:"controller"`
 }
 type Server struct {
+	aiClients                  aiClientState
 	aliFrame                   alipayFrame
 	proxyBatchMu               sync.Mutex
 	delayProbe                 func(context.Context, string, string, string) (int, string)
@@ -411,6 +412,7 @@ func (s *Server) handler() http.Handler {
 	mux.HandleFunc("POST /api/diagnostics/events", s.diagnosticEvent)
 	mux.HandleFunc("GET /api/diagnostics/export", s.diagnosticExport)
 	mux.HandleFunc("GET /api/claude-accounts", s.listClaudeAccounts)
+	s.registerAIClients(mux)
 	mux.HandleFunc("POST /api/claude-accounts", s.mutateClaudeAccounts)
 	mux.HandleFunc("GET /api/account", s.accountStatus)
 	mux.HandleFunc("POST /api/account/{action}", s.accountAction)
@@ -684,6 +686,9 @@ func (s *Server) handler() http.Handler {
 				ctx = context.WithValue(ctx, mobileEpochKey{}, epoch)
 			}
 			stop := context.AfterFunc(epoch, cancel)
+			if aiClientPath(r.URL.Path) {
+				ctx = context.WithValue(ctx, aiEpochKey{}, epoch)
+			}
 			defer func() { stop(); cancel() }()
 			if phoneRoom != nil {
 				stopPhone := context.AfterFunc(phoneRoom, cancel)

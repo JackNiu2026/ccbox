@@ -37,6 +37,8 @@ import { MacOSAppWindow } from "./macos-claude-window";
 import { ProjectRecovery } from "./project-recovery";
 import { ClaudeDesktop } from "./claude-desktop";
 import { ClaudeAccountsPanel, useClaudeAccounts } from "./claude-accounts";
+import { accountsPage, sessionPage, useAIClients } from "./ai-clients";
+import { clientScope } from "./client-view-state.mjs";
 import { AccountProvider, AccountGate, useAccount } from "./account";
 import { BrowserHeader, BrowserTabRail, TerminalHeader, ExpandSidebar, ExpandPane } from "./pane-headers";
 import { useDownloadNotifications, useDesktopFiles } from "./browser-downloads";
@@ -78,6 +80,9 @@ import { useExitInfo } from "./exit-info.jsx";
 import { useSSHNavigation } from "./remote-hosts";
 import { StartupStage } from "./startup-stage.jsx";
 import "./control-center.css";
+
+const ProviderAccounts = React.lazy(() => import("./provider-accounts"));
+const ClientDesktop = React.lazy(() => import("./client-desktop"));
 
 function readActiveTab() {
   try { return localStorage.getItem(clientStorageKey("cage-active")) || ""; }
@@ -369,7 +374,9 @@ function App({ firstLaunch, established = false }) {
   };
   const clipboardConnection = getClientContext().connection_id;
   const localDesktopInstances = getClientContext().mode === "local" && (!status?.guest_system || status.guest_system === "debian-13");
-  const viewingDesktopInstance = localDesktopInstances && desktopOpen && Boolean(desktopInstance);
+  const viewingClient = managementPage.startsWith("ai-session-");
+  const viewingDesktopInstance = viewingClient || (localDesktopInstances && desktopOpen && Boolean(desktopInstance));
+  const clientRemote = useRef(null);
   useEffect(() => {
     if (!status?.ready || !clipboardAvailable || !nativeAvailable() || viewingDesktopInstance) return;
     const clipboard = shareClipboard({
@@ -396,6 +403,11 @@ function App({ firstLaunch, established = false }) {
   };
   const confirm = (options) =>
     new Promise((resolve) => setDialog({ ...options, resolve }));
+  const scope = !firstLaunch && !homeInstall && !storageRecovery && status?.vm_running && !connectionError
+    ? clientScope(getClientContext(), system, nativeAvailable()) : "";
+  const ai = useAIClients({ scope, job: status?.job, visible: windowVisible, online: status?.ready && network.mode === "open",
+    page: managementPage, navigate: setManagementPage, confirm, notify });
+  const activeClient = ai.rows.find(row => row.session && sessionPage(row) === managementPage);
   const openSettings = async (section = "keyboard") => {
     if (ssh?.page && ssh.busy) return;
     if (settingsOpen && (section === settingsSection || !await beforeLeaveSettings.current?.())) return;
@@ -1339,6 +1351,7 @@ function App({ firstLaunch, established = false }) {
   useEffect(() => {
     window.cageEditAction = (command) => {
       if (document.querySelector(".mac-login-fullscreen")) return false;
+      if (viewingClient && !document.querySelector('[role="dialog"]')) return clientRemote.current?.edit(command) || false;
       if (
         settingsOpen ||
         managementPage ||
@@ -1713,7 +1726,11 @@ function App({ firstLaunch, established = false }) {
   const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError || firstLaunch?.disconnected), activate: guestSystem?.activate };
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
-  const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": "Claude 账号管理", store: "产品订购" };
+  const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": ai.enabled ? "账号管理" : "Claude 账号管理", store: "产品订购" };
+  const openClaudeWeb = () => claudePage ? select(claudePage.id) : openBrowserPage("https://claude.ai/", false);
+  const claudeAccounts = managementPage === accountsPage && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
+    running={status.vm_running} environmentBusy={busy || storageRecovery} summaryOnly={ai.enabled && ai.filter === "all"}
+    login={(id, saved) => createTerminal(workspace, "claude-login", id, undefined, false, saved)} />;
   const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
   const openStore = storeAvailable ? fromSidebar(() => setManagementPage("store")) : undefined;
   const inlineUpdate = dashboard && !page && !homeInstall && componentUpdateBlocked(status);
@@ -1776,6 +1793,7 @@ function App({ firstLaunch, established = false }) {
             installing={homeInstall}
             storeAvailable={storeAvailable}
             page={page}
+            clientRows={ai.rows}
             fileSharesAvailable={Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote")}
             onPage={id => {
               if (id === page) return;
@@ -1872,7 +1890,12 @@ function App({ firstLaunch, established = false }) {
               onSaved={refreshSettings} onConfirm={confirm} onStop={stop}
               onQuit={() => window.cageWorkbenchAction?.("quit")} />
           )}
-          {managementPage && (
+          {viewingClient && <React.Suspense fallback={<LoaderCircle className="spin" />}>
+            <ClientDesktop key={managementPage} client={activeClient} ai={ai} remoteRef={clientRemote} keyboard={status.keyboard}
+              visible={Boolean(scope && !dialog && !settingsOpen && !details && !safetyOpen && !redeeming)}
+              onStatus={notify} onHide={() => setManagementPage("")} expandSidebar={sidebarButton()} />
+          </React.Suspense>}
+          {managementPage && !viewingClient && (
             <main className="management-page" aria-labelledby={managementPage + "-title"}>
               <PanelHeader title={titles[managementPage]} headingId={managementPage + "-title"}
                 expandSidebar={sidebarButton()} onBack={() => setManagementPage("")}
@@ -1896,9 +1919,13 @@ function App({ firstLaunch, established = false }) {
                     if (nativeGuest && !await confirm({ title: "更新环境组件？", body: "更新会重新连接浏览器和显示组件，请先保存工作。设备身份、公钥和个人数据保留。", confirm: "更新组件" })) return;
                     await action(nativeGuest ? "/environment/update" : "/tailscale/install", {});
                   }} />}
-                {managementPage === "claude-accounts" && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
-                  running={status.vm_running} environmentBusy={busy || storageRecovery}
-                  login={(id, saved) => createTerminal(workspace, "claude-login", id, undefined, false, saved)} />}
+                {managementPage === accountsPage && (ai.enabled
+                  ? <React.Suspense fallback={<LoaderCircle className="spin" />}>
+                      <ProviderAccounts ai={ai} onWeb={browserAvailable && openClaudeWeb}
+                        onDesktop={desktopAvailable && openClaudeDesktop}>{claudeAccounts}</ProviderAccounts>
+                    </React.Suspense>
+                  : <>{ai.error && <p role="alert">{ai.error} <button onClick={ai.refresh}>{tr("重试")}</button></p>}
+                    {ai.reason && <p role="status">{ai.reason}</p>}{claudeAccounts}</>)}
               </div>
             </main>
           )}
@@ -2028,7 +2055,7 @@ function App({ firstLaunch, established = false }) {
                     onLines={() => openSettings("lines")}
                     browserAvailable={browserAvailable} codeAvailable={!openingCode && guestCapability(status, "claude-cli")}
                     desktopAvailable={system !== "windows-remote"} linuxDesktop={!macGuest && !system?.startsWith("windows")}
-                    onBrowser={() => claudePage ? select(claudePage.id) : openBrowserPage("https://claude.ai/", false)}
+                    ai={ai} onBrowser={openClaudeWeb}
                     onDesktop={openClaudeDesktop} onCode={() => openClaudeCode()}
                     expandSidebar={sidebarButton()}>
                     {firstLaunch?.content}

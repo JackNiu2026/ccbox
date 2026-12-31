@@ -54,7 +54,25 @@ function TerminalArt() {
   </g>;
 }
 
-const artwork = { web: BrowserArt, desktop: DesktopArt, code: TerminalArt };
+function CodexArt() {
+  return <g transform="translate(11 14)">
+    <rect y="4" width="82" height="62" rx="15" fill="#294b60" />
+    <rect width="82" height="62" rx="15" fill="#4685aa" />
+    <path d="M27 20 15 31l12 11m28-22 12 11-12 11M45 15l-8 32" stroke="#e6f5fc" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+  </g>;
+}
+
+function AntigravityArt() {
+  return <g transform="translate(11 14)">
+    <rect y="4" width="82" height="62" rx="15" fill="#3f4750" />
+    <rect width="82" height="62" rx="15" fill="#262e39" />
+    <path d="M16 46Q27 46 35 23" stroke="#73bbfd" strokeWidth="7" strokeLinecap="round" />
+    <path d="M35 23Q41 5 48 26" stroke="#fdd083" strokeWidth="7" strokeLinecap="round" />
+    <path d="M48 26Q55 46 66 46" stroke="#76d1ad" strokeWidth="7" strokeLinecap="round" />
+  </g>;
+}
+
+const artwork = { web: BrowserArt, desktop: DesktopArt, code: TerminalArt, codex: CodexArt, antigravity: AntigravityArt };
 
 export function LauncherArt({ kind }) {
   const Drawing = artwork[kind];

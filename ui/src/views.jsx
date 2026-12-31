@@ -17,6 +17,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import RFB from "../.generated/novnc/core/rfb.js";
 import { api, writeClipboard, nativeAvailable, native } from "./api";
 import { runtimeSocketURL, getClientContext } from "./client-context.mjs";
+import { displayPaths } from "./client-view-state.mjs";
 import { reportDiagnostic } from "./diagnostics.mjs";
 import { followDisplay } from "./native-display.mjs";
 import { readClipboardContent, transferFiles, hasFiles, imagePayload, prepareClipboardPaste, sendImage } from "./image-transfer";
@@ -35,7 +36,7 @@ import "@xterm/xterm/css/xterm.css";
 const terminalAccountRequest = (path, options) => api("/cli" + path, options.body);
 
 export const RemoteView = forwardRef(function RemoteView(
-  { visible, focused = true, keyboard, guestPlatform = "linux", systemClipboard = true, tabId, copyScope = tabId, translatePage = false, onStatus, onFallback, desktop = false, desktopInstance = "", desktopInline = false, zoom = 1 },
+  { visible, focused = true, keyboard, guestPlatform = "linux", systemClipboard = true, tabId, copyScope = tabId, translatePage = false, onStatus, onFallback, desktop = false, desktopInstance = "", clientSession, onConnected, desktopInline = false, zoom = 1 },
   ref,
 ) {
   const windowVisible = useWindowVisibility();
@@ -46,7 +47,7 @@ export const RemoteView = forwardRef(function RemoteView(
     current = useRef({ visible, keyboard, onStatus, onFallback }),
     displayResize = useRef();
   const pasteEpoch = useRef(0);
-  React.useLayoutEffect(() => { pasteEpoch.current++; }, [copyScope, desktopInstance, screenVisible, focused]);
+  React.useLayoutEffect(() => { pasteEpoch.current++; }, [copyScope, desktopInstance, clientSession, screenVisible, focused]);
   current.current = { visible: screenVisible && focused, keyboard, guestPlatform, systemClipboard, tabId, onStatus, onFallback, zoom };
   const failures = useRef(0);
   const [connection, setConnection] = useState("connecting"),
@@ -83,6 +84,7 @@ export const RemoteView = forwardRef(function RemoteView(
     setSizeError(false);
     const retry = () => {
       if (disposed) return;
+      onConnected?.(false);
       setConnection("disconnected");
       clearTimeout(reconnectTimer);
       reconnectTimer = setTimeout(
@@ -90,9 +92,10 @@ export const RemoteView = forwardRef(function RemoteView(
         Math.min(1000 * 2 ** failures.current++, 5000),
       );
     };
-    const desktopPrefix = desktopInstance ? "/claude-desktop/instances/" + desktopInstance : desktop ? "/claude-desktop" : "";
-    const inputPath = desktopInstance ? desktopPrefix + "/input" : "/input";
-    api(`${desktopPrefix}/vnc-credentials`)
+    const { prefix: desktopPrefix, input: inputPath } = displayPaths(desktop, desktopInstance, clientSession);
+    const controller = clientSession ? new AbortController() : null;
+    const request = controller ? (path, body) => api(path, body, undefined, {}, controller) : api;
+    request(`${desktopPrefix}/vnc-credentials`)
       .then(({ password, display_scale, dynamic_scale, pixel_wheel }) => {
         if (disposed) return;
         // Such a guest renders at the density of the screen showing it.
@@ -137,6 +140,7 @@ export const RemoteView = forwardRef(function RemoteView(
           if (disposed) return;
           failures.current = 0;
           setConnection("connected");
+          onConnected?.(true);
           if (!desktop && guestPlatform === "linux" && nativeAvailable()) {
             try {
               stopDisplay = followDisplay(client, container, getClientContext, native, () => current.current.visible && !disposed);
@@ -146,7 +150,7 @@ export const RemoteView = forwardRef(function RemoteView(
           }
           sizeSync = displaySizeSync(
             async (size) => {
-              const reply = await api(desktop ? desktopPrefix + "/resize" : "/browser/resize", size);
+              const reply = await request(desktop ? desktopPrefix + "/resize" : "/browser/resize", size);
               if (fullscreenBrowser && !disposed) client._display.fullscreenScale = reply?.scale || initialScale;
               // The guest kept its own density: size the display for that one.
               if (size.scale !== undefined && reply?.scale !== size.scale && followScreen) {
@@ -208,7 +212,7 @@ export const RemoteView = forwardRef(function RemoteView(
                 // A metadata failure must not cancel the user's queued click.
               }
             }),
-            preparePaste,
+            preparePaste: clientSession ? undefined : preparePaste,
             pasteContent: (content, prepared) => {
               const id = current.current.tabId;
               const epoch = pasteEpoch.current;
@@ -216,6 +220,7 @@ export const RemoteView = forwardRef(function RemoteView(
                 !disposed && current.current.visible && current.current.tabId === id;
               return client.cagePasteContent(content,
                 (payload) => {
+                  if (clientSession) throw new Error(tr("此窗口仅支持粘贴文本。"));
                   if (!valid()) throw new Error("输入目标已切换，请重新粘贴图片");
                   return payload.files || payload.fileSelection
                     ? sendFiles(payload, desktop ? "desktop" : "browser", id, { valid, desktop: desktopInstance })
@@ -224,7 +229,7 @@ export const RemoteView = forwardRef(function RemoteView(
             },
             insertText: (text) => {
               if (desktop) {
-                if (!window.cageSharedClipboardActive) return client.cagePasteText(text);
+                if (clientSession || !window.cageSharedClipboardActive) return client.cagePasteText(text);
                 return client.cageRunInput(async () => {
                   const valid = () => !disposed && current.current.visible;
                   const state = await api(inputPath, { target: "desktop", id: "desktop", mode: "status" });
@@ -247,7 +252,7 @@ export const RemoteView = forwardRef(function RemoteView(
               if (value.mode !== "cancel" && (disposed || !current.current.visible ||
                   (desktop ? "desktop" : current.current.tabId) !== id))
                 throw new Error("输入位置已切换，请重新输入");
-              const result = await api(inputPath, { target: desktop ? "desktop" : "browser", id, ...value });
+              const result = await request(inputPath, { target: desktop ? "desktop" : "browser", id, ...value });
               if (value.mode !== "cancel" && !result.available)
                 throw new Error("输入位置已失去焦点，请重新输入");
               return result;
@@ -255,7 +260,7 @@ export const RemoteView = forwardRef(function RemoteView(
             tabId: () => desktop ? "desktop" : current.current.tabId,
             caretRect: async (session) => {
               const id = desktop ? "desktop" : current.current.tabId;
-              const value = await api(inputPath, { target: desktop ? "desktop" : "browser", id, mode: "status", session });
+              const value = await request(inputPath, { target: desktop ? "desktop" : "browser", id, mode: "status", session });
               return !disposed && current.current.visible &&
                 (desktop ? "desktop" : current.current.tabId) === id ? value : null;
             },
@@ -287,6 +292,8 @@ export const RemoteView = forwardRef(function RemoteView(
       });
     return () => {
       disposed = true;
+      controller?.abort();
+      onConnected?.(false);
       stopDisplay?.();
       sizeSync?.dispose();
       displayResize.current = null;
@@ -299,37 +306,37 @@ export const RemoteView = forwardRef(function RemoteView(
       client?.disconnect();
       rfb.current = null;
     };
-  }, [attempt, screenVisible, desktop, desktopInstance, guestPlatform]);
+  }, [attempt, screenVisible, desktop, desktopInstance, clientSession, onConnected, guestPlatform]);
   useEffect(() => {
     if (focused && screenVisible && connection === "connected") {
       const t = setTimeout(() => { if (!document.activeElement?.closest(".chrome, .inline-tools, .translation-notice")) rfb.current?.focus(); }, 80);
       return () => clearTimeout(t);
     }
   }, [focused, screenVisible, connection]);
-  const translate = connection === "connected" && screenVisible && focused && (desktop || translatePage);
+  const translate = !clientSession && connection === "connected" && screenVisible && focused && (desktop || translatePage);
   return (
     <div className={`remote-view ${visible ? "" : "concealed"}`}>
       <div className="remote-canvas" ref={box} />
       {translate && <ScreenTranslation instance={desktop ? desktopInstance : ""} desktopInline={desktop && desktopInline} tab={desktop ? null : translatePage} />}
       {sizeError && connection === "connected" && (
         <div className="remote-size-warning connection-banner" role="alert">
-          画面尺寸未能同步，显示比例可能不准确。
-          <button onClick={() => displayResize.current?.retry()}>重试调整</button>
+          {tr("画面尺寸未能同步，显示比例可能不准确。")}
+          <button onClick={() => displayResize.current?.retry()}>{tr("重试调整")}</button>
         </div>
       )}
       {connection !== "connected" && (
         <div className="view-overlay">
           <RefreshCw className={connection === "connecting" ? "spin" : ""} />
           <h3>
-            {connection === "connecting" ? "正在连接画面" : "画面连接已断开"}
+            {tr(connection === "connecting" ? "正在连接画面" : "画面连接已断开")}
           </h3>
-          <p>后台任务不会因画面断开而自动结束。</p>
+          <p>{tr("后台任务不会因画面断开而自动结束。")}</p>
           {connection === "disconnected" && (
             <button
               className="primary"
               onClick={() => setAttempt((v) => v + 1)}
             >
-              重新连接画面
+              {tr("重新连接画面")}
             </button>
           )}
         </div>
