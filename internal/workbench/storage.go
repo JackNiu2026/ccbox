@@ -125,6 +125,20 @@ func (s *Server) recoverEnvironmentStorage(w http.ResponseWriter, r *http.Reques
 	})
 }
 
+type missingStorageView struct {
+	cage.StorageLocation
+	Error              string `json:"error"`
+	SuggestedDirectory string `json:"suggested_directory,omitempty"`
+}
+
+func (s *Server) missingStorage(location cage.StorageLocation, err error) *missingStorageView {
+	suggested := cage.InitialStorageDirectory(s.exe)
+	if suggested != "" && cage.ValidateStorageTarget(s.profile, suggested) != nil {
+		suggested = ""
+	}
+	return &missingStorageView{location, err.Error(), suggested}
+}
+
 func (s *Server) environmentStorage(w http.ResponseWriter, r *http.Request) {
 	if !s.localVMStorage() {
 		http.Error(w, "仅本机虚拟机支持调整存储位置", http.StatusConflict)
@@ -137,15 +151,7 @@ func (s *Server) environmentStorage(w http.ResponseWriter, r *http.Request) {
 		}
 		location, err := cage.GetStorageLocation(s.profile)
 		if errors.Is(err, cage.ErrStorageMissing) && s.macosGuest == nil && s.windowsGuest == nil {
-			suggested := cage.InitialStorageDirectory(s.exe)
-			if suggested != "" && cage.ValidateStorageTarget(s.profile, suggested) != nil {
-				suggested = ""
-			}
-			jsonReply(w, struct {
-				cage.StorageLocation
-				Error              string `json:"error"`
-				SuggestedDirectory string `json:"suggested_directory,omitempty"`
-			}{location, err.Error(), suggested})
+			jsonReply(w, s.missingStorage(location, err))
 			return
 		}
 		if err != nil {

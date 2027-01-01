@@ -27,16 +27,17 @@ type initializationRecord struct {
 }
 
 type initializationView struct {
-	HomeInstallation string `json:"home_installation,omitempty"`
-	StorageMissing   bool   `json:"storage_missing,omitempty"`
-	CLIChosen        bool   `json:"cli_chosen,omitempty"`
-	DeferCLI         bool   `json:"defer_cli,omitempty"`
-	Lite             bool   `json:"lite,omitempty"`
-	Full             bool   `json:"full,omitempty"`
-	Required         bool   `json:"required"`
-	Started          bool   `json:"started"`
-	Tracked          bool   `json:"tracked"`
-	Prepared         bool   `json:"prepared"`
+	HomeInstallation string              `json:"home_installation,omitempty"`
+	StorageMissing   bool                `json:"storage_missing,omitempty"`
+	StorageLocation  *missingStorageView `json:"storage_location,omitempty"`
+	CLIChosen        bool                `json:"cli_chosen,omitempty"`
+	DeferCLI         bool                `json:"defer_cli,omitempty"`
+	Lite             bool                `json:"lite,omitempty"`
+	Full             bool                `json:"full,omitempty"`
+	Required         bool                `json:"required"`
+	Started          bool                `json:"started"`
+	Tracked          bool                `json:"tracked"`
+	Prepared         bool                `json:"prepared"`
 }
 
 func (s *Server) initializationState() (initializationView, error) {
@@ -54,11 +55,11 @@ func (s *Server) initializationState() (initializationView, error) {
 			return initializationView{}, err
 		}
 		prepared := s.environmentPrepared()
-		// An old "completed" belongs to the previous disk. A fresh Lite
-		// storage choice must go through setup even if the profile survived.
-		if vm.LiteInstaller() && (!record.Started || record.Completed) && pending == nil && !prepared && s.macosGuest == nil && s.windowsGuest == nil {
-			if loc, e := cage.GetStorageLocation(s.profile); e == nil && !loc.HasEnvironment {
-				return initializationView{Required: !record.MediaReady || !s.liteMediaPresent(), Tracked: true, CLIChosen: record.CLIChosen, DeferCLI: record.DeferCLI}, nil
+		// A completion on the previous disk cannot skip setup after the user
+		// explicitly chose new empty storage. Preserve existing Full upgrades.
+		if (vm.LiteInstaller() || vm.FullInstaller()) && (!record.Started || record.Completed) && pending == nil && !prepared && s.macosGuest == nil && s.windowsGuest == nil {
+			if loc, e := cage.GetStorageLocation(s.profile); e == nil && !loc.HasEnvironment && (vm.LiteInstaller() || loc.ReplacedMissing) {
+				return initializationView{Required: vm.FullInstaller() || !record.MediaReady || !s.liteMediaPresent(), Tracked: true, CLIChosen: record.CLIChosen, DeferCLI: record.DeferCLI}, nil
 			}
 		}
 		unboundMac := pending != nil && pending.System == guestos.MacOS && s.macosGuest == nil
@@ -179,8 +180,13 @@ func (s *Server) initialization(w http.ResponseWriter, r *http.Request) {
 		// Uninstall keeps the user profile. A completed setup record must
 		// not hide a missing disk when the app is reinstalled elsewhere.
 		if s.localVMStorage() && s.windowsGuest == nil && s.macosGuest == nil && !s.storageRecoveryStatus().Required {
-			_, storageErr := cage.GetStorageLocation(s.profile)
+			location, storageErr := cage.GetStorageLocation(s.profile)
 			state.StorageMissing = errors.Is(storageErr, cage.ErrStorageMissing)
+			// Give the local recovery form the same snapshot that opened it.
+			// A later read can fail. The storage job still revalidates under lock.
+			if state.StorageMissing && s.hasTrustedView(r) {
+				state.StorageLocation = s.missingStorage(location, storageErr)
+			}
 		}
 		// A reload during provisioning must rejoin the running workbench.
 		// Only override the GET view for a verified Lite hand-off. A missing

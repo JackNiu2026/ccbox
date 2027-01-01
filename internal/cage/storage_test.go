@@ -123,6 +123,86 @@ func TestStorageReplaceMissingDirectoryRetainsOriginalLocation(t *testing.T) {
 	assertStorageFile(t, filepath.Join(original, "state", file), payload)
 }
 
+func TestStorageMissingChecksEmptyShellAndRechecksBeforeSwitch(t *testing.T) {
+	profile, root := newStorageFixture(t)
+	old := filepath.Join(root, "BoxData")
+	if _, err := MoveStorage(t.Context(), profile, old, storageExpectation(t, profile), nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(old, old+"-away"); err != nil {
+		t.Fatal(err)
+	}
+	// A matching junction is not permission to replace a disk with
+	// unknown contents, an unexpected link, or a different identity.
+	blocked := func() {
+		t.Helper()
+		if loc, err := GetStorageLocation(profile); err == nil || errors.Is(err, ErrStorageMissing) || loc.Missing {
+			t.Fatalf("allowed replacement of ambiguous storage: %+v, %v", loc, err)
+		}
+	}
+	swap := func(name string) {
+		t.Helper()
+		if err := os.Rename(old, filepath.Join(root, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeStorageFixture(t, filepath.Join(old, storageMarker), []byte("different"))
+	blocked()
+	swap("wrong-id")
+	writeStorageFixture(t, filepath.Join(old, "other"), []byte("keep"))
+	blocked()
+	swap("not-empty")
+	other := filepath.Join(root, "unrelated")
+	if err := os.Mkdir(other, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkStorage(old, other); err != nil {
+		t.Fatal(err)
+	}
+	blocked()
+	swap("directory-link")
+	if err := os.Mkdir(old, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := linkStorage(filepath.Join(old, "state"), other); err != nil {
+		t.Fatal(err)
+	}
+	blocked()
+	swap("state-link")
+	state := filepath.Join(old, "state")
+	if err := os.MkdirAll(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	loc, err := GetStorageLocation(profile)
+	if !errors.Is(err, ErrStorageMissing) || !loc.Missing {
+		t.Fatal(loc, err)
+	}
+	if _, _, err := AcquireStorageUse(profile); err == nil {
+		t.Fatal("started with an empty unverified directory")
+	}
+	for _, path := range []string{old, filepath.Join(old, "new"), filepath.Dir(old)} {
+		if err := ValidateStorageTarget(profile, path); err == nil {
+			t.Fatal("accepted overlapping destination", path)
+		}
+	}
+	disk := filepath.Join(state, "lima", "vm", "disk")
+	replacement := filepath.Join(root, "replacement")
+	payload := []byte("reconnected")
+	_, err = MoveStorageWithProgress(t.Context(), profile, replacement, loc, nil, func(p StorageProgress) {
+		if p.Phase == "switch" {
+			writeStorageFixture(t, disk, payload)
+		}
+	})
+	if err == nil {
+		t.Fatal("changed storage after the disk reappeared")
+	}
+	assertStorageFile(t, filepath.Join(profile, "state", "lima", "vm", "disk"), payload)
+	blocked()
+	if _, err := os.Stat(filepath.Join(replacement, storageMarker)); !os.IsNotExist(err) {
+		t.Fatal("failed switch left a new binding")
+	}
+}
+
 func TestStorageRefusesBusyAndRollsBackCancelledCopy(t *testing.T) {
 	profile, root := newStorageFixture(t)
 	lease, _, err := AcquireStorageUse(profile)

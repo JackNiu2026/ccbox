@@ -22,19 +22,21 @@ import (
 )
 
 type StorageLocation struct {
-	Directory      string `json:"directory"`
-	Custom         bool   `json:"custom"`
-	HasEnvironment bool   `json:"has_environment"`
-	Backup         string `json:"backup,omitempty"`
-	Missing        bool   `json:"missing,omitempty"`
+	Directory       string `json:"directory"`
+	Custom          bool   `json:"custom"`
+	HasEnvironment  bool   `json:"has_environment"`
+	Backup          string `json:"backup,omitempty"`
+	Missing         bool   `json:"missing,omitempty"`
+	ReplacedMissing bool   `json:"-"`
 }
 
 var ErrStorageMissing = errors.New("环境存储目录已不存在")
 
 type storageRecord struct {
-	Directory string   `json:"directory"`
-	ID        string   `json:"id"`
-	Backups   []string `json:"backups,omitempty"`
+	Directory       string   `json:"directory"`
+	ID              string   `json:"id"`
+	Backups         []string `json:"backups,omitempty"`
+	ReplacedMissing bool     `json:"replaced_missing,omitempty"`
 }
 
 const locationFile = "environment-storage.json"
@@ -192,7 +194,7 @@ func getStorageLocation(profile string) (StorageLocation, error) {
 		return StorageLocation{}, err
 	}
 	anchor := storageAnchor(profile)
-	loc := StorageLocation{Directory: anchor, Custom: r.Directory != ""}
+	loc := StorageLocation{Directory: anchor, Custom: r.Directory != "", ReplacedMissing: r.ReplacedMissing}
 	if len(r.Backups) > 0 {
 		loc.Backup = r.Backups[len(r.Backups)-1]
 	}
@@ -249,11 +251,45 @@ func getStorageLocation(profile string) (StorageLocation, error) {
 	return loc, nil
 }
 
+// An uninstall can leave the directory itself, or an empty state folder.
+// Treat only those two shapes as missing. A marker (even an invalid one),
+// links, unreadable entries and any other content need the original binding.
+func emptyStorageShell(directory string, info os.FileInfo) bool {
+	if !info.IsDir() || info.Mode()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return false
+	}
+	real, err := paths.Resolve(directory)
+	if err != nil || !sameStoragePath(real, directory) || localStorageVolume(real) != nil {
+		return false
+	}
+	entries, err := os.ReadDir(directory)
+	if err != nil || len(entries) > 1 {
+		return false
+	}
+	if len(entries) == 0 {
+		return true
+	}
+	if entries[0].Name() != "state" || !entries[0].IsDir() || entries[0].Type()&(os.ModeSymlink|os.ModeIrregular) != 0 {
+		return false
+	}
+	state := filepath.Join(directory, "state")
+	real, err = paths.Resolve(state)
+	if err != nil || !sameStoragePath(real, state) {
+		return false
+	}
+	entries, err = os.ReadDir(state)
+	return err == nil && len(entries) == 0
+}
+
 // A missing parent may be a disconnected volume. A real anchor may contain
 // data even if the custom location is gone. Preserve the original binding in
 // either case.
 func storageDirectoryMissing(anchor, directory string) bool {
-	if _, err := os.Lstat(directory); !errors.Is(err, os.ErrNotExist) {
+	if info, err := os.Lstat(directory); err == nil {
+		if !emptyStorageShell(directory, info) {
+			return false
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return false
 	}
 	parent := filepath.Dir(directory)
@@ -559,7 +595,7 @@ func moveStorage(ctx context.Context, profile, directory string, expected Storag
 		return loc, err
 	}
 	id := fmt.Sprintf("%x", token)
-	next := storageRecord{Directory: directory, ID: id, Backups: append([]string(nil), previous.Backups...)}
+	next := storageRecord{Directory: directory, ID: id, Backups: append([]string(nil), previous.Backups...), ReplacedMissing: missing}
 	anchorBackup := filepath.Join(profile, "state-backup-"+id)
 	src := anchor
 	info, statErr := os.Lstat(anchor)

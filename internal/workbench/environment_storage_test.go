@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/sylvinus/agent-vm/internal/cage"
@@ -125,6 +126,108 @@ func TestStorageChangeIsLocalAndRequiresUnlockedSession(t *testing.T) {
 	}
 }
 
+func TestStorageReinstallWithDeletedBoxData(t *testing.T) {
+	for _, residue := range []string{"absent", "empty folder", "empty state"} {
+		t.Run(residue, func(t *testing.T) {
+			s := testServer(t)
+			root, err := filepath.EvalSymlinks(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			app := filepath.Join(root, "CCBox")
+			old := filepath.Join(app, "BoxData")
+			// Reinstalling in place points the packaged default at the old
+			// path. This is a fixture only. No launcher or installer runs.
+			if runtime.GOOS == "windows" {
+				s.exe = filepath.Join(app, "resources", "cage.exe")
+				if err := os.MkdirAll(filepath.Dir(s.exe), 0700); err != nil {
+					t.Fatal(err)
+				}
+				for path, content := range map[string]string{
+					s.exe: "", filepath.Join(app, "CCBox.exe"): "",
+					filepath.Join(app, "ccBox.install-id"): "org.ccbox.desktop",
+				} {
+					if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if cage.InitialStorageDirectory(s.exe) != old {
+					t.Fatal("invalid packaged storage fixture")
+				}
+			}
+			fresh, err := cage.GetStorageLocation(s.profile)
+			if err != nil {
+				t.Fatal(err)
+			}
+			original, err := cage.MoveStorage(t.Context(), s.profile, old, fresh, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Completed: true}); err != nil {
+				t.Fatal(err)
+			}
+			away := old + "-away"
+			if err := os.Rename(old, away); err != nil {
+				t.Fatal(err)
+			}
+			initial := initializationRequest(s, "", true)
+			var view initializationView
+			if initial.Code != 200 || json.Unmarshal(initial.Body.Bytes(), &view) != nil || !view.StorageMissing {
+				t.Fatalf("missing setup gate: %s", initial.Body)
+			}
+			if loc := view.StorageLocation; loc == nil || !loc.Missing || loc.Directory != original.Directory || loc.SuggestedDirectory != "" {
+				t.Errorf("desktop lost the initial missing-path snapshot: %s", initial.Body)
+			}
+			if public := initializationRequest(s, "", false); public.Code != 200 || strings.Contains(public.Body.String(), "storage_location") {
+				t.Fatalf("exposed local storage details: %s", public.Body)
+			}
+			// Between the setup gate and the storage request, the old path
+			// may reappear as an empty shell, without its disk or identity.
+			if residue != "absent" {
+				dir := old
+				if residue == "empty state" {
+					dir = filepath.Join(dir, "state")
+				}
+				if err := os.MkdirAll(dir, 0700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var reopened initializationView
+			if r := initializationRequest(s, "", true); r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &reopened) != nil || !reopened.StorageMissing || reopened.StorageLocation == nil {
+				t.Fatalf("reopened without the recovery form: %s", r.Body)
+			}
+			const endpoint = "/api/environment/storage"
+			for range 2 {
+				r := request(s, "GET", endpoint, s.origin, "", true)
+				var loc cage.StorageLocation
+				if r.Code != 200 || json.Unmarshal(r.Body.Bytes(), &loc) != nil || !loc.Missing || loc.Directory != original.Directory {
+					t.Fatalf("cannot select replacement: %d %s", r.Code, r.Body)
+				}
+			}
+			replacement := filepath.Join(root, "new")
+			body, _ := json.Marshal(map[string]any{"directory": replacement, "previous": original.Directory, "missing": true})
+			if r := request(s, "POST", endpoint, s.origin, string(body), true); r.Code != 200 {
+				t.Fatal(r.Code, r.Body)
+			}
+			if job := awaitJobIdle(t, &s.jobs); job.Error != "" {
+				t.Fatal(job.Error)
+			}
+			next, err := cage.GetStorageLocation(s.profile)
+			if err != nil || next.Backup != original.Directory || next.HasEnvironment || next.Missing || next.Directory != replacement || !next.ReplacedMissing {
+				t.Fatalf("replacement %+v, %v", next, err)
+			}
+			after := initializationRequest(s, "", true)
+			var state initializationView
+			if after.Code != 200 || json.Unmarshal(after.Body.Bytes(), &state) != nil || state.StorageMissing || state.Prepared || state.Started || state.Required != (vm.LiteInstaller() || vm.FullInstaller()) {
+				t.Fatalf("stale completion after replacement: %s", after.Body)
+			}
+			if _, err := os.Lstat(filepath.Join(old, ".cage-storage-id")); !os.IsNotExist(err) {
+				t.Fatal("reclaimed old storage")
+			}
+		})
+	}
+}
+
 func TestStorageReinstallWithMissingAppFolder(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows installation folders")
@@ -204,7 +307,7 @@ func TestStorageReinstallWithMissingAppFolder(t *testing.T) {
 			if job := apply(true); job.Error != "" {
 				t.Fatal(job.Error)
 			}
-			expectSetup = vm.LiteInstaller()
+			expectSetup = vm.LiteInstaller() || vm.FullInstaller()
 			next, err := cage.GetStorageLocation(s.profile)
 			if err != nil || next.Backup != loc.Directory || next.HasEnvironment || missing() {
 				t.Fatalf("bad replacement %+v, %v", next, err)

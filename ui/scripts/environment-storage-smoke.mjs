@@ -88,6 +88,7 @@ if (platform === "windows") {
   const suggested = "D:\\CCBox\\BoxData";
   const selected = "D:\\自选位置\\新环境";
   const saves = [];
+  let readFailure = true;
   let storage = { directory: old, suggested_directory: suggested, missing: true };
   const f = await createWorkbench({
     waitForReady: false,
@@ -96,7 +97,10 @@ if (platform === "windows") {
     beforeNavigate: async (page, state) => {
       state.status.local_vm_storage = true;
       await page.route("**/api/environment/storage", route => {
-        if (route.request().method() === "GET") return route.fulfill({ json: storage });
+        if (route.request().method() === "GET") {
+          if (readFailure) return route.fulfill({ status: 400, contentType: "text/plain; charset=utf-8", body: "环境存储不可用，请重新连接原磁盘：" + old });
+          return route.fulfill({ json: storage });
+        }
         const input = route.request().postDataJSON();
         saves.push(input);
         const job = { kind: "storage", id: "storage-" + saves.length, running: false };
@@ -114,7 +118,13 @@ if (platform === "windows") {
     const { page, state } = f;
     const button = name => page.getByRole("button", { name, exact: true });
     const input = page.locator("#initialization-directory");
-    await page.waitForFunction(path => document.querySelector("#initialization-directory")?.value === path, suggested);
+    await page.getByText(/环境存储不可用/).waitFor();
+    readFailure = false;
+    await button("重新检查原目录").click();
+    await page.getByText(/仍未找到原目录/).waitFor();
+    assert.equal(await button("选择文件夹").isEnabled(), true);
+    assert.equal(await page.getByText(/环境存储不可用/).count(), 0);
+    assert.equal(await input.inputValue(), suggested);
     await page.getByText(old, { exact: true }).waitFor();
     if (process.env.CCBOX_STORAGE_REINSTALL_SCREENSHOT) await page.screenshot({path: process.env.CCBOX_STORAGE_REINSTALL_SCREENSHOT});
     await button("重新检查原目录").click();
@@ -139,4 +149,57 @@ if (platform === "windows") {
     assert.deepEqual(f.errors, []);
     console.log("Reinstall storage selection, retry, cancellation, occupied folder and confirmed replacement passed");
   } finally { await f.browser.close(); }
+
+}
+
+if (platform === "windows") {
+  const old = "E:\\CCBox\\BoxData";
+  const selected = "E:\\CCBoxData-New";
+  let restored = false, reads = 0;
+  const desktop = await createWorkbench({
+    waitForReady: false,
+    initialization: { required: false, tracked: true, storage_missing: true, storage_location: { directory: old, missing: true, custom: true } },
+    clientContext: { mode: "local", connection_id: "local", client_platform: platform, server_platform: platform, connection: { state: "disconnected" } },
+    beforeNavigate: async (page, state) => {
+      state.status.local_vm_storage = true;
+      await page.route("**/api/environment/storage", route => {
+        assert.equal(route.request().method(), "GET");
+        reads++;
+        if (!restored) return route.fulfill({ status: 400, contentType: "text/plain", body: "环境存储不可用，请重新连接原磁盘：" + old });
+        state.initialization = { required: false, tracked: true, prepared: true };
+        return route.fulfill({ json: { directory: old, has_environment: true } });
+      });
+    },
+  });
+  try {
+    const { page, state } = desktop;
+    const button = name => page.getByRole("button", { name, exact: true });
+    const input = page.locator("#initialization-directory");
+    await page.getByText(old, { exact: true }).waitFor();
+    assert.equal(reads, 0);
+    assert.equal(await input.isEnabled(), true);
+    assert.equal(await input.inputValue(), "");
+    assert.equal(await button("使用新目录").isDisabled(), true);
+    assert.equal(await page.getByText(/安装目录以外/).count(), 1);
+    await input.fill("e:/ccbox/boxdata/");
+    assert.equal(await button("使用新目录").isDisabled(), true);
+    await input.fill(old);
+    assert.equal(await button("使用新目录").isDisabled(), true);
+    state.chosenFolder = selected;
+    await button("选择文件夹").click();
+    await page.waitForFunction(path => document.querySelector("#initialization-directory")?.value === path, selected);
+    await button("重新检查原目录").click();
+    await page.getByText(/环境存储不可用/).waitFor();
+    assert.equal(await page.getByText(/环境存储不可用/).count(), 1);
+    assert.equal(await input.inputValue(), selected);
+    assert.equal(await button("选择文件夹").isEnabled(), true);
+    await button("使用新目录").click();
+    await button("取消").click();
+    restored = true;
+    await button("重新检查原目录").click();
+    await page.getByRole("heading", { name: "先启动 CCBox 环境" }).waitFor();
+    assert.equal(reads, 2);
+    assert.deepEqual(desktop.errors, []);
+    console.log("Deleted BoxData snapshot, transient read failure and restoration without a write passed");
+  } finally { await desktop.browser.close(); }
 }

@@ -9,6 +9,7 @@ import { isRemoteClient } from "./client-context.mjs";
 import { MacOSAccountGate, useAccount } from "./account";
 import { GuestSystemPicker, HostCloneSummary, validGuestChoice } from "./guest-system-picker";
 import { InitializationStorage } from "./initialization-storage";
+import { storageDefault } from "./control-center.mjs";
 import { InitializationDNS } from "./initialization-dns";
 import { GuestProfileOptions, guestOptionsForSystem } from "./guest-profile";
 import { ProxySettings } from "./proxy-settings";
@@ -36,6 +37,7 @@ export function InitializationGate({ children, renderFirstHome }) {
   const [state, setState] = useState(null);
   const [error, setError] = useState("");
   const [attempt, retry] = useState(0);
+  const reloadSetup = useCallback(() => { setState(null); retry(value => value + 1); }, []);
   const remote = isRemoteClient();
   const needsSetup = Boolean(state?.required || account?.initial_mac_setup);
   const [paymentRequired, setPaymentRequired] = useState(false);
@@ -64,7 +66,7 @@ export function InitializationGate({ children, renderFirstHome }) {
   if (account?.initial_mac_setup) return renderFirstHome({ panel: <MacOSAccountGate inline><MacOSFirstSetup /></MacOSAccountGate> });
   if (error) return renderFirstHome({ panel: <section className="initialization-content"><h1>{tr("继续准备 CCBox")}</h1><p role="alert"><SafetyMessage message={error} /></p><button className="primary" onClick={() => retry(value => value + 1)}>{tr("重新连接")}</button><DiagnosticSettings /></section> });
   if (!state) return <StartupStage message="正在读取环境状态" />;
-  if (state.storage_missing) return renderFirstHome({ panel: <MissingStorageSetup onReady={() => { setState(null); retry(value => value + 1); }} /> });
+  if (state.storage_missing) return renderFirstHome({ panel: <MissingStorageSetup initial={state.storage_location} onReady={reloadSetup} /> });
   function requireLicense(selected) {
     if (selected !== undefined) setState(previous => ({ ...previous, cli_chosen: true, defer_cli: !selected }));
     setPaymentRequired(true);
@@ -74,60 +76,86 @@ export function InitializationGate({ children, renderFirstHome }) {
     onComplete={() => setState({ required: false })} /> : children(state);
 }
 
-function MissingStorageSetup({ onReady }) {
-  const [storage, setStorage] = useState(null);
-  const [busy, setBusy] = useState("");
+// The host separately checks physical paths, aliases and overlapping folders.
+function recoveryPathKey(path) {
+  return /^[a-z]:[\\/]/i.test(path) ? path.replaceAll("\\", "/").replace(/\/+$/, "").toLowerCase() : path;
+}
+
+function MissingStorageSetup({ initial, onReady }) {
+  const [storage, setStorage] = useState(() => initial?.missing && initial.directory
+    ? { location: initial, directory: storageDefault(initial) } : null);
+  const [attempt, retry] = useState(0);
+  const [busy, setBusy] = useState(storage ? "" : "正在检查原目录…");
   const [message, setMessage] = useState("");
   const [confirming, setConfirming] = useState(false);
   const alive = useRef(true);
+  const original = storage?.location.directory;
+  const destination = storage?.directory.trim();
+  const canReplace = !busy && storage?.location.missing && original && destination &&
+    recoveryPathKey(destination) !== recoveryPathKey(original);
   useEffect(() => {
     alive.current = true;
     return () => { alive.current = false; };
   }, []);
-  const original = storage?.location.directory;
-  const destination = storage?.directory.trim();
-  async function check(change) {
-    if (busy) return;
+  // Older controllers only return storage_missing. Use one read path for
+  // that fallback, manual checks and the receipt after a successful change.
+  useEffect(() => {
+    if (!attempt && initial?.missing && initial.directory) return;
+    let live = true;
+    api("/environment/storage", undefined, "GET", {}, { signal: AbortSignal.timeout(15000) }).then(location => {
+      if (!live) return;
+      if (!location.directory) {
+        setMessage(location.recovery?.error || "暂时无法确认存储位置，请稍后重试。");
+      } else if (location.missing) {
+        setStorage(previous => previous?.location.directory === location.directory
+          ? { ...previous, location } : { location, directory: storageDefault(location) });
+        if (attempt) setMessage("仍未找到原目录。请恢复原路径后重试，或选择新的空文件夹。");
+      } else onReady();
+    }).catch(error => { if (live) setMessage(error.message); })
+      .finally(() => { if (live) setBusy(""); });
+    return () => { live = false; };
+  }, [attempt, initial, onReady]);
+  function recheck() {
+    setMessage("");
+    setBusy("正在检查原目录…");
+    retry(value => value + 1);
+  }
+  async function replace() {
+    if (!canReplace) return;
     setConfirming(false);
     setMessage("");
-    setBusy(change ? "正在保存存储位置…" : "正在检查原目录…");
+    setBusy("正在保存存储位置…");
     try {
-      if (change) {
-        const job = await api("/environment/storage", { directory: destination, previous: original, missing: true, migrate: false });
-        if (!job.id) throw new Error("未能确认存储任务，请重新检查。");
-        while (alive.current) {
-          const { job: current } = await api("/status");
-          if (current?.id !== job.id || current.kind !== "storage") throw new Error("任务状态已变化，请重新检查。");
-          if (current.error || current.canceled) throw new Error(current.error || "操作已取消。");
-          if (!current.running) break;
-          await new Promise(resolve => setTimeout(resolve, 300));
-        }
+      const job = await api("/environment/storage", { directory: destination, previous: original, missing: true, migrate: false });
+      if (!job.id) throw new Error("未能确认存储任务，请重新检查。");
+      while (alive.current) {
+        const { job: current } = await api("/status", undefined, "GET", {}, { signal: AbortSignal.timeout(15000) });
+        if (current?.id !== job.id || current.kind !== "storage") throw new Error("任务状态已变化，请重新检查。");
+        if (current.error || current.canceled) throw new Error(current.error || "操作已取消。");
+        if (!current.running) break;
+        await new Promise(resolve => setTimeout(resolve, 300));
       }
-      if (!alive.current) return;
-      const location = await api("/environment/storage");
-      if (!alive.current) return;
-      if (location.missing) setMessage("仍未找到原目录。请恢复原路径后重试，或选择新的空文件夹。");
-      else if (!location.directory) setMessage(location.recovery?.error || "暂时无法确认存储位置，请稍后重试。");
-      else onReady();
-    } catch (error) { setMessage(error.message); }
-    finally { setBusy(""); }
+      if (alive.current) recheck();
+    } catch (error) {
+      if (alive.current) { setMessage(error.message); setBusy(""); }
+    }
   }
   return <section className="cc-install-card">
     <InstallSteps current={0} />
     <div className="initialization-title"><h1>{tr("选择环境存储位置")}</h1>
       <p>{tr("未找到上次使用的环境。如果需要保留原客机，请恢复原目录后重新检查。")}</p></div>
     {original && <p className="initialization-notice">{tr("原存储位置")} <code>{original}</code></p>}
-    <InitializationStorage value={storage} onChange={setStorage} disabled={Boolean(busy) || confirming} />
+    {storage && <InitializationStorage value={storage} onChange={setStorage} disabled={Boolean(busy) || confirming} />}
     <p>{tr("选择新目录后将重新安装客机。原路径记录会保留，旧客机内的文件和登录状态不会自动迁移。")}</p>
     {busy && <p role="status">{tr(busy)}</p>}
     {message && <p role="alert"><SafetyMessage message={tr(message)} /></p>}
     <footer className="initialization-actions">
-      <button type="button" disabled={Boolean(busy)} onClick={() => check(false)}>{tr("重新检查原目录")}</button>
-      <button type="button" className="primary" disabled={Boolean(busy) || !storage?.location.missing || !destination || destination === original} onClick={() => setConfirming(true)}>{tr("使用新目录")}</button>
+      <button type="button" disabled={Boolean(busy)} onClick={recheck}>{tr("重新检查原目录")}</button>
+      <button type="button" className="primary" disabled={!canReplace} onClick={() => setConfirming(true)}>{tr("使用新目录")}</button>
     </footer>
     {confirming && <Modal title={tr("确认使用新的空目录？")} onClose={() => setConfirming(false)} footer={<>
       <button data-safe-action onClick={() => setConfirming(false)}>{tr("取消")}</button>
-      <button className="primary" onClick={() => check(true)}>{tr("确认使用")}</button></>}>
+      <button className="primary" onClick={replace}>{tr("确认使用")}</button></>}>
       <div className="modal-body"><p>{tr("新环境将保存在这里，原客机数据不会迁移。")}</p><code>{destination}</code></div>
     </Modal>}
   </section>;

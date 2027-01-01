@@ -26,7 +26,9 @@ export function InitializationStorage({ value, onChange, disabled, debian, bundl
   }
   return <section className="initialization-storage" aria-label={tr("环境存储目录")}>
     <label htmlFor="initialization-directory">{tr("存储目录")}</label>
-    <p>{tr("系统镜像和虚拟磁盘保存在这里。建议沿用默认目录，或选择本地磁盘上的专用空文件夹。")}</p>
+    <p>{value?.location.missing && !value.location.suggested_directory
+      ? tr("请在安装目录以外选择本地空文件夹，避开原存储路径。")
+      : tr("系统镜像和虚拟磁盘保存在这里。建议沿用默认目录，或选择本地磁盘上的专用空文件夹。")}</p>
     <div className="initialization-directory-control">
       <input id="initialization-directory" value={value?.directory || ""} disabled={locked} spellCheck={false} placeholder={tr(value ? "请输入存储目录的完整路径" : "正在读取默认目录…")} onChange={event => onChange({ ...value, directory: event.target.value })} />
       {nativeAvailable() && <button type="button" disabled={locked} onClick={choose}><FolderOpen size={16} />{tr("选择文件夹")}</button>}
