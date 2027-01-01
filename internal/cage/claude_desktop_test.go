@@ -205,6 +205,116 @@ func TestClaudeDesktopInstallerRejectsUntrustedKey(t *testing.T) {
 	}
 }
 
+func TestDesktopLaunchBeforeFirstWindow(t *testing.T) {
+	_, launch, ok := strings.Cut(claudeDesktopSession, "export GTK_USE_PORTAL=1\n")
+	if !ok {
+		t.Fatal("missing app launch")
+	}
+	for _, tc := range []struct {
+		mode, calls string
+		code        int
+	}{
+		{"normal", "inline ready", 0},
+		{"retry", "inline direct ready", 0},
+		{"fail", "inline direct", 73},
+		{"terminated", "inline", 73},
+		{"closed", "inline ready", 1},
+		{"no-node", "direct ready", 0},
+		{"timeout", "inline", 74},
+	} {
+		t.Run(tc.mode, func(t *testing.T) {
+			dir := t.TempDir()
+			script := strings.NewReplacer(
+				"/usr/local/bin/cage-input-session", "mock_launch",
+				"[ -x /usr/bin/node ]", `[ "$mode" != no-node ]`,
+				"[ -r /usr/local/lib/desktop-inline.mjs ]", "true",
+				"seq 1 200", "seq 1 15",
+			).Replace(launch)
+			cmd := exec.Command("bash", "-c", `set -euo pipefail
+mode=$1
+export XDG_RUNTIME_DIR=$PWD CAGE_NOTIFY_SOCKET=fake
+profile_args=("--user-data-dir=/fake/profile with spaces")
+scale_args=(--force-device-scale-factor=2)
+mock_launch() {
+  case "$1" in
+    /usr/bin/node) kind=inline ;;
+    /usr/bin/python3) kind=direct ;;
+    *) exit 99 ;;
+  esac
+  echo "$kind" >> calls
+  printf '%s\n' "$@" > "$kind.args"
+  if [[ $mode == terminated ]]; then exit 143; fi
+  if [[ $mode == fail || ($mode == retry && $kind == inline) ]]; then
+    echo 'ProcessSingleton: sensitive-example' >&2
+    exit 1
+  fi
+  if [[ $mode != timeout ]]; then touch visible; fi
+  for i in $(seq 1 50); do
+    if test -f notified; then [[ $mode != closed ]]; exit; fi
+    sleep .02
+  done
+  exit 2
+}
+xprop() { if test -f visible; then echo 'window id # 0x1'; fi; }
+systemd-notify() { echo ready >> calls; touch notified; }
+`+script, "fixture", tc.mode)
+			cmd.Dir = dir
+			out, err := cmd.CombinedOutput()
+			if cmd.ProcessState == nil || cmd.ProcessState.ExitCode() != tc.code || strings.Contains(string(out), "sensitive-example") {
+				t.Fatalf("exit %v, want %d: %s", err, tc.code, out)
+			}
+			if tc.mode == "fail" && !strings.Contains(string(out), "desktop launch: profile busy") {
+				t.Fatal("lost safe diagnostic category", string(out))
+			}
+			calls, err := os.ReadFile(filepath.Join(dir, "calls"))
+			if err != nil || strings.Join(strings.Fields(string(calls)), " ") != tc.calls {
+				t.Fatalf("calls %s, want %s", calls, tc.calls)
+			}
+			if strings.Contains(tc.calls, "direct") {
+				args, err := os.ReadFile(filepath.Join(dir, "direct.args"))
+				if err != nil || !strings.Contains(string(args), "client_runtime.py\nclaude-desktop\n--user-data-dir=/fake/profile with spaces\n--force-device-scale-factor=2\n--password-store=gnome-libsecret") || strings.Contains(string(args), "remote-debugging") {
+					t.Fatalf("lost launch settings: %s", args)
+				}
+			}
+		})
+	}
+}
+
+func TestDesktopStartReportsSessionFailure(t *testing.T) {
+	_, poll, ok := strings.Cut(claudeDesktopStart, "for i in $(seq 1 300); do")
+	if !ok {
+		t.Fatal("missing post-unlock poll")
+	}
+	for _, tc := range []struct{ code, reason string }{
+		{"71", "密钥环解锁失败"},
+		{"72", "文件服务未就绪"},
+		{"73", "窗口出现前退出"},
+		{"74", "等待窗口超时"},
+		{"1", "图形会话启动失败"},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			script := `set -euo pipefail
+unit=ccbox-claude-desktop@2.service
+status=$1
+systemctl() {
+  case "$1" in
+    is-active) return 3 ;;
+    is-failed) return 0 ;;
+    show) test "$*" = "show -p ExecMainStatus --value $unit" && echo "$status" ;;
+  esac
+}
+for i in 1; do
+` + poll
+			cmd := exec.Command("bash", "-c", script, "fixture", tc.code)
+			cmd.Dir = t.TempDir()
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), tc.reason) || tc.code != "71" && strings.Contains(string(out), "密钥环") {
+				t.Fatalf("unexpected failure: %s (%v)", out, err)
+			}
+		})
+	}
+}
+
 func TestClaudeDesktopScriptsParse(t *testing.T) {
 	for name, script := range map[string]string{"install": ClaudeDesktopInstallScript(), "provision": ClaudeDesktopProvisionScript(), "session": claudeDesktopSession, "start": claudeDesktopStart, "open": claudeDesktopOpen, "browser-open": guestOpen} {
 		t.Run(name, func(t *testing.T) {

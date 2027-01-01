@@ -33,7 +33,15 @@ timeout 10 sh -c 'cat > "$1/unlock"' sh "$runtime"
 for i in $(seq 1 300); do
   if systemctl is-active --quiet "$unit"; then started=1; exit 0; fi
   if systemctl is-failed --quiet "$unit"; then
-    echo 'Claude Desktop 未能启动或密钥环未能解锁；已有登录数据保持不变。' >&2; exit 1
+    # GuestRunner and dbus-run-session preserve the session's exit status.
+    case "$(systemctl show -p ExecMainStatus --value "$unit" 2>/dev/null || :)" in
+      71) echo 'Claude Desktop 密钥环解锁失败，已有登录数据保持不变。' >&2 ;;
+      72) echo 'Claude Desktop 文件服务未就绪。' >&2 ;;
+      73) echo 'Claude Desktop 在窗口出现前退出。' >&2 ;;
+      74) echo 'Claude Desktop 等待窗口超时。' >&2 ;;
+      *) echo 'Claude Desktop 图形会话启动失败。' >&2 ;;
+    esac
+    exit 1
   fi
   sleep .1
 done

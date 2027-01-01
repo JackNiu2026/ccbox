@@ -64,7 +64,7 @@ if [ -x /usr/local/bin/cage-display-governor ]; then
   /usr/local/bin/cage-display-governor &
 fi
 mkfifo -m 0600 "$XDG_RUNTIME_DIR/unlock"
-gnome-keyring-daemon --unlock --components=secrets < "$XDG_RUNTIME_DIR/unlock" >/dev/null
+gnome-keyring-daemon --unlock --components=secrets < "$XDG_RUNTIME_DIR/unlock" >/dev/null || exit 71
 rm "$XDG_RUNTIME_DIR/unlock"
 # Do not replace or erase an existing keyring when the supplied key is wrong.
 keyring_unlocked() {
@@ -75,7 +75,7 @@ for i in $(seq 1 50); do
   if keyring_unlocked; then break; fi
   sleep .1
 done
-keyring_unlocked || { echo '无法解锁已有密钥环，登录数据未修改。' >&2; exit 1; }
+keyring_unlocked || { echo '无法解锁已有密钥环，登录数据未修改。' >&2; exit 71; }
 touch "$XDG_RUNTIME_DIR/keyring-ready"
 # Record the running application's density for clients that reconnect later.
 display_scale=2
@@ -116,27 +116,61 @@ fi
 /usr/local/bin/cage-desktop-files &
 files_pid=$!
 for i in $(seq 1 100); do
-  kill -0 "$files_pid"
+  kill -0 "$files_pid" 2>/dev/null || exit 72
   if [ -S "$XDG_RUNTIME_DIR/files.sock" ]; then break; fi
   sleep .1
 done
-test -S "$XDG_RUNTIME_DIR/files.sock"
+test -S "$XDG_RUNTIME_DIR/files.sock" || exit 72
 export GTK_USE_PORTAL=1
 # Openbox is not auto-detected as a libsecret desktop by Electron. Select the
 # unlocked keyring explicitly so OAuth tokens survive application restarts.
-launcher=(/usr/bin/python3 -I /usr/local/bin/client_runtime.py claude-desktop)
+direct=(/usr/bin/python3 -I /usr/local/bin/client_runtime.py claude-desktop)
+inline=0
 if [ -x /usr/bin/node ] && [ -r /usr/local/lib/desktop-inline.mjs ]; then
-  launcher=(/usr/bin/node /usr/local/lib/desktop-inline.mjs)
+  inline=1
 fi
-/usr/local/bin/cage-input-session "${launcher[@]}" "${profile_args[@]}" "${scale_args[@]}" --password-store=gnome-libsecret --xdg-portal-required-version=3 &
-app_pid=$!
-# The service becomes ready only after the application has opened a window.
+# Application output may contain private URLs or account data. Only report
+# fixed categories. Never pass arbitrary app text to the host or journal.
+desktop_diagnostics() {
+  awk '
+    /ProcessSingleton|SingletonLock|profile appears to be in use/ { reason="profile busy" }
+    /error while loading shared libraries|cannot open shared object file/ { reason="missing library" }
+    /No usable sandbox|SUID sandbox helper/ { reason="sandbox unavailable" }
+    /Permission denied|EACCES/ { reason="access denied" }
+    /No space left on device|ENOSPC/ { reason="disk full" }
+    reason && !reported { print "desktop launch: " reason; fflush(); reported=1 }
+  ' >&2
+}
+launch_desktop() {
+  /usr/local/bin/cage-input-session "$@" "${profile_args[@]}" "${scale_args[@]}" \
+    --password-store=gnome-libsecret --xdg-portal-required-version=3 \
+    > /dev/null 2> >(desktop_diagnostics) &
+  app_pid=$!
+}
+if (( inline )); then
+  launch_desktop /usr/bin/node /usr/local/lib/desktop-inline.mjs
+else
+  launch_desktop "${direct[@]}"
+fi
+
+# Share a single startup deadline across both launchers. Never restart a
+# running app or a window the user has already seen and closed.
 for i in $(seq 1 200); do
-  kill -0 "$app_pid"
-  if xprop -root _NET_CLIENT_LIST 2>/dev/null | grep -q '0x[1-9a-f]'; then
+  if ! kill -0 "$app_pid" 2>/dev/null; then
+    rc=0
+    wait "$app_pid" || rc=$?
+    printf 'desktop exited before first window: inline=%d status=%d\n' "$inline" "$rc" >&2
+    if (( !inline || rc == 137 || rc == 143 || rc == 130 )); then exit 73; fi
+    inline=0
+    if [ -S "$XDG_RUNTIME_DIR/translation.sock" ]; then rm -f "$XDG_RUNTIME_DIR/translation.sock"; fi
+    launch_desktop "${direct[@]}"
+    continue
+  fi
+  if xprop -root _NET_CLIENT_LIST 2>/dev/null | grep -q '0x[1-9a-fA-F]'; then
     NOTIFY_SOCKET="$CAGE_NOTIFY_SOCKET" systemd-notify --ready
-    break
+    wait "$app_pid"
+    exit 0
   fi
   sleep .1
 done
-wait "$app_pid"
+exit 74

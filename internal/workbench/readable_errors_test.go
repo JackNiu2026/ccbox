@@ -10,6 +10,23 @@ import (
 	"testing"
 )
 
+func TestClaudeDesktopLaunchFailureReasons(t *testing.T) {
+	for _, action := range []string{"打开 Claude Desktop", "打开独立 Claude Desktop"} {
+		for output, want := range map[string]string{
+			"Claude Desktop 在窗口出现前退出":     "窗口出现前退出",
+			"Claude Desktop 密钥环解锁失败":      "密钥环解锁失败",
+			"Claude Desktop 等待窗口超时":       "等待窗口超时",
+			"Claude Desktop 未能启动或密钥环未能解锁": "启动未完成",
+		} {
+			cause := errors.New("exit status 1")
+			err := executionFailure(action, cause, output+" sensitive-example")
+			if !errors.Is(err, cause) || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "sensitive-example") {
+				t.Errorf("%s: %v", output, err)
+			}
+		}
+	}
+}
+
 func TestWindowsMaintenanceFailureRetainsStageForBothJobs(t *testing.T) {
 	cause := errors.New("synthetic maintenance process failed")
 	for _, action := range []string{"修复 Windows 系统助手", "更新原生客机组件"} {
