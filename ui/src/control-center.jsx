@@ -376,10 +376,10 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
         <AppLink kind="code" title="Claude Code" subtitle="在终端中编程" onClick={onCode}
           disabled={!canWork || !codeAvailable} disabledReason={waiting || "暂不可用"} />
         {ai?.rows.map(row => {
-          const action = row.external ? "管理" : !row.installed ? "安装" : row.session ? "回到窗口" : row.target ? "打开" : "添加账号";
-          const subtitle = row.target ? tr("{0} · {1}", tr(action), row.target.label) : tr(action);
+          const action = row.external || row.unavailable || row.pending || ai.disabled ? "管理" : !row.installed ? "安装" : row.session ? "回到窗口" : row.target ? "打开" : "添加账号";
+          const subtitle = row.unavailable ? tr("暂时无法核实此应用，请稍后刷新。") : row.target ? tr("{0} · {1}", tr(action), row.target.label) : tr(action);
           return <button key={row.provider} className="cc-app-link" type="button" title={subtitle}
-            disabled={ai.busy} onClick={() => row.session || (row.installed && ai.online && !row.external)
+            disabled={row.unavailable || (ai.busy && !row.session)} onClick={() => row.session || (row.installed && ai.online && !row.external)
               ? ai.open(row) : ai.manage(row.provider)}>
             <LauncherArt kind={row.provider} />
             <span><strong>{row.name}</strong><small>{subtitle}</small></span>

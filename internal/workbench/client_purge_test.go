@@ -63,7 +63,7 @@ func TestAIPurgeScriptIsolation(t *testing.T) {
 		}
 	}
 	run := func() error {
-		cmd := exec.Command(py, "-I", "-", "codex", aiA)
+		cmd := exec.Command(py, "-I", "-", "codex", aiA, aiS, "-", "false")
 		cmd.Env = []string{"HOME=" + home}
 		cmd.Stdin = strings.NewReader(aiPurgeScript)
 		return cmd.Run()

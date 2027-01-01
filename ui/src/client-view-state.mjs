@@ -37,7 +37,8 @@ export function displayPaths(desktop, slot, sessionId) {
 }
 
 export function jobResult(pending, job, now = Date.now()) {
-  if (job?.id === pending.id) return job.running ? "waiting" : job.error ? "failed" : "complete";
+  if (now - pending.accepted > 31 * 60 * 1000) return "timeout";
+  if (job?.id === pending.id) return job.canceled ? "canceled" : job.running ? "waiting" : job.error ? "failed" : "complete";
   if ((job?.id && job.id !== pending.previous) || now - pending.accepted >= 15000) return "lost";
   return "waiting";
 }
@@ -46,18 +47,35 @@ export function jobResult(pending, job, now = Date.now()) {
 // before cancelling, so a late response cannot leave the callback enabled.
 export function startLogin(request, sessionId, expired) {
   const path = displayPaths(true, "", sessionId).prefix + "/actions";
-  let timer, cancellation;
+  let timer, poll, cancellation, stopped = false;
+  const finish = reason => {
+    if (stopped) return;
+    stopped = true;
+    clearTimeout(timer);
+    clearTimeout(poll);
+    expired(reason);
+  };
+  const probe = async () => {
+    if (stopped) return;
+    try {
+      const result = await request(path.replace(/actions$/, "login-status?requestId=" + requestId), undefined, "GET", {}, {signal:AbortSignal.timeout(5000)});
+      if (result?.active === false) return finish("ended");
+    } catch { /* The guest lease still expires independently. */ }
+    if (!stopped) poll = setTimeout(probe, 2500);
+  };
   const requestId = crypto.randomUUID();
-  const cancelRequest = () => request(path, {action:"cancel-login", requestId});
-  const ready = request(path, {action:"begin-login", requestId}).then(reply => {
+  const cancelRequest = () => request(path, {action:"cancel-login", requestId}, "POST", {}, {signal:AbortSignal.timeout(20000)});
+  const ready = request(path, {action:"begin-login", requestId}, "POST", {}, {signal:AbortSignal.timeout(20000)}).then(reply => {
     if (reply?.ok !== true || !(reply.expiresIn > 0 && reply.expiresIn <= 300))
       throw new Error("Invalid login response");
-    if (!cancellation) timer = setTimeout(expired, reply.expiresIn * 1000);
+    if (!cancellation) { timer = setTimeout(() => finish("expired"), reply.expiresIn * 1000); poll = setTimeout(probe, 1500); }
   }).catch(error => {
     if (!cancellation) void cancelRequest().catch(() => {});
     throw error;
   });
   return { ready, cancel() {
+    stopped = true;
+    clearTimeout(poll);
     clearTimeout(timer);
     return cancellation ??= ready.then(cancelRequest, cancelRequest);
   } };

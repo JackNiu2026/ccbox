@@ -385,5 +385,13 @@ func (s *Server) streamClaudeDesktopVNC(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	defer func() { cancel(); writer.Close(); reader.Close(); _ = cmd.Wait() }()
+	if sid, ok := strings.CutPrefix(runtime, "/run/ccbox-ai-"); ok && aiID.MatchString(sid) {
+		watch := &aiViewerReader{Reader: reader, connected: func() func() { return s.trackAIViewer(sid) }}
+		s.streamVNC(w, r, watch, writer, func() { cancel(); _ = writer.Close(); _ = reader.Close() })
+		if watch.release != nil {
+			watch.release()
+		}
+		return
+	}
 	s.streamVNC(w, r, reader, writer, func() { cancel(); _ = writer.Close(); _ = reader.Close() })
 }

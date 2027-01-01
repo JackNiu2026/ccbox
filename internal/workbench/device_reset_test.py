@@ -196,14 +196,17 @@ class DeviceResetTest(unittest.TestCase):
             calls.append(cmd)
             if cmd[:2] == ["systemctl", "list-units"]:
                 return mock.Mock(stdout=f"{valid_unit} loaded active running Account Desktop\n{invalid_unit} loaded active running Bad\n")
+            if cmd[:2] == ["systemctl", "show"]:
+                return mock.Mock(stdout="active\n")
             return mock.Mock(stdout="")
 
         with mock.patch.object(MOD.subprocess, "run", side_effect=fake_run):
             live.stop_guest_services()
 
         stop_calls = [c for c in calls if c[:2] == ["systemctl", "stop"]]
-        self.assertEqual(len(stop_calls), 1)
-        stopped = stop_calls[0][2:]
+        self.assertEqual(len(stop_calls), 3)
+        self.assertEqual(stop_calls[:2], [["systemctl", "stop", "ccbox-ai-" + p + ".service"] for p in ("codex", "antigravity")])
+        stopped = stop_calls[-1][2:]
         self.assertIn("cage-claude-desktop", stopped)
         self.assertIn(valid_unit, stopped)
         self.assertNotIn(invalid_unit, stopped)

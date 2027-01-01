@@ -8,7 +8,7 @@ import (
 )
 
 func (s *Server) ownsAIProfile(c aiClient) bool {
-	if c.Session == nil || c.External || !c.Installed {
+	if c.Session == nil || c.Pending || c.Unavailable || c.External || !c.Installed {
 		return false
 	}
 	idx, err := loadAIIndex(s.profile)
@@ -26,6 +26,15 @@ type aiLogin struct {
 	requestID string
 	cancel    context.CancelFunc
 	done      chan struct{}
+}
+
+func (s *Server) revokeAILogin() {
+	s.aiClients.mu.Lock()
+	defer s.aiClients.mu.Unlock()
+	s.aiClients.loginGeneration++
+	if l := s.aiClients.login; l != nil {
+		l.cancel()
+	}
 }
 
 func (s *Server) endAILogin(sid string) {
@@ -90,21 +99,26 @@ func (s *Server) aiLoginAction(w http.ResponseWriter, r *http.Request, sid, acti
 		jsonReply(w, map[string]any{"ok": true, "expiresIn": 0})
 		return
 	}
+	s.aiClients.mu.Lock()
+	generation := s.aiClients.loginGeneration
+	s.aiClients.mu.Unlock()
 	epoch, ok := r.Context().Value(aiEpochKey{}).(context.Context)
 	if !ok || epoch.Err() != nil || os.Getenv("CCBOX_DISABLE_AI_CLIENTS") == "1" || s.trialBlocked("/api/ai-profiles", "POST") || !s.phoneSurfaceNetwork(r.Context()) {
 		http.Error(w, "请先解锁并通过网络安全检查", 403)
 		return
 	}
-	if !s.aiClients.display.TryRLock() {
-		http.Error(w, errAIConflict.Error(), 409)
-		return
-	}
-	defer s.aiClients.display.RUnlock()
+
 	c, err := s.findAISession(r.Context(), sid)
 	if err != nil || !s.ownsAIProfile(c) {
 		http.Error(w, errAIConflict.Error(), 409)
 		return
 	}
+	lock := s.aiClients.displayLock(c.Provider)
+	if !lock.TryRLock() {
+		http.Error(w, errAIConflict.Error(), 409)
+		return
+	}
+	defer lock.RUnlock()
 	life, finish, err := s.beginActivity(epoch)
 	if err != nil {
 		http.Error(w, errAIConflict.Error(), 409)
@@ -113,7 +127,7 @@ func (s *Server) aiLoginAction(w http.ResponseWriter, r *http.Request, sid, acti
 	ctx, cancel := context.WithTimeout(life, 5*time.Minute)
 	l := &aiLogin{session: *c.Session, provider: c.Provider, token: randomToken()[:24], requestID: requestID, cancel: cancel, done: make(chan struct{})}
 	s.aiClients.mu.Lock()
-	if s.aiClients.login != nil || s.aiClients.viewers[sid] == 0 {
+	if generation != s.aiClients.loginGeneration || s.aiClients.login != nil || s.aiClients.viewers[sid] == 0 {
 		s.aiClients.mu.Unlock()
 		cancel()
 		finish()

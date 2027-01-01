@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { maskedAccount } from "./service-state.mjs";
 import { api } from "./api";
 import { clientRows, jobResult, openRequest } from "./client-view-state.mjs";
 import { translate as tr } from "./message-catalog.mjs";
@@ -9,7 +10,7 @@ const actionNames = { install: "安装", update: "更新应用", repair: "修复
 
 // The existing workbench status stream owns the job lifecycle. Never resubmit
 // a mutation to recover from a lost status update or a connection change.
-export function useAIClients({ scope, job, visible, online, page, navigate, confirm, notify }) {
+export function useAIClients({ scope, job, visible, online, page, navigation, blocked, navigate, confirm, notify }) {
   const [catalog, setCatalog] = useState(null);
   const [index, setIndex] = useState(null);
   const [error, setError] = useState("");
@@ -22,9 +23,22 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
   const currentNavigation = useRef(navigate);
   const currentScope = useRef(scope);
   const focusAfterOpen = useRef(null);
-  const rows = clientRows(catalog, index);
+  const [hide,setHide] = useState(() => {
+    try {return localStorage.getItem("ccbox:hide-emails")==="true";} catch {return false;}
+  });
+  useEffect(() => {
+    const change = e => setHide(e.detail);
+    window.addEventListener("ccbox-privacy", change);
+    return () => window.removeEventListener("ccbox-privacy", change);
+  }, []);
+  const [reopen,setReopen] = useState(null);
+  const rows = clientRows(catalog, index && {...index, profiles:index.profiles.map(p=>({...p,label:maskedAccount(p.label,hide)}))});
+  const navGeneration = useRef(0);
+  const preventFocus = useRef(false);
+  useLayoutEffect(() => { navGeneration.current++; focusAfterOpen.current = null; }, [navigation, filter]);
+  useLayoutEffect(() => { preventFocus.current = blocked; }, [blocked]);
   const busy = saving || Boolean(pending || job?.running);
-  const installedSession = rows.some(row => row.session);
+  const installedSession = rows.some(row => row.session || row.unavailable);
 
   const refresh = useCallback(async () => {
     if (!scope) return [];
@@ -33,7 +47,12 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
     try {
       const next = await get("/ai-clients");
       if (generation !== revision.current) return [];
-      setCatalog(next);
+      setCatalog(prev => ({...next, clients:next.clients?.map(c => {
+        const old = prev?.clients?.find(item => item.provider === c.provider);
+        if (!c.unavailable || !old?.session || sessionPage(old) !== currentPage.current) return c;
+        return {...c,session:old.session};
+      })}));
+      if (next.disabled) { setIndex(null); setError(""); return []; }
       if (!next?.supported) {
         setIndex(null);
         setError("");
@@ -50,14 +69,14 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
       if (target) {
         focusAfterOpen.current = null;
         const row = list.find(item => item.provider === target.provider);
-        if (row?.session?.profileId === target.profileId && currentPage.current === target.from)
+        if (row?.session?.profileId === target.profileId && currentPage.current === target.from && !preventFocus.current && navGeneration.current === target.navigation)
           currentNavigation.current(sessionPage(row));
       }
       return list;
     } catch (e) {
       if (generation === revision.current) {
+        focusAfterOpen.current = null;
         setError(e.message);
-        setIndex(null);
       }
       return [];
     }
@@ -73,6 +92,7 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
     setIndex(null);
     setError("");
     setPending(null);
+    setReopen(null);
     setFilter("all");
     setSaving(false);
     lock.current = false;
@@ -90,15 +110,32 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
     return () => clearInterval(timer);
   }, [refresh, visible, installedSession, busy]);
 
+  const latestJob = useRef(job);
+  const notice = useRef(notify);
+  useLayoutEffect(() => { latestJob.current = job; notice.current = notify; }, [job, notify]);
   useEffect(() => {
     if (!pending || saving) return;
-    const result = jobResult(pending, job);
-    if (result === "waiting") return;
-    setPending(null);
-    if (result === "lost") notify(tr("任务状态已变化，请检查客户端。"));
-    // The next catalog refresh must verify the live session before showing it.
-    if (pending.open && result === "complete") focusAfterOpen.current = pending.open;
-  }, [pending, job, saving]);
+    let disposed = false, timer;
+    async function reconcile() {
+      let j = latestJob.current;
+      if (j?.id !== pending.id || j.running) {
+        try {
+          const found = await api("/ai-clients?jobId="+encodeURIComponent(pending.id), undefined,"GET",{}, {signal:AbortSignal.timeout(4000)});
+          if (found?.id === pending.id) j = found;
+        } catch { /* Reconcile lost replies without repeating the action. */ }
+      }
+      if (disposed) return;
+      const result = jobResult(pending,j);
+      if (result === "waiting") { timer = setTimeout(reconcile,1200); return; }
+      setPending(null);
+      if (result === "failed" && latestJob.current?.id !== pending.id && j?.error) notice.current(j.error);
+      if (result === "lost" || result === "timeout") notice.current(tr("任务状态已变化，请检查客户端。"));
+      if (pending.open && result === "complete") focusAfterOpen.current = pending.open;
+      if (pending.open?.previous && result !== "complete") setReopen(pending.open);
+    }
+    void reconcile();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [pending, saving, job?.id, job?.running]);
 
   const manage = (provider = "all") => {
     setFilter(provider);
@@ -111,7 +148,7 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
     revision.current++;
     setSaving(true);
     try {
-      const result = await api(path, body);
+      const result = await api(path, body,"POST",{}, {signal:AbortSignal.timeout(body.action === "purge" ? 80000 : 20000)});
       if (currentScope.current !== scope) return false;
       if (profile) setIndex(result);
       else {
@@ -131,19 +168,20 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
   };
 
   const change = async (row, profile, action, label) => {
-    if (!index) return false;
+    if (!index || error || row.unavailable || catalog?.disabled) return false;
     if (action === "purge") {
+      const identity = [row.name, profile?.label, profile?.id.slice(-8), profile?.archivedAt && new Date(profile.archivedAt*1000).toLocaleString()].filter(Boolean).join(" · ");
       if (!profile?.archived || row.session || !await confirm({
-        title: tr("清除「{0}」的本地资料？", profile.label),
+        title: tr("清除「{0}」的本地资料？", identity),
         body: tr("会永久删除此资料中的登录状态、本地历史和文件。云端账号不会注销。"),
         confirm: tr("继续"),
       })) return false;
       const path = "/ai-profiles/" + encodeURIComponent(profile.id) + "/actions";
       try {
         if (scope !== currentScope.current) return false;
-        const { ticket } = await api(path, { action:"prepare-purge", revision:index.revision, requestId:crypto.randomUUID() });
+        const { ticket } = await api(path, { action:"prepare-purge", revision:index.revision, requestId:crypto.randomUUID() }, "POST", {}, {signal:AbortSignal.timeout(15000)});
         if (!ticket || scope !== currentScope.current || !await confirm({
-          title: tr("确认永久清除「{0}」？", profile.label),
+          title: tr("确认永久清除「{0}」？", identity),
           body: tr("此操作无法撤销。请确认重要文件已备份。"),
           confirm: tr("永久清除"),
         })) return false;
@@ -167,9 +205,10 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
   };
 
   const open = async (row, profile = row.target) => {
-    if (!profile || !row.installed) return manage(row.provider);
+    if (!profile || !row.installed || row.pending || row.unavailable || catalog?.disabled || error) return manage(row.provider);
     if (row.session?.profileId === profile.id) return navigate(sessionPage(row));
     if (!online || busy || !index) return;
+    const generation = navGeneration.current;
     const confirmed = row.session && await confirm({
       title: tr("切换至「{0}」？", profile.label),
       body: tr("将停止 {0} 的「{1}」窗口。请先保存工作，远程连接也会中断。", row.name, row.target?.label || tr("当前资料")),
@@ -179,7 +218,7 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
     if (!request) return;
     const provider = row.provider;
     await mutate("/ai-clients/" + provider + "/open", { ...request, requestId:crypto.randomUUID() },
-      { open:{provider,profileId:profile.id,from:page} });
+      { open:{provider,profileId:profile.id,from:page,navigation:generation,previous:row.session?.profileId} });
   };
 
   const stop = async row => {
@@ -189,13 +228,13 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
       confirm: tr("停止应用"),
     })) return;
     if (page === sessionPage(row)) manage(row.provider);
-    await mutate("/ai-sessions/" + encodeURIComponent(row.session.id) + "/actions", {action:"stop"});
+    await mutate("/ai-sessions/" + encodeURIComponent(row.session.id) + "/actions", {action:"stop",requestId:crypto.randomUUID()});
   };
 
   const maintain = async (row, action) => {
-    if (row.external || row.session || !online || busy) return;
+    if (row.external || row.session || row.unavailable || error || (!online && !["check-remove","remove"].includes(action)) || busy) return;
     const body = { action, requestId:crypto.randomUUID() };
-    if (action !== "check") {
+    if (action !== "check" && action !== "check-remove") {
       if (!row.plan?.id || (action === "update" && row.plan.canUpdate === false)) return;
       if (!await confirm({
         title: tr("{0} · {1}", row.name, tr(actionNames[action])),
@@ -209,6 +248,6 @@ export function useAIClients({ scope, job, visible, online, page, navigate, conf
     await mutate("/ai-clients/" + row.provider + "/maintenance", body);
   };
 
-  return { rows, filter, setFilter, manage, error, index, online, busy, refresh, change, open, stop, maintain,
-    reason:catalog?.reason, job, pending, enabled:catalog?.supported === true };
+  return { rows, reopen, hide, disabled:catalog?.disabled, filter, setFilter, manage, error, index, online, busy, refresh, change, open, stop, maintain,
+    probing:Boolean(scope && !catalog && !error), reason:catalog?.reason, job, pending, enabled:catalog?.supported === true };
 }

@@ -46,6 +46,7 @@ type jobManager struct {
 	mu           sync.Mutex
 	started      time.Time
 	lastFeedback time.Time
+	aiResults    []Job
 	state        Job
 	cancel       context.CancelFunc
 	active       *jobExecution
@@ -171,6 +172,14 @@ func (m *jobManager) finishLocked(execution *jobExecution, err error) {
 	if err == nil && m.afterSuccess != nil {
 		err = m.afterSuccess()
 	}
+	if strings.HasPrefix(m.state.Kind, "ai-client-") {
+		defer func() {
+			m.aiResults = append(m.aiResults, m.state)
+			if len(m.aiResults) > 64 {
+				m.aiResults = m.aiResults[1:]
+			}
+		}()
+	}
 	m.state.finishPower(err)
 	m.cancel, m.afterSuccess = nil, nil
 	m.state.Running = false
@@ -218,6 +227,20 @@ func jobName(kind string) string {
 		return name
 	}
 	return "本次操作"
+}
+
+func (m *jobManager) aiResult(id string) (Job, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if id != "" && m.state.ID == id {
+		return m.state, true
+	}
+	for _, j := range m.aiResults {
+		if j.ID == id {
+			return j, true
+		}
+	}
+	return Job{}, false
 }
 
 func (m *jobManager) snapshot() Job {

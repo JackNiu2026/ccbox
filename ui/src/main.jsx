@@ -380,6 +380,7 @@ function App({ firstLaunch, established = false }) {
   useEffect(() => {
     if (!status?.ready || !clipboardAvailable || !nativeAvailable() || viewingDesktopInstance) return;
     const clipboard = shareClipboard({
+      baselineOnly: true,
       connect: () => new WebSocket(runtimeSocketURL("/clipboard")), native,
       onStatus: setToast,
       setActive: active => { window.cageSharedClipboardActive = active; },
@@ -406,7 +407,7 @@ function App({ firstLaunch, established = false }) {
   const scope = !firstLaunch && !homeInstall && !storageRecovery && status?.vm_running && !connectionError
     ? clientScope(getClientContext(), system, nativeAvailable()) : "";
   const ai = useAIClients({ scope, job: status?.job, visible: windowVisible, online: status?.ready && network.mode === "open",
-    page: managementPage, navigate: setManagementPage, confirm, notify });
+    page: managementPage, navigation: JSON.stringify([active,home,desktopOpen,desktopInstance,settingsOpen,managementPage,safetyOpen]), blocked:Boolean(dialog || !windowVisible), navigate: setManagementPage, confirm, notify });
   const activeClient = ai.rows.find(row => row.session && sessionPage(row) === managementPage);
   const openSettings = async (section = "keyboard") => {
     if (ssh?.page && ssh.busy) return;
@@ -1729,7 +1730,7 @@ function App({ firstLaunch, established = false }) {
   const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": ai.enabled ? "账号管理" : "Claude 账号管理", store: "产品订购" };
   const openClaudeWeb = () => claudePage ? select(claudePage.id) : openBrowserPage("https://claude.ai/", false);
   const claudeAccounts = managementPage === accountsPage && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
-    running={status.vm_running} environmentBusy={busy || storageRecovery} summaryOnly={ai.enabled && ai.filter === "all"}
+    running={status.vm_running} environmentBusy={busy || storageRecovery} summaryOnly={(ai.enabled || ai.probing) && ai.filter === "all"}
     login={(id, saved) => createTerminal(workspace, "claude-login", id, undefined, false, saved)} />;
   const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
   const openStore = storeAvailable ? fromSidebar(() => setManagementPage("store")) : undefined;
@@ -1921,7 +1922,7 @@ function App({ firstLaunch, established = false }) {
                   }} />}
                 {managementPage === accountsPage && (ai.enabled
                   ? <React.Suspense fallback={<LoaderCircle className="spin" />}>
-                      <ProviderAccounts ai={ai} onWeb={browserAvailable && openClaudeWeb}
+                      <ProviderAccounts refreshClaude={claudeProfiles.load} ai={ai} onWeb={browserAvailable && openClaudeWeb}
                         onDesktop={desktopAvailable && openClaudeDesktop}>{claudeAccounts}</ProviderAccounts>
                     </React.Suspense>
                   : <>{ai.error && <p role="alert">{ai.error} <button onClick={ai.refresh}>{tr("重试")}</button></p>}

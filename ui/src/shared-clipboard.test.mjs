@@ -37,7 +37,7 @@ test("web copy stops before key injection after its target changes", async () =>
   }));
   assert.equal(sent, false);
 });
-function fixture({ available = true, deferFiles = false, initial = { text: "host initial" } } = {}) {
+function fixture({ baselineOnly=false, available = true, deferFiles = false, initial = { text: "host initial" } } = {}) {
   const sent = [], writes = [], active = [], notices = [], released = [], reads = [];
   let revision = 1, content = initial, pauseRead, pauseWrite, nativeGeneration = 0, delayAcks = false;
   const pendingAcks = [];
@@ -48,6 +48,7 @@ function fixture({ available = true, deferFiles = false, initial = { text: "host
     else queueMicrotask(() => socket.onmessage({ data: JSON.stringify({ ack: value.serial }) }));
   }, close() { this.readyState = 3; this.onclose?.(); } };
   const controller = shareClipboard({
+    baselineOnly,
     connect: () => socket, interval: 60000, onStatus: text => notices.push(text), setActive: value => active.push(value),
     native: async (action, value) => {
       if (action === "clipboardRevision") return revision;
@@ -83,6 +84,17 @@ function fixture({ available = true, deferFiles = false, initial = { text: "host
     },
   };
 }
+
+test("a private desktop revision is only sent on explicit paste", async () => {
+  const f = fixture({baselineOnly:true,initial:{text:"private"}});
+  try {
+    await settle();
+    assert.deepEqual(f.sent,[{text:""}]);
+    assert.equal(f.reads.length,0);
+    await f.controller.sync();
+    assert.deepEqual(f.sent.at(-1),{text:"private"});
+  } finally { f.controller.dispose(); }
+});
 
 test("explicit sync rereads a superseded host snapshot and waits for the latest guest acknowledgement", async () => {
   const f = fixture();

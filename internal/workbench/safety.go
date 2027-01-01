@@ -276,6 +276,8 @@ func (s *Server) pauseNetworkNow(reason string) error {
 func (s *Server) revokeNetworkNow(reason string, pause bool) error {
 	var intentErr error
 	s.mu.Lock()
+	s.revokeAIMaintenanceLocked()
+	s.revokeAILogin()
 	if pause {
 		s.recovery = networkRecovery{}
 		s.networkPaused = true

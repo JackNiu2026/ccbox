@@ -4,10 +4,94 @@ import (
 	"context"
 	"encoding/base64"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestAIShutdownAfterDisconnectedCommit(t *testing.T) {
+	s := testServer(t)
+	path := s.maintenanceReceipt()
+	if err := writePrivate(path, map[string]string{"provider": "codex"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, status := range []string{"active", "activating", "deactivating", "unknown", "", "inactive"} {
+		err := reconcileAIMaintenance(path, func(context.Context) ([]byte, error) {
+			if status == "" {
+				return nil, context.DeadlineExceeded
+			}
+			return []byte(status), nil
+		})
+		_, stat := os.Stat(path)
+		if (status == "inactive") != (err == nil) || os.IsNotExist(stat) != (err == nil) {
+			t.Fatal(status, err, stat)
+		}
+	}
+	if err := s.guardAIMaintenance(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAISeparateRemovalAndLiveAuthorization(t *testing.T) {
+	tx := strings.Repeat("a", 64)
+	p, err := parseAIPlan("REMOVE " + tx + " 1.2")
+	if err != nil || !p.RemoveOnly || p.CanUpdate || p.transaction != tx {
+		t.Fatal(p, err)
+	}
+	for _, action := range []string{"check-remove", "remove"} {
+		in := aiMaintenanceRequest{Action: action, RequestID: "request-test"}
+		if action == "remove" {
+			in.PlanID = p.ID
+		}
+		if !in.offline() || !in.valid() {
+			t.Fatal(in)
+		}
+	}
+	s := testServer(t)
+	path := "/api/ai-clients/codex/maintenance"
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	s.aiClients.maintenanceCancel = cancel
+	s.networkPaused = true
+	if s.aiMaintenanceAuthorization(ctx, p, false, path)(ctx, true) {
+		t.Fatal("paused internet")
+	}
+	if !s.aiMaintenanceAuthorization(ctx, p, true, path)(ctx, true) {
+		t.Fatal("local removal blocked")
+	}
+	if s.aiMaintenanceAuthorization(ctx, aiPlan{}, true, path)(ctx, true) {
+		t.Fatal("check authorized mutation")
+	}
+	expired := p
+	expired.expires = time.Now().Add(-time.Second)
+	if s.aiMaintenanceAuthorization(ctx, expired, true, path)(ctx, true) {
+		t.Fatal("expired plan")
+	}
+	s.mu.Lock()
+	s.revokeAIMaintenanceLocked()
+	s.mu.Unlock()
+	if ctx.Err() == nil || s.aiMaintenanceAuthorization(ctx, p, true, path)(ctx, true) {
+		t.Fatal("revoked maintenance")
+	}
+	proxy := maintenanceProxy{clientOrigin: aiOfflineOrigin}
+	for _, target := range []string{"deb.debian.org:443", aiOrigin("codex") + ":443", "offline:443"} {
+		if proxy.allowed(target, true) {
+			t.Fatal(target)
+		}
+	}
+}
+
+func TestAIMaintenanceFailureCodes(t *testing.T) {
+	for _, code := range []string{"HOST_SPACE", "SPACE", "PREREQUISITE", "SOURCE", "SIGNATURE", "SOURCE_CHANGED", "STATE", "CONFLICT", "DRIFT", "AUTH", "COMMIT"} {
+		if aiInstallError("ERROR "+code+"\n") == errAIInstall {
+			t.Fatal(code)
+		}
+		if aiInstallError("ERROR "+code+"\nhttps://secret@example.com") != errAIInstall {
+			t.Fatal("untrusted guest output")
+		}
+	}
+}
 
 func TestAIPlanExpiresOnRevocationOrChange(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())

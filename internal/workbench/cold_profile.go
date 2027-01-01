@@ -187,6 +187,9 @@ func coldSource(ctx context.Context, config string) (coldManifest, map[string]co
 }
 
 func (m *coldManifest) checkProfile(profile, config string, restored bool) error {
+	if _, err := loadAIIndex(profile); err != nil {
+		return err
+	}
 	cfg, err := cage.Load(config)
 	if err != nil {
 		return err

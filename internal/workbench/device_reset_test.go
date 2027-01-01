@@ -340,7 +340,7 @@ func TestDeviceResetContainerRestorePreservesReplacedData(t *testing.T) {
 			const archiveID, replacementID = "0123456789abcdef", "fedcba9876543210"
 			archiveDir := filepath.Join(s.deviceResetArchivesRoot(), archiveID)
 			oldProfile := filepath.Join(archiveDir, "guest-profile.json")
-			manifest := deviceResetArchive{ID: archiveID, State: "ready", RuntimeKind: "container", HasGuestProfile: true, ContainerArchiveID: archiveID}
+			manifest := deviceResetArchive{ID: archiveID, State: "ready", RuntimeKind: "container", HasGuestProfile: true, HasAIIndex: true, ContainerArchiveID: archiveID}
 			if err := writePrivate(filepath.Join(archiveDir, "manifest.json"), manifest); err != nil {
 				t.Fatal(err)
 			}
@@ -353,11 +353,27 @@ func TestDeviceResetContainerRestorePreservesReplacedData(t *testing.T) {
 			if err := os.WriteFile(liveProfile, []byte("legacy-profile"), 0600); err != nil {
 				t.Fatal(err)
 			}
+			for dir, id := range map[string]string{archiveDir: aiA, s.profile: aiB} {
+				idx := aiIndex{Version: 1, Disk: id, Defaults: map[string]string{"codex": id}, Profiles: []aiProfile{{ID: id, Provider: "codex", Label: id, Confirmed: true}}}
+				if err := writePrivate(filepath.Join(dir, aiProfileFile), idx); err != nil {
+					t.Fatal(err)
+				}
+			}
 			engine := &fixtureContainerArchives{current: "legacy-disk", archives: map[string]string{archiveID: "archived-disk"}}
 			if scenario == "engine failure" {
 				engine.swapErr = errors.New("simulated container rename failure")
 			}
 			err := s.restoreContainerArchive(t.Context(), engine, manifest, archiveDir, replacementID, false)
+			wantLive, wantOther, other := aiB, aiA, archiveDir
+			if scenario == "restore" {
+				wantLive, wantOther, other = aiA, aiB, filepath.Join(s.deviceResetArchivesRoot(), replacementID)
+			}
+			for dir, id := range map[string]string{s.profile: wantLive, other: wantOther} {
+				idx, e := loadAIIndex(dir)
+				if e != nil || idx.Disk != id || idx.Defaults["codex"] != id || !idx.find(id).Confirmed {
+					t.Fatalf("wrong AI identity after %s: %v %v", scenario, idx, e)
+				}
+			}
 			live, readErr := os.ReadFile(liveProfile)
 			if readErr != nil {
 				t.Fatal(readErr)

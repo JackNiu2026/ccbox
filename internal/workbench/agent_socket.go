@@ -6,6 +6,8 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
+	pathpkg "path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +22,10 @@ import (
 func AgentSocket(ctx context.Context, configPath string, target AgentTarget, path string, input io.ReadCloser, output io.Writer) (returned error) {
 	if !strings.HasPrefix(path, "/api/") || strings.ContainsAny(path, "\r\n\\") || strings.Contains(path, "#") || strings.Contains(path, "://") {
 		return &AgentError{Code: "invalid_input", Message: "Use a relative /api/ WebSocket path", NextAction: "routes"}
+	}
+	u, parseErr := url.ParseRequestURI(path)
+	if parseErr != nil || strings.ContainsAny(u.Path, "\\%") || aiClientPath(pathpkg.Clean(u.Path)) {
+		return &AgentError{Code: "native_transport_required", Message: "Manage these clients in the local CCBox desktop."}
 	}
 	c, err := agentConnectTarget(ctx, configPath, target)
 	if err != nil {

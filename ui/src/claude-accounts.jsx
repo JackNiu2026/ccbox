@@ -305,6 +305,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
   });
   const togglePrivacy = () => {
     setHide(!hide);
+    window.dispatchEvent(new CustomEvent("ccbox-privacy", {detail:!hide}));
     setQuery("");
     try { localStorage.setItem("ccbox:hide-emails", String(!hide)); }
     catch { /* Keep the setting in this panel. */ }
@@ -332,6 +333,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
   useEffect(() => {
     if (summaryOnly) {
       setRequestingUsage(false);
+      void load();
       return;
     }
     let requested = false, mounted = true;
@@ -351,8 +353,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
     return () => { mounted = false; window.removeEventListener("cage-window-visibility", openPanel); document.removeEventListener("visibilitychange", openPanel); };
   }, [load, running, summaryOnly]);
   useEffect(() => {
-    if (summaryOnly) return;
-    const timer = setInterval(() => { if (windowIsVisible()) load(undefined, true); }, checking ? 2000 : 12000);
+    const timer = setInterval(() => { if (windowIsVisible()) load(undefined, !summaryOnly); }, checking ? 2000 : 12000);
     return () => clearInterval(timer);
   }, [load, checking, summaryOnly]);
   const perform = async (operation) => {

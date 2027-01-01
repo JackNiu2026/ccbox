@@ -32,6 +32,7 @@ var maintenanceOrigins = map[string]bool{
 
 type maintenanceProxy struct {
 	clientOrigin string
+	authorize    func(context.Context, bool) bool
 	token        string
 	ctx          context.Context
 	dial         func(context.Context, string, string) (net.Conn, error)
@@ -60,6 +61,9 @@ func maintenanceDestination(address string, connect bool) bool {
 	return maintenanceOrigins[host]
 }
 func (p *maintenanceProxy) allowed(address string, connect bool) bool {
+	if p.clientOrigin == aiOfflineOrigin {
+		return false
+	}
 	if p.clientOrigin == "" {
 		return maintenanceDestination(address, connect)
 	}
@@ -93,7 +97,12 @@ func (p *maintenanceProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	// A local-only commit check. No DNS lookup or upstream connection. The
 	// temporary proxy is closed when the job or unlock generation is revoked.
-	if p.clientOrigin != "" && r.Method == http.MethodHead && r.URL.String() == "http://ccbox.invalid/commit" && p.ctx.Err() == nil {
+	commit := p.clientOrigin != "" && r.Method == http.MethodHead && r.URL.String() == "http://ccbox.invalid/commit"
+	if p.ctx.Err() != nil || p.authorize != nil && !p.authorize(p.ctx, commit) {
+		http.Error(w, "Maintenance authorization expired", 403)
+		return
+	}
+	if commit {
 		w.WriteHeader(http.StatusNoContent)
 		return
 	}
@@ -272,17 +281,21 @@ func RunMaintenanceScript(ctx context.Context, configPath, script string, stdout
 }
 
 func runMaintenanceScript(ctx context.Context, configPath string, cfg cage.Config, script string, stdout, stderr io.Writer) error {
-	return runMaintenanceOrigin(ctx, configPath, cfg, cage.DebianPrepareScript+"\n"+script, "", stdout, stderr)
+	return runMaintenanceOrigin(ctx, configPath, cfg, cage.DebianPrepareScript+"\n"+script, "", nil, stdout, stderr)
 }
 
-func runMaintenanceOrigin(ctx context.Context, configPath string, cfg cage.Config, script, origin string, stdout, stderr io.Writer) error {
+func runMaintenanceOrigin(ctx context.Context, configPath string, cfg cage.Config, script, origin string, authorize func(context.Context, bool) bool, stdout, stderr io.Writer) error {
 	profile := filepath.Dir(configPath)
-	if err := cfg.RequireManagedProxy(profile); err != nil {
-		return err
-	}
-	egress, err := cage.NewEgress(cfg)
-	if err != nil {
-		return err
+	proxy := &maintenanceProxy{clientOrigin: origin, authorize: authorize, token: randomToken(), connections: make(map[net.Conn]bool)}
+	if origin != aiOfflineOrigin {
+		if err := cfg.RequireManagedProxy(profile); err != nil {
+			return err
+		}
+		egress, err := cage.NewEgress(cfg)
+		if err != nil {
+			return err
+		}
+		proxy.dial = egress.DialContext
 	}
 	// Each download detects inactivity; cancellation still closes forwarding
 	// and stops the guest operation without imposing a total install duration.
@@ -292,8 +305,25 @@ func runMaintenanceOrigin(ctx context.Context, configPath string, cfg cage.Confi
 	if err != nil {
 		return err
 	}
-	proxy := &maintenanceProxy{clientOrigin: origin, token: randomToken(), ctx: ctx, dial: egress.DialContext, connections: make(map[net.Conn]bool)}
-	proxy.transport = &http.Transport{Proxy: nil, DialContext: egress.DialContext, DisableKeepAlives: true}
+	proxy.ctx = ctx
+	proxy.transport = &http.Transport{Proxy: nil, DialContext: proxy.dial, DisableKeepAlives: true}
+	if authorize != nil {
+		go func() {
+			ticker := time.NewTicker(2 * time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if !authorize(ctx, false) {
+						cancel()
+						return
+					}
+				}
+			}
+		}()
+	}
 	server := &http.Server{Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = server.Serve(listener) }()
 	defer server.Close()
@@ -318,12 +348,12 @@ func runMaintenanceOrigin(ctx context.Context, configPath string, cfg cage.Confi
 	cmd.Stdout = output.writer(stdout)
 	cmd.Stderr = output.writer(stderr)
 	if err = cmd.Run(); err != nil {
+		if origin != "" {
+			// The client protocol reports fixed codes only. Keep even transient
+			// credentials and package output out of logs and job results.
+			return errAIInstall
+		}
 		if ctx.Err() != nil {
-			// Disconnect the restricted proxy, but never kill dpkg mid-commit.
-			// The transient unit owns its lock and finishes locally.
-			if origin != "" {
-				return ctx.Err()
-			}
 			cleanup, finish := context.WithTimeout(context.Background(), 5*time.Second)
 			defer finish()
 			_, _ = s.guest(cleanup, "sudo systemctl stop cage-maintenance-operation.service")

@@ -21,10 +21,10 @@ function LoginControl({ id, connected, online, busy, onStatus, confirmed }) {
   const start = () => {
     if (active.current || !enabled) return;
     setState("starting");
-    const login = startLogin(api, id, () => {
+    const login = startLogin(api, id, reason => {
       if (active.current === login) {
         active.current = null;
-        setState("expired");
+        setState(reason === "ended" ? "ended" : "expired");
       }
     });
     active.current = login;
@@ -54,10 +54,10 @@ function LoginControl({ id, connected, online, busy, onStatus, confirmed }) {
   return <div className="desktop-progress" role="status">
     {activeLogin ? <>
       <button disabled={state !== "active"} onClick={cancel}>{tr("取消登录回调")}</button>
-      <small>{tr("请在 5 分钟内完成登录。锁定、断网或离开画面后回调失效。取消仅停用回调，停止应用才能关闭登录浏览器。")}</small>
+      <small>{tr("请在 5 分钟内完成登录。锁定、断网或离开画面后回调失效。取消后将关闭本次登录浏览器。")}</small>
     </> : <>
       <button disabled={busy || !enabled || state === "starting"} onClick={start}>{tr("开始登录")}</button>
-      {!confirmed && <small>{tr(state === "expired" ? "登录回调已过期，请重新开始。" : "先点击「开始登录」，再在应用中登录。")}</small>}
+      {!confirmed && <small>{tr(state === "ended" ? "授权窗口已结束，请在应用内确认登录结果。" : state === "expired" ? "登录回调已过期，请重新开始。" : "先点击「开始登录」，再在应用中登录。")}</small>}
     </>}
   </div>;
 }
@@ -79,18 +79,18 @@ export default function ClientDesktop({ client, ai, remoteRef, keyboard, visible
   return <main className="claude-desktop-view" aria-label={title}>
     <DesktopToolbar desktop={{running:true, version:client.version}}
       title={<bdi title={title} style={{display:"block",maxWidth:"30vw",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{title}</bdi>}
-      zoom={zoom} setZoom={setZoom} refresh={reconnect} deviceCheck={false} busy={ai.busy}
+      zoom={zoom} setZoom={setZoom} refresh={reconnect} deviceCheck={false} busy={client.unavailable}
       refreshLabel={tr("重新连接画面")} sidebarCollapsed={false}>
       {expandSidebar}
-      <button className="icon-button" aria-label={tr("复制")} onClick={() => remoteRef.current?.copy()}><Copy size={15}/></button>
-      <button className="icon-button" aria-label={tr("粘贴")} onClick={() => remoteRef.current?.paste()}><Clipboard size={15}/></button>
-      {!target.confirmed && <button disabled={ai.busy} onClick={() => ai.change(client, target, "confirm")}>{tr("我已登录")}</button>}
+      <button className="icon-button" aria-label={tr("复制")} onClick={() => { remoteRef.current?.focus(); remoteRef.current?.copy(); }}><Copy size={15}/></button>
+      <button className="icon-button" aria-label={tr("粘贴")} onClick={() => { remoteRef.current?.focus(); remoteRef.current?.paste(); }}><Clipboard size={15}/></button>
+      {!target.confirmed && <button disabled={ai.busy || client.unavailable} onClick={() => ai.change(client, target, "confirm")}>{tr("我已登录")}</button>}
       <button onClick={() => ai.manage(client.provider)}><UsersRound size={15}/>{tr("管理")}</button>
-      <button disabled={ai.busy} onClick={() => ai.stop(client)}><Power size={15}/>{tr("停止应用")}</button>
+      <button disabled={ai.busy || client.unavailable} onClick={() => ai.stop(client)}><Power size={15}/>{tr("停止应用")}</button>
       <button className="icon-button" aria-label={tr("隐藏窗口")} onClick={onHide}><X size={16}/></button>
     </DesktopToolbar>
     <LoginControl id={session.id} connected={connected && visible} online={ai.online}
-      confirmed={target.confirmed} busy={ai.busy} onStatus={onStatus} />
+      confirmed={target.confirmed} busy={client.unavailable || Boolean(ai.error)} onStatus={onStatus} />
     {fallback !== null && <div className="desktop-actions">
       <textarea ref={transfer} autoFocus defaultValue={fallback} aria-label={tr("剪贴板文本")} />
       <button onClick={() => { remoteRef.current?.pasteText(transfer.current.value); setFallback(null); }}>{tr("粘贴")}</button>

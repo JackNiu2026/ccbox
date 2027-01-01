@@ -512,7 +512,10 @@ func (s *Server) startEnvironment(syncTimezone bool) (result error) {
 			}
 		}
 	}
-	if auto && syncTimezone && !s.vmRunning() && probeErr == nil {
+	// Following an interrupted maintenance operation, start with the saved
+	// profile. The pending guest receipt cannot be reconciled before boot.
+	_, receiptErr := os.Lstat(s.maintenanceReceipt())
+	if auto && syncTimezone && !s.vmRunning() && probeErr == nil && os.IsNotExist(receiptErr) {
 		observed := loc.exitLocation()
 		within, _ := cfg.ExitPolicy.Evaluate(loc.IP, &observed)
 		updated := cfg
@@ -601,6 +604,9 @@ func stopBaseInstance(dir string, stop func() error) error {
 }
 
 func (s *Server) stopEnvironment() error {
+	if err := s.guardAIMaintenance(); err != nil {
+		return err
+	}
 	s.notifications.stopWatcher()
 	s.desktopStatus.invalidate()
 	defer s.desktopStatus.invalidate()

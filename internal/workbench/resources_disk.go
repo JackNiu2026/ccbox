@@ -86,6 +86,9 @@ func (s *Server) inspectDiskVM(ctx context.Context) (*vm.Instance, error) {
 }
 
 func (s *Server) stopEnvironmentForDisk(ctx context.Context) error {
+	if err := s.guardAIMaintenance(); err != nil {
+		return err
+	}
 	instance, err := s.inspectDiskVM(ctx)
 	if err != nil {
 		return err

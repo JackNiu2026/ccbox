@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 )
@@ -27,13 +28,21 @@ var (
 func aiProvider(value string) bool { return value == "codex" || value == "antigravity" }
 
 type aiProfile struct {
-	ID        string `json:"id"`
-	Provider  string `json:"provider"`
-	Label     string `json:"label"`
-	Archived  bool   `json:"archived"`
-	Confirmed bool   `json:"confirmed"` // User confirmation, never a vendor identity check.
+	CreatedAt   int64  `json:"createdAt,omitempty"`
+	ArchivedAt  int64  `json:"archivedAt,omitempty"`
+	ConfirmedAt int64  `json:"confirmedAt,omitempty"`
+	Fresh       bool   `json:"fresh,omitempty"`
+	Purging     bool   `json:"purging,omitempty"`
+	PurgeID     string `json:"purgeId,omitempty"`
+	ID          string `json:"id"`
+	Provider    string `json:"provider"`
+	Label       string `json:"label"`
+	Archived    bool   `json:"archived"`
+	Confirmed   bool   `json:"confirmed"` // User confirmation, never a vendor identity check.
 }
 type aiIndex struct {
+	Binding  bool              `json:"binding,omitempty"`
+	Disk     string            `json:"disk,omitempty"`
 	Version  int               `json:"version"`
 	Revision uint64            `json:"revision"`
 	Profiles []aiProfile       `json:"profiles"`
@@ -50,11 +59,17 @@ func (idx aiIndex) find(id string) *aiProfile {
 	return nil
 }
 func (idx aiIndex) valid() bool {
+	if idx.Binding && idx.Disk == "" || idx.Disk != "" && !aiID.MatchString(idx.Disk) {
+		return false
+	}
 	if idx.Version != 1 || idx.Revision >= 1<<53 || idx.Profiles == nil || len(idx.Profiles) > 128 || idx.Defaults == nil {
 		return false
 	}
 	ids := map[string]bool{}
 	for i, p := range idx.Profiles {
+		if p.Purging != (p.PurgeID != "") || p.Purging && (!p.Archived || !aiID.MatchString(p.PurgeID)) || p.Fresh && p.Confirmed {
+			return false
+		}
 		if !aiProvider(p.Provider) || !aiID.MatchString(p.ID) || ids[p.ID] || p.Label == "" || strings.TrimSpace(p.Label) != p.Label || utf8.RuneCountInString(p.Label) > 48 ||
 			strings.IndexFunc(p.Label, func(r rune) bool { return unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp) }) != -1 {
 			return false
@@ -117,10 +132,10 @@ func (idx *aiIndex) apply(id string, m aiMutation, active string) error {
 		if m.Action != "" || !aiProvider(m.Provider) || len(idx.Profiles) >= 128 {
 			return invalid
 		}
-		idx.Profiles = append(idx.Profiles, aiProfile{ID: randomToken()[:24], Provider: m.Provider, Label: strings.TrimSpace(m.Label)})
+		idx.Profiles = append(idx.Profiles, aiProfile{Fresh: true, CreatedAt: time.Now().Unix(), ID: randomToken()[:24], Provider: m.Provider, Label: strings.TrimSpace(m.Label)})
 	} else {
 		p := idx.find(id)
-		if p == nil || m.Provider != "" || (m.Action != "rename" && m.Label != "") || p.Archived != (m.Action == "restore") {
+		if p == nil || m.Provider != "" || (m.Action != "rename" && m.Label != "") || p.Purging || (m.Action != "rename" && p.Archived != (m.Action == "restore")) {
 			return invalid
 		}
 		switch m.Action {
@@ -132,12 +147,19 @@ func (idx *aiIndex) apply(id string, m aiMutation, active string) error {
 			if active != id {
 				return errAIConflict
 			}
+			p.Fresh = false
 			p.Confirmed = true
+			p.ConfirmedAt = time.Now().Unix()
+		case "unconfirm":
+			p.Confirmed = false
+			p.ConfirmedAt = 0
 		case "archive":
 			if active == id {
 				return errors.New("请先停止正在使用这份资料的客户端")
 			}
 			p.Archived = true
+			p.ConfirmedAt = 0
+			p.ArchivedAt = time.Now().Unix()
 			p.Confirmed = false
 			if idx.Last[p.Provider] == id {
 				delete(idx.Last, p.Provider)
@@ -147,6 +169,7 @@ func (idx *aiIndex) apply(id string, m aiMutation, active string) error {
 			}
 		case "restore":
 			p.Archived = false
+			p.ArchivedAt = 0
 		default:
 			return invalid
 		}
@@ -203,6 +226,10 @@ func (s *Server) aiProfiles(w http.ResponseWriter, r *http.Request) {
 		state, err := s.aiSnapshot(r.Context())
 		if err != nil {
 			http.Error(w, err.Error(), 503)
+			return
+		}
+		if state[p.Provider].Unavailable {
+			http.Error(w, errAIProbe.Error(), 503)
 			return
 		}
 		if session := state[p.Provider].Session; session != nil {

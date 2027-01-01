@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"regexp"
 	"strings"
@@ -12,7 +13,37 @@ import (
 	"al.essio.dev/pkg/shellescape"
 )
 
+// The dedicated TigerVNC listener offers only VncAuth. noVNC negotiates
+// RFB 3.8, then the server sends a 16-byte challenge and SecurityResult.
+// Ignore failed or unknown handshakes for login eligibility.
+type aiViewerReader struct {
+	io.Reader
+	header    [34]byte
+	n         int
+	connected func() func()
+	release   func()
+}
+
+func (v *aiViewerReader) Read(buf []byte) (int, error) {
+	n, e := v.Reader.Read(buf)
+	if v.n < len(v.header) {
+		v.n += copy(v.header[v.n:], buf[:n])
+		if v.n == len(v.header) && string(v.header[:14]) == "RFB 003.008\n\x01\x02" && bytes.Equal(v.header[30:], []byte{0, 0, 0, 0}) {
+			v.release = v.connected()
+		}
+	}
+	return n, e
+}
+
 func (s *Server) findAISession(ctx context.Context, sid string) (aiClient, error) {
+	// A cached route only selects the lock and runtime. Commands always
+	// check the live unit generation or address its non-reused socket.
+	s.aiClients.mu.Lock()
+	cached, ok := s.aiClients.routes[sid]
+	s.aiClients.mu.Unlock()
+	if ok {
+		return cached, nil
+	}
 	states, err := s.aiSnapshot(ctx)
 	if err != nil {
 		return aiClient{}, err
@@ -53,30 +84,45 @@ func (s *Server) aiDisplay(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "不支持的会话操作", 400)
 			return
 		}
-		s.launchAI(w, r, "ai-client-stop", "", in, func(ctx, _ context.Context) error {
-			s.aiClients.display.Lock()
-			defer s.aiClients.display.Unlock()
+		if in.RequestID != "" && !aiRequestID.MatchString(in.RequestID) {
+			http.Error(w, "请求编号无效", 400)
+			return
+		}
+		s.launchAI(w, r, "ai-client-stop", in.RequestID, in, func(ctx, _ context.Context) error {
 			c, err := s.findAISession(ctx, sid)
 			if err != nil {
 				return err
 			}
+			lock := s.aiClients.displayLock(c.Provider)
+			lock.Lock()
+			defer lock.Unlock()
 			return s.stopAI(ctx, c)
 		})
 		return
 	}
 	stream := r.Method == "GET" && action == "vnc"
-	if !stream {
-		if !s.aiClients.display.TryRLock() {
-			http.Error(w, errAIConflict.Error(), 409)
-			return
-		}
-		defer s.aiClients.display.RUnlock()
-	}
+
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	c, err := s.findAISession(ctx, sid)
 	if err != nil {
 		http.Error(w, err.Error(), 409)
+		return
+	}
+	if !stream {
+		lock := s.aiClients.displayLock(c.Provider)
+		if !lock.TryRLock() {
+			http.Error(w, errAIConflict.Error(), 409)
+			return
+		}
+		defer lock.RUnlock()
+	}
+	if action == "login-status" && r.Method == "GET" {
+		s.aiClients.mu.Lock()
+		l := s.aiClients.login
+		active := l != nil && l.session.ID == sid && l.requestID == r.URL.Query().Get("requestId")
+		s.aiClients.mu.Unlock()
+		jsonReply(w, map[string]bool{"active": active})
 		return
 	}
 	if !s.ownsAIProfile(c) {
@@ -87,7 +133,7 @@ func (s *Server) aiDisplay(w http.ResponseWriter, r *http.Request) {
 	guard := aiGuard(c.Provider, *c.Session)
 	switch {
 	case stream:
-		defer s.trackAIViewer(sid)()
+		// Count viewers only after a successful RFB security result.
 		streamCtx, end := context.WithCancel(r.Context())
 		defer end()
 		go func() {

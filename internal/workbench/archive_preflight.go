@@ -23,7 +23,12 @@ func checkArchiveContents(dir string, a deviceResetArchive) error {
 	} else if !a.HasInstance && !a.HasBaseTemplate && !a.HasGuestProfile {
 		return bad
 	}
-	files := map[string]bool{"manifest.json": true, "base-version": a.HasBaseVersion, "base-built-by": a.HasBaseBuiltBy, "guest-profile.json": a.HasGuestProfile}
+	if a.HasAIIndex {
+		if _, err := loadAIIndex(dir); err != nil || a.RuntimeKind != "container" && !a.HasInstance {
+			return bad
+		}
+	}
+	files := map[string]bool{aiProfileFile: a.HasAIIndex, "manifest.json": true, "base-version": a.HasBaseVersion, "base-built-by": a.HasBaseBuiltBy, "guest-profile.json": a.HasGuestProfile}
 	dirs := map[string]bool{"lima-instance": a.HasInstance, "lima-base": a.HasBaseTemplate}
 	entries, err := os.ReadDir(dir)
 	if err != nil {

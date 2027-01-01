@@ -16,7 +16,7 @@ export const clipboardReconnectDelay = failures => Math.min(1500 * 2 ** Math.max
 
 // One connection owns clipboard synchronization for the workbench window,
 // including while its remote canvas is hidden or the window is unfocused.
-export function shareClipboard({ connect, native, onStatus, setActive, interval = 300, schedule = setTimeout }) {
+export function shareClipboard({ baselineOnly = false, connect, native, onStatus, setActive, interval = 300, schedule = setTimeout }) {
   let socket, timer, retry, disposed = false, revision, generation = 0, guestReady = false, guestSession, failures = 0;
   let polling, writes = Promise.resolve(), lastPayload = "", serial = 0, errorShown = false, acknowledgedRevision;
   let sessionGeneration = 0, deferredFiles;
@@ -74,6 +74,16 @@ export function shareClipboard({ connect, native, onStatus, setActive, interval 
     try {
       const current = await native("clipboardRevision");
       if (typeof current !== "number") throw new Error("Clipboard revision unavailable");
+      // A return from a private desktop establishes a new baseline. Send an
+      // empty selection for the guest handshake, never the private payload.
+      if (initial && baselineOnly && !explicit) {
+        if (disposed || socket !== currentSocket || currentGeneration !== generation || session !== sessionGeneration) return;
+        revision = deferredFiles = current;
+        acknowledgedRevision = undefined;
+        await send(currentSocket, {text:""});
+        if (!disposed && socket === currentSocket && session === sessionGeneration) setActive(true);
+        return;
+      }
       if (!initial && current === revision && (current === acknowledgedRevision || !explicit && current === deferredFiles)) return;
       const value = await native("clipboardSyncRead", explicit ? {} : { defer_files: true });
       if (value?.busy) return false;

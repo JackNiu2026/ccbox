@@ -19,10 +19,7 @@ if [ "$#" = 3 ]; then
   for dir in .local share ccbox ai "$provider" "$profile"; do
     base=$base/$dir
     test ! -L "$base"
-    if [ ! -d "$base" ]; then
-      mkdir "$base"
-      if [ "$dir" = "$profile" ]; then printf '%s:%s\n' "$provider" "$profile" > "$base/.ccbox-profile"; fi
-    fi
+    test -d "$base"
     test -O "$base"
   done
   test ! -L "$base/.ccbox-profile"
@@ -59,7 +56,18 @@ set -eu
 test "$#" = 1
 cd "$HOME"
 lease="$XDG_RUNTIME_DIR/login"
-token=$(cat "$lease")
+token=$(cat "$lease" 2>/dev/null || :)
+# Ordinary browsing has no login transaction and cannot dispatch a callback.
+if [ -z "$token" ]; then
+  case "$1" in
+    https://help.openai.com/*|https://developers.openai.com/codex/*|https://antigravity.google.com/docs/*|https://github.com/*)
+      [[ "$1" != *"?"* && "$1" != *"#"* && "$1" != *".."* && "$1" != *"%"* ]] || exit 1
+      unset CCBOX_BROWSER_TRANSACTION
+      exec /usr/bin/chromium --no-first-run --no-default-browser-check --disable-background-mode \
+        --password-store=gnome-libsecret --user-data-dir="$XDG_RUNTIME_DIR/web" "$1" ;;
+    *) exit 1 ;;
+  esac
+fi
 [[ $token =~ ^[a-f0-9]{24}$ ]]
 valid_lease() {
   test "$(cat "$lease" 2>/dev/null)" = "$token" || return 1
@@ -128,7 +136,9 @@ done
 scale=2
 if [[ -r /etc/claude-cage/display-scale && $(< /etc/claude-cage/display-scale) == 1.5 ]]; then scale=1.5; fi
 printf '%s\n' "$scale" > "$runtime/base-display-scale"
-/usr/local/bin/cage-input-session "$executable" --user-data-dir="$HOME/app" --force-device-scale-factor="$scale" --password-store=gnome-libsecret &
+# Keep compatibility with installed bridges whose IBus address uses HOME.
+sed 's|^bus_socket="$input_root/bus"$|bus_socket="$XDG_RUNTIME_DIR/ibus"|' /usr/local/bin/cage-input-session > "$runtime/input-session"
+/bin/bash "$runtime/input-session" "$executable" --user-data-dir="$HOME/app" --force-device-scale-factor="$scale" --password-store=gnome-libsecret &
 launcher=$!
 printf '%s\n' "$launcher" > "$runtime/launcher"
 for i in $(seq 1 250); do

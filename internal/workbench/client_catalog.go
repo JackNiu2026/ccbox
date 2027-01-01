@@ -14,17 +14,21 @@ import (
 )
 
 type aiClientState struct {
-	purge     aiPurgeTicket // guarded by Server.op
-	login     *aiLogin
-	viewers   map[string]int
-	admission sync.Mutex
-	receipts  []aiReceipt
-	display   sync.RWMutex
-	last      aiReplay // guarded by Server.op
-	mu        sync.Mutex
-	plans     map[string]aiPlan
+	loginGeneration   uint64        // guarded by mu
+	purge             aiPurgeTicket // guarded by Server.op
+	login             *aiLogin
+	viewers           map[string]int
+	admission         sync.Mutex
+	receipts          []aiReceipt
+	display           [2]sync.RWMutex
+	maintenanceCancel context.CancelFunc
+	routes            map[string]aiClient
+	last              aiReplay // guarded by Server.op
+	mu                sync.Mutex
+	plans             map[string]aiPlan
 }
 type aiPlan struct {
+	RemoveOnly  bool   `json:"removeOnly,omitempty"`
 	ID          string `json:"id"`
 	Version     string `json:"version"`
 	Summary     string `json:"summary"`
@@ -39,12 +43,21 @@ type aiSession struct {
 	ProfileID string `json:"profileId"`
 }
 type aiClient struct {
-	Provider  string     `json:"provider"`
-	Installed bool       `json:"installed"`
-	Version   string     `json:"version"`
-	External  bool       `json:"external"`
-	Session   *aiSession `json:"session,omitempty"`
-	Plan      *aiPlan    `json:"plan,omitempty"`
+	Pending     bool       `json:"pending,omitempty"`
+	Unavailable bool       `json:"unavailable,omitempty"`
+	Provider    string     `json:"provider"`
+	Installed   bool       `json:"installed"`
+	Version     string     `json:"version"`
+	External    bool       `json:"external"`
+	Session     *aiSession `json:"session,omitempty"`
+	Plan        *aiPlan    `json:"plan,omitempty"`
+}
+
+func (a *aiClientState) displayLock(provider string) *sync.RWMutex {
+	if provider == "codex" {
+		return &a.display[0]
+	}
+	return &a.display[1]
 }
 
 func aiClientPath(path string) bool {
@@ -70,7 +83,11 @@ func (s *Server) registerAIClients(mux *discoverableMux) {
 			}
 			if os.Getenv("CCBOX_DISABLE_AI_CLIENTS") == "1" && !(r.Method == "POST" && r.PathValue("action") == "actions") {
 				if r.URL.Path == "/api/ai-clients" {
-					jsonReply(w, map[string]any{"supported": false, "clients": []aiClient{}})
+					if s.vmRunning() {
+						s.listAIClients(w, r)
+					} else {
+						jsonReply(w, map[string]any{"supported": false, "clients": []aiClient{}})
+					}
 					return
 				}
 				http.NotFound(w, r)
@@ -96,23 +113,45 @@ test "$ID:$VERSION_ID" = debian:13
 case "$(dpkg --print-architecture)" in amd64|arm64) ;; *) exit 1;; esac
 for pair in codex:chatgpt antigravity:antigravity-app; do
  p=${pair%:*}; pkg=${pair#*:}
+ set +e
+ (
+ set -e
  ver=-; owner=none
  status=$(dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null) || test "$?" = 1
  if [[ -n "$status" && "$status" != "deinstall ok config-files" && "$status" != "unknown ok not-installed" ]]; then
    ver=$(dpkg-query -W -f='${Version}' "$pkg")
+   [[ $ver =~ ^[0-9][0-9A-Za-z.+:~_-]{0,95}$ ]] || exit 1
    owner=external
-   for marker in "/var/lib/ccbox-clients/$p" "/var/lib/ccbox-clients/$p.pending"; do
-     if test "$status" = 'install ok installed' && test -f "$marker" && test ! -L "$marker" && test "$(stat -c %u "$marker")" = 0 && test "$(cat "$marker")" = "$ver"; then owner=managed; fi
-   done
+   marker=/var/lib/ccbox-clients/$p
+   mark=$marker.interrupted
+   list=/var/lib/dpkg/info/$pkg.list
+   if test -f "$list" && test ! -L "$list" && test "$(stat -c %u "$list")" = 0; then
+     stamp=$(TZ=UTC LC_ALL=C stat -c '%i:%z' "$list")
+     expected=$(printf '%s\n%s' "$ver" "$stamp")
+     owned() {
+       test -f "$1" && test ! -L "$1" && test "$(stat -c %u "$1")" = 0 &&
+       test "$(stat -c %a "$1")" = 644 && test "$(cat "$1")" = "$expected"
+     }
+     if test -e "$mark" || test -L "$mark"; then
+       if owned "$marker" || owned "$mark"; then owner=pending; fi
+     elif test "$status" = 'install ok installed' && owned "$marker"; then
+       owner=managed
+     fi
+   fi
  fi
  unit=ccbox-ai-$p.service
  state=$(systemctl show "$unit" -p ActiveState --value) || test "$state" = inactive
  case "$state" in
    inactive|failed) desc=- ;;
-   active) desc=$(systemctl show "$unit" -p Description --value) ;;
+   active) desc=$(systemctl show "$unit" -p Description --value)
+            [[ $desc =~ ^CCBox:[0-9a-f]{24}:[0-9a-f]{24}$ ]] || exit 1 ;;
    *) exit 1 ;;
  esac
  printf '%s %s %s %s\n' "$p" "$ver" "$owner" "$desc"
+ )
+ rc=$?
+ set -e
+ if [ "$rc" != 0 ]; then printf '%s - unavailable -\n' "$p"; fi
 done`
 
 func parseAIStatus(raw string) (map[string]aiClient, error) {
@@ -123,13 +162,16 @@ func parseAIStatus(raw string) (map[string]aiClient, error) {
 			return nil, errAIProbe
 		}
 		c := aiClient{Provider: f[0]}
-		if f[1] != "-" {
-			if !aiVersion.MatchString(f[1]) || (f[2] != "managed" && f[2] != "external") {
+		if f[2] == "unavailable" && f[1] == "-" && f[3] == "-" {
+			c.Unavailable = true
+		} else if f[1] != "-" {
+			if !aiVersion.MatchString(f[1]) || (f[2] != "managed" && f[2] != "external" && f[2] != "pending") {
 				return nil, errAIProbe
 			}
 			c.Version = f[1]
 			c.Installed = true
 			c.External = f[2] == "external"
+			c.Pending = f[2] == "pending"
 		} else if f[2] != "none" {
 			return nil, errAIProbe
 		}
@@ -158,9 +200,35 @@ func (s *Server) aiSnapshot(ctx context.Context) (map[string]aiClient, error) {
 	if err != nil {
 		return nil, errAIProbe
 	}
-	return parseAIStatus(string(data))
+	states, err := parseAIStatus(string(data))
+	if err == nil {
+		s.aiClients.mu.Lock()
+		s.aiClients.routes = map[string]aiClient{}
+		for _, c := range states {
+			if c.Session != nil {
+				s.aiClients.routes[c.Session.ID] = c
+			}
+		}
+		s.aiClients.mu.Unlock()
+	}
+	return states, err
 }
 func (s *Server) listAIClients(w http.ResponseWriter, r *http.Request) {
+	if id := r.URL.Query().Get("jobId"); id != "" {
+		epoch, _ := r.Context().Value(aiEpochKey{}).(context.Context)
+		s.aiClients.admission.Lock()
+		defer s.aiClients.admission.Unlock()
+		for _, rec := range s.aiClients.receipts {
+			if rec.epoch == epoch && epoch != nil && epoch.Err() == nil && rec.job.ID == id {
+				if j, ok := s.jobs.aiResult(id); ok {
+					jsonReply(w, j)
+					return
+				}
+			}
+		}
+		http.Error(w, errAIConflict.Error(), 409)
+		return
+	}
 	if !s.vmRunning() {
 		jsonReply(w, map[string]any{"supported": false, "reason": "请先启动 CCBox 环境", "clients": []aiClient{}})
 		return
@@ -171,6 +239,16 @@ func (s *Server) listAIClients(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	clients := []aiClient{states["codex"], states["antigravity"]}
+	if os.Getenv("CCBOX_DISABLE_AI_CLIENTS") == "1" {
+		live := []aiClient{}
+		for _, c := range clients {
+			if c.Session != nil {
+				live = append(live, c)
+			}
+		}
+		jsonReply(w, map[string]any{"supported": len(live) > 0, "disabled": true, "clients": live})
+		return
+	}
 	epoch, _ := s.account.access()
 	s.aiClients.mu.Lock()
 	for i, c := range clients {
@@ -209,7 +287,7 @@ func (s *Server) launchAI(w http.ResponseWriter, r *http.Request, kind, requestI
 				http.Error(w, errAIConflict.Error(), 409)
 				return
 			}
-			if latest := s.jobs.snapshot(); latest.ID == rec.job.ID {
+			if latest, ok := s.jobs.aiResult(rec.job.ID); ok {
 				jsonReply(w, latest)
 			} else {
 				http.Error(w, errAIConflict.Error(), 409)
@@ -225,7 +303,8 @@ func (s *Server) launchAI(w http.ResponseWriter, r *http.Request, kind, requestI
 		if epoch.Err() != nil || !s.vmRunning() || s.trialBlocked(path, "POST") {
 			return errors.New("当前授权或客机状态已变化，请重新打开")
 		}
-		if kind != "ai-client-stop" && !s.phoneSurfaceNetwork(ctx) {
+		maintenance, _ := input.(aiMaintenanceRequest)
+		if kind != "ai-client-stop" && !maintenance.offline() && !s.phoneSurfaceNetwork(ctx) {
 			return errors.New("请先通过网络安全检查")
 		}
 		return run(ctx, epoch)

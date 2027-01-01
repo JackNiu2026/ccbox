@@ -248,11 +248,14 @@ export const RemoteView = forwardRef(function RemoteView(
                 return api("/browser/insert-text", { id, text });
               });
             },
-            insertComposition: (id, value) => client.cageRunInput(async () => {
+            insertComposition: (id, value) => clientSession && value.mode === "cancel"
+              ? api(inputPath, {target:"desktop", id, ...value}, "POST", {}, {signal:AbortSignal.timeout(3000)})
+              : client.cageRunInput(async () => {
               if (value.mode !== "cancel" && (disposed || !current.current.visible ||
                   (desktop ? "desktop" : current.current.tabId) !== id))
                 throw new Error("输入位置已切换，请重新输入");
-              const result = await request(inputPath, { target: desktop ? "desktop" : "browser", id, ...value });
+              const body = { target: desktop ? "desktop" : "browser", id, ...value };
+              const result = await request(inputPath, body);
               if (value.mode !== "cancel" && !result.available)
                 throw new Error("输入位置已失去焦点，请重新输入");
               return result;

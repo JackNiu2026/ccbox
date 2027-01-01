@@ -85,6 +85,7 @@ type deviceResetArchive struct {
 	HasBaseTemplate    bool                  `json:"has_base_template,omitempty"`
 	HasBaseVersion     bool                  `json:"has_base_version,omitempty"`
 	HasBaseBuiltBy     bool                  `json:"has_base_built_by,omitempty"`
+	HasAIIndex         bool                  `json:"has_ai_index,omitempty"`
 	HasGuestProfile    bool                  `json:"has_guest_profile,omitempty"`
 	ContainerArchiveID string                `json:"container_archive_id,omitempty"`
 	PreviousProfile    *guestprofile.Profile `json:"previous_profile,omitempty"`
@@ -668,6 +669,9 @@ func (s *Server) deviceResetExecuteHandler(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) executeQuickDeviceReset(items []string, irreversible bool) error {
+	if err := s.guardAIMaintenance(); err != nil {
+		return err
+	}
 	ctx := s.operationContext()
 	s.setMessage("正在读取当前环境身份并生成新硬件与系统指纹…")
 
@@ -809,6 +813,12 @@ func moveIfExists(src, dst string) (bool, error) {
 }
 
 func (s *Server) executeRebuildDeviceReset(customOpts guestprofile.Options, irreversible bool) error {
+	if _, err := loadAIIndex(s.profile); err != nil {
+		return err
+	}
+	if err := s.guardAIMaintenance(); err != nil {
+		return err
+	}
 	ctx := s.operationContext()
 	s.setMessage("正在准备新机配置与安全归档…")
 
@@ -875,6 +885,7 @@ func (s *Server) executeLimaRebuild(ctx context.Context, nextProfile *guestprofi
 	baseVerDst := filepath.Join(archiveDir, "base-version")
 	baseBuiltDst := filepath.Join(archiveDir, "base-built-by")
 	profileDst := filepath.Join(archiveDir, "guest-profile.json")
+	aiSrc, aiDst := filepath.Join(s.profile, aiProfileFile), filepath.Join(archiveDir, aiProfileFile)
 
 	// existed records what was really present before any change. Rollback only
 	// deletes a source path it replaced or that did not exist before; a path
@@ -885,6 +896,11 @@ func (s *Server) executeLimaRebuild(ctx context.Context, nextProfile *guestprofi
 	}
 	hadInst, hadBase, hadVer, hadBuilt, hadProf := exists(instSrc), exists(baseSrc), exists(baseVerSrc), exists(baseBuiltSrc), exists(profileSrc)
 	plan := manifest
+	plan.HasAIIndex = exists(aiSrc)
+	if plan.HasAIIndex && !hadInst {
+		_ = os.Remove(archiveDir)
+		return errAIIndex
+	}
 	plan.HasInstance, plan.HasBaseTemplate, plan.HasBaseVersion, plan.HasBaseBuiltBy, plan.HasGuestProfile = hadInst, hadBase, hadVer, hadBuilt, hadProf
 	if err := writePrivate(filepath.Join(archiveDir, "manifest.json"), plan); err != nil {
 		_ = os.Remove(archiveDir)
@@ -922,6 +938,7 @@ func (s *Server) executeLimaRebuild(ctx context.Context, nextProfile *guestprofi
 		restoreOne(manifest.HasBaseVersion, baseVerDst, baseVerSrc)
 		restoreOne(manifest.HasBaseBuiltBy, baseBuiltDst, baseBuiltSrc)
 		restoreOne(manifest.HasGuestProfile, profileDst, profileSrc)
+		restoreOne(manifest.HasAIIndex, aiDst, aiSrc)
 		if incomplete == nil {
 			incomplete = finishRestoredArchive(archiveDir)
 		}
@@ -942,6 +959,9 @@ func (s *Server) executeLimaRebuild(ctx context.Context, nextProfile *guestprofi
 	}
 	if manifest.HasBaseBuiltBy, err = moveIfExists(baseBuiltSrc, baseBuiltDst); err != nil {
 		return rollback(fmt.Errorf("归档模板构建标记失败：%w", err))
+	}
+	if manifest.HasAIIndex, err = moveIfExists(aiSrc, aiDst); err != nil {
+		return rollback(err)
 	}
 	if manifest.HasGuestProfile, err = moveIfExists(profileSrc, profileDst); err != nil {
 		return rollback(fmt.Errorf("归档旧客机配置失败：%w", err))
@@ -1011,8 +1031,11 @@ func (s *Server) executeContainerRebuild(ctx context.Context, nextProfile *guest
 	}
 	profileSrc := filepath.Join(s.profile, guestprofile.Filename)
 	profileDst := filepath.Join(archiveDir, "guest-profile.json")
+	aiSrc, aiDst := filepath.Join(s.profile, aiProfileFile), filepath.Join(archiveDir, aiProfileFile)
 	plan := manifest
 	plan.ContainerArchiveID = plan.ID
+	_, aiErr := os.Lstat(aiSrc)
+	plan.HasAIIndex = aiErr == nil
 	if err := writePrivate(filepath.Join(archiveDir, "manifest.json"), plan); err != nil {
 		_ = os.Remove(archiveDir)
 		return err
@@ -1035,6 +1058,11 @@ func (s *Server) executeContainerRebuild(ctx context.Context, nextProfile *guest
 			}
 			return fmt.Errorf("新容器重建未完成，已恢复原容器：%w", cause)
 		}
+		if manifest.HasAIIndex {
+			if err := moveArchive(aiDst, aiSrc); err != nil {
+				return errors.Join(cause, containerenv.ErrArchiveRecoveryIncomplete, err)
+			}
+		}
 		if manifest.HasGuestProfile {
 			if err := moveArchive(profileDst, profileSrc); err != nil {
 				return errors.Join(cause, containerenv.ErrArchiveRecoveryIncomplete, err)
@@ -1044,6 +1072,9 @@ func (s *Server) executeContainerRebuild(ctx context.Context, nextProfile *guest
 		return cause
 	}
 
+	if manifest.HasAIIndex, err = moveIfExists(aiSrc, aiDst); err != nil {
+		return rollback(err)
+	}
 	if manifest.HasGuestProfile, err = moveIfExists(profileSrc, profileDst); err != nil {
 		return rollback(err)
 	}
@@ -1162,6 +1193,12 @@ func (s *Server) deviceResetRestoreHandler(w http.ResponseWriter, r *http.Reques
 }
 
 func (s *Server) restoreDeviceArchive(archiveID string) error {
+	if _, err := loadAIIndex(s.profile); err != nil {
+		return err
+	}
+	if err := s.guardAIMaintenance(); err != nil {
+		return err
+	}
 	ctx := s.operationContext()
 	archiveDir := filepath.Join(s.deviceResetArchivesRoot(), archiveID)
 	if !deviceResetIDPattern.MatchString(archiveID) {
@@ -1245,6 +1282,7 @@ func (s *Server) restoreDeviceArchive(archiveID string) error {
 		{baseVerSrc, filepath.Join(swapDir, "base-version"), &swap.HasBaseVersion},
 		{baseBuiltSrc, filepath.Join(swapDir, "base-built-by"), &swap.HasBaseBuiltBy},
 		{profileSrc, filepath.Join(swapDir, "guest-profile.json"), &swap.HasGuestProfile},
+		{filepath.Join(s.profile, aiProfileFile), filepath.Join(swapDir, aiProfileFile), &swap.HasAIIndex},
 	}
 	archPairs := []pair{
 		{filepath.Join(archiveDir, "lima-instance"), instSrc, &manifest.HasInstance},
@@ -1252,6 +1290,7 @@ func (s *Server) restoreDeviceArchive(archiveID string) error {
 		{filepath.Join(archiveDir, "base-version"), baseVerSrc, &manifest.HasBaseVersion},
 		{filepath.Join(archiveDir, "base-built-by"), baseBuiltSrc, &manifest.HasBaseBuiltBy},
 		{filepath.Join(archiveDir, "guest-profile.json"), profileSrc, &manifest.HasGuestProfile},
+		{filepath.Join(archiveDir, aiProfileFile), filepath.Join(s.profile, aiProfileFile), &manifest.HasAIIndex},
 	}
 	// Persist the intent first so an interrupted swap leaves a self-describing
 	// staging directory instead of unexplained files.
@@ -1293,6 +1332,9 @@ func (s *Server) restoreDeviceArchive(archiveID string) error {
 		}
 		*p.moved = moved
 	}
+	if swap.HasAIIndex && !swap.HasInstance {
+		return undo(errAIIndex)
+	}
 	if err := writePrivate(swapPath, swap); err != nil {
 		return undo(err)
 	}
@@ -1307,7 +1349,7 @@ func (s *Server) restoreDeviceArchive(archiveID string) error {
 	}
 
 	// Keep the replaced environment as a normal rollback target.
-	if swap.HasInstance || swap.HasBaseTemplate || swap.HasGuestProfile {
+	if swap.HasInstance || swap.HasBaseTemplate || swap.HasGuestProfile || swap.HasAIIndex {
 		swap.State = "ready"
 		swap.Bytes = s.measureDirBytes(swapDir)
 		if err := writePrivate(swapPath, swap); err != nil {
@@ -1341,6 +1383,7 @@ func (s *Server) restoreContainerArchive(ctx context.Context, env containerArchi
 	}
 	swapPath := filepath.Join(swapDir, "manifest.json")
 	swapProfile := filepath.Join(swapDir, "guest-profile.json")
+	liveAI, swapAI := filepath.Join(s.profile, aiProfileFile), filepath.Join(swapDir, aiProfileFile)
 	liveProfile := filepath.Join(s.profile, guestprofile.Filename)
 	swap := deviceResetArchive{ID: swapID, State: "staging", CreatedAt: time.Now().Unix(), RuntimeKind: "container", ContainerArchiveID: swapID}
 	if current, err := guestprofile.Load(s.profile); err == nil && current != nil {
@@ -1351,6 +1394,11 @@ func (s *Server) restoreContainerArchive(ctx context.Context, env containerArchi
 		return err
 	}
 	rollback := func(err error) error {
+		if swap.HasAIIndex {
+			if e := moveArchive(swapAI, liveAI); e != nil {
+				return errors.Join(containerenv.ErrArchiveRecoveryIncomplete, err, e)
+			}
+		}
 		if swap.HasGuestProfile {
 			if moveErr := moveArchive(swapProfile, liveProfile); moveErr != nil {
 				return errors.Join(containerenv.ErrArchiveRecoveryIncomplete, err, moveErr)
@@ -1365,6 +1413,9 @@ func (s *Server) restoreContainerArchive(ctx context.Context, env containerArchi
 		return rollback(err)
 	}
 	swap.HasGuestProfile = moved
+	if swap.HasAIIndex, err = moveIfExists(liveAI, swapAI); err != nil {
+		return rollback(err)
+	}
 	if err := writePrivate(swapPath, swap); err != nil {
 		return rollback(err)
 	}
@@ -1377,11 +1428,16 @@ func (s *Server) restoreContainerArchive(ctx context.Context, env containerArchi
 	}
 	// A failed rebuild can have created its new profile but no new
 	// container. An ordinary restore must preserve a pre-existing profile.
-	if !preserved && moved && !rebuilding {
+	if !preserved && (swap.HasAIIndex || moved && !rebuilding) {
 		return errors.Join(containerenv.ErrArchiveRecoveryIncomplete, errors.New("原客机配置已保留，但未找到对应容器"))
 	}
 	if manifest.HasGuestProfile {
 		if err := moveArchive(archivedProfile, liveProfile); err != nil {
+			return errors.Join(containerenv.ErrArchiveRecoveryIncomplete, err)
+		}
+	}
+	if manifest.HasAIIndex {
+		if err := moveArchive(filepath.Join(archiveDir, aiProfileFile), liveAI); err != nil {
 			return errors.Join(containerenv.ErrArchiveRecoveryIncomplete, err)
 		}
 	}

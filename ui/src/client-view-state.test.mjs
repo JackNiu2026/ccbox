@@ -2,6 +2,26 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
 
+test("canceled and stalled jobs do not focus a client",()=>{
+  const pending = {id:"request",accepted:20};
+  assert.equal(jobResult(pending,{id:"request",canceled:true},100),"canceled");
+  assert.equal(jobResult(pending,{id:"request",running:true},32*60000),"timeout");
+});
+
+test("consumed login is released before the five minute deadline", async () => {
+  const ended = Promise.withResolvers();
+  const login = startLogin(async (path,body) => {
+    if (body?.action === "begin-login") return {ok:true,expiresIn:300};
+    if (body?.action === "cancel-login") return {};
+    assert.match(path,/login-status\?requestId=/);
+    return {active:false};
+  },"sessionA",ended.resolve);
+  try {
+    await login.ready;
+    assert.equal(await ended.promise,"ended");
+  } finally { await login.cancel(); }
+});
+
 const profiles = [
   { id: "a", provider: "codex", label: "Work" },
   { id: "b", provider: "codex", label: "Personal" },
