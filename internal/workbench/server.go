@@ -45,6 +45,7 @@ type controlFile struct {
 type Server struct {
 	aiClients                  aiClientState
 	aliFrame                   alipayFrame
+	payQR                      browserQR
 	proxyBatchMu               sync.Mutex
 	delayProbe                 func(context.Context, string, string, string) (int, string)
 	grantChecked               time.Time // guarded by onlineMu

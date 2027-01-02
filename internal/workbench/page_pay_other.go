@@ -7,7 +7,9 @@ import (
 	"runtime"
 )
 
-func openPagePay(target string) error {
+func openPagePay(target string) error { return openBrowserURL(target) }
+
+func openBrowserURL(target string) error {
 	tool := "xdg-open"
 	if runtime.GOOS == "darwin" {
 		tool = "/usr/bin/open"

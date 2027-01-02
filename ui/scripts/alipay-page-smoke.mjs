@@ -81,7 +81,11 @@ try {
   await button("微信支付").waitFor();
   assert.equal(actions.filter(a => a.action === "pay").length, 0);
   await button("支付宝").click();
-  const qr = page.locator("iframe.shop-alipay-frame");
+  const popup = page.getByRole("dialog", { name: "支付宝" });
+  await popup.waitFor();
+  assert.equal(await popup.evaluate(node => node.matches(":modal")), true);
+  assert.equal(await popup.getByText(/重新显示/).count(), 0);
+  const qr = popup.locator("iframe.shop-alipay-frame");
   const image = page.frameLocator(".shop-alipay-frame").frameLocator('iframe[title="Alipay"]').getByAltText("mock QR");
   await image.waitFor();
   await image.evaluate(img => img.decode());
@@ -91,12 +95,14 @@ try {
   assert.equal(page.context().pages().length, 1);
   if (process.env.SHOP_SCREENSHOT) {
     await page.setViewportSize({width: 1280, height: 1080});
-    await page.locator(".shop-license").scrollIntoViewIfNeeded();
     await page.locator(".shop-inline").scrollIntoViewIfNeeded();
     await page.screenshot({animations:"disabled", path:process.env.SHOP_SCREENSHOT.replace(".png","-inline.png")});
   }
-  for (const width of [1035, 760]) {
-    await page.setViewportSize({width, height: 800});
+  for (const [width, height] of [[1035, 800], [760, 800], [880, 558]]) {
+    await page.setViewportSize({width, height});
+    const link = await button("在浏览器中打开").boundingBox();
+    const box = await qr.boundingBox();
+    assert.ok(box.y > 0 && box.y + box.height <= link.y && link.y + link.height < height);
     const panel = page.locator(".shop-checkout");
     const back = await button("返回订单").boundingBox();
     const refresh = await button("刷新支付状态").boundingBox();
@@ -109,7 +115,8 @@ try {
   await qr.waitFor();
   assert.equal(await button("微信支付").count(), 0);
   assert.equal(await page.getByText("授权已生效").count(), 0);
-  await button("返回订单").click();
+  await page.keyboard.press("Escape");
+  await popup.waitFor({state:"detached"});
   await button("继续支付").click();
   await image.waitFor();
   assert.equal(actions.some(a => a.checkout === "browser"), false);
@@ -119,15 +126,13 @@ try {
   await qr.evaluate(el => { el.src = el.src; });
   await image.waitFor({state:"hidden"});
   expired = false;
-  ticket = "b".repeat(64);
-  const redisplayed = page.waitForResponse(r => r.url().endsWith("/account/store") && r.request().postDataJSON()?.action === "pay");
-  await button("重新显示支付宝收银台").click();
-  await redisplayed;
-  await image.waitFor();
+  const external = page.waitForResponse(r => r.url().endsWith("/account/store") && r.request().postDataJSON()?.checkout === "browser");
+  await button("在浏览器中打开").click();
+  await external;
   assert.deepEqual(actions.slice(-2).map(a => a.action), ["list", "pay"]);
   assert.equal(actions.at(-1).target, "native-order");
   scanned = true;
-  await button("重新显示支付宝收银台").click();
+  await button("在浏览器中打开").click();
   await button("同步授权").waitFor();
   assert.equal(await qr.count(), 0);
   assert.equal(await button("重新显示支付宝收银台").count(), 0);
@@ -145,7 +150,7 @@ try {
   await button("支付宝").click();
   await button("在浏览器中打开支付宝").waitFor();
   assert.equal(await qr.count(), 0);
-  assert.equal(actions.filter(a => a.checkout === "browser").length, 0);
+  assert.equal(actions.filter(a => a.checkout === "browser").length, 1);
   assert.deepEqual(errors, []);
   legacy = false;
   alipayOnly = true;
@@ -159,7 +164,7 @@ try {
   await inline.waitFor();
   await page.waitForFunction(() => document.querySelector(".shop-alipay-native")?.dataset.ready === "true");
   assert.equal(await qr.count(), 0);
-  assert.equal(await page.locator("dialog[open]").count(), 0);
+  assert.equal(await popup.count(), 1);
   assert.equal(page.context().pages().length, 1);
   assert.equal(nativeActions.filter(a => a === "open").length, 1);
   await page.waitForTimeout(350);
@@ -168,8 +173,8 @@ try {
   await page.waitForTimeout(400);
   assert.equal(nativeActions.at(-1), "hide");
   await inline.evaluate(el => el.style.visibility = "");
-  assert.equal(actions.filter(a => a.checkout === "embed").length, 3);
-  assert.equal(actions.filter(a => a.checkout === "browser").length, 0);
+  assert.equal(actions.filter(a => a.checkout === "embed").length, 2);
+  assert.equal(actions.filter(a => a.checkout === "browser").length, 1);
   order.status = "checking";
   await button("刷新支付状态").click();
   await page.getByText("正在核对支付结果，请勿重复付款。").waitFor();
@@ -181,11 +186,12 @@ try {
   order.status = "pending";
   await page.getByTitle("支付宝付款二维码").waitFor();
   await page.frameLocator("iframe.shop-alipay-frame").frameLocator("iframe").getByAltText("mock QR").waitFor();
-  assert.equal(actions.filter(a => a.checkout === "embed").length, 3, "reuse the same ticket on inline fallback");
+  assert.equal(actions.filter(a => a.checkout === "embed").length, 2, "reuse the same ticket on inline fallback");
   assert.equal(await button("在浏览器中打开支付宝").count(), 0);
   assert.equal(page.context().pages().length, 1);
+  await button("在浏览器中打开").waitFor();
   assert.equal(await inline.isVisible(), false);
-  assert.equal(actions.filter(a => a.checkout === "browser").length, 0);
+  assert.equal(actions.filter(a => a.checkout === "browser").length, 1);
   // Only a verified first refusal may expose a different provider on this order.
   await button("返回订单").click();
   order = undefined;

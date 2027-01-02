@@ -13,16 +13,31 @@ test("changing store identity during a delayed request discards old QR and amoun
   }
 });
 
-test("retry an expired frame only after checking the same pending order", async () => {
-  const req = { username:"a", action:"pay", target:"old", checkout:"embed", channel:"alipay" };
+test("open Alipay in the browser only after checking the same pending order", async () => {
+  const req = { username:"a", action:"pay", target:"old", checkout:"browser", channel:"alipay" };
   for (const status of ["pending","paid","checking","cancelled"]) {
     const sent = [];
     await checkoutRequest(async body => {
       sent.push(body);
-      return { orders:[{id:"old",status,pay_channel:"alipay",expires:1000}],server_time:1 };
+      return { alipay_payments:true, orders:[{id:"old",status,pay_channel:"alipay",expires:1000}],server_time:1 };
     }, req, new AbortController().signal, true);
     const list = {action:"list",username:"a"};
     assert.deepEqual(sent,status==="pending" ? [list,req] : [list]);
+  }
+});
+
+test("browser handoff stops when the provider, expiry or availability changes", async () => {
+  const request = { username:"buyer", action:"pay", target:"current", checkout:"browser", channel:"alipay" };
+  const order = { id:"current", status:"pending", pay_channel:"alipay", expires:500 };
+  const state = { orders:[order], server_time:100, alipay_payments:true };
+  for (const change of [{server_time:436}, {server_time:0}, {orders:[{...order, pay_channel:"wechat"}]},
+    {orders:[]}, {alipay_payments:false}, {paused:true}, {mock_payments:true}]) {
+    const current = { ...state, ...change };
+    const result = await checkoutRequest(async body => {
+      assert.deepEqual(body, { action:"list", username:"buyer" });
+      return current;
+    }, request, new AbortController().signal, true);
+    assert.equal(result, current);
   }
 });
 

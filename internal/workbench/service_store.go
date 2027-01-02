@@ -72,7 +72,19 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in, 1024) {
 		return
 	}
+	// Browser QR display is read-only. Never forward it as another payment.
+	showQR := in.Action == "open-qr"
+	if showQR {
+		if in.Target == "" || (in.Channel != "wechat" && in.Channel != "alipay") {
+			requestError(w, errors.New("请选择订单和付款方式"))
+			return
+		}
+		in.Action = "list"
+	}
 	body := map[string]string{"action": in.Action, "target": in.Target, "revision": strconv.Itoa(in.Revision), "username": in.Username}
+	if showQR {
+		body["target"], body["revision"] = "", "0"
+	}
 	if in.Action == "pay" || (in.Action == "create" && (in.Channel == "wechat" || in.Channel == "alipay")) {
 		body["channel"] = in.Channel
 	}
@@ -185,6 +197,10 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		case in.Checkout == "embed" && reply.AlipayEmbed && target == "" && frame == "" && reply.ServerTime > 0 && order.Expires > reply.ServerTime && validPaymentPNG(reply.AlipayQR):
 			// Authenticated precreate QR. Never expose signed URLs in store JSON.
 		case in.Checkout == "browser" && frame == "" && reply.AlipayQR == "" && validPageMode(target, in.Target, false, order.Product.Price):
+			if reply.Paused || epoch.Err() != nil || r.Context().Err() != nil || (reply.ServerTime > 0 && order.Expires-reply.ServerTime < 65) {
+				requestError(w, errors.New("订单状态已变化，请刷新订单"))
+				return
+			}
 			if launchPagePay(target, in.Target) != nil {
 				requestError(w, errors.New("未能确认支付宝收银台已打开，请检查默认浏览器。若已付款请刷新状态，未付款请在原订单重试"))
 				return
@@ -195,6 +211,30 @@ func (s *Server) serviceStore(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.aliFrame.reconcile(in.Username, reply.Orders)
+	pngData := reply.WechatQR
+	if pngData == "" {
+		pngData = reply.AlipayQR
+	}
+	qr := s.payQR.reconcile(epoch, in.Username, reply.Orders, reply.ServerTime, in.Target, pngData)
+	if showQR {
+		idx := slices.IndexFunc(reply.Orders, func(o license.Order) bool { return o.ID == in.Target })
+		if idx < 0 || reply.MockPayments || reply.Paused || (in.Channel == "wechat" && !reply.WechatPayments) || (in.Channel == "alipay" && !reply.AlipayPayments) {
+			requestError(w, errors.New("付款码不可用，请刷新订单"))
+			return
+		}
+		order := reply.Orders[idx]
+		// Return the updated status to the app if the buyer already paid.
+		if order.Status == "pending" {
+			if qr == nil || qr.id != order.ID || qr.channel != in.Channel || reply.ServerTime <= 0 || order.Expires-reply.ServerTime < 65 {
+				requestError(w, errors.New("付款码已变化，请刷新订单"))
+				return
+			}
+			if err := s.payQR.launch(r.Context(), qr); err != nil {
+				requestError(w, errors.New("未能确认付款码已打开，请检查默认浏览器"))
+				return
+			}
+		}
+	}
 	jsonReply(w, reply)
 }
 

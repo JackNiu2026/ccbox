@@ -219,6 +219,37 @@
   gap: 16px;
   padding: 16px;
 }
+.shop-pay-dialog {
+  width: min(420px, calc(100vw - 28px));
+  max-height: calc(100dvh - 28px);
+  margin: auto;
+  border: 0;
+  border-radius: 16px;
+  padding: 0;
+  color: inherit;
+  background: var(--paper);
+  box-shadow: 0 20px 64px #0003;
+  overscroll-behavior: contain;
+}
+.shop-pay-dialog::backdrop { background: #16151466; }
+.shop-pay-dialog .shop-pay-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.shop-pay-dialog .shop-pay-close:hover { background: var(--hover); }
+.shop-pay-dialog .shop-inline-summary { padding-right: 36px; overflow-wrap: anywhere; }
+.shop-pay-dialog .shop-methods, .shop-pay-dialog .shop-wechat { gap: 8px; }
+@media (max-height: 630px) {
+  .shop-pay-dialog .shop-inline, .shop-pay-dialog .shop-methods, .shop-pay-dialog .shop-wechat { gap: 4px; }
+  .shop-pay-dialog .shop-methods button { min-height: 32px; padding-block: 4px; }
+}
 .shop-inline-summary { display: grid; gap: 4px; }
 .shop-inline-summary .shop-total { margin: 0 0 4px; border: 0; padding: 0; }
 .shop-inline-summary .shop-total strong { font-size: 16px; }

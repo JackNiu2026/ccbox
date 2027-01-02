@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
+  ExternalLink,
+  X,
   Boxes,
   CalendarDays,
   Check,
@@ -193,17 +195,25 @@ function InlineAlipay({ ticket }) {
   );
 }
 
-function Checkout({ inline, error, denied, alipay, embed, wechat, qr, frame, order, username, busy, expiry, pendingSync, onBack, onPay, onSync, offset }) {
+function Checkout({ inline, error, denied, alipay, embed, wechat, qr, frame, order, username, busy, expiry, pendingSync, onBack, onPay, onOpenQR, onSync, offset }) {
   const paid = order.status === "paid";
   const panel = useRef(null);
-  useEffect(() => {
-    if (inline) panel.current?.scrollIntoView({ block: "nearest" });
-  }, [inline, qr, frame]);
+  const dialog = useRef(null);
   const [choice, choose] = useState("");
   const dual = wechat && alipay && !order.native_started && !order.pay_channel && !qr && !frame;
   const channel = order.payment?.channel || order.pay_channel || (dual ? choice : alipay ? "alipay" : wechat ? "wechat" : "mock");
   const isAli = channel === "alipay";
   const isWeChat = channel === "wechat";
+  const popup = (isAli || isWeChat) && (alipay || wechat);
+  useLayoutEffect(() => {
+    if (!popup) {
+      if (inline) panel.current?.scrollIntoView({ block: "nearest" });
+      return;
+    }
+    const node = dialog.current;
+    node.showModal();
+    return () => node.close();
+  }, [popup, inline]);
   const browserOnly = isAli && !embed && !qr && !frame;
   const [clock, setClock] = useState(Date.now);
   useEffect(() => {
@@ -226,13 +236,15 @@ function Checkout({ inline, error, denied, alipay, embed, wechat, qr, frame, ord
     if (method === "wechat" || embed) onPay(method, method === "alipay" ? "embed" : undefined);
   }
   const countdown = [Math.floor(remaining / 60), remaining % 60].map((n) => String(n).padStart(2, "0")).join(":");
-  return (
-    <section ref={panel} className={inline ? "shop-panel shop-checkout shop-inline" : "shop-panel shop-checkout"}
+  const compact = popup || inline;
+  const content = (
+    <section ref={panel} className={compact ? "shop-panel shop-checkout shop-inline" : "shop-panel shop-checkout"}
       aria-label={wechat || alipay ? tr("扫码支付") : tr("模拟支付")}>
-      {inline ? (
+      {compact ? (
         <div className="shop-inline-summary">
           <div className="shop-total"><strong>{title(order.product)}</strong><b>{money(order.product.price_fen)}</b></div>
           <small>{tr("购买账户")} · {username}</small>
+          {!inline && <small>{tr("订单号 {0}", order.id)}</small>}
           {order.product.days > 0 && <small>{tr(paid ? "授权有效至" : "预计到期日")} · {date(paid ? expiry : Math.max(expiry || 0, clock / 1000 + offset) + order.product.days * 86400)}</small>}
         </div>
       ) : <div className="shop-ticket">
@@ -299,8 +311,6 @@ function Checkout({ inline, error, denied, alipay, embed, wechat, qr, frame, ord
                 {window.ccboxAlipayInline
                   ? <InlineAlipay key={frame} ticket={frame} />
                   : <AlipayFrame ticket={frame} />}
-                <p role="status">{tr("若未显示二维码，请重新显示收银台。已付款请刷新支付状态，无需再次支付。")}</p>
-                <button disabled={busy || remaining < 65} onClick={() => onPay("alipay", "embed", true)}>{tr("重新显示支付宝收银台")}</button>
                 <button disabled={busy} onClick={onSync}>{tr("刷新支付状态")}</button>
               </>
             ) : denied === channel ? (
@@ -318,6 +328,12 @@ function Checkout({ inline, error, denied, alipay, embed, wechat, qr, frame, ord
                   {tr(busy ? "正在生成…" : remaining < 65 ? "订单即将过期，请返回订单" : isAli ? "生成支付宝付款码" : "生成微信付款码")}
                 </button>
               </>
+            )}
+            {order.status === "pending" && (qr || frame) && denied !== channel && (isAli ? alipay : wechat) && (
+              <button className="shop-browser-link" disabled={busy || remaining < 65}
+                onClick={() => qr ? onOpenQR(channel) : onPay("alipay", "browser", true)}>
+                <ExternalLink size={15} />{tr("在浏览器中打开")}
+              </button>
             )}
           </div>
         ) : (
@@ -352,6 +368,14 @@ function Checkout({ inline, error, denied, alipay, embed, wechat, qr, frame, ord
         </button>
       </div>
     </section>
+  );
+  if (!popup) return content;
+  return (
+    <dialog ref={dialog} className="shop-pay-dialog" aria-label={tr(isAli ? "支付宝" : "微信支付")}
+      onCancel={event => { event.preventDefault(); if (!busy) onBack(); }}>
+      <button className="shop-pay-close" aria-label={tr("关闭")} disabled={busy} onClick={onBack}><X size={18} /></button>
+      {content}
+    </dialog>
   );
 }
 
@@ -636,7 +660,7 @@ export function ServiceCenter({ licenseRevision, onLicense, onConfirm }) {
     setError("");
     setTab(next);
   }
-  async function submit(action, target, revision, method, mode, redisplay = false) {
+  async function submit(action, target, revision, method, mode, verifyOrder = false) {
     const { signal } = session.current;
     if (busy || signal.aborted || !username) return;
     if (action === "refund") {
@@ -665,10 +689,10 @@ export function ServiceCenter({ licenseRevision, onLicense, onConfirm }) {
     setError("");
     if (action === "list" || action === "create") setDenial(null);
     try {
-      const channel = online && ["create", "pay"].includes(action)
+      const channel = online && ["create", "pay", "open-qr"].includes(action)
         ? method || (alipay ? "alipay" : "wechat") : action === "pay" ? "mock" : undefined;
       const result = await checkoutRequest(body => api(endpoint, body, undefined, {}, { signal }),
-        { action, username, target, revision, checkout: mode, channel }, signal, redisplay);
+        { action, username, target, revision, checkout: mode, channel }, signal, verifyOrder);
       if (signal.aborted) return;
       setState(prev => prev?.username !== username ? prev : ({
         ...prev,
@@ -679,8 +703,8 @@ export function ServiceCenter({ licenseRevision, onLicense, onConfirm }) {
         alipay_embed: result.alipay_embed ?? prev.alipay_embed,
         wechat_payments: result.wechat_payments,
         qr: action === "pay" && (result.alipay_qr || result.wechat_qr || result.alipay_frame)
-          ? { id: target, png: result.alipay_qr || result.wechat_qr, frame: result.alipay_frame }
-          : action === "list" || mode === "browser" ? prev.qr : null,
+          ? { id: target, channel, png: result.alipay_qr || result.wechat_qr, frame: result.alipay_frame }
+          : action === "list" || action === "open-qr" || mode === "browser" ? prev.qr : null,
         sync_pending: result.sync_pending,
         events: result.events || [],
         offset: serverOffset(result.server_time),
@@ -695,6 +719,9 @@ export function ServiceCenter({ licenseRevision, onLicense, onConfirm }) {
       else if (e.status === 429) {
         setError(tr("订单请求频繁，稍后将自动查询，请勿重复付款。"));
         setState(prev => prev && ({ ...prev, retryAfter: e.retryAfter || 4 }));
+      }
+      else if (action === "open-qr" || (mode === "browser" && verifyOrder)) {
+        setError(tr("未能确认浏览器已打开，请检查默认浏览器并刷新支付状态。已付款请勿重复支付。"));
       }
       else if (action !== "list" && (e.recovery === "order_accepted" || e.status >= 500 || !e.status)) {
         setTab("orders");
@@ -727,6 +754,7 @@ export function ServiceCenter({ licenseRevision, onLicense, onConfirm }) {
   );
   const retry = <button onClick={() => refresh()}>{tr("重试")}</button>;
   const unavailable = disabled ? <p>{tr("当前构建无需激活。")}</p> : state?.error ? retry : !username ? login : null;
+  const paymentView = state?.qr && state.qr.id === paying?.id && state.qr.channel === paying.pay_channel ? state.qr : null;
   const checkoutPanel = paying && (online || mock) && !unavailable && (
     <Checkout
       key={paying.id}
@@ -736,15 +764,16 @@ export function ServiceCenter({ licenseRevision, onLicense, onConfirm }) {
       alipay={alipay}
       wechat={wechat}
       embed={state.alipay_embed}
-      frame={state.qr?.id === paying.id && /^[a-f0-9]{64}$/.test(state.qr.frame || "") ? state.qr.frame : ""}
-      qr={state.qr?.id === paying.id ? state.qr.png : ""}
+      frame={/^[a-f0-9]{64}$/.test(paymentView?.frame || "") ? paymentView.frame : ""}
+      qr={paymentView?.png}
+      onOpenQR={channel => submit("open-qr", paying.id, undefined, channel)}
       order={paying}
       username={username}
       busy={busy}
       expiry={expiry}
       offset={state.offset}
       pendingSync={state.sync_pending}
-      onPay={(method, mode, redisplay) => submit("pay", paying.id, undefined, online ? method : "mock", mode, redisplay)}
+      onPay={(method, mode, verifyOrder) => submit("pay", paying.id, undefined, online ? method : "mock", mode, verifyOrder)}
       onBack={() => showTab("orders")}
       onSync={() => submit("list")}
     />

@@ -187,7 +187,7 @@ func TestServiceStore(t *testing.T) {
 		reply := map[string]any{"wechat_payments": true, "orders": []license.Order{}}
 		if in["action"] == "pay" {
 			reply["server_time"] = time.Now().Unix()
-			reply["orders"] = []license.Order{{ID: "native-order", PayChannel: "wechat", Status: "pending", Expires: time.Now().Unix() + 1800, Product: license.Product{Kind: license.LicenseProduct}}}
+			reply["orders"] = []license.Order{{ID: "native-order", PayChannel: "wechat", Status: "pending", Expires: time.Now().Unix() + 1800, Product: license.Product{Kind: license.LicenseProduct, Price: 3900}}}
 			png, err := qrcode.Encode("weixin://wxpay/bizpayurl?pr=Fixture", qrcode.Medium, 256)
 			if err != nil {
 				t.Fatal(err)
@@ -207,6 +207,49 @@ func TestServiceStore(t *testing.T) {
 	check(true, strings.Replace(wechat, "native-order", "another", 1), 400, "微信付款码与订单不匹配")
 	check(true, strings.Replace(wechat, `"action"`, `"revision":2,"action"`, 1), 400, "微信付款码与订单不匹配")
 	check(true, wechat, 200, `"wechat_qr":"iVBOR`)
+	checkBrowser := func(id, channel, provider string) {
+		t.Helper()
+		original := activationHTTP
+		defer func() { activationHTTP = original }()
+		item := license.Order{ID: id, PayChannel: channel, Status: "pending", Expires: time.Now().Unix() + 1800, Product: license.Product{Kind: license.LicenseProduct, Price: 3900}}
+		activationHTTP = &http.Client{Transport: activationTransport(func(r *http.Request) (*http.Response, error) {
+			var in map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in["action"] != "list" || in["username"] != "store-buyer" || in["target"] != "" || in["channel"] != "" || r.Header.Get("Authorization") == "" {
+				t.Fatal("browser fallback must only query the signed-in account")
+			}
+			out := httptest.NewRecorder()
+			jsonReply(out, map[string]any{"orders": []license.Order{item}, "wechat_payments": true, "alipay_payments": true, "server_time": time.Now().Unix()})
+			return out.Result(), nil
+		})}
+		opened := make(chan string, 2)
+		s.payQR.open = func(link string) error {
+			page, err := readCheckoutPage(link)
+			if err == nil {
+				opened <- page
+			}
+			return err
+		}
+		body := `{"action":"open-qr","username":"store-buyer","channel":"` + channel + `","target":"` + id + `"}`
+		check(false, body, 403, "")
+		check(true, strings.Replace(body, id, "wrong", 1), 400, "付款码")
+		check(true, body, 200, `"pending"`)
+		select {
+		case html := <-opened:
+			if !strings.Contains(html, provider) || !strings.Contains(html, "39.00") || !strings.Contains(html, "data:image/png;base64,iVBOR") || strings.Contains(html, "store-buyer") {
+				t.Fatal("wrong QR page")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("browser did not read checkout")
+		}
+		item.Status = "cancelled"
+		check(true, body, 200, `"cancelled"`)
+		item.Status = "pending"
+		check(true, body, 400, "付款码")
+		if len(opened) != 0 {
+			t.Fatal("stale QR opened")
+		}
+	}
+	checkBrowser("native-order", "wechat", "微信")
 	const pay = `{"action":"pay","target":"ali-order","username":"store-buyer","channel":"alipay","checkout":"embed"}`
 	check(true, strings.Replace(pay, `,"checkout":"embed"`, "", 1), 400, "请选择支付宝付款方式")
 	order := license.Order{Expires: time.Now().Unix() + 1800, ID: "ali-order", PayChannel: "alipay", Status: "pending", Product: license.Product{Kind: license.LicenseProduct}}
@@ -249,6 +292,7 @@ func TestServiceStore(t *testing.T) {
 	}
 	response["alipay_qr"] = base64.StdEncoding.EncodeToString(png)
 	check(true, pay, 200, `"alipay_qr":"iVBOR`)
+	checkBrowser("ali-order", "alipay", "支付宝")
 	response["server_time"] = order.Expires
 	check(true, pay, 400, "与订单不匹配")
 	delete(response, "alipay_qr")
