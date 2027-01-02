@@ -18,6 +18,14 @@ GIB = 1 << 30
 
 
 class Receipt(unittest.TestCase):
+    def test_digest_without_python311_file_digest(self):
+        with tempfile.TemporaryDirectory(dir=BASE) as scratch:
+            path = Path(scratch) / "package"
+            with patch.object(hashlib, "file_digest", create=True, side_effect=AttributeError):
+                for data in (b"", b"abcd" * 350000 + b"tail"):
+                    path.write_bytes(data)
+                    self.assertEqual(app.digest(path), hashlib.sha256(data).hexdigest())
+
     def test_failed_publish_is_retryable(self):
         with tempfile.TemporaryDirectory(dir=BASE) as scratch:
             receipt = Path(scratch) / "approved"

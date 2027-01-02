@@ -232,6 +232,9 @@ func TestDesktopLaunchBeforeFirstWindow(t *testing.T) {
 			).Replace(launch)
 			cmd := exec.Command("bash", "-c", `set -euo pipefail
 mode=$1
+if [[ $mode == timeout ]]; then
+  trap 'if [[ -n ${app_pid:-} ]]; then kill "$app_pid" 2>/dev/null || true; wait "$app_pid" || true; fi' EXIT
+fi
 export XDG_RUNTIME_DIR=$PWD CAGE_NOTIFY_SOCKET=fake
 profile_args=("--user-data-dir=/fake/profile with spaces")
 scale_args=(--force-device-scale-factor=2)
@@ -248,7 +251,9 @@ mock_launch() {
     echo 'ProcessSingleton: sensitive-example' >&2
     exit 1
   fi
-  if [[ $mode != timeout ]]; then touch visible; fi
+  # Keep the process alive past the fixture's deadline on fast POSIX shells.
+  if [[ $mode == timeout ]]; then exec sleep 30; fi
+  touch visible
   for i in $(seq 1 50); do
     if test -f notified; then [[ $mode != closed ]]; exit; fi
     sleep .02

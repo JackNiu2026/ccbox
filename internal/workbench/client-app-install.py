@@ -53,8 +53,12 @@ def run(*args, code="CONFLICT", allowed=(0,), proxy_url=None):
 
 
 def digest(path):
+    # Python 3.9 and 3.10 do not provide hashlib.file_digest.
+    checksum = hashlib.sha256()
     with path.open("rb") as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return checksum.hexdigest()
 
 
 def sources():
