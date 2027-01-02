@@ -298,7 +298,7 @@ class DeviceResetter:
     def stop_guest_services(self):
         if not self.live_system:
             return
-        for provider in ("codex", "antigravity"):
+        for provider in ("codex", "antigravity", "grok"):
             unit = f"ccbox-ai-{provider}.service"
             state = subprocess.run(["systemctl", "show", unit, "-p", "ActiveState", "--value"],
                                    capture_output=True, text=True).stdout.strip()

@@ -148,9 +148,9 @@ func TestAICommitAuthorizationExpiresWithProxy(t *testing.T) {
 }
 
 func TestAIRestrictedMaintenanceOrigins(t *testing.T) {
-	for _, id := range []string{"codex", "antigravity"} {
+	for _, id := range []string{"codex", "antigravity", "grok"} {
 		p := &maintenanceProxy{clientOrigin: aiOrigin(id)}
-		for _, host := range []string{"github.com", "downloads.claude.ai", "deb.debian.org", "us-central1-apt.pkg.dev", "persistent.oaistatic.com", "us-central1-apt.pkg.dev.invalid"} {
+		for _, host := range []string{"downloads.cursor.com", "downloads.cursor.com.invalid", "github.com", "downloads.claude.ai", "deb.debian.org", "us-central1-apt.pkg.dev", "persistent.oaistatic.com", "us-central1-apt.pkg.dev.invalid"} {
 			if p.allowed(host+":443", true) != (host == "deb.debian.org" || host == aiOrigin(id)) || p.allowed(host+":80", false) || p.allowed(host+":444", true) {
 				t.Fatal(id, host)
 			}

@@ -1,4 +1,23 @@
-export const providerNames = { codex: "Codex", antigravity: "Antigravity" };
+export const providerNames = { codex: "Codex", antigravity: "Antigravity", grok: "Grok Build" };
+
+export const platformLinks = [
+  { id:"antigravity", name:"Antigravity", url:"https://antigravity.google.com/remote" },
+  { id:"claude", name:"Claude", url:"https://claude.ai/" },
+  { id:"codex", name:"Codex", url:"https://chatgpt.com/codex" },
+  { id:"grok", name:"Grok", url:"https://grok.com/" },
+];
+
+export function webPlatform(tab) {
+  if (tab?.kind !== "web" || tab.incognito || tab.login) return;
+  try {
+    const { origin, pathname } = new URL(tab.url);
+    return platformLinks.find(link => {
+      const target = new URL(link.url);
+      return origin === target.origin && (target.pathname === "/" || pathname === target.pathname ||
+        pathname.startsWith(target.pathname + "/"));
+    })?.id;
+  } catch { return; }
+}
 
 export function clientScope(context, system, native) {
   return native && system === "debian-13" && context.mode === "local" && !context.client_only

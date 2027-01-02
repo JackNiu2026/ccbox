@@ -232,6 +232,7 @@ try {
   });
   state.status.vm_running = state.status.ready = true;
   await page.reload();
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   await page.getByRole("button", { name: /^在 .* 新建终端$/ }).waitFor();
   assert.equal(usageRequests.filter((r) => r.action === "usage_panel").length, 0, "launching the workbench must not query subscription usage");
   const plus = page.getByRole("button", { name: /^在 .* 新建终端$/ });

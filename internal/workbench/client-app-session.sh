@@ -5,9 +5,11 @@ provider=$1
 profile=$2
 sid=$3
 [[ $sid =~ ^[a-f0-9]{24}$ && $profile =~ ^[a-f0-9]{24}$ ]]
+scheme=$provider
 case "$provider" in
  codex) executable=/usr/bin/chatgpt; first=90 ;;
  antigravity) executable=/usr/bin/antigravity-app; first=91 ;;
+ grok) executable=/usr/share/cursor/cursor; scheme=cursor; first=92 ;;
  *) exit 1 ;;
 esac
 runtime=/run/ccbox-ai-$sid
@@ -36,9 +38,9 @@ if [ "$#" = 3 ]; then
   export XDG_STATE_HOME="$HOME/.local/state" XDG_CACHE_HOME="$HOME/.cache" CODEX_HOME="$HOME/.codex"
   export XAUTHORITY="$runtime/Xauthority" XDG_CURRENT_DESKTOP=Openbox
   export BROWSER="$runtime/xdg-open" PATH="$runtime:/usr/local/bin:/usr/bin:/bin"
-  export CCBOX_PROVIDER="$provider" CCBOX_EXECUTABLE="$executable" CCBOX_NOTIFY="$NOTIFY_SOCKET"
+  export CCBOX_PROVIDER="$scheme" CCBOX_EXECUTABLE="$executable" CCBOX_NOTIFY="$NOTIFY_SOCKET"
   unset NOTIFY_SOCKET
-  for n in $(seq "$first" 2 119); do
+  for n in $(seq "$first" 3 119); do
     if [ ! -e "/tmp/.X$n-lock" ] && [ ! -e "/tmp/.X11-unix/X$n" ]; then
       export DISPLAY=:$n
       printf '%s\n' "$DISPLAY" > "$runtime/display"
@@ -93,7 +95,9 @@ case "$1" in
     kill -0 "$(cat "$XDG_RUNTIME_DIR/launcher")"
     valid_lease
     unlink "$lease"
-    exec "$CCBOX_EXECUTABLE" --user-data-dir="$HOME/app" --password-store=gnome-libsecret "$1" ;;
+    args=()
+    if [ "$CCBOX_PROVIDER" = cursor ]; then args+=(--open-url --); fi
+    exec "$CCBOX_EXECUTABLE" --user-data-dir="$HOME/app" --password-store=gnome-libsecret "${args[@]}" "$1" ;;
   *) exit 1 ;;
 esac
 OPEN
@@ -102,8 +106,8 @@ chmod 700 "$BROWSER"
 export XDG_DATA_DIRS="$runtime/share:/usr/local/share:/usr/share"
 mkdir -p "$runtime/share/applications"
 printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=CCBox' 'NoDisplay=true' \
-  "Exec=$BROWSER %u" "MimeType=x-scheme-handler/$provider;x-scheme-handler/https;x-scheme-handler/http;" > "$runtime/share/applications/ccbox-ai.desktop"
-for scheme in "$provider" http https; do xdg-mime default ccbox-ai.desktop "x-scheme-handler/$scheme"; done
+  "Exec=$BROWSER %u" "MimeType=x-scheme-handler/$scheme;x-scheme-handler/https;x-scheme-handler/http;" > "$runtime/share/applications/ccbox-ai.desktop"
+for scheme in "$scheme" http https; do xdg-mime default ccbox-ai.desktop "x-scheme-handler/$scheme"; done
 dbus-update-activation-environment XDG_DATA_DIRS
 touch "$XAUTHORITY"
 xauth -f "$XAUTHORITY" add "$DISPLAY" . "$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')"

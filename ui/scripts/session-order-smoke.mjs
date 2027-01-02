@@ -31,7 +31,8 @@ try {
   sessions.forEach(session => {session.workspace = state.settings.workspace;});
   state.status.ready = state.status.vm_running = true;
   state.terminals = [{id:"idle", workspace:state.settings.workspace, title:sessions[0].title, cli_session_id:sessions[0].id}];
-  const project = page.getByRole("region",{name:"项目 .ccbox-workspace",exact:true});
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
+  const project = page.getByRole("region",{name:".ccbox-workspace 的终端",exact:true});
   const order = () => project.locator(".sidebar-tab").evaluateAll(rows => rows.map(row => row.querySelector(":scope > button").textContent));
   const saved = project.getByRole("button",{name:"保存的会话",exact:true});
   await saved.waitFor();

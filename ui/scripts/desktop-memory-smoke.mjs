@@ -19,6 +19,7 @@ try {
   state.status.vm_running = true;
   state.status.ready = true;
   await page.reload();
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await page.getByRole("alert").filter({ hasText: "无法读取 Claude Desktop 状态" }).waitFor();
   unavailable = false;

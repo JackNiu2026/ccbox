@@ -240,7 +240,7 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
         title: tr("{0} · {1}", row.name, tr(actionNames[action])),
         body: action === "remove" ? tr("仅卸载客机中的应用，保留账号资料和共享项目。")
           : tr("在当前 Debian 13 客机中执行软件包维护，需要管理员权限。版本 {0}。{1}", row.plan.version, row.plan.summary) +
-            " " + (row.provider === "codex" ? "persistent.oaistatic.com" : "us-central1-apt.pkg.dev"),
+            " " + ({codex:"persistent.oaistatic.com", antigravity:"us-central1-apt.pkg.dev", grok:"downloads.cursor.com"})[row.provider],
         confirm: tr(actionNames[action]),
       })) return;
       body.planId = row.plan.id;

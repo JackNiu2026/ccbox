@@ -36,6 +36,12 @@ export function useDesktopZoom(automatic = false) {
   return [zoom, setZoom];
 }
 
+const confirmStop = confirm => confirm({
+  title: "关闭 Claude Desktop？",
+  body: "请先保存应用内的工作。浏览器和 CCBox 终端会继续运行。",
+  confirm: "关闭应用",
+});
+
 export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zoom, setZoom, onConfirm, onStop, onUpdate, updateVersion, busy, refresh, refreshLabel, sidebarCollapsed, onExpand, children, automatic = false, deviceCheck = true, translation }) {
   const [hidden, setHidden] = useState(() => {
     try { return localStorage.getItem("cage-desktop-toolbar-hidden") === "true"; }
@@ -104,14 +110,7 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
             className="quiet-button"
             disabled={busy}
             onClick={async () => {
-              if (
-                await onConfirm({
-                  title: "关闭 Claude Desktop？",
-                  body: "请先保存应用内的工作。浏览器和 CCBox 终端会继续运行。",
-                  confirm: "关闭应用",
-                })
-              )
-                onStop();
+              if (await confirmStop(onConfirm)) onStop();
             }}
           >
             <Power size={15} />
@@ -154,6 +153,7 @@ function ClaudeDesktopSession({
   slot,
   localInstances,
   onInstanceChange,
+  onDesktopInfo,
   openedDefault,
 }) {
   const [closedChooser, setClosedChooser] = useState("");
@@ -238,6 +238,17 @@ function ClaudeDesktopSession({
     if (["claude-desktop-install", "claude-desktop-update"].includes(status.job.kind)) run("start");
     else refresh();
   }, [status.job]);
+  const stopAction = useRef(null);
+  stopAction.current = async () => {
+    if (busy || !desktop?.running || !await confirmStop(onConfirm)) return;
+    await run("stop");
+  };
+  useEffect(() => {
+    if (!desktop || !onDesktopInfo) return;
+    onDesktopInfo({ running: desktop.running, installed: desktop.installed, busy,
+      stop: () => stopAction.current() });
+    return () => onDesktopInfo(null);
+  }, [onDesktopInfo, desktop, busy]);
   const updateDesktop = async () => {
     if (desktop.running && !await onConfirm({
       title: updateVersion ? tr("将 Claude Desktop 更新至 v{0}？", updateVersion) : tr("更新 Claude Desktop？"),

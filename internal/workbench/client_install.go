@@ -36,6 +36,8 @@ func aiOrigin(provider string) string {
 	switch provider {
 	case "codex":
 		return "persistent.oaistatic.com"
+	case "grok":
+		return "downloads.cursor.com"
 	case "antigravity":
 		return "us-central1-apt.pkg.dev"
 	}

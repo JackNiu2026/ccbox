@@ -426,7 +426,7 @@ export async function checkHomeScrolling(page) {
   const home = page.locator(".cc-scroll");
   const body = page.locator(".cc-assessment-body");
   const positions = () => home.evaluate(root => {
-    const fixed = root.querySelectorAll(".cc-overview, .cc-apps, .cc-install-card, .cc-assessment header, .cc-tools, .cc-storage, .details-link");
+    const fixed = root.querySelectorAll(".cc-overview, .cc-install-card, .cc-assessment header, .cc-tools, .cc-storage, .details-link");
     return [window.scrollY, root.scrollTop, ...Array.from(fixed, node => node.getBoundingClientRect().top)];
   });
   const before = await positions();

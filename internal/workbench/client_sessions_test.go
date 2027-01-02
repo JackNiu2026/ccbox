@@ -18,13 +18,15 @@ const (
 )
 
 func TestAIStatusRejectsAmbiguousSessionOwnership(t *testing.T) {
-	good := "codex 1.0-1 managed CCBox:" + aiS + ":" + aiA + "\nantigravity 2.42.3 external -\n"
+	good := "codex 1.0-1 managed CCBox:" + aiS + ":" + aiA + "\nantigravity 2.42.3 external -\ngrok - none -\n"
 	states, err := parseAIStatus(good)
 	if err != nil || states["codex"].Session.ProfileID != aiA || !states["antigravity"].External {
 		t.Fatal(err, states)
 	}
 	for _, bad := range []string{
-		"", good + good, strings.Replace(good, "codex", "claude", 1), strings.Replace(good, "1.0-1", "1;date", 1),
+		"", strings.Replace(good, "grok - none -", "", 1),
+		strings.Replace(good, "grok - none -", "grok 3.37 managed CCBox:"+aiS+":"+aiB, 1),
+		good + good, strings.Replace(good, "codex", "claude", 1), strings.Replace(good, "1.0-1", "1;date", 1),
 		strings.Replace(good, aiA, "../../data", 1), strings.Replace(good, "external -", "external CCBox:"+aiS+":"+aiB, 1),
 	} {
 		if _, err := parseAIStatus(bad); err == nil {

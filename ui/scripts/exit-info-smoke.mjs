@@ -131,14 +131,14 @@ try {
   page.setDefaultTimeout(7000);
   const overview = page.locator(".cc-overview");
   const quality = overview.locator(".ip-home");
-  const launchers = page.getByRole("group", { name: "快捷启动" });
+  const launchers = page.getByRole("group", { name: "客户端" });
   await quality.getByText("12").waitFor();
   assert.equal(await page.getByRole("dialog").count(), 0);
   await overview.getByText("美国 · 洛杉矶").waitFor();
   await overview.getByText("洛杉矶 01").waitFor();
   await overview.getByText("128 ms").first().waitFor();
   await overview.getByText(ip, { exact: true }).waitFor();
-  assert.equal(await launchers.locator(".cc-launcher-art").count(), 3);
+  assert.equal(await launchers.locator(".cc-launcher-art").count(), 4);
   assert.equal(lookups, 1);
   await shot("home-auto-query");
   await overview.getByRole("button", { name: /出口 IP 203/ }).click();
@@ -189,7 +189,7 @@ try {
   await quality.getByText("12").waitFor();
   assert.deepEqual(await quality.locator(".ip-traits > span").allTextContents(), ["原生", "住宅"]);
   assert.doesNotMatch(await quality.innerText(), /IPPure/);
-  assert.equal(await launchers.locator(".cc-launcher-art").count(), 3);
+  assert.equal(await launchers.locator(".cc-launcher-art").count(), 4);
   await fits();
   await shot("home-compact");
   const previousJob = state.status.job;

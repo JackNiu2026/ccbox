@@ -204,8 +204,8 @@ class DeviceResetTest(unittest.TestCase):
             live.stop_guest_services()
 
         stop_calls = [c for c in calls if c[:2] == ["systemctl", "stop"]]
-        self.assertEqual(len(stop_calls), 3)
-        self.assertEqual(stop_calls[:2], [["systemctl", "stop", "ccbox-ai-" + p + ".service"] for p in ("codex", "antigravity")])
+        self.assertEqual(len(stop_calls), 4)
+        self.assertEqual(stop_calls[:3], [["systemctl", "stop", "ccbox-ai-" + p + ".service"] for p in ("codex", "antigravity", "grok")])
         stopped = stop_calls[-1][2:]
         self.assertIn("cage-claude-desktop", stopped)
         self.assertIn(valid_unit, stopped)

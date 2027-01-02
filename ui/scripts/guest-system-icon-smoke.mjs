@@ -21,7 +21,7 @@ try {
       state.account.guest_system = accountSystem;
       state.status.guest_system = statusSystem;
       await page.reload();
-      const sidebar = page.getByRole("complementary", { name: "项目与终端" });
+      const sidebar = page.getByRole("complementary", { name: "工作台侧栏" });
       const icon = sidebar.getByRole("img", { name: `客户机系统：${label}` });
       await icon.waitFor();
       assert.equal(await icon.getAttribute("title"), `客户机系统：${label}`);

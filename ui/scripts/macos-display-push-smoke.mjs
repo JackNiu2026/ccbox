@@ -63,6 +63,7 @@ async function until(condition) {
   }
 }
 try {
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await page.waitForFunction(() => document.querySelector(".mac-claude-frame img")?.naturalWidth === 800);
   await until(() => acknowledgements.length === 1);

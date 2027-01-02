@@ -87,7 +87,7 @@ for (const failure of ["http", "native"]) {
     assert.ok(await retry.isVisible(), "checking permissions hid the completion retry");
     await retry.click();
     await page.getByRole("heading",{name:"完成虚拟 Mac 的系统授权"}).waitFor({state:"hidden"});
-    await page.getByRole("complementary", { name: "项目与终端" }).waitFor();
+    await page.getByRole("complementary", { name: "工作台侧栏" }).waitFor();
     await page.evaluate(() => window.cageNativeAction("settings"));
     await page.getByRole("region", { name: "设置", exact: true }).waitFor();
     await page.evaluate(() => window.cageNativeAction("quit"));

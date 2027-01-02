@@ -21,6 +21,7 @@ for (const system of ["debian-13", "windows-11", "macos"]) {
     const nav = page.getByRole("navigation", { name: "主导航" });
     await nav.getByRole("button", { name: "工作台", exact: true }).waitFor();
     await nav.getByRole("button", { name: "共享文件", exact: true }).waitFor();
+    await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
     await page.getByRole("button", { name: "打开 Claude Code", exact: true }).waitFor();
     const labels = await nav.getByRole("button").allTextContents();
     if (system === "debian-13") baseline = labels;

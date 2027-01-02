@@ -19,7 +19,8 @@ try {
   await page.route("**/api/cli/sessions", route => route.fulfill({ json: { sessions } }));
   state.status.ready = state.status.vm_running = true;
   state.terminals = [{ id: "layout-live", workspace, title: "已打开的会话" }];
-  const project = page.getByRole("region", { name: "项目 .ccbox-workspace", exact: true });
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
+  const project = page.getByRole("region", { name: ".ccbox-workspace 的终端", exact: true });
   const history = project.locator(".sidebar-session");
   await history.last().waitFor();
   await project.getByRole("tab", { name: "已打开的会话", exact: true }).waitFor();
@@ -66,7 +67,7 @@ try {
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     evidence.push({ width, layout });
   }
-  const folder = project.locator(".project-disclosure");
+  const folder = project.locator(".terminal-disclosure");
   await folder.click();
   await history.first().waitFor({ state: "hidden" });
   assert.equal(await folder.getAttribute("aria-expanded"), "false");

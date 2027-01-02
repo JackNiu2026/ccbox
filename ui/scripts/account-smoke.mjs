@@ -49,6 +49,7 @@ try {
   await page.getByRole('button',{name:'返回工作台',exact:true}).click();
   state.status.vm_running=true;state.status.ready=true;
   await page.reload();
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   await page.getByRole('button',{name:/^在 .* 新建终端$/}).click();
   await page.getByRole('menuitem',{name:'普通终端',exact:true}).click();
   const ids=state.terminals.map(x=>x.id);

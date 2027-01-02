@@ -133,7 +133,7 @@ if (evidence) await fs.mkdir(evidence, { recursive: true });
     assert.equal(await restart().count(), 0, "a lost start response must not hide a later verified open gate");
     await page.reload();
     await page.getByRole("button", { name: "完成设置", exact: true }).click();
-    await page.getByRole("complementary", { name: "项目与终端" }).waitFor();
+    await page.getByRole("complementary", { name: "工作台侧栏" }).waitFor();
     assert.deepEqual(f.errors, []);
     console.log("PASS macOS exit: explicit binding, cancellation, save failures, stop-before-start, disconnect recovery, lost start response and network completion gate");
   } finally { await f.browser.close(); }
@@ -181,7 +181,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
   const { page, state, errors, browser } = fixture;
   try {
     await page.getByRole("button", {name:"更改环境设置"}).click();
-    assert.equal(await page.getByRole("complementary", { name: "项目与终端" }).count(), 1);
+    assert.equal(await page.getByRole("complementary", { name: "工作台侧栏" }).count(), 1);
     const guest = page.locator(".guest-system-picker");
     const storage = page.getByRole("region", { name: "环境存储目录" });
     await storage.getByText("82 GiB", {exact:true}).waitFor();
@@ -217,7 +217,7 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     const progress = page.getByRole("region", { name: "环境安装进度" });
     await progress.getByText("25 MiB / 100 MiB", { exact: true }).waitFor();
     assert.equal(await progress.getByRole("progressbar").getAttribute("aria-valuenow"), "25");
-    assert.equal(await page.getByRole("complementary", { name: "项目与终端" }).count(), 1);
+    assert.equal(await page.getByRole("complementary", { name: "工作台侧栏" }).count(), 1);
     await page.reload();
     await progress.getByText("25 MiB / 100 MiB", { exact: true }).waitFor();
     assert.equal(starts, 1, "refresh must not restart the accepted installation");
@@ -251,11 +251,11 @@ for (const [platform, hostSystem] of [["darwin", "macos"], ["windows", "windows-
     assert.equal(await page.locator(".cc-setup-panel").count(), 1, "server completion rejection must keep initialization visible");
     rejectComplete = false;
     await page.getByRole("button", { name: "完成设置", exact: true }).click();
-    await page.getByRole("complementary", { name: "项目与终端" }).waitFor();
+    await page.getByRole("complementary", { name: "工作台侧栏" }).waitFor();
     await page.evaluate(() => window.cageNativeAction("settings"));
     await page.getByRole("region", { name: "设置", exact: true }).waitFor();
     await page.reload();
-    await page.getByRole("complementary", { name: "项目与终端" }).waitFor();
+    await page.getByRole("complementary", { name: "工作台侧栏" }).waitFor();
     await page.evaluate(() => window.cageNativeAction("quit"));
     const quitDialog = page.getByRole("dialog", { name: "退出 CCBox", exact: true });
     await quitDialog.getByRole("button", { name: "取消", exact: true }).click();

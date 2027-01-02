@@ -40,6 +40,7 @@ try {
     const target = sessions.find(s => route.request().url().includes(s.id));
     remove(target); await route.fulfill({json:{ok:true}});
   });
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   await page.getByRole("tab",{name:/待处理的会话/}).first().hover();
   await page.getByRole("group",{name:"待处理的会话 的操作"}).waitFor();
   assert.equal(sessions[0].metadata_set,true,"desktop local label was not imported into host metadata");

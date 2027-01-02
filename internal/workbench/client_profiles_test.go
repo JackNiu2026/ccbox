@@ -22,6 +22,25 @@ func aiRequest(s *Server, method, path, body string) *httptest.ResponseRecorder 
 	return w
 }
 
+func TestAIGrokIndependentProfiles(t *testing.T) {
+	s := testServer(t)
+	const root = "/api/ai-profiles"
+	ids := map[string]bool{}
+	for i, provider := range []string{"codex", "antigravity", "grok"} {
+		request := fmt.Sprintf(`{"provider":%q,"revision":%d,"label":"Work","requestId":"add-profile-%d"}`, provider, i, i)
+		w := aiRequest(s, "POST", root, request)
+		var idx aiIndex
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &idx) != nil || !idx.valid() || len(idx.Profiles) != i+1 {
+			t.Fatal(w.Code, w.Body)
+		}
+		p := idx.Profiles[i]
+		if p.Provider != provider || ids[p.ID] || p.Confirmed {
+			t.Fatal(p)
+		}
+		ids[p.ID] = true
+	}
+}
+
 func TestAIProfilePersistenceAndClaudeCompatibility(t *testing.T) {
 	s := testServer(t)
 	old := filepath.Join(s.profile, "claude-accounts.json")

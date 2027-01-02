@@ -17,6 +17,7 @@ try {
       Object.assign(state.status, { ready: true, vm_running: true, projects: [defaultProject, project, other], workspace: project });
       state.settings.workspace = project;
       await page.reload();
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await page.getByRole("button", { name: "添加项目", exact: true }).click();
       let dialog = page.getByRole("dialog", { name: "打开项目", exact: true });
       await dialog.getByRole("radio", { name: /alpha/ }).check();
@@ -38,6 +39,7 @@ try {
       await page.getByRole("region", { name: "项目 alpha", exact: true }).waitFor({ state: "detached" });
       Object.assign(state.status, { ready: false, vm_running: false });
       await page.reload();
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await page.getByRole("button", { name: "管理项目", exact: true }).click();
       dialog = page.getByRole("dialog", { name: "管理项目", exact: true });
       await dialog.getByRole("radio", { name: /beta/ }).check();
@@ -54,6 +56,7 @@ try {
       assert.equal(state.settings.workspace, "");
       await page.getByRole("dialog").getByRole("button", { name: "取消", exact: true }).click();
       await page.reload();
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await page.getByRole("button", { name: "管理项目", exact: true }).click();
       await page.getByText("暂无项目。启动环境后可添加项目。", { exact: true }).waitFor();
       assert.equal(await page.getByRole("radio").count(), 0);

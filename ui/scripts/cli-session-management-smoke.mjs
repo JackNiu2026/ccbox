@@ -49,6 +49,7 @@ try {
   state.status.ready = state.status.vm_running = true;
   state.status.projects = [workspace, otherProject];
   const history = page.getByRole("button",{name:"电脑保留的历史",exact:true});
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   await history.waitFor();
   await history.click();
   await page.getByRole("alert").filter({hasText:"测试：原终端仍在运行"}).waitFor();

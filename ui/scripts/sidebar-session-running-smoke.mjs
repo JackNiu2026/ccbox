@@ -42,6 +42,7 @@ for (const platform of ["darwin", "windows", "linux"]) {
   });
   const {page,browser,errors} = fixture;
   try {
+    await page.getByRole("button", { name: "终端与会话", exact: true }).click();
     const external = page.getByRole("button",{name:sessions[0].title,exact:true});
     const waiting = page.getByRole("button",{name:sessions[2].title,exact:true});
     const available = page.getByRole("button",{name:sessions[3].title,exact:true});
@@ -91,7 +92,7 @@ for (const platform of ["darwin", "windows", "linux"]) {
         return {titleRight:title.right,iconLeft:icon.left,iconRight:icon.right,rowRight:row.getBoundingClientRect().right};
       });
       assert.ok(layout.titleRight<=layout.iconLeft && layout.iconRight<=layout.rowRight,"long title overlaps ownership icon");
-      await page.locator(".sidebar-scroll").screenshot({path:`${output}/${platform}-initial-${width}.png`});
+      await page.locator(".terminal-sessions").screenshot({path:`${output}/${platform}-initial-${width}.png`});
     }
     await page.setViewportSize({width:1280,height:850});
 
@@ -139,7 +140,7 @@ for (const platform of ["darwin", "windows", "linux"]) {
     await page.getByRole("alert").filter({hasText:"打开会话超时，历史已保留"}).waitFor();
     assert.equal(await available.isEnabled(),true);
     assert.deepEqual(errors,[]);
-    await page.locator(".sidebar-scroll").screenshot({path:`${output}/${platform}-timeout.png`});
+    await page.locator(".terminal-sessions").screenshot({path:`${output}/${platform}-timeout.png`});
     console.log(`${platform}: Desktop/other-window indicators, hover/keyboard/touch hints, narrow layout, owned activity, serialized restore, focus, error, exit/reopen and timeout passed`);
   } finally {
     releases.forEach(release=>release());

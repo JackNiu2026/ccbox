@@ -45,6 +45,7 @@ const { browser, page, errors } = await createWorkbench({
 page.setDefaultTimeout(6000);
 const button=name => page.getByRole("button",{name,exact:true});
 try {
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   for(const name of ["打开浏览器","打开 Claude 桌面版"]) {
     await button(name).click();
     const shortcut = button("翻译");

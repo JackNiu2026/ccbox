@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const vite = await createServer({root, configFile:`${root}/vite.config.js`, server:{host:"127.0.0.1",port:0}});
 await vite.listen();
 const url = `http://127.0.0.1:${vite.httpServer.address().port}`;
-const screenshots = fileURLToPath(new URL("../../output/project-folders/", import.meta.url));
+const screenshots = fileURLToPath(new URL("../../_output/project-folders/", import.meta.url));
 await mkdir(screenshots, {recursive:true});
 try {
   for (const platform of ["darwin","windows","linux"]) {
@@ -24,6 +24,7 @@ try {
     });
     const {browser,page,state,errors} = fixture;
     try {
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await page.getByRole("button",{name:"添加项目",exact:true}).click();
       let dialog = page.getByRole("dialog",{name:"创建项目",exact:true});
       await dialog.getByLabel("项目名称",{exact:true}).fill("课程系统");
@@ -46,6 +47,7 @@ try {
       assert.equal(state.settings.workspace,a);
       assert.deepEqual(state.status.projects,[a,b]);
       await page.reload();
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       const project = page.getByRole("region",{name:"项目 课程系统",exact:true});
       await project.waitFor();
       assert.equal(await page.locator(".sidebar-project").count(),1);
@@ -54,10 +56,13 @@ try {
       assert.equal(state.tabs.find(tab=>tab.kind==="editor").workspace,b);
       await page.getByRole("button",{name:"关闭 文件 · backend",exact:true}).click();
       await page.getByRole("dialog").getByRole("button",{name:"关闭编辑器",exact:true}).click();
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await project.getByRole("button",{name:"在 课程系统 新建终端",exact:true}).click();
       await page.getByRole("menuitem",{name:"普通终端",exact:true}).click();
+      await page.getByRole("button", { name: "终端与会话", exact: true }).click();
       await page.getByRole("tab",{name:"终端 1",exact:true}).waitFor();
       assert.equal(state.terminals[0].workspace,a);
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await page.getByRole("button",{name:"添加项目",exact:true}).click();
       dialog=page.getByRole("dialog",{name:"打开项目",exact:true});
       await dialog.getByRole("button",{name:"编辑名称与文件夹…",exact:true}).click();
@@ -68,9 +73,10 @@ try {
       await dialog.getByRole("alert").waitFor();
       assert.deepEqual(state.status.projects,[a,b]);
       await dialog.getByRole("button",{name:"取消",exact:true}).click();
-      await project.getByRole("tab",{name:"终端 1",exact:true}).hover();
-      await project.getByRole("button",{name:"关闭终端",exact:true}).click();
+      await page.locator(".terminal-group").getByRole("tab",{name:"终端 1",exact:true}).hover();
+      await page.locator(".terminal-group").getByRole("button",{name:"关闭终端",exact:true}).click();
       await page.getByRole("dialog").getByRole("button",{name:"关闭终端",exact:true}).click();
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await page.getByRole("button",{name:"添加项目",exact:true}).click();
       await page.getByRole("dialog").getByRole("button",{name:"编辑名称与文件夹…",exact:true}).click();
       dialog=page.getByRole("dialog",{name:"编辑项目",exact:true});
@@ -80,6 +86,7 @@ try {
       await page.getByRole("region",{name:"项目 课程工作区",exact:true}).waitFor();
       assert.deepEqual(state.status.projects,[a]);
       await page.reload();
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await page.getByRole("region",{name:"项目 课程工作区",exact:true}).waitFor();
       assert.deepEqual(errors,[]);
       console.log(`PASS ${platform}: create, retry, refresh, member editor, default terminal, active-session unbind guard, rename and unbind`);

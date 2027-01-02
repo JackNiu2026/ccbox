@@ -43,6 +43,7 @@ try {
   state.status.ready = state.status.vm_running = true;
   state.terminals = [{ id: "archive-live", kind: "claude", workspace,
     title: sessions[0].title, cli_session_id: sessions[0].id }];
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   await page.getByRole("tab", { name: sessions[0].title, exact: true }).waitFor();
   await page.getByRole("button", { name: "展开显示", exact: true }).click();
   await page.getByRole("button", { name: sessions.at(-1).title, exact: true }).waitFor();

@@ -43,9 +43,10 @@ try {
   const nav = page.getByRole("navigation", { name: "主导航" });
   const shares = button("共享文件", nav);
   const code = button("打开 Claude Code");
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await shares.waitFor();
-  assert.deepEqual(await page.locator(".cc-app-link strong").allTextContents(),
-    ["Claude 网页版", "Claude 桌面版", "Claude Code"]);
+  assert.deepEqual(await page.locator(".sidebar-clients .client-name").allTextContents(),
+    ["网页版", "客户端", "Claude Code"]);
   assert.ok(await code.isDisabled());
   await shares.click();
   await page.getByRole("heading", { name: "共享文件", exact: true, level: 1 }).waitFor();
@@ -118,7 +119,9 @@ try {
   state.status.local_vm_storage = false;
   await page.reload();
   await button("打开 Claude Code").waitFor();
-  assert.equal(await shares.count(), 0);
+  await shares.click();
+  await page.getByRole("region", {name:"工作目录"}).waitFor();
+  assert.equal(await panel.count(), 0, "unsupported hosts must never expose the share permission controls");
   assert.deepEqual(errors, []);
   console.log("Shared file management smoke passed");
 } finally {

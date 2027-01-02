@@ -1,6 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
+import { webPlatform, platformLinks, clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
+
+test("platform shortcuts only reuse ordinary tabs at their exact HTTPS origin and path", () => {
+  assert.deepEqual(platformLinks.map(link => link.id), ["antigravity","claude","codex","grok"]);
+  for (const {id, url} of platformLinks) {
+    const tab = { kind:"web", url:url+"?source=app" };
+    assert.equal(webPlatform(tab), id);
+    for (const change of [{incognito:true},{login:true},{kind:"editor"},{url:url.replace("https:", "http:")}])
+      assert.equal(webPlatform({...tab,...change}), undefined);
+  }
+  for (const url of ["https://chatgpt.com/codex2","https://grok.com.example.org", "https://antigravity.google.com/", "invalid"])
+    assert.equal(webPlatform({kind:"web",url}), undefined);
+  assert.equal(webPlatform({kind:"web",url:"https://chatgpt.com/codex/tasks/abc"}), "codex");
+});
 
 test("canceled and stalled jobs do not focus a client",()=>{
   const pending = {id:"request",accepted:20};

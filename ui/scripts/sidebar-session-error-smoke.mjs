@@ -27,13 +27,14 @@ for (const [platform, guestSystem] of [["windows", "windows-11"], ["darwin", "ma
   });
   const { page, browser, errors } = fixture;
   try {
+    await page.getByRole("button", { name: "终端与会话", exact: true }).click();
     const card = page.locator(".sidebar-session-error");
     const alert = card.getByRole("alert");
     await alert.getByText(original, { exact: true }).waitFor();
     const retry = card.getByRole("button", { name: "重新读取会话", exact: true });
     await page.getByRole("button", { name: "保留的历史会话", exact: true }).waitFor();
     await retry.waitFor();
-    await page.locator(".sidebar-scroll").screenshot({ path: `${output}/${platform}-legacy-message.png` });
+    await page.locator(".terminal-sessions").screenshot({ path: `${output}/${platform}-legacy-message.png` });
 
     for (const [theme, sidebarWidth, fontSize, error] of [["light", 248, 14, current], ["dark", 220, 14, longError], ["light", 248, 28, current]]) {
       message = error;
@@ -62,7 +63,7 @@ for (const [platform, guestSystem] of [["windows", "windows-11"], ["darwin", "ma
       // the capture height so the artifact contains the entire card.
       if (fontSize === 28) await page.setViewportSize({ width:1280, height:1400 });
       await card.screenshot({ path: `${output}/${platform}-${theme}-${fontSize}.png` });
-      if (fontSize === 14 && theme === "light") await page.locator(".sidebar-scroll").screenshot({ path: `${output}/${platform}-after.png` });
+      if (fontSize === 14 && theme === "light") await page.locator(".terminal-sessions").screenshot({ path: `${output}/${platform}-after.png` });
       if (fontSize === 28) await page.setViewportSize({ width:1280, height:850 });
       evidence.push({ platform, theme, sidebarWidth, fontSize, layout });
     }

@@ -230,6 +230,7 @@ try {
   await page.locator(".cc-keyboard-menu").waitFor({ state: "attached" });
   await page.keyboard.press("ControlOrMeta+Shift+Enter");
   await page.getByRole("menuitem", { name: "普通终端", exact: true }).click();
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   await page.getByRole("tab", { name: "终端 1", exact: true }).waitFor();
   await page.waitForFunction(() =>
     [...document.querySelectorAll(".xterm-scrollable-element")].some(

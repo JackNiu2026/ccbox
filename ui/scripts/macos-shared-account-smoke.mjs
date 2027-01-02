@@ -46,10 +46,10 @@ for (const platform of ["darwin", "windows", "linux"]) {
     await page.getByLabel("确认密码",{exact:true}).fill("Shared test-'\"\\$! 2026");
     if (evidence) await page.screenshot({path:`${evidence}/${platform}-register.png`});
     await page.getByRole("button",{name:"创建本地账户",exact:true}).click();
-    await page.getByRole("heading",{name:"快速设置 CCBox",exact:true}).waitFor();
+    await page.getByText("已内置系统镜像",{exact:true}).waitFor();
     assert.equal(creates,1); assert.equal(installs,0);
     await page.reload();
-    await page.getByRole("heading",{name:"快速设置 CCBox",exact:true}).waitFor();
+    await page.getByText("已内置系统镜像",{exact:true}).waitFor();
     assert.equal(state.account.username,"shared_qa"); assert.equal(creates,1);
     assert.deepEqual(errors,[]);
     console.log(`${platform}: registration precedes initialization; confirmation and reload passed`);
@@ -79,7 +79,7 @@ try {
   await page.getByLabel("设置密码",{exact:true}).fill("Shared-test-2026");
   await page.getByLabel("确认密码",{exact:true}).fill("Shared-test-2026");
   await page.getByRole("button",{name:"保存账密并继续",exact:true}).click();
-  await page.getByRole("complementary", { name: "项目与终端" }).getByText("cage", { exact: true }).waitFor();
+  await page.getByRole("complementary", { name: "工作台侧栏" }).getByText("cage", { exact: true }).waitFor();
   assert.deepEqual(errors,[]);
   console.log("legacy: shared credentials preserve the existing guest username and resume the workspace");
 } finally { await legacy.browser.close(); }

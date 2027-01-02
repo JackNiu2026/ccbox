@@ -1,11 +1,10 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { CheckCircle2, ChevronRight, CircleAlert, ClipboardList, CircleDashed,
-  ArrowUpRight, Globe2, LoaderCircle, Power, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
+  Globe2, LoaderCircle, Power, Shield, ShieldAlert, ShieldCheck } from "lucide-react";
 import { translate as tr } from "./message-catalog.mjs";
 import { assessment, componentUpdateBlocked, connectionView, exitAddress, powerAction, selectedRoute } from "./control-center.mjs";
 import { api } from "./api";
 import { NetworkLatency } from "./network-latency";
-import { LauncherArt } from "./launcher-art";
 import { HomeExit } from "./exit-info.jsx";
 import { useDesktopUpdate } from "./desktop-update";
 import { useWindowVisibility } from "./window-visibility";
@@ -113,15 +112,6 @@ function PowerProgress({ job, disconnected }) {
   </section>;
 }
 
-function AppLink({ kind, title, subtitle, onClick, disabled, disabledReason }) {
-  return <button type="button" className="cc-app-link" onClick={onClick}
-    disabled={disabled} aria-label={tr("打开") + " " + tr(title)} aria-description={tr(disabled && disabledReason ? disabledReason : subtitle)}>
-    <LauncherArt kind={kind} />
-    <span><strong>{tr(title)}</strong><small>{tr(subtitle)}</small></span>
-    <ArrowUpRight className="cc-launch-arrow" size={17} aria-hidden="true" />
-  </button>;
-}
-
 const checkHelp = {
   guest_settings:"确认独立系统的时区与语言设置", filesystem_boundary:"检查共享范围和主机私有目录隔离",
   egress_policy:"检查环境外网是否经指定出口", management_boundary:"确认客机无法使用主机管理接口",
@@ -211,8 +201,8 @@ function Assessment({ alerts, status, options, timezone, onDetails, onLines, onR
 }
 
 export function ControlCenter({ alerts, status, proxy, settings, view, options, guest, exitInfo,
-  startDisabled, installing, onEditSetup, onStop, onSwitch, onLines, onSafety, onBrowser, onDesktop, onCode,
-  browserAvailable, codeAvailable, desktopAvailable, linuxDesktop, ai,
+  startDisabled, installing, onEditSetup, onStop, onSwitch, onLines, onSafety, onDesktopInfo,
+  desktopAvailable, linuxDesktop,
   homeInstall, installJob, onInstallDetails, onConfirm, expandSidebar, children }) {
   const [editRoute, setEditRoute] = useState(false);
   const routePanel = useRef(null);
@@ -226,10 +216,11 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
     let live = true;
     setDesktopVersion(null);
     if (inspectDesktop) api("/claude-desktop").then(info => {
+      if (live) onDesktopInfo?.({ installed: info?.installed, running: info?.running });
       if (live && info?.installed) setDesktopVersion(info.version);
     }).catch(() => {}); // Desktop can still check when opened.
     return () => { live = false; };
-  }, [inspectDesktop, status.guest_system]);
+  }, [inspectDesktop, status.guest_system, onDesktopInfo]);
   const { connected, ready } = view;
   // Warm the version cache silently. Only the Desktop toolbar presents updates.
   const windowVisible = useWindowVisibility();
@@ -239,9 +230,6 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
   const action = installing ? (onStop && !disconnected ? "stop" : null) : powerAction(status, view, disconnected);
   const recovery = !installing && !pending && status.vm_running && !status.job?.running &&
     ["check", "restart", "lines"].includes(view.action) ? view.action : null;
-  const canWork = status.ready && !status.job?.running && !disconnected;
-  // Opening the desktop also provides offline access and installation recovery.
-  const canOpenDesktop = status.vm_running && !status.job?.running && !disconnected && desktopAvailable;
   const line = selectedRoute(proxy);
   // The address, location and score must describe the same verified exit.
   const showExit = status.exit_management && exitInfo && (exitInfo.live || ready);
@@ -255,7 +243,6 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
   const exit = connected && !status.network_error ? exitAddress(address) : "";
   const loc = preview || status.location?.ip === address ? status.location : exitInfo?.quality;
   const location = (exit || preview) && [...new Set([loc?.country, loc?.city || loc?.region].filter(Boolean))].join(" · ");
-  const waiting = disconnected ? "等待重新连接" : !canWork ? "等待环境就绪" : "";
   const working = pending || status.job?.running || (!action && !disconnected);
   const cancelStart = action === "stop" && status.job?.running && status.job.kind === "start";
   const stopping = status.job?.running && status.job.kind === "stop";
@@ -367,26 +354,7 @@ export function ControlCenter({ alerts, status, proxy, settings, view, options, 
             }} />
         </div>}
       </FirstInstallCard>
-      : <div className={ai?.rows.length ? "cc-apps cc-apps-expanded" : "cc-apps"} role="group" aria-label={tr("快捷启动")}>
-        <AppLink kind="web" title="Claude 网页版" subtitle="在浏览器中对话" onClick={onBrowser}
-          disabled={!ready || !canWork || !browserAvailable}
-          disabledReason={waiting || (!browserAvailable ? "当前系统不支持" : "等待网络检测通过")} />
-        <AppLink kind="desktop" title="Claude 桌面版" subtitle="打开桌面应用" onClick={onDesktop}
-          disabled={!canOpenDesktop} disabledReason={!desktopAvailable ? "当前系统不支持" : waiting} />
-        <AppLink kind="code" title="Claude Code" subtitle="在终端中编程" onClick={onCode}
-          disabled={!canWork || !codeAvailable} disabledReason={waiting || "暂不可用"} />
-        {ai?.rows.map(row => {
-          const action = row.external || row.unavailable || row.pending || ai.disabled ? "管理" : !row.installed ? "安装" : row.session ? "回到窗口" : row.target ? "打开" : "添加账号";
-          const subtitle = row.unavailable ? tr("暂时无法核实此应用，请稍后刷新。") : row.target ? tr("{0} · {1}", tr(action), row.target.label) : tr(action);
-          return <button key={row.provider} className="cc-app-link" type="button" title={subtitle}
-            disabled={row.unavailable || (ai.busy && !row.session)} onClick={() => row.session || (row.installed && ai.online && !row.external)
-              ? ai.open(row) : ai.manage(row.provider)}>
-            <LauncherArt kind={row.provider} />
-            <span><strong>{row.name}</strong><small>{subtitle}</small></span>
-            <ArrowUpRight className="cc-launch-arrow" size={17} aria-hidden="true" />
-          </button>;
-        })}
-      </div>}
+      : null}
       {children}
       {(!homeInstall || checkingInstall) ? <Assessment alerts={alerts} onLines={onLines} onRetry={() => toggle(recovery)} recovery={recovery} status={status} timezone={settings.timezone} onDetails={onSafety}
         options={{ disconnected, starting: pending && action === "start" }} /> : alerts}

@@ -63,6 +63,7 @@ try {
   assert.equal(retries, 1);
   await page.screenshot({ path: join(output, "download-recovery.png") });
   await page.getByRole("dialog", { name: "下载文件" }).getByRole("button", { name: "关闭面板" }).click();
+  await page.getByRole("button", { name: "共享文件", exact: true }).click();
   await page.locator(".project-heading summary").first().click();
   await page.getByRole("button", { name: "打开编辑器", exact: true }).click();
   await page.getByRole("button", { name: "浏览器菜单", exact: true }).click();

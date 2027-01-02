@@ -74,6 +74,7 @@ function ClientSection({ ai, row }) {
     </div>
     {row.unavailable ? <p role="status">{tr("暂时无法核实此应用，请稍后刷新。")}</p> : ai.disabled ? null : row.external ? <p>{tr("检测到自行安装的应用，CCBox 不接管此安装。")}</p> : <>
       <p>{tr("登录资料保存在客机。打开资料后在应用内登录并查看用量。默认选择仅影响下次启动。")}</p>
+      {row.provider === "grok" && <p>{tr("Grok Build 使用官方 cursor 软件包。已有的外部安装不能由 CCBox 接管。")}</p>}
       {row.provider === "antigravity" && <p>{tr("官方 Remote 取决于账号资格和网络。兼容性尚未验证，请在应用内管理和撤销配对。")}</p>}
       <div className="provider-actions">
         {row.pending && <p role="status">{tr("上次安装未完成，核实并修复后才能使用。")}</p>}

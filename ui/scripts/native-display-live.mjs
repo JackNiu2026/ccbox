@@ -141,6 +141,7 @@ try {
   assert(resumed.bytes > 0, "restoring the workbench did not deliver pixels");
   if (process.env.CAGE_NATIVE_DISPLAY_DESKTOP === "1") {
     await page.getByRole("button", { name: "工作台", exact: true }).click();
+    await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
     await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
     await page.waitForFunction(() => [...document.querySelectorAll('section[aria-label="Claude Desktop"] canvas')].some(element => {
       if (element.getBoundingClientRect().width < 100 || element.width < 320 || element.height < 240) return false;

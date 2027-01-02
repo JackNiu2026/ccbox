@@ -1,55 +1,26 @@
 import { translate as tr } from "./message-catalog.mjs";
 import { shortcut } from "./platform.mjs";
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import {
-  CircleAlert,
-  ExternalLink,
-  Folder,
   FolderLock,
-  FolderOpen,
   Globe2,
   Home,
-  MoreHorizontal,
   Route,
   Network,
-  Pin,
   PanelLeftClose,
-  Plus,
-  RefreshCw,
   Settings,
-  SquareTerminal,
   UsersRound,
   Store,
 } from "lucide-react";
 import logo from "./logo.svg";
-import { isClientProject, projectName } from "./workspace-state.mjs";
-import { WorkspaceTabs } from "./workspace-tabs";
-import { projectSessionRows, sessionKey } from "./session-order.mjs";
 import { AccountIdentity } from "./account";
 import { GuestSystemIcon } from "./guest-system-icon";
-import { sessionPage } from "./ai-clients";
-
-const SESSION_PREVIEW_LIMIT = 5;
+import { webPlatform } from "./client-view-state.mjs";
+import { SidebarClients } from "./sidebar-clients";
 
 export function WorkspaceSidebar({
-  workspace,
   guestSystem,
-  projects,
-  projectGroups = [],
   tabs,
-  sessions = [],
-  sessionError,
-  sessionRefreshing,
-  onSessionRefresh,
-  onProjectRefresh,
-  projectRefreshing,
-  onSessionOpen,
-  openingSession,
-  sessionOpenError,
-  onSessionArchive,
-  onSessionPin,
-  onSessionRename,
-  saved,
   active,
   home,
   busy,
@@ -57,30 +28,15 @@ export function WorkspaceSidebar({
   running,
   onHome,
   browserAvailable = true,
-  editorAvailable = true,
-  projectsAvailable = true,
   canManageProjects,
-  onOpenProject,
-  onEditProject,
-  onProjectRename,
-  onProjectPin,
-  onProjectSelect,
   onSelect,
-  onClose,
-  onRename,
-  onPin,
-  onSessionReorder,
-  splitDrag,
-  onNewTerminal,
-  terminalMenuAt,
   onBrowser,
   page,
   onPage,
-  clientRows = [],
+  clients,
   fileSharesAvailable,
   storeAvailable,
   desktopOpen,
-  onEditor,
   onSettings,
   onAccountStatus,
   onCollapse,
@@ -92,18 +48,9 @@ export function WorkspaceSidebar({
     "aria-current": page === id ? "page" : undefined,
     onClick: () => onPage(id),
   });
-  const browserActive = !page && !desktopOpen && !home && tabs.some(tab => tab.id === active && tab.kind !== "terminal");
-  const [collapsed, setCollapsed] = useState({});
-  const [allSessionsShown, setAllSessionsShown] = useState({});
-  const sessionBaseline = useRef(new Map());
-  const activeFolder = tabs.find((tab) => tab.id === active)?.workspace;
-  const activeWorkspace = projectGroups.find(group => group.folders.includes(activeFolder))?.workspace || activeFolder;
-  useEffect(() => {
-    if (activeWorkspace)
-      setCollapsed((previous) => ({ ...previous, [activeWorkspace]: false }));
-  }, [active, activeWorkspace]);
+  const browserActive = !page && !desktopOpen && !home && tabs.some(tab => tab.id === active && tab.kind !== "terminal" && !webPlatform(tab));
   return (
-    <aside className="workspace-sidebar" aria-label={tr("项目与终端")} hidden={page === "settings"}>
+    <aside className="workspace-sidebar" aria-label={tr("工作台侧栏")} hidden={page === "settings"}>
       <div className="sidebar-top">
         <span className="sidebar-brand">
           <img className="brand-logo" src={logo} alt="" />
@@ -119,6 +66,7 @@ export function WorkspaceSidebar({
           <PanelLeftClose size={17} />
         </button>
       </div>
+      <div className="sidebar-scroll">
       <nav className="sidebar-navigation" aria-label={tr("主导航")}>
         <button className={`sidebar-link ${home ? "selected" : ""}`} onClick={onHome}
           aria-current={home ? "page" : undefined}>
@@ -140,204 +88,9 @@ export function WorkspaceSidebar({
         </button>
         </>}
       </nav>
-      <div className="sidebar-scroll">{!installing && <>
-        {clientRows.filter(row => row.session && !row.unavailable && row.target).map(row =>
-          <button key={row.provider} {...nav(sessionPage(row), " client-session-link")}>
-            <span aria-hidden="true" /> <bdi>{row.name} · {row.target?.label || tr("当前资料")}</bdi>
-          </button>)}
-        <div className="sidebar-section-heading">
-          <span>{tr("项目")}</span>
-          <span className="sidebar-section-actions">
-            {onProjectRefresh && (
-              <button
-                className="icon-button"
-                onClick={onProjectRefresh}
-                aria-label={tr("刷新项目文件")}
-                title={tr("刷新项目文件：让环境立即看到在本机上所做的改动")}
-                disabled={busy || !running || projectRefreshing}
-              >
-                <RefreshCw size={14} className={projectRefreshing ? "spin" : undefined} />
-              </button>
-            )}
-            <button
-              className="icon-button"
-              onClick={() => onOpenProject()}
-              aria-label={tr(running ? "添加项目" : "管理项目")}
-              title={projectsAvailable ? tr(running ? "添加项目" : "管理项目") : "当前环境尚未支持外部项目，文件保存在隔离工作目录中"}
-              disabled={!canManageProjects}
-            >
-              <Plus size={15} />
-            </button>
-          </span>
-        </div>
-        {sessionError && (
-          <div className="sidebar-session-error">
-            <div role="alert">
-              <div className="sidebar-session-error-heading">
-                <CircleAlert size={16} aria-hidden="true" />
-                <strong>{tr("会话列表暂未更新")}</strong>
-              </div>
-              <p>{sessionError}</p>
-            </div>
-            <button
-              onClick={onSessionRefresh}
-              disabled={sessionRefreshing || busy || !running}
-              aria-busy={sessionRefreshing || undefined}
-            >
-              <RefreshCw size={14} aria-hidden="true" />
-              {sessionRefreshing ? "正在读取…" : "重新读取会话"}
-            </button>
-          </div>
-        )}
-        {projects.map((path) => {
-          const group = projectGroups.find(group => group.workspace === path);
-          const folders = group?.folders || [path];
-          const project = projectName(path, projectGroups);
-          const rows = projectSessionRows(tabs.filter(tab => tab.kind === "terminal" && folders.includes(tab.workspace)),
-            sessions.filter(session => folders.includes(session.workspace)), saved, saved.sessionOrder?.[path], sessionBaseline.current);
-          const rowMetadata = { ...saved };
-          for (const row of rows) rowMetadata[row.id] = { ...saved[row.id], pinned: row.sessionPinned };
-          const expanded = !collapsed[path];
-          const showAllSessions = Boolean(allSessionsShown[path]);
-          const visibleRows = showAllSessions ? rows : rows.slice(0, SESSION_PREVIEW_LIMIT);
-          return (
-            <section
-              className="sidebar-project"
-              key={path}
-              aria-label={`项目 ${project}`}
-            >
-              <div
-                className={`project-heading ${folders.includes(workspace) ? "current-project" : ""}`}
-              >
-                <button
-                  className="project-disclosure"
-                  title={folders.join("\n")}
-                  aria-expanded={expanded}
-                  onClick={() => {
-                    setCollapsed((previous) => ({
-                      ...previous,
-                      [path]: expanded,
-                    }));
-                    setAllSessionsShown((previous) => ({ ...previous, [path]: false }));
-                    onProjectSelect(path);
-                  }}
-                >
-                  {expanded ? <FolderOpen size={16} /> : <Folder size={16} />}
-                  <span>{project}</span>
-                  {group?.pinned && <Pin size={12} aria-label={tr("已置顶")} />}
-                </button>
-                <button
-                  className="icon-button"
-                  aria-label={`在 ${project} 新建终端`}
-                  title={tr("新建终端")}
-                  aria-haspopup="menu"
-                  data-terminal-location={path}
-                  disabled={!running || busy}
-                  onClick={(event) => {
-                    setCollapsed((previous) => ({
-                      ...previous,
-                      [path]: false,
-                    }));
-                    onNewTerminal(path, event.currentTarget);
-                  }}
-                >
-                  <SquareTerminal size={15} />
-                </button>
-                <details className="project-actions"
-                  onBlur={event => {
-                    if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
-                  }}
-                  onKeyDown={event => {
-                    if (event.key !== "Escape" || !event.currentTarget.open) return;
-                    event.stopPropagation();
-                    event.currentTarget.open = false;
-                    event.currentTarget.querySelector("summary")?.focus();
-                  }}>
-                  <summary className="icon-button" aria-label={`${project} · ${tr("项目操作")}`} title={tr("项目操作")}>
-                    <MoreHorizontal size={16} aria-hidden="true" />
-                  </summary>
-                  <div className="menu project-actions-list" onClick={event => {
-                    if (!event.target.closest("button")) return;
-                    const details = event.currentTarget.parentElement;
-                    details.open = false;
-                    details.querySelector("summary")?.focus();
-                  }}>
-                    <button type="button" disabled={!ready || busy || !editorAvailable} onClick={() => onEditor(path)}>
-                      <ExternalLink size={15} />{tr("打开编辑器")}
-                    </button>
-                    {!isClientProject(path) && <>
-                      <button type="button" disabled={busy} onClick={() => onProjectRename(path, project)}>{tr("重命名项目")}</button>
-                      <button type="button" disabled={busy} onClick={() => onProjectPin(path, !group?.pinned)}>
-                        {group?.pinned ? tr("取消置顶项目") : tr("置顶项目")}
-                      </button>
-                      <button type="button" disabled={!ready || busy} onClick={() => onEditProject(path)}>{tr("编辑项目")}</button>
-                    </>}
-                  </div>
-                </details>
-              </div>
-              {terminalMenuAt(path)}
-              {expanded && folders.length > 1 && <div className="sidebar-project-folders" aria-label={`${project} 的文件夹`}>
-                {folders.map((folder, index) => <button key={folder} title={folder} disabled={!ready || busy || !editorAvailable} onClick={() => onEditor(folder)} aria-label={`打开文件夹 ${projectName(folder)} 的编辑器`}><Folder size={13} /><span>{projectName(folder)}</span>{index === 0 && <small>{tr("默认")}</small>}</button>)}
-              </div>}
-              <div
-                className={`project-children ${expanded ? "expanded" : ""}`}
-                inert={!expanded}
-              >
-                <div>
-                  {!!rows.length && (
-                    <WorkspaceTabs
-                      tabs={visibleRows}
-                      saved={rowMetadata}
-                      openingSession={openingSession}
-                      sessionOpenError={sessionOpenError}
-                      active={page || home || desktopOpen ? "" : active}
-                      label={`${project} 的终端`}
-                      busy={busy}
-                      ready={ready}
-                      onSelect={(id, ...args) => {
-                        const row = rows.find(row => row.id === id);
-                        if (row?.historySession) onSessionOpen(row.historySession);
-                        else onSelect(id, ...args);
-                      }}
-                      onClose={(row, anchor) => row.historySession ? onSessionArchive(row.historySession, anchor) : onClose(row, anchor)}
-                      onRename={row => row.historySession ? onSessionRename(row.historySession) : onRename(row)}
-                      onPin={id => {
-                        const row = rows.find(row => row.id === id);
-                        if (row?.historySession) onSessionPin(row.historySession);
-                        else onPin(id);
-                      }}
-                      onReorder={(from, to) => {
-                        const targetIndex = rows.findIndex(row => row.id === to);
-                        const order = rows.map(row => row.id).filter(id => id !== from);
-                        order.splice(targetIndex, 0, from);
-                        onSessionReorder(path, order.map(id => sessionKey(rows.find(row => row.id === id))));
-                      }}
-                      splitDrag={splitDrag}
-                    />
-                  )}
-                  {rows.length > SESSION_PREVIEW_LIMIT && (
-                    <button
-                      className="project-session-toggle"
-                      aria-expanded={showAllSessions}
-                      onClick={() => setAllSessionsShown((previous) => ({
-                        ...previous,
-                        [path]: !showAllSessions,
-                      }))}
-                    >
-                      {showAllSessions ? "收起显示" : "展开显示"}
-                    </button>
-                  )}
-                  {!rows.length && !running && (
-                    <p className="sidebar-empty">{tr("启动后可新建终端")}</p>
-                  )}
-                </div>
-              </div>
-            </section>
-          );
-        })}
-        {!projects.length && (
-          <p className="sidebar-empty">{projectsAvailable ? "打开本地文件夹开始工作" : "使用 PowerShell 管理隔离工作目录中的文件"}</p>
-        )}
+      {!installing && <>
+        <SidebarClients {...clients} page={page} tabs={tabs} onSelect={onSelect}
+          active={page || home || desktopOpen ? "" : active} busy={busy} ready={ready} running={running}/>
       </>}</div>
       <div className="sidebar-bottom">
         <div className="sidebar-footer-actions">

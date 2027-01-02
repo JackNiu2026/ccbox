@@ -226,12 +226,19 @@ func aiPrerequisites(provider string) string {
 	pkg := "chatgpt"
 	if provider == "antigravity" {
 		pkg = "antigravity-app"
+	} else if provider == "grok" {
+		pkg = "cursor"
 	}
 	return fmt.Sprintf(`set -eu
 pkg=%s
-test -x /usr/bin/"$pkg"
+binary=/usr/bin/$pkg
+if [ "$pkg" = cursor ]; then
+  binary=/usr/share/cursor/cursor
+  grep -Fx 'Name=Grok Build' /usr/share/applications/cursor.desktop >/dev/null
+fi
+test -x "$binary"
 test "$(dpkg-query -W -f='${Status}' "$pkg")" = "install ok installed"
-dpkg-query -L "$pkg" | grep -Fx "/usr/bin/$pkg" >/dev/null || dpkg-query -L "$pkg" | grep -Fx "$(realpath -e "/usr/bin/$pkg")" >/dev/null
+dpkg-query -L "$pkg" | grep -Fx "$binary" >/dev/null || dpkg-query -L "$pkg" | grep -Fx "$(realpath -e "$binary")" >/dev/null
 for cmd in xauth xdpyinfo xprop xrandr Xtigervnc tigervncpasswd dbus-run-session gnome-keyring-daemon gdbus xdg-mime openbox socat; do command -v "$cmd" >/dev/null; done
 test -x /usr/bin/chromium
 test -x /usr/local/bin/cage-input-session

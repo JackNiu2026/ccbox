@@ -3,7 +3,7 @@ import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { readySafety, createWorkbench } from "./workbench-fixture.mjs";
 const output = new URL(
-  "../../docs/test-reports/2026-11-02-claude-desktop/",
+  "../../_output/ui-smoke/claude-desktop/",
   import.meta.url,
 );
 await fs.mkdir(output, { recursive: true });
@@ -51,6 +51,7 @@ try {
   state.status.ready = true;
   state.status.safety = readySafety();
   await page.reload();
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await page.getByRole("button", { name: "打开 Claude 网页版", exact: true }).click();
   assert.equal(
     state.requests.find((x) => x.path === "/browser/new").body.url,
@@ -133,6 +134,7 @@ try {
     state.settings.claude_terminal_command,
     "claude --continue --model sonnet",
   );
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   await page.getByRole("button", { name: /^在 .* 新建终端$/ }).click();
   const claudeTerminal = page.getByRole("menu").getByRole("menuitem", { name: /Claude 终端$/ });
   await claudeTerminal.waitFor();

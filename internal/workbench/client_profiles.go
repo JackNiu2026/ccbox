@@ -25,7 +25,9 @@ var (
 	errAIConflict = errors.New("资料或会话已变化，请刷新后重试")
 )
 
-func aiProvider(value string) bool { return value == "codex" || value == "antigravity" }
+func aiProvider(value string) bool {
+	return value == "codex" || value == "antigravity" || value == "grok"
+}
 
 type aiProfile struct {
 	CreatedAt   int64  `json:"createdAt,omitempty"`

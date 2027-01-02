@@ -36,23 +36,25 @@ try {
   const initialCheck = page.waitForResponse("**/api/claude-desktop/update-check");
   await page.reload();
   await initialCheck;
-  const shortcuts = page.getByRole("group", { name: "快捷启动", exact: true });
+  const shortcuts = page.getByRole("group", { name: "客户端", exact: true });
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   const desktopCard = shortcuts.getByRole("button", { name: "打开 Claude 桌面版" });
-  await shortcuts.getByText("Claude 网页版", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "打开 Claude 网页版" }).waitFor();
   const checkLabels = async () => {
-    assert.deepEqual(await shortcuts.locator("strong").allTextContents(), ["Claude 网页版", "Claude 桌面版", "Claude Code"]);
-    assert.deepEqual(await shortcuts.locator("small").allTextContents(), ["在浏览器中对话", "打开桌面应用", "在终端中编程"]);
+    assert.deepEqual(await shortcuts.locator(".client-name").allTextContents(), ["网页版", "客户端", "Claude Code"]);
     assert.doesNotMatch(await shortcuts.innerText(), /新版|更新|4\.421/);
   };
   await checkLabels();
-  assert.equal(await shortcuts.getByRole("button").count(), 3);
+  assert.equal(await shortcuts.locator(".client-launch").count(), 3);
   const nav = page.getByRole("navigation", { name: "主导航" });
-  assert.equal(await nav.getByRole("button", { name: /claude\.ai|Claude Desktop|网页版|桌面版/i }).count(), 0);
+  assert.equal(await nav.getByRole("button", { name: /claude\.ai|Claude Desktop|桌面版/i }).count(), 0);
   assert.equal(checks, 1);
   await desktopCard.click();
   const toolbar = page.locator(".claude-desktop-toolbar");
   const update = toolbar.getByRole("button", { name: "更新至 v4.4213.0", exact: true });
   await update.waitFor();
+  await page.getByRole("button",{name:"停止 Claude Desktop",exact:true}).click();
+  await page.getByRole("dialog").getByRole("button",{name:"取消",exact:true}).click();
   assert.deepEqual(actions, [], "checking must not stop or upgrade Desktop");
   for (const width of [1280, 960]) {
     await page.setViewportSize({ width, height: 850 });
@@ -113,7 +115,7 @@ try {
   assert.equal(await toolbar.getByRole("button", { name: "更新应用", exact: true }).count(), 0, "Windows uses its official in-app updater");
   assert.equal(checks, linuxChecks);
   assert.deepEqual(errors, []);
-  console.log("PASS: home cards, Linux version notice, offline fallback, confirmation, retry/reopen, Windows boundary");
+  console.log("PASS: sidebar clients, Linux version notice, offline fallback, confirmation, retry/reopen, Windows boundary");
 } finally {
   await browser.close();
 }

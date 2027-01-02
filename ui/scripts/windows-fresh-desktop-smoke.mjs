@@ -48,6 +48,7 @@ try {
     });
   });
   await page.goto(config.url);
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   const canvas = page
     .locator('section[aria-label="Claude Desktop"] canvas:visible')

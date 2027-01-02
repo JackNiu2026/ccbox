@@ -20,7 +20,7 @@ type aiClientState struct {
 	viewers           map[string]int
 	admission         sync.Mutex
 	receipts          []aiReceipt
-	display           [2]sync.RWMutex
+	display           [3]sync.RWMutex
 	maintenanceCancel context.CancelFunc
 	routes            map[string]aiClient
 	last              aiReplay // guarded by Server.op
@@ -56,6 +56,9 @@ type aiClient struct {
 func (a *aiClientState) displayLock(provider string) *sync.RWMutex {
 	if provider == "codex" {
 		return &a.display[0]
+	}
+	if provider == "grok" {
+		return &a.display[2]
 	}
 	return &a.display[1]
 }
@@ -111,7 +114,7 @@ const aiStatusScript = `set -eu
 . /etc/os-release
 test "$ID:$VERSION_ID" = debian:13
 case "$(dpkg --print-architecture)" in amd64|arm64) ;; *) exit 1;; esac
-for pair in codex:chatgpt antigravity:antigravity-app; do
+for pair in codex:chatgpt antigravity:antigravity-app grok:cursor; do
  p=${pair%:*}; pkg=${pair#*:}
  set +e
  (
@@ -184,12 +187,17 @@ func parseAIStatus(raw string) (map[string]aiClient, error) {
 		}
 		states[c.Provider] = c
 	}
-	if len(states) != 2 {
+	if len(states) != 3 {
 		return nil, errAIProbe
 	}
-	a, b := states["codex"].Session, states["antigravity"].Session
-	if a != nil && b != nil && a.ID == b.ID {
-		return nil, errAIProbe
+	seen := make(map[string]bool)
+	for _, client := range states {
+		if session := client.Session; session != nil {
+			if seen[session.ID] {
+				return nil, errAIProbe
+			}
+			seen[session.ID] = true
+		}
 	}
 	return states, nil
 }
@@ -238,7 +246,7 @@ func (s *Server) listAIClients(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), 503)
 		return
 	}
-	clients := []aiClient{states["codex"], states["antigravity"]}
+	clients := []aiClient{states["codex"], states["antigravity"], states["grok"]}
 	if os.Getenv("CCBOX_DISABLE_AI_CLIENTS") == "1" {
 		live := []aiClient{}
 		for _, c := range clients {

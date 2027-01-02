@@ -18,6 +18,7 @@ try {
     });
     try {
       assert.equal(await page.getByText("默认工作区", { exact: true }).count(), 0);
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await page.getByRole("button", { name: "添加项目", exact: true }).click();
       const dialog = page.getByRole("dialog", { name: "创建项目", exact: true });
       assert.equal(await dialog.getByRole("radio").count(), 0);
@@ -27,6 +28,7 @@ try {
       assert.deepEqual(state.status.projects, [state.chosenFolder]);
       await page.getByRole("region", { name: "项目 design-lab", exact: true }).waitFor();
       await page.reload();
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       await page.getByRole("region", { name: "项目 design-lab", exact: true }).waitFor();
       assert.deepEqual(errors, []);
       console.log(`PASS ${platform} empty project list, folder chooser, explicit add, reload`);

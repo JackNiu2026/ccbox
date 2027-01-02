@@ -17,6 +17,10 @@ SOURCES = (Path("/etc/apt"), Path("/usr/share/keyrings"), Path("/etc/dpkg"))
 ENV = {"PATH": "/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL": "C", "TZ": "UTC",
        "DEBIAN_FRONTEND": "noninteractive", "APT_CONFIG": str(WORK / "apt.conf")}
 REPOS = {
+    # xAI publishes Grok Build under the Debian package name cursor.
+    "grok": ("cursor", "stable", "https://downloads.cursor.com/aptrepo",
+             "https://downloads.cursor.com/keys/anysphere.asc", "asc",
+             "9d2adcc95efdf65e6e76f964968734551ab70181634781f9d5952b271895ec03"),
     "codex": ("chatgpt", "stable", "https://persistent.oaistatic.com/codex-app-prod/linux/deb",
               "https://persistent.oaistatic.com/codex-app-prod/linux/repository-signing-key.gpg", "gpg",
               "e8851412e552bdda220e0c88bbb3e6e2af46d4240b40ed0230cf167e7a60499c"),
@@ -117,11 +121,27 @@ def stopped(provider):
     require(state in ("inactive", "failed"), "STATE")
 
 
+def check_grok_paths(previous):
+    # Its maintainer scripts replace both links even if not owned by dpkg.
+    for name in ("cursor", "grok-build"):
+        path = Path("/usr/bin") / name
+        if path.is_symlink() or path.exists():
+            require(previous != "-" and path.is_symlink() and
+                    os.readlink(path) == "/usr/share/cursor/bin/" + name, "CONFLICT")
+    if previous == "-":
+        for name in ("/usr/share/cursor", "/usr/share/applications/cursor.desktop",
+                     "/usr/share/applications/cursor-url-handler.desktop"):
+            path = Path(name)
+            require(not path.exists() and not path.is_symlink(), "CONFLICT")
+
+
 def installed(provider, previous):
     stopped(provider)
     pkg = REPOS[provider][0]
     version, status = state(pkg)
     require(version == previous, "STATE")
+    if provider == "grok":
+        check_grok_paths(previous)
     if version == "-":
         return False
     require(re.fullmatch(VERSION, version), "STATE")
@@ -327,6 +347,13 @@ def bind_result(plan):
 
 
 def commit(plan, args):
+    if plan["provider"] == "grok":
+        # Disable the package's optional global apt source even when noninteractive.
+        require(Path("/usr/share/debconf/confmodule").is_file(), "PREREQUISITE")
+        override = WORK / "debconf.dat"
+        override.write_text("Name: cursor/add-cursor-repo\nTemplate: cursor/add-cursor-repo\n"
+                            "Value: false\nOwners: cursor\nFlags: seen\n\n")
+        ENV["DEBCONF_DB_OVERRIDE"] = "File{Filename:" + str(override) + " Readonly:true}"
     hook = WORK / "verify"
     hook.write_text(f"#!/bin/sh\nexec /usr/bin/python3 -I {WORK}/maintain.py verify\n")
     hook.chmod(0o700)
@@ -423,6 +450,9 @@ def maintain(provider, action, previous, expected, host_free, proxy_url):
                      "dbus-run-session", "gnome-keyring-daemon", "gdbus", "xdg-mime", "openbox", "socat"):
             require(shutil.which(tool, path=ENV["PATH"]), "PREREQUISITE")
         binary = Path("/usr/bin") / pkg
+        if provider == "grok":
+            binary = Path("/usr/share/cursor/cursor")
+            require("Name=Grok Build" in Path("/usr/share/applications/cursor.desktop").read_text().splitlines(), "COMMIT")
         files = run("dpkg-query", "-L", pkg, code="COMMIT").splitlines()
         require(os.access(binary, os.X_OK) and (str(binary) in files or str(binary.resolve()) in files), "COMMIT")
         require(owned(intent, version, pkg), "STATE")

@@ -26,6 +26,7 @@ try {
   await page.route("**/api/claude-desktop", route => route.fulfill({ json: { installed: true, running: true, failed: false, managed: true, version: "fixture" } }));
   state.status.ready = state.status.vm_running = true;
   await page.reload();
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await page.getByText("正在连接画面",{ exact:true }).waitFor({ state:"hidden" });
   await page.waitForFunction(() => window.cageSharedClipboardActive === true);

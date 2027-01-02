@@ -39,6 +39,7 @@ const { page, browser, errors } = await createWorkbench({
   },
 });
 try {
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await page.locator(".mac-claude-frame img").waitFor();
   await page.waitForFunction(() => document.querySelector(".mac-claude-frame img")?.naturalWidth === 800);

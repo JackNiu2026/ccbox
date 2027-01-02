@@ -46,7 +46,7 @@ const {page,browser,state,errors}=await createWorkbench({
 try {
   page.setDefaultTimeout(8500);
   await page.getByRole("heading",{name:"准备启动 CCBox"}).waitFor();
-  assert.equal(await page.locator(".cc-apps").count(),0);
+  assert.equal(await page.locator(".sidebar-clients").count(),0);
   const tool = page.getByRole("checkbox",{name:/Claude Code/});
   assert.equal(await tool.isChecked(),false);
   await tool.check();
@@ -177,7 +177,7 @@ try{
  await checkStep("准备系统");
  await p.getByRole("navigation",{name:"主导航"}).waitFor();
  await p.getByText("已内置系统镜像",{exact:true}).waitFor();
- assert.equal(await p.locator(".initialization-wizard,.cc-power,.cc-apps,.sidebar-project,.connection-tools-link").count(),0);
+ assert.equal(await p.locator(".initialization-wizard,.cc-power,.sidebar-clients,.sidebar-project,.connection-tools-link").count(),0);
  await capture("lite-start");
  await p.setViewportSize({width:820,height:650});
  assert.equal(await steps.evaluate(el=>getComputedStyle(el).flexDirection),"row");
@@ -232,7 +232,7 @@ try{
  await checkStep("网络线路");
  await p.getByRole("region",{name:"工作台首页"}).waitFor();
  const card=p.locator(".cc-install-card");
- const apps=p.locator(".cc-apps");
+ const apps=p.locator(".sidebar-clients");
  const link=card.getByLabel("订阅链接",{exact:true});
  await link.waitFor();
  await card.getByText(/Clash、FlClash/).waitFor();
@@ -331,7 +331,8 @@ try{
  Object.assign(lite.state.status,{ready:false,vm_running:false,job:{id:"stop",kind:"stop",running:false}});
  await p.reload();
  await apps.waitFor();
- assert.equal(await apps.locator("button:disabled").count(),3);
+ await apps.getByRole("button",{name:"展开 Claude",exact:true}).click();
+ assert.equal(await apps.locator(".client-launch:disabled").count(),3);
  assert.equal(await card.count(),0);
  assert.deepEqual(lite.errors,[]);
  console.log("PASS bundled setup stays in workbench and advances to network automatically, with no premature guest boot");

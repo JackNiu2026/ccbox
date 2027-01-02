@@ -78,6 +78,8 @@ class Maintenance(unittest.TestCase):
         return result
 
     def read_mock(self, path):
+        if path == Path("/usr/share/applications/cursor.desktop"):
+            return "Name=Grok Build"
         if path == Path("/etc/debian_version"):
             return "13.1"
         if path == Path("/etc/machine-id"):
@@ -96,7 +98,7 @@ class Maintenance(unittest.TestCase):
             return "inactive"
         if tool == "dpkg-query":
             if "-L" in args:
-                return str(Path("/usr/bin") / self.pkg)
+                return str(Path("/usr/share/cursor/cursor")) if self.provider == "grok" else str(Path("/usr/bin") / self.pkg)
             if args[-1] == self.pkg and self.version != "-":
                 return self.status + "\t" + self.version
             return ""
@@ -127,6 +129,10 @@ class Maintenance(unittest.TestCase):
                 (app.WORK / "archives" / pkg).write_bytes(pkg.encode())
             return ""
         self.assertIn("--no-download", args)
+        if self.provider == "grok":
+            override = app.WORK / "debconf.dat"
+            self.assertIn(str(override), app.ENV["DEBCONF_DB_OVERRIDE"])
+            self.assertIn("Value: false", override.read_text())
         config = (app.WORK / "apt.conf").read_text()
         for rule in ("Dir::Etc::parts", "Dir::Etc::main", "DPkg::Pre-Install-Pkgs", 'Version "2"',
                      'DPkg::ConfigurePending "false"', 'PackageManager::Configure "all"'):
@@ -244,6 +250,28 @@ class Maintenance(unittest.TestCase):
         self.marker.replace(self.interrupted)
         with self.assertRaisesRegex(app.Failure, "STATE"):
             self.apply("check")
+
+
+class GrokOwnership(unittest.TestCase):
+    def test_never_adopt_external_cursor(self):
+        for foreign in ("/usr/bin/cursor", "/usr/bin/grok-build", "/usr/share/cursor",
+                        "/usr/share/applications/cursor.desktop"):
+            with patch.object(Path, "exists", lambda p: p == Path(foreign)), patch.object(Path, "is_symlink", return_value=False):
+                with self.assertRaisesRegex(app.Failure, "CONFLICT"):
+                    app.check_grok_paths("-")
+        with patch.object(Path, "is_symlink", return_value=True), patch.object(app.os, "readlink", return_value="/other"):
+            with self.assertRaisesRegex(app.Failure, "CONFLICT"):
+                app.check_grok_paths("3.37")
+
+
+class GrokMaintenance(Maintenance):
+    provider = "grok"
+
+    def setUp(self):
+        super().setUp()
+        self.mock(app, "check_grok_paths", return_value=None)
+        real_is_file = Path.is_file
+        self.mock(Path, "is_file", new=lambda p: p == Path("/usr/share/debconf/confmodule") or real_is_file(p))
 
 
 class AntigravityMaintenance(Maintenance):

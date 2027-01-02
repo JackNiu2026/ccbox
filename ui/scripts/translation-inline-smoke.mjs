@@ -85,6 +85,7 @@ try {
   };
   for (const p of [page,guest]) p.setDefaultTimeout(engine?60000:15000);
   const button=name=>page.getByRole("button",{name,exact:true});
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await button(desktop?"打开 Claude 桌面版":"打开浏览器").click();
   await button("翻译模式").waitFor();
   assert.match(await button("翻译").getAttribute("title"),/DeepSeek/);

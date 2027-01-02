@@ -50,6 +50,7 @@ async function until(predicate) {
   assert(predicate(), "expected native window input did not arrive");
 }
 try {
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await page.getByRole("button", { name: chrome ? "打开浏览器" : "打开 Claude 桌面版", exact: true }).click();
   const surface = page.getByAltText(app + " 客机窗口");
   await surface.waitFor();

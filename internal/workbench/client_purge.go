@@ -94,7 +94,7 @@ func (s *Server) purgeAI(w http.ResponseWriter, r *http.Request, idx *aiIndex, i
 const aiPurgeScript = `import os, re, shutil, sys
 provider, ident, tx, disk, fresh = sys.argv[1:]
 if not re.fullmatch("[0-9a-f]{24}", tx): sys.exit(2)
-if provider not in ('codex','antigravity') or not re.fullmatch('[0-9a-f]{24}',ident):
+if provider not in ('codex','antigravity','grok') or not re.fullmatch('[0-9a-f]{24}',ident):
     sys.exit(2)
 def mount(fd):
     with open('/proc/self/fdinfo/'+str(fd)) as f:

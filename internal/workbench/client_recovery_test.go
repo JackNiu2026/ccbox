@@ -144,11 +144,14 @@ func TestAIProviderIsolationAndFailClosed(t *testing.T) {
 	lock.Lock()
 	defer lock.Unlock()
 	other := a.displayLock("antigravity")
+	if grok := a.displayLock("grok"); grok == lock || grok == other {
+		t.Fatal("Grok must use a separate display lock")
+	}
 	if !other.TryRLock() {
 		t.Fatal("blocked unrelated platform")
 	}
 	other.RUnlock()
-	parsed, err := parseAIStatus("codex - unavailable -\nantigravity 1.0 pending -")
+	parsed, err := parseAIStatus("codex - unavailable -\nantigravity 1.0 pending -\ngrok - none -")
 	if err != nil || !parsed["codex"].Unavailable || !parsed["antigravity"].Pending {
 		t.Fatal(parsed, err)
 	}

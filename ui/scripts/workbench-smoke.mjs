@@ -15,6 +15,7 @@ const settings = async () => {
 };
 const tabs = () => page.getByRole("tablist", { name: "浏览器标签页" });
 const openEditor = async project => {
+  await page.getByRole("button", { name: "共享文件", exact: true }).click();
   await page.getByLabel(project + " · 项目操作", { exact: true }).click();
   await page.getByRole("button", { name: "打开编辑器", exact: true }).click();
 };
@@ -28,6 +29,7 @@ try {
   await page
     .getByRole("heading", { name: "CCBox 环境已就绪", exact: true })
     .waitFor();
+  await page.getByRole("button", { name: "共享文件", exact: true }).click();
   await page
     .getByRole("button", { name: "添加项目", exact: true })
     .click();
@@ -60,9 +62,11 @@ try {
   await page
     .getByRole("heading", { name: "CCBox 环境已就绪", exact: true })
     .waitFor();
+  await page.getByRole("button", { name: "共享文件", exact: true }).click();
   await page
     .getByRole("region", { name: "项目 design-lab", exact: true })
     .waitFor();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
   assert.ok(state.status.projects.includes(state.chosenFolder));
   await page.evaluate(() =>
     localStorage.setItem(
@@ -71,9 +75,11 @@ try {
     ),
   );
   await page.reload();
+  await page.getByRole("button", { name: "共享文件", exact: true }).click();
   await page
     .getByRole("region", { name: "项目 design-lab", exact: true })
     .waitFor();
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
   assert.equal(
     await page.getByText("local-history", { exact: true }).count(),
     0,
@@ -84,6 +90,7 @@ try {
   await page
     .getByRole("heading", { name: "CCBox 环境已就绪", exact: true })
     .waitFor();
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   await page
     .getByRole("button", { name: "在 design-lab 新建终端", exact: true })
     .click();
@@ -140,7 +147,7 @@ try {
     .click();
   assert.equal(state.tabs.length, 2);
   assert.equal(
-    await page.locator(".workspace-sidebar").getByRole("tab").count(),
+    await page.locator(".terminal-sessions").getByRole("tab").count(),
     1,
   );
   assert.equal(await tabs().getByRole("tab").count(), 2);
@@ -266,6 +273,7 @@ try {
   await page.getByRole("button", { name: "放弃并离开", exact: true }).click();
   const originalFolder = state.chosenFolder;
   state.chosenFolder = "/Users/shihao/Projects/another-project";
+  await page.getByRole("button", { name: "共享文件", exact: true }).click();
   await page
     .getByRole("button", { name: "添加项目", exact: true })
     .click();
@@ -287,24 +295,26 @@ try {
     await page.getByRole("tab", { name: "开发终端", exact: true }).count(),
     1,
   );
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
   await page
     .getByRole("button", { name: "在 another-project 新建终端", exact: true })
     .click();
   await page.getByRole("menuitem", { name: "普通终端", exact: true }).click();
   await page
-    .getByRole("region", { name: "项目 another-project", exact: true })
+    .getByRole("region", { name: "another-project 的终端", exact: true })
     .getByRole("tab", { name: "终端 2", exact: true })
     .waitFor();
   assert.equal(
     state.terminals[1].workspace,
     "/Users/shihao/Projects/another-project",
   );
+  await page.getByRole("button", { name: "共享文件", exact: true }).click();
   await page
     .getByRole("button", { name: "在 design-lab 新建终端", exact: true })
     .click();
   await page.getByRole("menuitem", { name: "普通终端", exact: true }).click();
   await page
-    .getByRole("region", { name: "项目 design-lab", exact: true })
+    .getByRole("region", { name: "design-lab 的终端", exact: true })
     .getByRole("tab", { name: "终端 3", exact: true })
     .waitFor();
   assert.equal(state.terminals[2].workspace, state.chosenFolder);
@@ -315,7 +325,7 @@ try {
   await page.getByRole("button", { name: "打开浏览器", exact: true }).click();
   await shot("browser-minimum");
   assert.equal(
-    await page.locator(".workspace-sidebar").getByRole("tab").count(),
+    await page.locator(".terminal-sessions").getByRole("tab").count(),
     3,
   );
   assert.equal(await tabs().getByRole("tab").count(), 2);
@@ -350,7 +360,10 @@ try {
   await page.reload();
   await page.getByRole("button", { name: "展开侧栏", exact: true }).waitFor();
   await page.setViewportSize({ width: 375, height: 812 });
+  await page.getByRole("button", { name: "展开侧栏", exact: true }).click();
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await page.getByRole("button", { name: "打开 Claude 网页版", exact: true }).click();
+  await page.getByRole("button", { name: "收起侧栏", exact: true }).click();
   await page.getByLabel("网页地址或搜索").waitFor();
   assert.equal(state.tabs.filter(t => t.url === "https://claude.ai/").length, 1);
   await shot("compact-workspace");

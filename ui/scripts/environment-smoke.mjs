@@ -15,11 +15,13 @@ const shot = (name) =>
     animations: "disabled",
   });
 try {
+  await page.getByRole("button", { name: "共享文件", exact: true }).click();
   assert.equal(
     await page.getByRole("button", { name: "管理项目", exact: true }).isEnabled(),
     true,
   );
   assert.equal(await page.getByRole("button", { name: "添加项目", exact: true }).count(), 0);
+  await page.getByRole("button", { name: "工作台", exact: true }).click();
   assert.equal(
     await page.getByRole("button", { name: /^打开浏览器/ }).isDisabled(),
     true,

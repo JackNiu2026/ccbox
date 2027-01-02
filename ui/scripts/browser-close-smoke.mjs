@@ -81,6 +81,7 @@ try {
   checks.push('returns to the original terminal after switching browser tabs or closing both browser panes; reopening resumes the selected browser tab');
 
   await page.getByRole("button", { name: "工作台", exact: true }).click();
+  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
   await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   const desktop = page.getByRole('region', { name: 'Claude Desktop', exact: true });
   await desktop.waitFor();

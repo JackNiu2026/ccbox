@@ -26,6 +26,7 @@ const { page, browser, errors } = await createWorkbench({
 });
 try {
   const actions = page.getByRole("group", { name: `${fixture.title} 的操作`, exact: true, includeHidden: true });
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   await page.locator(".sidebar-tab").filter({ has: actions }).hover();
   await actions.getByRole("button", { name: "归档", exact: true }).hover();
   await actions.locator(".terminal-action-label").filter({ hasText: /^归档$/ }).click();

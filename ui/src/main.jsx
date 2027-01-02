@@ -26,6 +26,9 @@ import { AppearanceProvider } from "./appearance";
 import { EnvironmentShield } from "./environment-shield";
 import { ConnectionTools } from "./connection-tools";
 import { restoreInterfaceLanguage, useInterfaceLanguage } from "./interface-language.mjs";
+import { WorkspaceDirectories } from "./workspace-directories";
+import { SquareTerminal } from "lucide-react";
+import { TerminalSessions } from "./terminal-sessions";
 import { WorkspaceSidebar } from "./workspace-sidebar";
 import { useCLISessions, sessionsChanged } from "./cli-sessions";
 import { TerminalMenu } from "./terminal-menu";
@@ -38,7 +41,7 @@ import { ProjectRecovery } from "./project-recovery";
 import { ClaudeDesktop } from "./claude-desktop";
 import { ClaudeAccountsPanel, useClaudeAccounts } from "./claude-accounts";
 import { accountsPage, sessionPage, useAIClients } from "./ai-clients";
-import { clientScope } from "./client-view-state.mjs";
+import { clientScope, webPlatform } from "./client-view-state.mjs";
 import { AccountProvider, AccountGate, useAccount } from "./account";
 import { BrowserHeader, BrowserTabRail, TerminalHeader, ExpandSidebar, ExpandPane } from "./pane-headers";
 import { useDownloadNotifications, useDesktopFiles } from "./browser-downloads";
@@ -229,7 +232,6 @@ function App({ firstLaunch, established = false }) {
   const clipboardAvailable = guestCapability(status, "clipboard");
   const desktopAvailable = guestCapability(status, "desktop");
   const current = tabs.find((t) => t.id === active),
-    claudePage = tabs.find(tab => tab.kind === "web" && !tab.incognito && !tab.login && /^https:\/\/claude\.ai(?:\/|$)/i.test(tab.url)),
     terminal = !desktopOpen && current?.kind === "terminal",
     busy = Boolean(status?.job?.running),
     showHome = storageRecovery || !desktopOpen && (home || !status?.vm_running || !current);
@@ -347,7 +349,9 @@ function App({ firstLaunch, established = false }) {
     if (audio.error) setToast(audio.error);
   }, [audio.error]);
   const groups = projectGroups(status);
-  const projects = groups.map(group => group.workspace);
+  const sharePermissions = Boolean(status?.local_vm_storage && !isRemoteClient() && system !== "windows-remote");
+  const [desktopInfo, setDesktopInfo] = useState(null);
+  useEffect(() => { setDesktopInfo(null); }, [running, system, desktopInstance, storageRecovery]);
   const canManageProjects = Boolean(status && projectsAvailable && !busy && !storageRecovery && !connectionError);
   const selectedWorkspace = selectedProject || status?.workspace;
   const workspace = groups.find(group => group.folders.includes(selectedWorkspace))?.workspace || selectedWorkspace;
@@ -404,8 +408,9 @@ function App({ firstLaunch, established = false }) {
   };
   const confirm = (options) =>
     new Promise((resolve) => setDialog({ ...options, resolve }));
+  const localClientScope = clientScope(getClientContext(), system, nativeAvailable());
   const scope = !firstLaunch && !homeInstall && !storageRecovery && status?.vm_running && !connectionError
-    ? clientScope(getClientContext(), system, nativeAvailable()) : "";
+    ? localClientScope : "";
   const ai = useAIClients({ scope, job: status?.job, visible: windowVisible, online: status?.ready && network.mode === "open",
     page: managementPage, navigation: JSON.stringify([active,home,desktopOpen,desktopInstance,settingsOpen,managementPage,safetyOpen]), blocked:Boolean(dialog || !windowVisible), navigate: setManagementPage, confirm, notify });
   const activeClient = ai.rows.find(row => row.session && sessionPage(row) === managementPage);
@@ -858,6 +863,12 @@ function App({ firstLaunch, established = false }) {
     await api(path, {});
     await refreshStatus.current?.();
   };
+  const [sessionsOpen, setSessionsOpen] = useState(() => {
+    try { return sessionStorage.getItem("ccbox:sessions-open") === "true"; } catch { return false; }
+  });
+  useEffect(() => {
+    try { sessionStorage.setItem("ccbox:sessions-open", String(sessionsOpen)); } catch { /* optional */ }
+  }, [sessionsOpen]);
   const [openingCode, setOpeningCode] = useState(false);
   const openClaudeCode = async (path = contentWorkspace) => {
     if (openingCode) return;
@@ -1728,7 +1739,11 @@ function App({ firstLaunch, established = false }) {
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
   const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": ai.enabled ? "账号管理" : "Claude 账号管理", store: "产品订购" };
-  const openClaudeWeb = () => claudePage ? select(claudePage.id) : openBrowserPage("https://claude.ai/", false);
+  const openWebClient = (id, url) => {
+    const tab = tabs.find(t => t.id === active && webPlatform(t) === id) || tabs.find(t => webPlatform(t) === id);
+    return tab ? select(tab.id) : openBrowserPage(url, false);
+  };
+  const openClaudeWeb = () => openWebClient("claude", "https://claude.ai/");
   const claudeAccounts = managementPage === accountsPage && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
     running={status.vm_running} environmentBusy={busy || storageRecovery} summaryOnly={(ai.enabled || ai.probing) && ai.filter === "all"}
     login={(id, saved) => createTerminal(workspace, "claude-login", id, undefined, false, saved)} />;
@@ -1794,61 +1809,38 @@ function App({ firstLaunch, established = false }) {
             installing={homeInstall}
             storeAvailable={storeAvailable}
             page={page}
-            clientRows={ai.rows}
-            fileSharesAvailable={Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote")}
+            clients={{
+              ai, fromSidebar, localClients: Boolean(localClientScope),
+              desktop: {
+                active: !page && desktopOpen, instances: localDesktopInstances, slot: desktopInstance,
+                available: system !== "windows-remote", info: desktopInfo,
+                starting: busy && ["claude-desktop-start","claude-desktop-instance-start"].includes(status.job?.kind),
+                open: slot => { setDesktopInstance(slot); openClaudeDesktop(); },
+              },
+              webReady: connection.ready && browserAvailable, onWeb: openWebClient,
+              code: { available: guestCapability(status, "claude-cli"), opening: openingCode, open: openClaudeCode },
+            }}
+            fileSharesAvailable={sharePermissions || projectsAvailable}
             onPage={id => {
               if (id === page) return;
               if (id === "lines") return openSettings("lines");
+              if (id === accountsPage) return fromSidebar(() => ai.manage())();
               return fromSidebar(setManagementPage)(id);
             }}
             updateAction={<AppUpdateButton updates={appUpdates} />}
-            workspace={selectedProject || status.workspace}
             guestSystem={account?.guest_system || status.guest_system || guestSystem?.guest_system || "debian-13"}
-            projects={projects}
-            projectGroups={groups}
             tabs={displayTabs}
-            sessions={cliSessions.sessions.map(session => ({ ...session,
-              claudeAccountNumber: claudeNumbers.get(session.account_id) }))}
-            sessionError={cliSessions.error}
-            sessionRefreshing={cliSessions.loading}
-            onSessionRefresh={cliSessions.refresh}
-            onProjectRefresh={projectFilesCached ? refreshProjectFiles : undefined}
-            projectRefreshing={projectRefreshing}
-            onSessionOpen={fromSidebar(openSessionTerminal)}
-            openingSession={openingSession}
-            sessionOpenError={sessionOpenError}
-            onSessionArchive={archiveSession}
-            onSessionPin={pinSession}
-            onSessionRename={session => setRename({id:session.id, title:session.title, session:true})}
-            saved={metadata}
             active={active}
             home={!page && showHome}
-            busy={busy || storageRecovery}
+            busy={busy || storageRecovery || Boolean(connectionError)}
             ready={status.ready}
             running={running}
             onHome={fromSidebar(() => { setManagementPage(""); setDesktopOpen(false); setHome(true); })}
             browserAvailable={browserAvailable}
-            editorAvailable={editorAvailable}
-            projectsAvailable={projectsAvailable}
             canManageProjects={canManageProjects}
-            onOpenProject={fromSidebar((path = "") => setProjectDialog({ path }))}
-            onEditProject={fromSidebar(path => setProjectDialog({ path, editOnly: true }))}
-            onProjectRename={(path, title) => setRename({ projectWorkspace: path, title })}
-            onProjectPin={(path, pinned) => updateProjectMetadata(path, { pinned }).catch(error => notify(error.message))}
             onSelect={fromSidebar(select)}
-            onClose={closeTab}
-            onRename={renameTab}
-            onPin={pinTab}
-            splitDrag={splitDrag}
-            onReorder={reorder}
-            onSessionReorder={(path, order) => changeTabMetadata({ ...metadata,
-              sessionOrder: { ...metadata.sessionOrder, [path]: order } })}
-            onProjectSelect={setSelectedProject}
-            onNewTerminal={fromSidebar(newTerminal)}
-            terminalMenuAt={terminalMenuAt}
             onBrowser={fromSidebar(openBrowser)}
             desktopOpen={!page && desktopOpen}
-            onEditor={fromSidebar(openEditor)}
             onSettings={openSettings}
             onAccountStatus={notify}
             onCollapse={() =>
@@ -1903,11 +1895,20 @@ function App({ firstLaunch, established = false }) {
                 disabled={sshActive && ssh.busy} />
               <div className="management-content">
                 {managementPage === "store" && storeAvailable && <ServiceCenter licenseRevision={licenseRevision} onLicense={openRedemption} onConfirm={confirm} />}
-                {managementPage === "shares" && <FileShares status={status} groups={groups}
+                {managementPage === "shares" && sharePermissions && <FileShares status={status} groups={groups}
                   disabled={busy || Boolean(connectionError)} dialogOpen={Boolean(projectDialog)}
                   onProject={setProjectDialog} canManage={canManageProjects}
                   onCode={!openingCode && guestCapability(status, "claude-cli") ? openClaudeCode : null}
                   onConfirm={confirm} onSettings={() => openSettings("project")} />}
+                {managementPage === "shares" && projectsAvailable && <WorkspaceDirectories
+                  workspace={workspace} projectGroups={groups} busy={busy || Boolean(connectionError) || storageRecovery}
+                  running={running} ready={status.ready} canManageProjects={canManageProjects} editorAvailable={editorAvailable}
+                  onProjectRefresh={projectFilesCached ? refreshProjectFiles : undefined} projectRefreshing={projectRefreshing}
+                  onOpenProject={() => setProjectDialog({ path: "" })}
+                  onEditProject={path => setProjectDialog({ path, editOnly: true })}
+                  onProjectRename={(path, title) => setRename({ projectWorkspace: path, title })}
+                  onProjectPin={(path, pinned) => updateProjectMetadata(path, { pinned }).catch(error => notify(error.message))}
+                  onProjectSelect={setSelectedProject} onNewTerminal={newTerminal} terminalMenuAt={terminalMenuAt} onEditor={openEditor} />}
                 {managementPage === "connections" && <ConnectionTools ssh={ssh} status={status}
                   onOpenBrowser={async url => Boolean(await openBrowserPage(url, false))}
                   onOpenLogin={async (value) => {
@@ -1937,7 +1938,7 @@ function App({ firstLaunch, established = false }) {
               onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })} visible={!settingsOpen && !managementPage} onConfirm={confirm}
               sidebarCollapsed={sidebarCollapsed} onExpand={() => persist("cage-sidebar-collapsed", false, setSidebarCollapsed)} />}
             {!storageRecovery && desktopOpen && !macGuest && <ClaudeDesktop
-              instance={desktopInstance} onInstanceChange={setDesktopInstance}
+              onDesktopInfo={setDesktopInfo} instance={desktopInstance} onInstanceChange={setDesktopInstance}
               localInstances={localDesktopInstances}
               uploads={desktopFiles.uploads}
               onProjectOpened={() => refreshStatus.current?.()}
@@ -2054,10 +2055,8 @@ function App({ firstLaunch, established = false }) {
                     startDisabled={firstLaunch ? Boolean(firstLaunch.installing) : (!account?.guest_system && status.local_vm_storage && !isRemoteClient() && guestSystem === undefined) || !validGuestChoice(guestSystem)}
                     installing={firstLaunch?.installing} onStop={firstLaunch?.installing ? firstLaunch.stop : stop} onEditSetup={firstLaunch?.edit} onSwitch={switchNetwork} onSafety={() => setSafetyOpen(true)}
                     onLines={() => openSettings("lines")}
-                    browserAvailable={browserAvailable} codeAvailable={!openingCode && guestCapability(status, "claude-cli")}
+                    onDesktopInfo={!desktopInstance ? setDesktopInfo : undefined}
                     desktopAvailable={system !== "windows-remote"} linuxDesktop={!macGuest && !system?.startsWith("windows")}
-                    ai={ai} onBrowser={openClaudeWeb}
-                    onDesktop={openClaudeDesktop} onCode={() => openClaudeCode()}
                     expandSidebar={sidebarButton()}>
                     {firstLaunch?.content}
                     {!firstLaunch && !isRemoteClient() && <LicenseReminder onOpen={openStore || openRedemption} />}
@@ -2080,6 +2079,32 @@ function App({ firstLaunch, established = false }) {
               </div>
             )}
           </main>
+          {sessionsOpen && !homeInstall && !settingsOpen && !storageRecovery && <TerminalSessions
+            workspace={workspace} projectGroups={groups} tabs={displayTabs}
+            active={page || showHome || desktopOpen ? "" : active}
+            ready={status.ready} running={running} busy={busy || Boolean(connectionError)}
+            onSelect={fromSidebar(select)} onDismiss={() => setSessionsOpen(false)}
+            sessions={cliSessions.sessions.map(session => ({ ...session,
+              claudeAccountNumber: claudeNumbers.get(session.account_id) }))}
+            sessionError={cliSessions.error}
+            sessionRefreshing={cliSessions.loading}
+            onSessionRefresh={cliSessions.refresh}
+            onSessionOpen={fromSidebar(openSessionTerminal)}
+            openingSession={openingSession}
+            sessionOpenError={sessionOpenError}
+            onSessionArchive={archiveSession}
+            onSessionPin={pinSession}
+            onSessionRename={session => setRename({id:session.id, title:session.title, session:true})}
+            saved={metadata}
+            onClose={closeTab}
+            onRename={renameTab}
+            onPin={pinTab}
+            splitDrag={splitDrag}
+            onSessionReorder={(path, order) => changeTabMetadata({ ...metadata,
+              sessionOrder: { ...metadata.sessionOrder, [path]: order } })}
+            onNewTerminal={fromSidebar(newTerminal)}
+            terminalMenuAt={terminalMenuAt}
+          />}
           <footer className="status-bar">
             {!isRemoteClient() && <TrialIndicator key={firstLaunch ? "first" : "normal"} first={Boolean(firstLaunch)} onOpen={openRedemption} />}
             {sidebarCollapsed && <AppUpdateButton updates={appUpdates} />}
@@ -2126,6 +2151,10 @@ function App({ firstLaunch, established = false }) {
             />
             </>}
             <span className="status-spacer" />
+            {!homeInstall && !settingsOpen && !storageRecovery && <span className="sessions-toggle">
+              <button title={tr("终端与会话")} aria-label={tr("终端与会话")} aria-expanded={sessionsOpen}
+                onClick={() => setSessionsOpen(open => !open)}><SquareTerminal size={15}/></button>
+            </span>}
             <AudioControls audio={audio} />
             <MicrophoneControl connection={clipboardConnection}
               available={Boolean(audio.enabled && localDesktopInstances && windowVisible && nativeAvailable() && !managementPage)} />

@@ -8,7 +8,7 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 const vite = await createServer({root, configFile:`${root}/vite.config.js`, server:{host:"127.0.0.1",port:0}});
 await vite.listen();
 const url = `http://127.0.0.1:${vite.httpServer.address().port}`;
-const screenshots = fileURLToPath(new URL("../../output/project-file-cache/", import.meta.url));
+const screenshots = fileURLToPath(new URL("../../_output/project-file-cache/", import.meta.url));
 await mkdir(screenshots, {recursive:true});
 const open = (platform, change) => createWorkbench({url,
   clientContext:{mode:"local",connection_id:"local",client_platform:platform,server_platform:platform,connection:{state:"disconnected"}},
@@ -23,6 +23,7 @@ try {
     // A Linux environment with the cache on: the button sits beside "添加项目".
     let {browser,page,state,errors} = await open(platform);
     try {
+      await page.getByRole("button", { name: "共享文件", exact: true }).click();
       const refresh = page.getByRole("button",{name:"刷新项目文件",exact:true});
       await refresh.waitFor();
       const add = page.getByRole("button",{name:"添加项目",exact:true});
@@ -54,6 +55,7 @@ try {
     for (const system of ["macos","windows-11"]) {
       ({browser,page,state,errors} = await open(platform, state => { state.status.guest_system = system; }));
       try {
+        await page.getByRole("button", { name: "共享文件", exact: true }).click();
         await page.getByRole("button",{name:"添加项目",exact:true}).waitFor();
         assert.equal(await page.getByRole("button",{name:"刷新项目文件",exact:true}).count(),0,`${system} shows the refresh button`);
         await page.getByRole("button",{name:"设置",exact:true}).click();

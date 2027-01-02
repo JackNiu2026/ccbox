@@ -13,6 +13,7 @@ try{
   page.setDefaultTimeout(6500);
   state.status.ready=state.status.vm_running=true;
   state.terminals=[{id:"a",workspace:state.settings.workspace,title:"终端 A",kind:"claude"}];
+  await page.getByRole("button", { name: "终端与会话", exact: true }).click();
   const tab=page.getByRole("tab",{name:"终端 A",exact:true}).first();
   await tab.click();
   const view=page.locator(".terminal-lane[data-focused=true] .terminal-view:visible");

@@ -15,7 +15,8 @@ export function Modal({ title, children, onClose, wide = false, footer, anchor }
       }
       const rect = anchor.getBoundingClientRect();
       const box = node.getBoundingClientRect();
-      const left = Math.max(8, Math.min(rect.right - box.width, window.innerWidth - box.width - 8));
+      const center = rect.left + rect.width / 2;
+      const left = Math.max(8, Math.min(center - box.width / 2, window.innerWidth - box.width - 8));
       const below = rect.bottom + 6;
       const top = below + box.height <= window.innerHeight - 8
         ? below : Math.max(8, rect.top - box.height - 6);

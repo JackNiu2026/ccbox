@@ -173,7 +173,7 @@ try {
     await dialog.getByRole("img").click();
     await dialog.waitFor({ state: "hidden" });
     await enter.click();
-    await f.page.getByRole("complementary", { name: "项目与终端" }).waitFor();
+    await f.page.getByRole("complementary", { name: "工作台侧栏" }).waitFor();
     assert.deepEqual(f.errors, []);
     console.log("PASS macOS initialization: default project approval, cancellation, expiry, renewal, verification and workbench entry");
   } finally { await f.browser.close(); }
