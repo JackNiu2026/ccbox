@@ -1,4 +1,9 @@
 {
+  "打开网页版": "Open web app",
+  "当前网页用户": "Selected web profile",
+  "每个账号使用独立浏览器用户。首次请在网页中登录对应账号。": "Each account has its own browser profile. Sign in to the corresponding account on the web the first time.",
+  "正在切换浏览器用户…": "Switching browser users…",
+  "暂时无法确认浏览器账号，请刷新账号管理后重试。": "Could not verify the browser profile. Refresh Accounts and try again.",
   "{0} 独立浏览器用户": "Separate browser profile for {0}",
   "下载并安装 Claude Desktop": "Download and install Claude Desktop",
   "尚未安装平台，请先在平台管理中下载客户端。": "No platforms installed. Download an app in Platform management to get started.",
@@ -26,7 +31,7 @@
   "请在 5 分钟内完成登录。锁定、断网或离开画面后回调失效。取消后将关闭本次登录浏览器。": "Sign in within 5 minutes. Locking, disconnecting or leaving invalidates the callback. Canceling closes this sign-in browser.",
   "永久清除": "Delete permanently",
   "清除「{0}」的本地资料？": "Delete local data for “{0}”?",
-  "会永久删除此资料中的登录状态、本地历史和文件。云端账号不会注销。": "This permanently deletes sign-in data, local history, and files in this profile. Your cloud account stays active.",
+  "会永久删除此客户端资料中的登录状态、本地历史和文件。独立浏览器资料会保留，云端账号不会注销。": "This permanently deletes sign-in data, local history, and files in this desktop profile. Your browser data and cloud account are preserved.",
   "确认永久清除「{0}」？": "Permanently delete “{0}”?",
   "此操作无法撤销。请确认重要文件已备份。": "This cannot be undone. Check that you have backed up important files.",
   "开始登录": "Start sign-in",

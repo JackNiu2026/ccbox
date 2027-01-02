@@ -29,6 +29,7 @@ function Profile({ ai, row, profile }) {
   return <article aria-label={profile.label}>
     <div className="provider-actions">
       <strong><bdi>{profile.label}</bdi></strong>
+      {ai.onAccountWeb && ai.webAccounts.selected[row.provider]===profile.id && <small>{tr("当前网页用户")}</small>}
       <small>#{profile.id.slice(-8)} · {[profile.createdAt, profile.archivedAt || profile.confirmedAt].filter(Boolean).map(t => new Date(t*1000).toLocaleString()).join(" · ")}</small>
       {profile.purging && <small role="status">{tr("清除未完成，请重试")}</small>}
       {running && <small className="provider-running">{tr("正在运行")}</small>}
@@ -45,6 +46,8 @@ function Profile({ ai, row, profile }) {
           </>
           : <>
             {row.installed && !row.external && !row.pending && <button disabled={ai.busy || !ai.online} onClick={() => ai.open(row, profile)}>{tr(action)}</button>}
+            {ai.onAccountWeb && <button disabled={ai.busy || ai.webSwitching || !ai.online || row.unavailable} aria-pressed={ai.webAccounts.selected[row.provider]===profile.id}
+              onClick={() => ai.onAccountWeb(row.provider,profile.id)}>{tr("打开网页版")}</button>}
             {running && !profile.confirmed && <button disabled={ai.busy} onClick={() => change("confirm")}>{tr("我已登录")}</button>}
             {profile.confirmed && <button disabled={ai.busy} onClick={() => change("unconfirm")}>{tr("撤销登录确认")}</button>}
             {!isDefault && <button disabled={ai.busy} onClick={() => change("set-default")}>{tr("设为默认")}</button>}
@@ -72,6 +75,7 @@ function ClientSection({ ai, row }) {
         <Plus size={15} />{tr("添加账号")}</button>}
     </div>
     <p>{tr("登录资料保存在客机。打开资料后在应用内登录并查看用量。默认选择仅影响下次启动。")}</p>
+    {ai.onAccountWeb && <p>{tr("每个账号使用独立浏览器用户。首次请在网页中登录对应账号。")}</p>}
     {row.provider === "grok" && <p>{tr("Grok Build 使用官方 cursor 软件包。已有的外部安装不能由 CCBox 接管。")}</p>}
     {row.provider === "antigravity" && <p>{tr("官方 Remote 取决于账号资格和网络。兼容性尚未验证，请在应用内管理和撤销配对。")}</p>}
     <div className="provider-actions">

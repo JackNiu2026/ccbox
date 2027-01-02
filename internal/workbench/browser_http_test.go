@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -48,6 +49,54 @@ func TestPlatformBrowserRoute(t *testing.T) {
 	}
 	if calls.Load() != 2 {
 		t.Fatal("unexpected fallback to shared profile")
+	}
+}
+
+func TestPlatformBrowserAccounts(t *testing.T) {
+	s := testServer(t)
+	s.ready, s.credentials.Token = true, "guest-token"
+	a, b, c := strings.Repeat("a", 24), strings.Repeat("b", 24), strings.Repeat("c", 24)
+	idx := aiIndex{Version: 1, Defaults: map[string]string{}, Profiles: []aiProfile{
+		{Provider: "codex", ID: a, Label: "A"},
+		{Provider: "grok", ID: b, Label: "B", Archived: true},
+	}}
+	if err := writePrivate(filepath.Join(s.profile, aiProfileFile), idx); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{{ID: c, Source: "managed"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var calls atomic.Int64
+	guest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if r.URL.Path != "/platform-account-new" || !strings.Contains(string(body), `"browserProfile":"`) {
+			t.Error("missing isolated profile route")
+		}
+		if calls.Add(1) == 3 {
+			http.Error(w, `{"error":"Unknown browser action"}`, 400)
+			return
+		}
+		io.WriteString(w, `{"id":"tab"}`)
+	}))
+	defer guest.Close()
+	s.browserControl = localBrowserClient(t, s.lifetimeContext(), guest)
+	defer s.browserControl.close()
+	open := func(platform, profile string) error {
+		_, err := s.browserAction(t.Context(), "new", &browserInput{Platform: platform, BrowserProfile: profile, URL: "https://example.org"})
+		return err
+	}
+	for _, item := range [][2]string{{"codex", a}, {"claude", c}} {
+		if err := open(item[0], item[1]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, item := range [][2]string{{"grok", b}, {"grok", a}, {"claude", a}, {"codex", c}, {"codex", "../profile"}, {"", a}} {
+		if open(item[0], item[1]) == nil {
+			t.Fatal("unregistered account accepted")
+		}
+	}
+	if err := open("codex", a); err == nil || !strings.Contains(err.Error(), "更新") || calls.Load() != 3 {
+		t.Fatal("unexpected fallback on old guest")
 	}
 }
 

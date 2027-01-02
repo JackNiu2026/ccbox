@@ -357,6 +357,8 @@ export async function createWorkbench({
       state.terminals = state.terminals.filter(
         (tab) => tab.id !== path.split("/").at(-1),
       );
+    } else if (path === "/claude-accounts") {
+      result = {accounts:[]};
     } else if (path === "/browser/new" || path === "/browser/editor") {
       const workspace = body?.workspace || state.settings.workspace;
       if (path.endsWith("editor") && !state.status.projects.includes(workspace))
@@ -376,6 +378,7 @@ export async function createWorkbench({
           workspace: path.endsWith("editor") ? workspace : undefined,
           title: path.endsWith("editor") ? "文件编辑器" : "新标签页",
           platform: body?.platform,
+          browserProfile:body?.browserProfile,
           url: body?.url || state.settings.browser_home_url,
         };
         state.tabs.push(tab);

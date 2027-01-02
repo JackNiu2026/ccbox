@@ -42,7 +42,22 @@ export function webPlatform(tab) {
 }
 
 export function browserUserTabs(tabs, current) {
-  return tabs.filter(tab => tab.kind !== "terminal" && tab.platform === current?.platform);
+  return tabs.filter(tab => tab.kind !== "terminal" && tab.platform === current?.platform &&
+    tab.browserProfile === current?.browserProfile);
+}
+
+// null means ownership cannot be determined. Only a confirmed empty list
+// may use the old unassigned platform directory.
+export function browserChoice(row, saved) {
+  if (!row || !Array.isArray(row.profiles)) return null;
+  const available = row.profiles.filter(p => !p.archived && !p.purging && p.status !== "duplicate");
+  const find = id => available.find(p => p.id === id);
+  const live = row.session && find(row.session.profileId);
+  if (row.session && !live) return null;
+  const chosen = find(saved?.id);
+  if (chosen && (live ? saved.session === row.session.id && saved.live === row.session.profileId
+      : (saved.defaultId || "") === (row.defaultId || ""))) return chosen;
+  return live || find(row.defaultId) || find(row.lastId) || available[0] || {id:""};
 }
 
 // Addresses may choose a destination for a new tab, but never prove who

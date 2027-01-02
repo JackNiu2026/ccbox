@@ -80,3 +80,23 @@ test("invalid profile names and redirected directories fail before launch",async
   await assert.rejects(browser.open("grok"));
   assert.equal(runs.length,0);
 });
+
+test("separate profiles on the same platform preserve their data and popup ownership", async t => {
+  const {browser,runs,events}=await fixture(t);
+  const a="a".repeat(24), b="b".repeat(24);
+  for (const invalid of ["../other", "abc", null, [a], "A".repeat(24)])
+    await assert.rejects(browser.open("codex",invalid));
+  await browser.open("codex");
+  const first=await browser.open("codex",a);
+  const second=await browser.open("codex",b);
+  await browser.open("grok",a);
+  assert.notEqual(first,second);
+  assert.equal(new Set(runs.map(item=>item.data)).size,4);
+  assert.equal(await browser.open("codex",a),first+"-next");
+  assert.equal(runs.length,4);
+  runs[2].onEvent({method:"Target.targetCreated",params:{targetInfo:{type:"page",targetId:"signin",url:"about:blank"}}});
+  assert.equal(events.at(-1).params.targetInfo.browserProfile,b);
+  await runs[1].close();
+  await browser.open("codex",a);
+  assert.equal(runs.at(-1).data,runs[1].data);
+});

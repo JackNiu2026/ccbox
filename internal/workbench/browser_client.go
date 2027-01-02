@@ -85,7 +85,7 @@ func (b *browserResponseBody) Close() error {
 func (c *browserClient) request(ctx context.Context, token, method, path string, body []byte) ([]byte, error) {
 	timeout := 5 * time.Second
 	switch path {
-	case "/new", "/login-open", "/platform-new":
+	case "/new", "/login-open", "/platform-new", "/platform-account-new":
 		timeout = 25 * time.Second
 	case "/audit", "/paste-image", "/tailnet":
 		timeout = 20 * time.Second
@@ -116,7 +116,7 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			Error string `json:"error"`
 		}
 		_ = json.Unmarshal(data, &result)
-		if path == "/platform-new" && (result.Error == "Unknown browser action" || result.Error == "Tab no longer exists" || response.StatusCode == http.StatusNotFound) {
+		if (path == "/platform-new" || path == "/platform-account-new") && (result.Error == "Unknown browser action" || result.Error == "Tab no longer exists" || response.StatusCode == http.StatusNotFound) {
 			return nil, errors.New("当前环境尚不支持独立平台浏览器，请在设置中更新环境组件后重试。")
 		}
 		if path == "/claude-reply" {

@@ -85,7 +85,7 @@ export function BrowserTabRail({ tabs, metadata, active, ready, busy, splitDrag,
   </aside>;
 }
 
-export function BrowserHeader({ tab, tabs, metadata, ready, busy, focused, compact, triggerRef, vertical, localHistory,
+export function BrowserHeader({ tab, accountLabel, tabs, metadata, ready, busy, focused, compact, triggerRef, vertical, localHistory,
   sidebarButton, exitButton, splitDrag, onSelect, onClose, onRename, onPin, onReorder, onNew,
   location, menu, back, forward, action, onNavigate, onOpen, onNewPrivate, onNewRegular, onCloseBrowser, onSettings, onReload, downloads, onStatus, onConfirm, onEditor, onRecover, recoveringEditor }) {
   const [toolsOpen, setToolsOpen] = useState(false);
@@ -187,8 +187,8 @@ export function BrowserHeader({ tab, tabs, metadata, ready, busy, focused, compa
           <RefreshCw size={15} />
         </button>
       </div>
-      {platform && <span className="browser-user" title={tr("{0} 独立浏览器用户", platform.name)}>
-        <LauncherArt kind={platform.id}/><bdi>{platform.name}</bdi>
+      {platform && <span className="browser-user" title={tr("{0} 独立浏览器用户", platform.name) + (accountLabel ? " · " + accountLabel : "")}>
+        <LauncherArt kind={platform.id}/><bdi>{accountLabel || platform.name}</bdi>
       </span>}
       <BrowserAddressBar key={tab.id} tab={tab} ready={ready} historyEnabled={historyEnabled} onNavigate={onNavigate} />
       <TranslationShortcut tab={tab} />

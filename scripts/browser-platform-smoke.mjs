@@ -6,10 +6,11 @@ const {api, cdp, waitFor, origin, evaluate, close} = await createPrivacyControll
 try {
   const url = origin + "/fixture";
   const read = id => evaluate(id, '[document.cookie, localStorage.getItem("user")]');
-  const open = async platform => {
-    const result = await api(platform ? "/platform-new" : "/new",{platform,url});
+  const open = async (platform,browserProfile) => {
+    const result = await api(browserProfile ? "/platform-account-new" : platform ? "/platform-new" : "/new",{platform,browserProfile,url});
+    assert.equal(result.browserProfile,browserProfile);
     assert.equal(result.platform,platform);
-    await waitFor(async()=> (await api("/tabs")).tabs.some(t=>t.id===result.id && t.platform===platform && t.url===url),"profile ownership");
+    await waitFor(async()=> (await api("/tabs")).tabs.some(t=>t.id===result.id && t.platform===platform && t.browserProfile===browserProfile && t.url===url),"profile ownership");
     await waitFor(async()=> (await evaluate(result.id,"document.title"))==="Privacy fixture","fixture ready");
     return result.id;
   };
@@ -42,5 +43,23 @@ try {
   await api("/cookies",{id:reopened,url,mode:"clear",scope:"all"});
   assert.deepEqual(await read(reopened),["","codex"]);
   for (const [label,id] of users) if (label!=="codex") assert.deepEqual(await read(id),["user="+label,label]);
+  const a="a".repeat(24), b="b".repeat(24);
+  const first=await open("codex",a);
+  assert.deepEqual(await read(first),["",null]);
+  await evaluate(first, 'document.cookie="user=one; Path=/; Max-Age=3600";localStorage.setItem("user","one")');
+  const second=await open("codex",b);
+  assert.deepEqual(await read(second),["",null]);
+  await evaluate(second, 'document.cookie="user=two; Path=/; Max-Age=3600";localStorage.setItem("user","two")');
+  await cdp(second,"Runtime.evaluate",{expression:'void window.open("/fixture?account-sign-in")',userGesture:true});
+  const login=await waitFor(async()=> (await api("/tabs")).tabs.find(t=>t.url===url+"?account-sign-in"),"account popup");
+  assert.equal(login.browserProfile,b);
+  assert.deepEqual(await read(login.id),["user=two","two"]);
+  await api("/close",{id:login.id});
+  await api("/close",{id:first});
+  assert.deepEqual(await read(await open("codex",a)),["user=one","one"]);
+  await api("/activate",{id:second});
+  assert.deepEqual(await read(second),["user=two","two"]);
+  assert.deepEqual(await read(reopened),["","codex"]);
+  console.log("PASS same-platform account isolation, switching, popup and restart");
   console.log("PASS four platform profiles and shared browser, same-origin cookie and local storage isolation, restart and clearing only one profile");
 } finally { await close(); }

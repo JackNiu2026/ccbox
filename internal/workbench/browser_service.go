@@ -21,6 +21,7 @@ var (
 type browserInputError struct{ error }
 
 type browserInput struct {
+	BrowserProfile string  `json:"browserProfile,omitempty"`
 	Platform       string  `json:"platform,omitempty"`
 	Incognito      bool    `json:"incognito,omitempty"`
 	Enabled        *bool   `json:"enabled,omitempty"`
@@ -96,6 +97,34 @@ func (s *Server) setBrowserHome(ctx context.Context, token, home string) error {
 	return err
 }
 
+// Resolve only stable, locally registered identities. Never accept an email,
+// user-supplied directory or another provider's account as a browser profile.
+func (s *Server) browserAccountAllowed(platform, id string) bool {
+	if !aiID.MatchString(id) {
+		return false
+	}
+	if platform == "claude" {
+		s.claudeAccounts.mu.Lock()
+		defer s.claudeAccounts.mu.Unlock()
+		list, err := s.loadClaudeAccounts()
+		if err != nil {
+			return false
+		}
+		for _, a := range list.Accounts {
+			if a.ID == id {
+				return a.Status != "duplicate"
+			}
+		}
+		return false
+	}
+	idx, err := loadAIIndex(s.profile)
+	if err != nil {
+		return false
+	}
+	p := idx.find(id)
+	return p != nil && p.Provider == platform && !p.Archived && !p.Purging
+}
+
 func (s *Server) browserAction(ctx context.Context, action string, input *browserInput) ([]byte, error) {
 	s.mu.Lock()
 	ready, token := s.ready, s.credentials.Token
@@ -156,6 +185,9 @@ func (s *Server) browserAction(ctx context.Context, action string, input *browse
 			input.URL = browserHomeURL(s.preferences)
 			s.mu.Unlock()
 		}
+		if input.BrowserProfile != "" && input.Platform == "" {
+			return nil, browserInputError{errors.New("缺少浏览器平台")}
+		}
 		if input.Platform != "" {
 			if action != "new" || input.Incognito {
 				return nil, browserInputError{errors.New("平台浏览器请求无效")}
@@ -171,6 +203,13 @@ func (s *Server) browserAction(ctx context.Context, action string, input *browse
 			// An older agent ignores unknown fields on /new. Use a distinct
 			// endpoint so it can never silently open a shared browser profile.
 			action = "platform-new"
+			if input.BrowserProfile != "" {
+				if !s.browserAccountAllowed(input.Platform, input.BrowserProfile) {
+					return nil, browserInputError{errors.New("浏览器账号已变更，请刷新账号管理后重试")}
+				}
+				// The platform-only agent ignores the profile field on /platform-new.
+				action = "platform-account-new"
+			}
 		}
 		if action == "editor" || action == "editor-restart" {
 			if !s.op.TryLock() {

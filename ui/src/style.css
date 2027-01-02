@@ -2781,6 +2781,7 @@ svg {
 .browser-chrome > .navigation-row { position: relative; }
 .browser-user { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--strong); }
 .browser-user img { width: 16px; height: 16px; }
+.browser-user bdi { max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .split-chrome .browser-user bdi { display: none; }
 @media (max-width: 980px) { .browser-user bdi { display: none; } }
 .browser-more-menu {

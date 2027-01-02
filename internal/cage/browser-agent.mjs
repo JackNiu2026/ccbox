@@ -579,7 +579,7 @@ function checkedURL(value) {
   if (value === settingsURL || value.startsWith(settingsURL + "#")) return value;
   throw new Error("Only HTTP(S) URLs and supported browser pages are accepted");
 }
-async function newTab(url = homeURL, incognito = false, platform) {
+async function newTab(url = homeURL, incognito = false, platform, browserProfile) {
   const address = checkedURL(url);
   if (incognito) {
     const result = await privateBrowser.open("about:blank", async tab => {
@@ -589,16 +589,16 @@ async function newTab(url = homeURL, incognito = false, platform) {
     await cdp("Page.navigate", { url: address }, await session(result.id));
     return result;
   }
-  const targetId = platform ? await platformBrowsers.open(platform) : (await cdp("Target.createTarget", {
+  const targetId = platform ? await platformBrowsers.open(platform, browserProfile) : (await cdp("Target.createTarget", {
     url: "about:blank",
     background: false,
   }, undefined, 12000)).targetId;
   // The response and discovery event may arrive in either order.
   if (!targets.has(targetId))
-    targets.set(targetId, { targetId, platform, type: "page", url: "about:blank", title: "" });
+    targets.set(targetId, { targetId, platform, browserProfile, type: "page", url: "about:blank", title: "" });
   await activate(targetId, true);
   await cdp("Page.navigate", { url: address }, await session(targetId));
-  return { id: targetId, platform };
+  return { id: targetId, platform, browserProfile };
 }
 async function browserSettings(section = "general") {
   if (!["general", "appearance", "privacy", "extensions", "about"].includes(section)) throw new Error("设置分类无效");
@@ -723,6 +723,7 @@ function publicState() {
     tabs: [...targets.values()].map((t) => ({
       id: t.targetId,
       platform: t.platform,
+      browserProfile: t.browserProfile,
       incognito: Boolean(t.incognito),
       login: Boolean(t.login),
       title: displayTitle(t),
@@ -1036,12 +1037,14 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.url === "/resize")
         return resizeDisplay(input.width, input.height, input.scale);
-      if (req.url === "/platform-new") {
+      if (req.url === "/platform-new" || req.url === "/platform-account-new") {
+        if ((req.url === "/platform-account-new") !== (input.browserProfile !== undefined))
+          throw new Error("Invalid browser profile");
         if (!input.platform || input.incognito || !/^https?:\/\//i.test(input.url) && input.url !== "about:blank")
           throw new Error("Invalid browser platform");
         AccountPipe ??= (await import("./browser-phone.mjs")).BrowserPipe;
         openingTab = true;
-        try { return await newTab(input.url, false, input.platform); }
+        try { return await newTab(input.url, false, input.platform, input.browserProfile); }
         finally { openingTab = false; }
       }
       if (req.url === "/new") {

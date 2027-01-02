@@ -42,7 +42,8 @@ import { ClaudeDesktop } from "./claude-desktop";
 import { ClaudeAccountsPanel, useClaudeAccounts } from "./claude-accounts";
 import { PlatformManager, usePlatformLibrary } from "./platform-management";
 import { accountsPage, sessionPage, useAIClients } from "./ai-clients";
-import { accountPlatforms, clientScope, browserUserTabs, platformForURL, webPlatform } from "./client-view-state.mjs";
+import { useBrowserAccounts } from "./browser-accounts";
+import { accountPlatforms, clientScope, browserUserTabs, platformForURL, platformLinks, webPlatform } from "./client-view-state.mjs";
 import { AccountProvider, AccountGate, useAccount } from "./account";
 import { BrowserHeader, BrowserTabRail, TerminalHeader, ExpandSidebar, ExpandPane } from "./pane-headers";
 import { useDownloadNotifications, useDesktopFiles } from "./browser-downloads";
@@ -264,7 +265,7 @@ function App({ firstLaunch, established = false }) {
     ? nativeSplit?.left === leftId && nativeSplit?.right === rightId
     : !nativeSplit;
   const liveBrowser = webPanes.find(tab => tab.id === browser.active) || webPanes[0];
-  const liveBrowserVisible = !managementPage && !desktopOpen && !showHome && status?.ready &&
+  const showingBrowser = !managementPage && !desktopOpen && !showHome && status?.ready &&
     liveBrowser && splitReady && (!split || browser.active === liveBrowser.id);
   const viewBeforeBrowser = useRef(null);
   const browserDismissed = useRef(false);
@@ -421,6 +422,15 @@ function App({ firstLaunch, established = false }) {
     onClientStatus: library.reconcile, job: status?.job, visible: windowVisible, online: status?.ready && network.mode === "open",
     page: managementPage, navigation: JSON.stringify([active,home,desktopOpen,desktopInstance,settingsOpen,managementPage,safetyOpen]), blocked:Boolean(dialog || !windowVisible), navigate: setManagementPage, confirm, notify });
   const activeClient = ai.rows.find(row => row.session && sessionPage(row) === managementPage);
+  const accountFocus = activeClient ? {platform:activeClient.provider,id:activeClient.session.profileId}
+    : !managementPage && !desktopOpen && !showHome && terminal && current.terminalKind === "claude" && current.claude_account_id
+      ? {platform:"claude",id:current.claude_account_id} : null;
+  const webAccounts = useBrowserAccounts(library.key,ai,claudeProfiles,accountFocus);
+  const webOwner = webPlatform(liveBrowser);
+  const wantedProfile = webAccounts.selected[webOwner];
+  const wrongProfile = Boolean(webOwner && wantedProfile !== (liveBrowser.browserProfile || ""));
+  const switchingBrowserUser = Boolean(webOwner && (wrongProfile || browser.active !== liveBrowser.id));
+  const liveBrowserVisible = showingBrowser && !switchingBrowserUser;
   const openSettings = async (section = "keyboard") => {
     if (ssh?.page && ssh.busy) return;
     if (settingsOpen && (section === settingsSection || !await beforeLeaveSettings.current?.())) return;
@@ -459,7 +469,7 @@ function App({ firstLaunch, established = false }) {
     }
     setDesktopOpen(false);
     setHome(false);
-    if (tab?.kind === "browser-settings" || (dualBrowser && tab?.kind === "web" && tab.platform !== current?.platform)) setLayout({ active: id });
+    if (tab?.kind === "browser-settings" || (dualBrowser && tab?.kind === "web" && (tab.platform !== current?.platform || tab.browserProfile !== current?.browserProfile))) setLayout({ active: id });
     else setActive(id);
     if (!tab?.incognito) rememberActiveTab(id);
     if (tab?.kind === "terminal") {
@@ -482,6 +492,7 @@ function App({ firstLaunch, established = false }) {
           setBrowser(previous => ({ ...previous, active: id }));
           if (focusContent) remote.current?.focus();
         }
+        return true;
       } catch (e) {
         if (!browserDismissed.current) {
           setBrowserError(e.message);
@@ -556,14 +567,19 @@ function App({ firstLaunch, established = false }) {
     url = browserHome,
     incognito = Boolean(current?.incognito),
     platform,
+    browserProfile = webAccounts.selected[platform],
   ) => {
+    if (platform && browserProfile === undefined) {
+      notify(tr("暂时无法确认浏览器账号，请刷新账号管理后重试。"));
+      return null;
+    }
     if (!browserAvailable) {
       notify("此 Windows 云端环境的浏览器尚未接通。当前可使用隔离 PowerShell 终端。");
       return null;
     }
     setTailnetLogin(null);
     browserDismissed.current = false;
-    const result = await action("/browser/new", { url, incognito, platform });
+    const result = await action("/browser/new", { url, incognito, platform, browserProfile:browserProfile || undefined });
     if (result) {
       setManagementPage("");
       setDesktopOpen(false);
@@ -577,20 +593,58 @@ function App({ firstLaunch, established = false }) {
                 id: result.id,
                 incognito,
                 platform,
+                browserProfile:browserProfile || undefined,
                 kind: "web",
                 url,
                 title: "新标签页",
               },
             ],
       );
-      if (platform !== current?.platform) setLayout({active:result.id});
+      setBrowser(previous => ({...previous, active:result.id}));
+      if (platform !== current?.platform || (browserProfile || undefined) !== current?.browserProfile) setLayout({active:result.id});
       else setActive(result.id);
     }
     return result;
   };
+  const openWebClient = async (id, url, profile = webAccounts.selected[id]) => {
+    if (profile === undefined) {
+      notify(tr("暂时无法确认浏览器账号，请刷新账号管理后重试。"));
+      return null;
+    }
+    const owned = tabs.filter(t => webPlatform(t) === id && (t.browserProfile || "") === profile);
+    const tab = owned.find(t => t.id === active && platformForURL(t.url) === id) ||
+      owned.find(t => platformForURL(t.url) === id) || owned.find(t => t.id === active) || owned[0];
+    if (tab) {
+      return await select(tab.id) ? tab : null;
+    }
+    return openBrowserPage(url, false, id, profile);
+  };
+  const [webSwitching,setWebSwitching] = useState(false);
+  const openAccountWeb = async (platform, profile) => {
+    const link = platformLinks.find(p => p.id === platform);
+    if (!link || !profile || !browserAvailable || !status?.ready || webSwitching) return;
+    if (webAccounts.selected[platform] === undefined) {
+      notify(tr("暂时无法确认浏览器账号，请刷新账号管理后重试。"));
+      return;
+    }
+    setWebSwitching(true);
+    try {
+      if (await openWebClient(platform, link.url, profile)) webAccounts.choose(platform,profile);
+    } finally { setWebSwitching(false); }
+  };
+  const followAccount = React.useEffectEvent(async () => {
+    const link = platformLinks.find(p=>p.id===webOwner);
+    if (!link || wantedProfile===undefined) return;
+    if (!await openWebClient(webOwner,link.url,wantedProfile)) closeBrowser();
+  });
+  useEffect(() => {
+    if (showingBrowser && wrongProfile && !webSwitching && !settingsOpen && !ai.busy && !busy && wantedProfile!==undefined)
+      void followAccount();
+  },[showingBrowser,wrongProfile,webSwitching,settingsOpen,ai.busy,busy,webOwner,wantedProfile]);
   const newPage = () => {
+    if (switchingBrowserUser) return;
     const tab = liveBrowser || current;
-    return openBrowserPage(browserHome, Boolean(tab?.incognito), webPlatform(tab));
+    return openBrowserPage(browserHome, Boolean(tab?.incognito), webPlatform(tab), tab?.browserProfile);
   };
   const showBrowserResult = result => {
     if (!result?.id) return;
@@ -809,7 +863,7 @@ function App({ firstLaunch, established = false }) {
       const group = displayTabs.filter((item) =>
         tab.kind === "terminal"
           ? item.kind === "terminal" && item.workspace === tab.workspace
-          : item.kind !== "terminal" && item.platform === tab.platform,
+          : item.kind !== "terminal" && item.platform === tab.platform && item.browserProfile === tab.browserProfile,
       );
       const at = group.findIndex((item) => item.id === tab.id);
       const next = group[at + 1] || group[at - 1];
@@ -1663,7 +1717,7 @@ function App({ firstLaunch, established = false }) {
   };
   const paneTabs = tab => !dualBrowser ? browserTabs : browserTabs.filter(item =>
     item.id === tab.id || (tab.id === leftId && item.id !== rightId));
-  const browserHeader = tab => <BrowserHeader tab={tab} tabs={paneTabs(tab)} metadata={metadata}
+  const browserHeader = tab => <BrowserHeader tab={tab} accountLabel={webAccounts.label(tab)} tabs={paneTabs(tab)} metadata={metadata}
     localHistory={browser.localHistory === true && getClientContext().mode === "local" && (!status.guest_system || status.guest_system === "debian-13")}
     vertical={browserTabLayout === "vertical"}
     ready={status.ready} busy={busy} focused={active === tab.id} compact={split} splitDrag={splitDrag}
@@ -1756,15 +1810,10 @@ function App({ firstLaunch, established = false }) {
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
   const titles = { platforms: "平台管理", shares: "共享文件", connections: "连接工具", "claude-accounts": "账号管理", store: "产品订购" };
-  const openWebClient = (id, url) => {
-    const owned = tabs.filter(t => webPlatform(t) === id);
-    const tab = owned.find(t => t.id === active && platformForURL(t.url) === id) ||
-      owned.find(t => platformForURL(t.url) === id) || owned.find(t => t.id === active) || owned[0];
-    return tab ? select(tab.id) : openBrowserPage(url, false, id);
-  };
   const openClaudeWeb = () => openWebClient("claude", "https://claude.ai/");
   const accountView = managementPage === accountsPage && accountPlatforms(ai, library);
-  const claudeAccounts = accountView?.claude && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
+  const claudeAccounts = accountView?.claude && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs}
+    onAccountWeb={browserAvailable && openAccountWeb} webBusy={webSwitching || !status.ready} browserProfile={webAccounts.selected.claude} onConfirm={confirm}
     running={status.vm_running} environmentBusy={busy || storageRecovery} summaryOnly={(ai.enabled || ai.probing) && accountView.filter === "all"}
     login={(id, saved) => createTerminal(workspace, "claude-login", id, undefined, false, saved)} />;
   const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
@@ -1943,7 +1992,7 @@ function App({ firstLaunch, established = false }) {
                     await action(nativeGuest ? "/environment/update" : "/tailscale/install", {});
                   }} />}
                 {accountView && <React.Suspense fallback={<LoaderCircle className="spin" />}>
-                  <ProviderAccounts ai={ai} library={library} view={accountView} refreshClaude={claudeProfiles.load}
+                  <ProviderAccounts ai={{...ai,webAccounts,webSwitching,onAccountWeb:browserAvailable && openAccountWeb}} library={library} view={accountView} refreshClaude={claudeProfiles.load}
                     onPlatforms={() => setManagementPage("platforms")} onWeb={browserAvailable && openClaudeWeb}
                     onDesktop={desktopAvailable && openClaudeDesktop}>{claudeAccounts}</ProviderAccounts>
                 </React.Suspense>}
@@ -1982,12 +2031,12 @@ function App({ firstLaunch, established = false }) {
                 {!macGuest && !desktopOpen && !showHome && webPanes.length > 0 && (
                   <TranslationScope split={dualBrowser}>
                   <section className={`pane-lane browser-lane ${browserTabLayout === "vertical" ? "vertical-browser" : ""} ${dualBrowser ? "" : "split-" + paneSide(webPanes[0].id)}`}>
-                    {browserTabLayout === "vertical" && <BrowserTabRail tabs={browserTabs} metadata={metadata}
+                    {!switchingBrowserUser && browserTabLayout === "vertical" && <BrowserTabRail tabs={browserTabs} metadata={metadata}
                       active={liveBrowser?.id} ready={status.ready} busy={busy} splitDrag={splitDrag}
                       sidebarButton={sidebarButton(paneSide(webPanes[0].id))}
                       onSelect={select} onClose={closeTab} onRename={renameTab} onPin={pinTab} onReorder={reorder}
                       onNew={newPage} />}
-                    <div className="browser-headers">{webPanes.map(tab =>
+                    <div className="browser-headers" style={switchingBrowserUser ? {visibility:"hidden"} : undefined}>{webPanes.map(tab =>
                       <div key={paneSide(tab.id) || "single"} className="browser-header-cell" data-focused={active === tab.id}
                         onPointerDownCapture={() => focusHeader(tab)} onFocusCapture={() => focusHeader(tab)}>
                         {browserHeader(tab)}
@@ -2019,6 +2068,9 @@ function App({ firstLaunch, established = false }) {
                         <p>{tr("环境和终端仍可运行；恢复浏览器不会停止现有终端。")}</p>
                         <button className="primary" disabled={busy} onClick={() => startEnvironment({})}>{tr("恢复浏览器")}</button>
                       </div>}
+                      {status.ready && splitReady && switchingBrowserUser &&
+                        <div className="view-overlay" role="status">{tr(wantedProfile === undefined
+                          ? "暂时无法确认浏览器账号，请刷新账号管理后重试。" : "正在切换浏览器用户…")}</div>}
                       {status.ready && !splitReady && <div className="view-overlay">{tr("正在调整浏览器布局…")}</div>}
                     </div>
                   </section>

@@ -178,7 +178,7 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
       const identity = [row.name, profile?.label, profile?.id.slice(-8), profile?.archivedAt && new Date(profile.archivedAt*1000).toLocaleString()].filter(Boolean).join(" · ");
       if (!profile?.archived || row.session || !await confirm({
         title: tr("清除「{0}」的本地资料？", identity),
-        body: tr("会永久删除此资料中的登录状态、本地历史和文件。云端账号不会注销。"),
+        body: tr("会永久删除此客户端资料中的登录状态、本地历史和文件。独立浏览器资料会保留，云端账号不会注销。"),
         confirm: tr("继续"),
       })) return false;
       const path = "/ai-profiles/" + encodeURIComponent(profile.id) + "/actions";

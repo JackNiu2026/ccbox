@@ -218,7 +218,7 @@ function DetectedProfile({ profile, hide, usageEnvironment, busy, join, perform,
   </article>;
 }
 
-function ProfileCard({ hide, profile, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, remove }) {
+function ProfileCard({ hide, profile, browserProfile, onAccountWeb, webBusy, environment, usageEnvironment, busy, active, defaultActive, perform, change, login, cancelDraft, remove }) {
   const [renaming, setRenaming] = useState(false);
   const [label, setLabel] = useState("");
   const [group, setGroup] = useState(profile.handoff_group || "");
@@ -241,7 +241,9 @@ function ProfileCard({ hide, profile, environment, usageEnvironment, busy, activ
           <button disabled={busy || !savedLabel} aria-label="保存备注"><Check size={15} /></button>
           <button type="button" disabled={busy} onClick={() => setRenaming(false)}>取消</button>
         </form> : <div className="claude-profile-name">
-          <h4 title={displayName}>{displayName}</h4>{active > 0 && <span className="claude-profile-plan">{tr("使用中")} · {active}</span>}
+          <h4 title={displayName}>{displayName}</h4>
+          {onAccountWeb && browserProfile===profile.id && <span className="claude-profile-plan">{tr("当前网页用户")}</span>}
+          {active > 0 && <span className="claude-profile-plan">{tr("使用中")} · {active}</span>}
           {profile.plan && <span className="claude-profile-plan">{maskedAccount(profile.plan, hide)}</span>}
           <button type="button" className="icon-button" disabled={busy || privateLabel} aria-label={`修改 ${displayName} 的备注`}
             onClick={() => { setLabel(profile.label === profile.email || maskedAccount(profile.label, hide) !== profile.label ? "" : profile.label || ""); setRenaming(true); }}><Pencil size={14} /></button>
@@ -276,6 +278,8 @@ function ProfileCard({ hide, profile, environment, usageEnvironment, busy, activ
     {!fromTerminal && profile.status === "changed" && <p className="field-help">请用原账号重新登录。若要使用新的身份，请点击「登录新账号」。</p>}
     {profile.status === "duplicate" && <p className="field-help">同一订阅只参与一次分配。请在此位置登录另一个账号。</p>}
     <div className="claude-profile-actions">
+      {onAccountWeb && profile.status !== "duplicate" && <button className="quiet-button" disabled={busy || webBusy}
+        aria-pressed={browserProfile===profile.id} onClick={()=>onAccountWeb("claude",profile.id)}>{tr("打开网页版")}</button>}
       {fromTerminal ? <span className="claude-profile-source">普通终端账号</span> :
         <button className="quiet-button" disabled={busy || !!environment || active > 0} onClick={event => {
           const saved = event.shiftKey && !!profile.email;
@@ -293,7 +297,7 @@ function ProfileCard({ hide, profile, environment, usageEnvironment, busy, activ
   </article>;
 }
 
-export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, login, onConfirm, summaryOnly = false }) {
+export function ClaudeAccountsPanel({ store, browserProfile, onAccountWeb, webBusy, running, environmentBusy, tabs, login, onConfirm, summaryOnly = false }) {
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const [busy, setBusy] = useState(false);
   const [requestingUsage, setRequestingUsage] = useState(false);
@@ -442,7 +446,7 @@ export function ClaudeAccountsPanel({ store, running, environmentBusy, tabs, log
         {detected && match(detected) && <DetectedProfile key={detected.identity} profile={detected} hide={hide} usageEnvironment={usageEnvironment} busy={busy || environmentBusy || !!environment}
           perform={perform} change={load}
           join={() => perform(joinDetected)} />}
-        {accounts?.filter(match).map((profile) => <ProfileCard hide={hide} key={profile.id + ":" + hide} profile={profile} environment={environment} usageEnvironment={usageEnvironment}
+        {accounts?.filter(match).map((profile) => <ProfileCard hide={hide} browserProfile={browserProfile} onAccountWeb={onAccountWeb} webBusy={webBusy} key={profile.id + ":" + hide} profile={profile} environment={environment} usageEnvironment={usageEnvironment}
           busy={busy || environmentBusy} perform={perform} change={load} login={login} cancelDraft={cancelDraft} remove={remove}
           active={activeCounts.get(profile.id)?.all || 0} defaultActive={activeCounts.get(profile.id)?.fromDefault || 0} />)}
       </QuotaClock>

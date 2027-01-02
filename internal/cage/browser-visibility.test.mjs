@@ -91,3 +91,10 @@ test("a newer browser viewer restores a hide that is already running", async () 
   await Promise.all([hidden, activated, shown]);
   assert.equal(state, "fullscreen");
 });
+
+test("an account popup never falls back to a different account on the platform",()=>{
+  const targets=new Map([["a",{targetId:"a",platform:"codex",browserProfile:"one"}],
+    ["b",{targetId:"b",platform:"codex",browserProfile:"two"}]]);
+  const closed={targetId:"popup",openerId:"a",platform:"codex",browserProfile:"two"};
+  assert.equal(browserTargets.targetAfterClose(targets,closed),"b");
+});

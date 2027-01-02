@@ -1,4 +1,4 @@
-// One Chromium process and persistent user data directory per web platform.
+// One Chromium process and persistent user data directory per platform account.
 // A page keeps its owner across redirects, popups and external identity providers.
 import { lstat, mkdir, realpath } from "node:fs/promises";
 import { join, resolve } from "node:path";
@@ -27,9 +27,14 @@ export class PlatformBrowsers {
 
   // The agent serializes new-tab requests. Retire a process before reopening
   // its directory, including while Chromium is flushing the last tab.
-  async open(platform) {
+  async open(platform, browserProfile) {
     if (!platforms.has(platform)) throw new Error("Invalid browser platform");
-    let user = this.users.get(platform);
+    if (browserProfile !== undefined && (typeof browserProfile !== "string" || !/^[a-f0-9]{24}$/.test(browserProfile)))
+      throw new Error("Invalid browser profile");
+    // Keep unassigned directories intact. Never give an existing cookie jar to
+    // a newly registered account, even when it is the platform's first user.
+    const key = browserProfile ? platform + "-" + browserProfile : platform;
+    let user = this.users.get(key);
     if (user?.closing || user?.pipe.dead) {
       await user.pipe.closed;
       user = null;
@@ -39,15 +44,15 @@ export class PlatformBrowsers {
       this.targets.set(targetId,user);
       return targetId;
     }
-    const data = join(this.directory,platform);
+    const data = join(this.directory,key);
     await profileDirectory(this.directory);
     await profileDirectory(data);
     const pipe = this.launch(data);
-    user = {platform, pipe, prefix:"platform-" + ++this.sequence + ":"};
-    this.users.set(platform,user);
+    user = {key, platform, browserProfile, pipe, prefix:"platform-" + ++this.sequence + ":"};
+    this.users.set(key,user);
     pipe.onEvent = event => this.receive(user,event);
     pipe.closed.then(() => {
-      if (this.users.get(platform) === user) this.users.delete(platform);
+      if (this.users.get(key) === user) this.users.delete(key);
       for (const [guid,owner] of this.downloads) if (owner===user) this.downloads.delete(guid);
       for (const [targetId, owner] of this.targets) {
         if (owner === user) this.receive(user,{method:"Target.targetDestroyed",params:{targetId}});
@@ -59,7 +64,7 @@ export class PlatformBrowsers {
       await pipe.send("Target.setDiscoverTargets",{discover:true});
       const {targetInfos} = await pipe.send("Target.getTargets");
       const page = targetInfos.find(t=>t.type==="page" && t.url==="about:blank");
-      if (!page || this.users.get(platform)!==user) throw new Error("Platform browser not ready");
+      if (!page || this.users.get(key)!==user) throw new Error("Platform browser not ready");
       this.targets.set(page.targetId,user);
       return page.targetId;
     } catch (error) {
@@ -75,11 +80,11 @@ export class PlatformBrowsers {
       const t = params.targetInfo;
       if (t.type!=="page") return;
       this.targets.set(t.targetId,user);
-      params.targetInfo = {...t,platform:user.platform};
+      params.targetInfo = {...t,platform:user.platform,browserProfile:user.browserProfile};
     } else if (method==="Target.targetDestroyed") {
       if (this.targets.get(params.targetId)!==user) return;
       this.targets.delete(params.targetId);
-      if (![...this.targets.values()].includes(user) && this.users.get(user.platform)===user) {
+      if (![...this.targets.values()].includes(user) && this.users.get(user.key)===user) {
         user.closing = true;
         void user.pipe.close().catch(()=>{});
       }

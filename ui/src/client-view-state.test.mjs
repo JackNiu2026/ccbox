@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { platformForURL, browserUserTabs, accountPlatforms, visiblePlatforms, platformStorageKey, webPlatform, platformLinks, clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
+import { browserChoice, platformForURL, browserUserTabs, accountPlatforms, visiblePlatforms, platformStorageKey, webPlatform, platformLinks, clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
 
 test("account filters require installed apps, independently of sidebar pins and saved profiles", () => {
   const codex = {provider:"codex",installed:true};
@@ -176,4 +176,28 @@ test("only the accepted job may trigger focus, unrelated work cannot strand the 
   assert.equal(jobResult(pending,{id:"ours",error:"bad"},2000),"failed");
   assert.equal(jobResult(pending,{id:"other"},2000),"lost");
   assert.equal(jobResult(pending,{id:"old"},20000),"lost");
+});
+
+test("account web tabs and OAuth windows stay in their own tab group",()=>{
+  const a={kind:"web",platform:"codex",browserProfile:"a"};
+  const b={...a,browserProfile:"b"};
+  const tabs=[a,b,{...b,url:"https://accounts.google.com/"},{...b,platform:"grok"},{kind:"web",platform:"codex"}];
+  assert.deepEqual(browserUserTabs(tabs,b),tabs.slice(1,3));
+  assert.deepEqual(browserUserTabs(tabs,a),[a]);
+});
+
+test("web selection follows confirmed sessions, ignores stale or archived profiles and survives renames",()=>{
+  const profiles=[{id:"a",label:"Shared"},{id:"b",label:"Shared"}];
+  const row={profiles,defaultId:"b",session:{id:"s1",profileId:"a"}};
+  assert.equal(browserChoice(row).id,"a");
+  const saved={id:"b",session:"s1",live:"a",defaultId:"b"};
+  assert.equal(browserChoice(row,saved).id,"b");
+  assert.equal(browserChoice({...row,session:{id:"s2",profileId:"a"}},saved).id,"a");
+  assert.equal(browserChoice({...row,session:null},saved).id,"b");
+  assert.equal(browserChoice({...row,session:null,defaultId:"a"},saved).id,"a");
+  assert.equal(browserChoice({...row,session:{id:"s3",profileId:"missing"}},saved),null);
+  assert.equal(browserChoice({...row,profiles:[profiles[0],{...profiles[1],archived:true}]},saved).id,"a");
+  assert.equal(browserChoice({profiles:[]}).id,"");
+  assert.equal(browserChoice({profiles:[{id:"x",archived:true}]}).id,"");
+  assert.equal(browserChoice(null),null);
 });

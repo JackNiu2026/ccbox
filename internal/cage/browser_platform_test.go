@@ -10,6 +10,10 @@ func TestPlatformBrowserGuestCompatibility(t *testing.T) {
 	if old.Current() || !old.CanAttach() || !old.CanUpdateTools() {
 		t.Fatal("existing browser must attach before the explicit component update")
 	}
+	old.Revision = "aeeb564e0df565e783afeb989112ce9d1e450caff43025d0a20a87939737c1b2"
+	if old.Current() || !old.CanAttach() || !old.CanUpdateTools() {
+		t.Fatal("the platform-only guest must still attach")
+	}
 	old.Updating = true
 	if old.CanAttach() {
 		t.Fatal("update in progress")
