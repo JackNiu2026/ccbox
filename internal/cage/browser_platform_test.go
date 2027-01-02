@@ -14,6 +14,10 @@ func TestPlatformBrowserGuestCompatibility(t *testing.T) {
 	if old.Current() || !old.CanAttach() || !old.CanUpdateTools() {
 		t.Fatal("the platform-only guest must still attach")
 	}
+	old.Revision = "6cacbd4d5617f5339e8abd42d97310c79bacb6975056071506eb60f91845b863"
+	if old.Current() || !old.CanAttach() || !old.CanUpdateTools() {
+		t.Fatal("existing account browser guest must attach")
+	}
 	old.Updating = true
 	if old.CanAttach() {
 		t.Fatal("update in progress")

@@ -114,6 +114,10 @@ try {
   await button(filters,"刷新").click();
   await button(filters,"Grok Build").waitFor({state:"detached"});
   await checkPlatforms(["Codex"]);
+  const privacy=page.getByRole("checkbox",{name:"隐藏邮箱"});
+  await privacy.check();
+  assert.equal(await privacy.isChecked(),true);
+  await privacy.uncheck();
   if (process.env.CAGE_TEST_CAPTURE) {
     await page.mouse.move(800,400);
     await page.getByText("模拟安装失败",{exact:true}).waitFor({state:"hidden"});

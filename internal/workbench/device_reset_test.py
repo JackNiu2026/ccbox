@@ -77,6 +77,23 @@ class DeviceResetTest(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
+    def test_platform_browser_reset_and_restore(self):
+        files = [self.browser_home / "platform-profiles" / user / "Default" / "Cookies"
+                 for user in ("claude", "codex-" + "a"*24, "codex-" + "b"*24)]
+        files.append(self.browser_home / "workbench-history.json")
+        for path in files:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("fixture")
+        self.resetter.reset({"items": ["system_traces"]})
+        self.assertTrue(all(path.exists() for path in files))
+        result = self.resetter.reset({"items": ["browser_profile"]})
+        self.assertEqual(result["status"], "ok")
+        self.assertFalse(any(path.exists() for path in files))
+        self.assertFalse(next(t for t in self.resetter.inspect()["items"] if t["id"] == "browser_profile")["present"])
+        self.resetter.restore(result["batch_id"])
+        for path in files:
+            self.assertEqual(path.read_text(), "fixture")
+
     def test_inspect_and_recoverable_reset_and_restore(self):
         inv = self.resetter.inspect()
         self.assertEqual(inv["hostname"], "OLD-HOST")
@@ -204,13 +221,13 @@ class DeviceResetTest(unittest.TestCase):
             live.stop_guest_services()
 
         stop_calls = [c for c in calls if c[:2] == ["systemctl", "stop"]]
-        self.assertEqual(len(stop_calls), 4)
+        self.assertEqual(len(stop_calls), 5)
         self.assertEqual(stop_calls[:3], [["systemctl", "stop", "ccbox-ai-" + p + ".service"] for p in ("codex", "antigravity", "grok")])
         stopped = stop_calls[-1][2:]
         self.assertIn("cage-claude-desktop", stopped)
         self.assertIn(valid_unit, stopped)
         self.assertNotIn(invalid_unit, stopped)
-        self.assertIn("cage-browser", stopped)
+        self.assertEqual(stop_calls[3], ["systemctl", "stop", "cage-browser"])
 
 
 if __name__ == "__main__":

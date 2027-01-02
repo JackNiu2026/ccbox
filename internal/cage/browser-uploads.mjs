@@ -70,6 +70,7 @@ export class UploadManager {
     if (request.busy || request.files.length >= (request.multiple ? 100 : 1))
       throw new Error("请选择允许数量的文件");
     request.busy = true;
+    request.receiving = true;
     const directory = join(this.directory, id, randomUUID());
     const path = join(directory, name);
     let file,
@@ -91,9 +92,17 @@ export class UploadManager {
       accepted = true;
       return { ok: true, name, size };
     } finally {
-      await file?.close();
-      if (!accepted) await rm(directory, { recursive: true, force: true });
-      request.busy = false;
+      try {
+        await file?.close();
+        if (!accepted && this.requests.get(id) === request)
+          await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+      } finally {
+        request.receiving = false;
+        request.busy = false;
+        // A cancelled receiver owns cleanup until the last file handle closes.
+        if (this.requests.get(id) !== request)
+          await rm(join(this.directory, id), { recursive: true, force: true, maxRetries: 3 });
+      }
     }
   }
 
@@ -139,10 +148,11 @@ export class UploadManager {
   }
 
   cancel(id) {
-    if (!this.requests.delete(id)) return;
-    void rm(join(this.directory, id), { recursive: true, force: true }).catch(
-      () => {},
-    );
+    const request = this.requests.get(id);
+    if (!request) return;
+    this.requests.delete(id);
+    if (!request.receiving)
+      void rm(join(this.directory, id), { recursive: true, force: true, maxRetries: 3 }).catch(() => {});
     this.changed();
   }
 

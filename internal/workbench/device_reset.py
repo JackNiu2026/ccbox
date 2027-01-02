@@ -132,6 +132,8 @@ def target_paths(work_home: Path, browser_home: Path):
             (browser_home, browser_home / "phone-profiles"),
             (browser_home, browser_home / "workbench-state.json"),
             (browser_home, browser_home / ".cache" / "chromium"),
+            (browser_home, browser_home / "platform-profiles"),
+            (browser_home, browser_home / "workbench-history.json"),
         ],
         "claude_code": [
             (work_home, work_home / ".claude"),
@@ -304,10 +306,12 @@ class DeviceResetter:
                                    capture_output=True, text=True).stdout.strip()
             if state not in ("inactive", "failed"):
                 subprocess.run(["systemctl", "stop", unit], check=True)
+        # Do not move a profile that a live browser can still update.
+        subprocess.run(["systemctl", "stop", "cage-browser"], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         services = [
             "cage-claude-desktop",
             *self._list_account_desktop_services(),
-            "cage-browser",
             "cage-window-manager",
             "cage-display",
             "cage-display-governor",
@@ -479,6 +483,9 @@ class DeviceResetter:
                         if item_id not in moved_item_ids:
                             moved_item_ids.append(item_id)
                         self._write_manifest(batch_dir, previous_hostname, moved_item_ids, manifest_entries)
+                    if os.path.lexists(path):
+                        item_error = "清理后原路径仍有数据，请停止相关服务后重试"
+                        had_failure = True
                     item_changed = True
                 except OSError as exc:
                     item_error = f"清理未完成：{exc.strerror or exc}"

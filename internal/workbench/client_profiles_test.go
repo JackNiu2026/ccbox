@@ -142,7 +142,7 @@ func TestAIClientAccessBoundary(t *testing.T) {
 	s.remote = newRemoteGateway(s.profile)
 	defer s.remote.close()
 	s.remote.setRemote(true)
-	for _, path := range []string{"/api/ai-profiles", "/api/ai-clients/codex/open", "/api/ai-clients/antigravity/maintenance", "/api/ai-sessions/abc/input"} {
+	for _, path := range []string{"/api/ai-browser-users", "/api/ai-profiles", "/api/ai-clients/codex/open", "/api/ai-clients/antigravity/maintenance", "/api/ai-sessions/abc/input"} {
 		if w := aiRequest(s, "POST", path, "{}"); w.Code != 404 {
 			t.Error(path, w.Code)
 		}

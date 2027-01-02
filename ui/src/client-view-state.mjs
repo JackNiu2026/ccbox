@@ -51,6 +51,7 @@ export function browserUserTabs(tabs, current) {
 export function browserChoice(row, saved) {
   if (!row || !Array.isArray(row.profiles)) return null;
   const available = row.profiles.filter(p => !p.archived && !p.purging && p.status !== "duplicate");
+  if (!available.length && (row.profiles.length || saved?.id || saved?.requiresChoice)) return null;
   const find = id => available.find(p => p.id === id);
   const live = row.session && find(row.session.profileId);
   if (row.session && !live) return null;
@@ -58,6 +59,16 @@ export function browserChoice(row, saved) {
   if (chosen && (live ? saved.session === row.session.id && saved.live === row.session.profileId
       : (saved.defaultId || "") === (row.defaultId || ""))) return chosen;
   return live || find(row.defaultId) || find(row.lastId) || available[0] || {id:""};
+}
+
+export function canUsePlatformBrowser(system) {
+  return !system || (!system.startsWith("windows") && system !== "macos");
+}
+
+export function desktopBrowserAccount(bindings, profiles, slot, info) {
+  if (!info?.running || info.slot !== slot) return;
+  const id = bindings[slot || "default"];
+  if (id && profiles?.some(p=>p.id===id && p.status!=="duplicate")) return id;
 }
 
 // Addresses may choose a destination for a new tab, but never prove who

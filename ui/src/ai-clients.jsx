@@ -33,6 +33,11 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
     window.addEventListener("ccbox-privacy", change);
     return () => window.removeEventListener("ccbox-privacy", change);
   }, []);
+  const togglePrivacy = () => {
+    setHide(!hide);
+    try { localStorage.setItem("ccbox:hide-emails",String(!hide)); } catch { /* Session only */ }
+    window.dispatchEvent(new CustomEvent("ccbox-privacy",{detail:!hide}));
+  };
   const [reopen,setReopen] = useState(null);
   const rows = clientRows(catalog, index && {...index, profiles:index.profiles.map(p=>({...p,label:maskedAccount(p.label,hide)}))});
   const navGeneration = useRef(0);
@@ -254,6 +259,6 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
     await mutate("/ai-clients/" + row.provider + "/maintenance", body, {provider});
   };
 
-  return { rows, reopen, hide, disabled:catalog?.disabled, filter, setFilter, manage, error, index, online, busy, refresh, change, open, stop, maintain,
+  return { rows, reopen, hide, togglePrivacy, disabled:catalog?.disabled, filter, setFilter, manage, error, index, online, busy, refresh, change, open, stop, maintain,
     probing:Boolean(scope && !catalog && !error), reason:catalog?.reason, job, pending, enabled:catalog?.supported === true };
 }

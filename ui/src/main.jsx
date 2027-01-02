@@ -43,7 +43,9 @@ import { ClaudeAccountsPanel, useClaudeAccounts } from "./claude-accounts";
 import { PlatformManager, usePlatformLibrary } from "./platform-management";
 import { accountsPage, sessionPage, useAIClients } from "./ai-clients";
 import { useBrowserAccounts } from "./browser-accounts";
-import { accountPlatforms, clientScope, browserUserTabs, platformForURL, platformLinks, webPlatform } from "./client-view-state.mjs";
+import { BrowserUsers, DesktopBindings } from "./browser-users";
+import { maskedAccount } from "./service-state.mjs";
+import { accountPlatforms, canUsePlatformBrowser, clientScope, browserUserTabs, platformForURL, platformLinks, webPlatform } from "./client-view-state.mjs";
 import { AccountProvider, AccountGate, useAccount } from "./account";
 import { BrowserHeader, BrowserTabRail, TerminalHeader, ExpandSidebar, ExpandPane } from "./pane-headers";
 import { useDownloadNotifications, useDesktopFiles } from "./browser-downloads";
@@ -229,6 +231,7 @@ function App({ firstLaunch, established = false }) {
   readyRef.current = Boolean(status?.ready);
   const storageRecovery = status?.storage_recovery?.required;
   const browserAvailable = guestCapability(status, "browser");
+  const platformBrowser = browserAvailable && canUsePlatformBrowser(system);
   const projectsAvailable = guestCapability(status, "projects");
   const editorAvailable = guestCapability(status, "editor");
   const clipboardAvailable = guestCapability(status, "clipboard");
@@ -425,7 +428,14 @@ function App({ firstLaunch, established = false }) {
   const accountFocus = activeClient ? {platform:activeClient.provider,id:activeClient.session.profileId}
     : !managementPage && !desktopOpen && !showHome && terminal && current.terminalKind === "claude" && current.claude_account_id
       ? {platform:"claude",id:current.claude_account_id} : null;
-  const webAccounts = useBrowserAccounts(library.key,ai,claudeProfiles,accountFocus);
+  const webAccounts = useBrowserAccounts(library.key,ai,claudeProfiles,accountFocus,
+    !managementPage && desktopOpen && localDesktopInstances && {slot:desktopInstance,info:desktopInfo},tabs);
+  // A late guest reply may add a tab, but cannot supersede a newer navigation.
+  const webNavigation = useRef(0);
+  const openingWeb = useRef(0);
+  React.useLayoutEffect(() => { webNavigation.current++; },
+    [managementPage, home, desktopOpen, library.key, status?.ready]);
+  React.useLayoutEffect(() => { if (settingsOpen) webNavigation.current++; }, [settingsOpen]);
   const webOwner = webPlatform(liveBrowser);
   const wantedProfile = webAccounts.selected[webOwner];
   const wrongProfile = Boolean(webOwner && wantedProfile !== (liveBrowser.browserProfile || ""));
@@ -459,6 +469,7 @@ function App({ firstLaunch, established = false }) {
         (managementPage && pending.managementPage !== managementPage))) pending.background = true;
   }, [active, home, desktopOpen, settingsOpen, managementPage]);
   const select = async (id, focusContent = true) => {
+    webNavigation.current++;
     if (sessionOpenRequest.current) sessionOpenRequest.current.background = true;
     setTailnetLogin(null);
     setManagementPage("");
@@ -569,6 +580,10 @@ function App({ firstLaunch, established = false }) {
     platform,
     browserProfile = webAccounts.selected[platform],
   ) => {
+    if (platform && !platformBrowser) {
+      notify(tr("此环境不支持独立平台浏览器"));
+      return null;
+    }
     if (platform && browserProfile === undefined) {
       notify(tr("暂时无法确认浏览器账号，请刷新账号管理后重试。"));
       return null;
@@ -579,7 +594,17 @@ function App({ firstLaunch, established = false }) {
     }
     setTailnetLogin(null);
     browserDismissed.current = false;
-    const result = await action("/browser/new", { url, incognito, platform, browserProfile:browserProfile || undefined });
+    const navigation = ++webNavigation.current;
+    if (platform) openingWeb.current++;
+    let result;
+    try {
+      result = await action("/browser/new", { url, incognito, platform, browserProfile:browserProfile || undefined });
+    } finally { if (platform) openingWeb.current--; }
+    if (platform && navigation !== webNavigation.current) {
+      const foreground = currentTabs.current.find(t=>t.id===activeRef.current && t.kind!=="terminal");
+      if (result && foreground && readyRef.current) void api("/browser/activate",{id:foreground.id}).catch(()=>{});
+      return null;
+    }
     if (result) {
       setManagementPage("");
       setDesktopOpen(false);
@@ -607,6 +632,22 @@ function App({ firstLaunch, established = false }) {
     return result;
   };
   const openWebClient = async (id, url, profile = webAccounts.selected[id]) => {
+    if (!platformBrowser) return null;
+    if (profile === undefined && webAccounts.needsChoice[id]) {
+      const decision = await confirm({
+        title:tr("选择网页用户"),
+        body:tr("当前没有可用的绑定账号。未绑定用户可能保留其他账号的网页登录。"),
+        secondary:tr("继续使用未绑定用户"),confirm:tr("选择或新建账号"),
+      });
+      if (decision===true) ai.manage(id);
+      if (decision!=="secondary") return null;
+      setWebSwitching(true);
+      try {
+        const result = await openWebClient(id,url,"");
+        if (result) webAccounts.allowLegacy(id);
+        return result;
+      } finally { setWebSwitching(false); }
+    }
     if (profile === undefined) {
       notify(tr("暂时无法确认浏览器账号，请刷新账号管理后重试。"));
       return null;
@@ -635,10 +676,12 @@ function App({ firstLaunch, established = false }) {
   const followAccount = React.useEffectEvent(async () => {
     const link = platformLinks.find(p=>p.id===webOwner);
     if (!link || wantedProfile===undefined) return;
-    if (!await openWebClient(webOwner,link.url,wantedProfile)) closeBrowser();
+    const generation = webNavigation.current;
+    if (!await openWebClient(webOwner,link.url,wantedProfile) && webNavigation.current===generation+1 && activeRef.current===liveBrowser.id)
+      closeBrowser();
   });
   useEffect(() => {
-    if (showingBrowser && wrongProfile && !webSwitching && !settingsOpen && !ai.busy && !busy && wantedProfile!==undefined)
+    if (showingBrowser && wrongProfile && !openingWeb.current && !webSwitching && !settingsOpen && !ai.busy && !busy && wantedProfile!==undefined)
       void followAccount();
   },[showingBrowser,wrongProfile,webSwitching,settingsOpen,ai.busy,busy,webOwner,wantedProfile]);
   const newPage = () => {
@@ -1087,6 +1130,10 @@ function App({ firstLaunch, established = false }) {
           ...all.filter((item) => !previous.some((p) => p.id === item.id)),
         ];
       });
+      if (openingWeb.current && b.tabs.some(t=>t.id===b.active && t.platform)) {
+        browserIds.current = new Set(b.tabs.map(t=>t.id));
+        return;
+      }
       const returnTo = supportsBrowser && browserResult && loginReturnTarget(loginReturn.current, activeRef.current, b.tabs, all);
       if (returnTo) {
         loginReturn.current = null;
@@ -1253,6 +1300,10 @@ function App({ firstLaunch, established = false }) {
           ...b.tabs.filter((t) => !previous.some((p) => p.id === t.id)),
         ];
       });
+      if (openingWeb.current && b.tabs.some(t=>t.id===b.active && t.platform)) {
+        browserIds.current = new Set(b.tabs.map(t=>t.id));
+        return;
+      }
       const returnTo = !b.desktopFocus && loginReturnTarget(loginReturn.current, activeRef.current, b.tabs, currentTabs.current);
       if (returnTo) {
         loginReturn.current = null;
@@ -1587,7 +1638,7 @@ function App({ firstLaunch, established = false }) {
       ...metadata[tab.id], title:tab.custom_title || tab.title, pinned:Boolean(tab.pinned),
     };
   }
-  const claudeLabels = new Map(claudeProfiles.accounts?.map((account) => [account.id, account.label || account.email]));
+  const claudeLabels = new Map(claudeProfiles.accounts?.map((account) => [account.id, maskedAccount(account.label || account.email,ai.hide)]));
   const claudeNumbers = new Map(claudeProfiles.accounts?.map((account, index) => [account.id, index + 1]));
   const terminalAccountName = (tab) => claudeLabels.get(tab.claude_account_id) ||
     (tab.terminalKind === "claude-login" ? "新账号登录" : tab.claude_account_id ? "Claude 账号" : "");
@@ -1812,8 +1863,8 @@ function App({ firstLaunch, established = false }) {
   const titles = { platforms: "平台管理", shares: "共享文件", connections: "连接工具", "claude-accounts": "账号管理", store: "产品订购" };
   const openClaudeWeb = () => openWebClient("claude", "https://claude.ai/");
   const accountView = managementPage === accountsPage && accountPlatforms(ai, library);
-  const claudeAccounts = accountView?.claude && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs}
-    onAccountWeb={browserAvailable && openAccountWeb} webBusy={webSwitching || !status.ready} browserProfile={webAccounts.selected.claude} onConfirm={confirm}
+  const claudeAccounts = accountView?.claude && <ClaudeAccountsPanel hide={ai.hide} store={claudeProfiles} tabs={tabs}
+    onAccountWeb={platformBrowser && openAccountWeb} webBusy={webSwitching || !status.ready} browserProfile={webAccounts.selected.claude} onConfirm={confirm}
     running={status.vm_running} environmentBusy={busy || storageRecovery} summaryOnly={(ai.enabled || ai.probing) && accountView.filter === "all"}
     login={(id, saved) => createTerminal(workspace, "claude-login", id, undefined, false, saved)} />;
   const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
@@ -1886,7 +1937,7 @@ function App({ firstLaunch, established = false }) {
                 starting: busy && ["claude-desktop-start","claude-desktop-instance-start"].includes(status.job?.kind),
                 open: slot => { setDesktopInstance(slot); openClaudeDesktop(); },
               },
-              webReady: connection.ready && browserAvailable, onWeb: openWebClient,
+              webReady: connection.ready && platformBrowser && !webSwitching, webUnsupported: !platformBrowser, onWeb: openWebClient,
               code: { available: guestCapability(status, "claude-cli"), opening: openingCode, open: openClaudeCode },
             }}
             fileSharesAvailable={sharePermissions || projectsAvailable}
@@ -1904,7 +1955,7 @@ function App({ firstLaunch, established = false }) {
             busy={busy || storageRecovery || Boolean(connectionError)}
             ready={status.ready}
             running={running}
-            onHome={fromSidebar(() => { setManagementPage(""); setDesktopOpen(false); setHome(true); })}
+            onHome={fromSidebar(() => { webNavigation.current++; setManagementPage(""); setDesktopOpen(false); setHome(true); })}
             browserAvailable={browserAvailable}
             canManageProjects={canManageProjects}
             onSelect={fromSidebar(select)}
@@ -1992,8 +2043,14 @@ function App({ firstLaunch, established = false }) {
                     await action(nativeGuest ? "/environment/update" : "/tailscale/install", {});
                   }} />}
                 {accountView && <React.Suspense fallback={<LoaderCircle className="spin" />}>
-                  <ProviderAccounts ai={{...ai,webAccounts,webSwitching,onAccountWeb:browserAvailable && openAccountWeb}} library={library} view={accountView} refreshClaude={claudeProfiles.load}
-                    onPlatforms={() => setManagementPage("platforms")} onWeb={browserAvailable && openClaudeWeb}
+                  <label className="account-privacy"><input type="checkbox" checked={ai.hide} onChange={ai.togglePrivacy} /> {tr("隐藏邮箱")}</label>
+                  {platformBrowser && !!localClientScope && <BrowserUsers key={library.key} accounts={webAccounts} tabs={tabs}
+                    ready={status.ready && !busy && !webSwitching} confirm={confirm}
+                    close={tab=>api("/browser/close",{id:tab.id})}/>}
+                  {accountView.claude && platformBrowser && localDesktopInstances &&
+                    <DesktopBindings accounts={webAccounts} hide={ai.hide} notify={notify}/>}
+                  <ProviderAccounts ai={{...ai,webAccounts,webSwitching,onAccountWeb:platformBrowser && openAccountWeb}} library={library} view={accountView} refreshClaude={claudeProfiles.load}
+                    onPlatforms={() => setManagementPage("platforms")} onWeb={platformBrowser && openClaudeWeb}
                     onDesktop={desktopAvailable && openClaudeDesktop}>{claudeAccounts}</ProviderAccounts>
                 </React.Suspense>}
               </div>
@@ -2070,7 +2127,7 @@ function App({ firstLaunch, established = false }) {
                       </div>}
                       {status.ready && splitReady && switchingBrowserUser &&
                         <div className="view-overlay" role="status">{tr(wantedProfile === undefined
-                          ? "暂时无法确认浏览器账号，请刷新账号管理后重试。" : "正在切换浏览器用户…")}</div>}
+                          ? webAccounts.needsChoice[webOwner] ? "请从侧栏重新选择网页用户。" : "暂时无法确认浏览器账号，请刷新账号管理后重试。" : "正在切换浏览器用户…")}</div>}
                       {status.ready && !splitReady && <div className="view-overlay">{tr("正在调整浏览器布局…")}</div>}
                     </div>
                   </section>

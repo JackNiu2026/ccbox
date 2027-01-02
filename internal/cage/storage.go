@@ -43,8 +43,17 @@ const locationFile = "environment-storage.json"
 const pendingFile = "environment-storage-pending.json"
 const storageMarker = ".cage-storage-id"
 
+// The index lives beside the disk anchor, so a missing-volume replacement
+// must retire it in the same transaction. Ordinary migrations keep the index.
+const ClientProfileIndex = "client-profiles.v1.json"
+
+func clientIndexBackup(profile, previous, next string) string {
+	return filepath.Join(profile, "client-profiles-backup-"+previous+"-"+next+".json")
+}
+
 type storageMove struct {
-	Next storageRecord
+	PreviousIndex string `json:",omitempty"`
+	Next          storageRecord
 	// Previous anchor is retained when the old storage is a directory.
 	// If it was a link, only the link is discarded after commit.
 	PreviousCustom bool
@@ -613,6 +622,16 @@ func moveStorage(ctx context.Context, profile, directory string, expected Storag
 		next.Backups = append(next.Backups, backup)
 	}
 	move := storageMove{Next: next, PreviousCustom: loc.Custom}
+	if missing {
+		if fi, e := os.Lstat(filepath.Join(profile, ClientProfileIndex)); e == nil {
+			if !fi.Mode().IsRegular() || !validStorageID(previous.ID) {
+				return loc, errors.New("原客户端资料索引异常，已保留原存储配置")
+			}
+			move.PreviousIndex = previous.ID
+		} else if !errors.Is(e, os.ErrNotExist) {
+			return loc, e
+		}
+	}
 	var excluded []string
 	if runtime != nil {
 		snapshot, snapshotErr := runtime.Snapshot(ctx, src)
@@ -719,6 +738,14 @@ func moveStorage(ctx context.Context, profile, directory string, expected Storag
 	if err = renameStorage(staged, anchor); err != nil {
 		return loc, err
 	}
+	if move.PreviousIndex != "" {
+		if err = coldmove.Publish(filepath.Join(profile, ClientProfileIndex), clientIndexBackup(profile, move.PreviousIndex, id)); err != nil {
+			return loc, err
+		}
+		if err = syncStorageDir(profile); err != nil {
+			return loc, err
+		}
+	}
 	if err = writeStorageJSON(filepath.Join(profile, locationFile), next); err != nil {
 		return loc, err
 	}
@@ -771,6 +798,30 @@ func recoverStorageWithRuntime(ctx context.Context, profile string, runtime Stor
 	r, err := readStorageRecord(profile)
 	if err != nil {
 		return err
+	}
+	if p.PreviousIndex != "" {
+		if !next.ReplacedMissing || !validStorageID(p.PreviousIndex) || (r.ID != next.ID && r.ID != p.PreviousIndex) {
+			return errors.New("客户端资料索引恢复记录损坏")
+		}
+		if r.ID != next.ID {
+			backup := clientIndexBackup(profile, p.PreviousIndex, next.ID)
+			original := filepath.Join(profile, ClientProfileIndex)
+			if fi, e := os.Lstat(backup); e == nil {
+				if !fi.Mode().IsRegular() {
+					return errors.New("原账号索引备份异常")
+				}
+				if err = coldmove.Publish(backup, original); err != nil {
+					return err
+				}
+				if err = syncStorageDir(profile); err != nil {
+					return err
+				}
+			} else if !errors.Is(e, os.ErrNotExist) {
+				return e
+			} else if _, e = os.Lstat(original); e != nil {
+				return e
+			}
+		}
 	}
 	old := filepath.Join(profile, "state-backup-"+next.ID)
 	stage := filepath.Join(profile, ".storage-link-"+next.ID)

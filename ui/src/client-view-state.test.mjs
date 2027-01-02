@@ -18,6 +18,19 @@ test("account filters require installed apps, independently of sidebar pins and 
   assert.equal(accountPlatforms(ai,{...library,selected:[],available:false}).claude,false);
 });
 
+test("only an explicitly linked running desktop instance follows its registered user", async()=>{
+  const {desktopBrowserAccount,canUsePlatformBrowser} = await import("./client-view-state.mjs");
+  const profiles=[{id:"a"},{id:"b"}], bindings={default:"a","2":"b"};
+  assert.equal(desktopBrowserAccount(bindings,profiles,"2",{running:true,slot:"2"}),"b");
+  assert.equal(desktopBrowserAccount(bindings,profiles,"",{running:true,slot:""}),"a");
+  assert.equal(desktopBrowserAccount(bindings,profiles,"2",{running:true,slot:""}),undefined);
+  assert.equal(desktopBrowserAccount(bindings,profiles,"2",{running:false,slot:"2"}),undefined);
+  assert.equal(desktopBrowserAccount(bindings,[profiles[0]],"2",{running:true,slot:"2"}),undefined);
+  assert.equal(canUsePlatformBrowser("macos"),false);
+  assert.equal(canUsePlatformBrowser("windows-remote"),false);
+  assert.equal(canUsePlatformBrowser("debian-13"),true);
+});
+
 test("platform preferences follow the environment identity, not a shared project or disk mount", () => {
   const status = {environment_identity_directory:"a",environment_directory:"disk-a"};
   const key = platformStorageKey(status, "debian-13");
@@ -198,6 +211,8 @@ test("web selection follows confirmed sessions, ignores stale or archived profil
   assert.equal(browserChoice({...row,session:{id:"s3",profileId:"missing"}},saved),null);
   assert.equal(browserChoice({...row,profiles:[profiles[0],{...profiles[1],archived:true}]},saved).id,"a");
   assert.equal(browserChoice({profiles:[]}).id,"");
-  assert.equal(browserChoice({profiles:[{id:"x",archived:true}]}).id,"");
+  assert.equal(browserChoice({profiles:[{id:"x",archived:true}]}),null);
+  assert.equal(browserChoice({profiles:[]},{id:"previous"}),null);
+  assert.equal(browserChoice({profiles:[{id:"x",status:"duplicate"}]}),null);
   assert.equal(browserChoice(null),null);
 });

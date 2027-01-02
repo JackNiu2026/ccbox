@@ -297,23 +297,13 @@ function ProfileCard({ hide, profile, browserProfile, onAccountWeb, webBusy, env
   </article>;
 }
 
-export function ClaudeAccountsPanel({ store, browserProfile, onAccountWeb, webBusy, running, environmentBusy, tabs, login, onConfirm, summaryOnly = false }) {
+export function ClaudeAccountsPanel({ store, hide, browserProfile, onAccountWeb, webBusy, running, environmentBusy, tabs, login, onConfirm, summaryOnly = false }) {
   const { accounts, detected, detectionStatus, detectionError, loginNotice, usageRunning, usageUnavailable, load, error } = store;
   const [busy, setBusy] = useState(false);
   const [requestingUsage, setRequestingUsage] = useState(false);
   const [actionError, setActionError] = useState("");
   const [query,setQuery] = useState("");
-  const [hide,setHide] = useState(() => {
-    try { return localStorage.getItem("ccbox:hide-emails") === "true"; }
-    catch { return false; }
-  });
-  const togglePrivacy = () => {
-    setHide(!hide);
-    window.dispatchEvent(new CustomEvent("ccbox-privacy", {detail:!hide}));
-    setQuery("");
-    try { localStorage.setItem("ccbox:hide-emails", String(!hide)); }
-    catch { /* Keep the setting in this panel. */ }
-  };
+  useEffect(() => { setQuery(""); }, [hide]);
   const match = profile => [profile.label,profile.email].some(value =>
     (maskedAccount(value,hide)||"").toLowerCase().includes(query.trim().toLowerCase()));
   const visibleProfiles = useMemo(() => detected ? [detected, ...(accounts || [])] : accounts, [accounts, detected]);
@@ -398,7 +388,6 @@ export function ClaudeAccountsPanel({ store, browserProfile, onAccountWeb, webBu
     </div>
     <div className="cc-service-actions">
       <input type="search" value={query} aria-label={tr("搜索账号")} placeholder={tr("搜索账号")} onChange={e=>setQuery(e.target.value)} />
-      <label><input type="checkbox" checked={hide} onChange={togglePrivacy} /> {tr("隐藏邮箱")}</label>
     </div>
     {accounts?.length > 1 && <details className="claude-scheduling">
       <summary>调度设置 · {store.scheduling.mode === "sequential" ? "顺序优先" : "均衡分配"}</summary>

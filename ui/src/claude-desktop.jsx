@@ -255,10 +255,10 @@ function ClaudeDesktopSession({
   };
   useEffect(() => {
     if (!desktop || !onDesktopInfo) return;
-    onDesktopInfo({ running: desktop.running, installed: desktop.installed, busy,
+    onDesktopInfo({ slot, running: desktop.running, installed: desktop.installed, busy,
       stop: () => stopAction.current() });
     return () => onDesktopInfo(null);
-  }, [onDesktopInfo, desktop, busy]);
+  }, [onDesktopInfo, desktop, busy, slot]);
   const updateDesktop = async () => {
     if (desktop.running && !await onConfirm({
       title: updateVersion ? tr("将 Claude Desktop 更新至 v{0}？", updateVersion) : tr("更新 Claude Desktop？"),

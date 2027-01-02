@@ -785,6 +785,9 @@ func (s *Server) executeQuickDeviceReset(items []string, irreversible bool) erro
 	}); err != nil {
 		return errors.Join(err, startErr)
 	}
+	if outcome.Status != "ok" || len(skipped) > 0 {
+		return errors.Join(errors.New("换机时部分资料未清理完成，请检查换机记录及恢复批次"), startErr)
+	}
 	diagnostics.Log("info", "device-reset", fmt.Sprintf("quick reset completed mode=quick runtime=%s irreversible=%v", runtimeKind, irreversible))
 	if startErr != nil {
 		return fmt.Errorf("换机已完成，环境已启动但外网保持关闭（建议切换代理节点后重新检测）：%w", startErr)

@@ -596,7 +596,9 @@ async function newTab(url = homeURL, incognito = false, platform, browserProfile
   // The response and discovery event may arrive in either order.
   if (!targets.has(targetId))
     targets.set(targetId, { targetId, platform, browserProfile, type: "page", url: "about:blank", title: "" });
-  await activate(targetId, true);
+  // The host owns navigation for platform opens and may already have left.
+  // Popups still request focus via updateTargetInfo.
+  await activate(targetId, !platform);
   await cdp("Page.navigate", { url: address }, await session(targetId));
   return { id: targetId, platform, browserProfile };
 }
@@ -1037,6 +1039,11 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.url === "/resize")
         return resizeDisplay(input.width, input.height, input.scale);
+      if (req.url === "/platform-users") {
+        if (input.mode==="list") return {users:await platformBrowsers.inventory()};
+        if (input.mode==="forget") return platformBrowsers.forget(input.platform,input.browserProfile,input.ticket);
+        throw new Error("Invalid browser profile action");
+      }
       if (req.url === "/platform-new" || req.url === "/platform-account-new") {
         if ((req.url === "/platform-account-new") !== (input.browserProfile !== undefined))
           throw new Error("Invalid browser profile");

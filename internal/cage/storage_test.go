@@ -235,6 +235,34 @@ func TestStorageRefusesBusyAndRollsBackCancelledCopy(t *testing.T) {
 	}
 }
 
+func TestStorageRollbackPreservesRetiredIndex(t *testing.T) {
+	profile, root := newStorageFixture(t)
+	first := filepath.Join(root, "first")
+	_, err := MoveStorage(context.Background(), profile, first, storageExpectation(t, profile), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := readStorageRecord(profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := "1234567890abcdef1234567890abcdef"
+	archived := clientIndexBackup(profile, before.ID, id)
+	writeStorageFixture(t, archived, []byte("old-index"))
+	p := storageMove{Next: storageRecord{Directory: filepath.Join(root, "replacement"), ID: id, ReplacedMissing: true}, PreviousIndex: before.ID, PreviousCustom: true}
+	if err = writeStorageJSON(filepath.Join(profile, pendingFile), p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = GetStorageLocation(profile); err != nil {
+		t.Fatal(err)
+	}
+	assertStorageFile(t, filepath.Join(profile, ClientProfileIndex), []byte("old-index"))
+	if _, err = MoveStorage(context.Background(), profile, filepath.Join(root, "normal"), storageExpectation(t, profile), nil); err != nil {
+		t.Fatal(err)
+	}
+	assertStorageFile(t, filepath.Join(profile, ClientProfileIndex), []byte("old-index"))
+}
+
 func TestStorageFirstUseAndCrashRollback(t *testing.T) {
 	profile, root := newStorageFixture(t)
 	first := filepath.Join(root, "fresh")

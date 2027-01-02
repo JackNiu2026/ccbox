@@ -56,10 +56,21 @@ try {
   assert.deepEqual(await read(login.id),["user=two","two"]);
   await api("/close",{id:login.id});
   await api("/close",{id:first});
-  assert.deepEqual(await read(await open("codex",a)),["user=one","one"]);
+  const again=await open("codex",a);
+  assert.deepEqual(await read(again),["user=one","one"]);
   await api("/activate",{id:second});
   assert.deepEqual(await read(second),["user=two","two"]);
   assert.deepEqual(await read(reopened),["","codex"]);
+  await api("/close",{id:again});
+  const user=await waitFor(async()=>{
+    const {users}=await api("/platform-users",{mode:"list"});
+    return users.find(item=>item.browserProfile===a && !item.running && item.ticket);
+  },"account browser exit");
+  await api("/platform-users",{mode:"forget",platform:"codex",browserProfile:a,ticket:user.ticket});
+  assert.deepEqual(await read(await open("codex",a)),["",null]);
+  assert.deepEqual(await read(second),["user=two","two"]);
+  assert.deepEqual(await read(reopened),["","codex"]);
+  console.log("PASS deleting one closed user preserves siblings and unassigned storage");
   console.log("PASS same-platform account isolation, switching, popup and restart");
   console.log("PASS four platform profiles and shared browser, same-origin cookie and local storage isolation, restart and clearing only one profile");
 } finally { await close(); }

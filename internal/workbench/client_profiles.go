@@ -14,9 +14,11 @@ import (
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/sylvinus/agent-vm/internal/cage"
 )
 
-const aiProfileFile = "client-profiles.v1.json"
+const aiProfileFile = cage.ClientProfileIndex
 
 var (
 	aiID          = regexp.MustCompile("^[a-f0-9]{24}$")

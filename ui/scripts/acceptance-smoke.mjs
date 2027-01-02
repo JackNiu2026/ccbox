@@ -70,7 +70,7 @@ try {
   await page.getByRole("button", { name: "账号管理",exact:true}).click();
   const section=page.locator(".claude-profiles");
   await section.locator(".claude-detected").waitFor();
-  const privacy=section.getByRole("checkbox",{name:"隐藏邮箱"});
+  const privacy=page.getByRole("checkbox",{name:"隐藏邮箱"});
   const group=section.locator(".claude-handoff-group input");
   await group.fill("draft@example.test");
   await section.getByRole("button",{name:"修改 first 的备注"}).click();

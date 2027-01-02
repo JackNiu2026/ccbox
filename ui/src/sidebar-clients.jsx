@@ -32,7 +32,7 @@ function Launcher({ kind, name, label, hint, active, disabled, running, starting
   </div>;
 }
 
-export function SidebarClients({ platforms, ai, localClients, webReady, onWeb, page, busy, ready, running, desktop, code, fromSidebar, tabs, active, onSelect }) {
+export function SidebarClients({ platforms, ai, localClients, webReady, webUnsupported, onWeb, page, busy, ready, running, desktop, code, fromSidebar, tabs, active, onSelect }) {
   const [expanded, setExpanded] = useState(() => {
     try { return sessionStorage.getItem("ccbox:sidebar-platform") || ""; } catch { return ""; }
   });
@@ -118,7 +118,7 @@ export function SidebarClients({ platforms, ai, localClients, webReady, onWeb, p
         </button>
         {open && <div className="platform-entries">
           <div className={"client-line" + (webActive === id ? " selected" : "")}>
-            <button type="button" className="client-launch web-launch" title={url}
+            <button type="button" className="client-launch web-launch" title={webUnsupported ? tr("此环境不支持独立平台浏览器") : url}
               aria-label={tr("打开 {0} 网页版", name)} aria-current={webActive === id ? "page" : undefined}
               disabled={busy || !ready || !webReady} onClick={fromSidebar(() => onWeb(id, url))}>
               <Globe2 size={15}/><span className="client-name">{tr("网页版")}</span>

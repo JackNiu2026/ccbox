@@ -101,6 +101,15 @@ jobs:
           node --test scripts/*.test.mjs scripts/gpu-display/*.test.mjs www/scripts/*.test.mjs internal/cage/*.test.mjs
           python3 internal/cage/display-governor.test.py
           python3 internal/cage/desktop-downloads.test.py
+      - name: Test platform accounts, storage recovery and isolated browser profiles
+        run: |
+          npm install --prefix "$RUNNER_TEMP/profile-qa" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/profile-qa/node_modules/playwright"
+          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          export CCBOX_QA_TMP="$GITHUB_WORKSPACE/tmp/profile-qa"
+          mkdir -p "$CCBOX_QA_TMP"
+          node ui/scripts/platform-regression.mjs
+          node scripts/browser-platform-smoke.mjs
 
   workflow-checks:
     runs-on: ubuntu-24.04

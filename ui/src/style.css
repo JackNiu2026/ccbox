@@ -2779,6 +2779,13 @@ svg {
   margin-left: 2px;
 }
 .browser-chrome > .navigation-row { position: relative; }
+.account-privacy { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 10px; cursor: pointer; }
+.browser-profiles { margin: 10px 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 10px; }
+.browser-profiles summary { cursor:pointer; font-weight:600; }
+.browser-profiles p { color:var(--muted); margin:10px 0; }
+.browser-profiles > div { display:flex; align-items:center; flex-wrap:wrap; gap:10px; padding-top:10px; }
+.browser-profiles > div > :first-child { flex:1; min-width:100px; overflow-wrap:anywhere; }
+.browser-profiles .inline-select { max-width:70%; }
 .browser-user { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--strong); }
 .browser-user img { width: 16px; height: 16px; }
 .browser-user bdi { max-width: 120px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

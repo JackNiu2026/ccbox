@@ -111,7 +111,11 @@ try {
     if (process.env.SHOP_SCREENSHOT) await panel.screenshot({path: process.env.SHOP_SCREENSHOT.replace(".png", "-alipay-" + width + ".png")});
   }
   await page.setViewportSize({width: 1035, height: 800});
+  // The existing QR stays visible while checkout blocks dismissal during sync.
+  const synced = page.waitForResponse(r => r.url().endsWith("/account/store") && r.request().postDataJSON()?.action === "list");
   await button("刷新支付状态").click();
+  assert.ok((await synced).ok());
+  await popup.locator(".shop-pay-close:enabled").waitFor();
   await qr.waitFor();
   assert.equal(await button("微信支付").count(), 0);
   assert.equal(await page.getByText("授权已生效").count(), 0);

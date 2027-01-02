@@ -166,6 +166,10 @@ func TestStorageReinstallWithDeletedBoxData(t *testing.T) {
 			if err := writePrivate(filepath.Join(s.profile, "initialization.json"), initializationRecord{Version: 1, Completed: true}); err != nil {
 				t.Fatal(err)
 			}
+			oldIndex := aiIndex{Version: 1, Revision: 1, Disk: aiA, Profiles: []aiProfile{{ID: aiB, Provider: "codex", Label: "old"}}, Defaults: map[string]string{}}
+			if err := writePrivate(filepath.Join(s.profile, aiProfileFile), oldIndex); err != nil {
+				t.Fatal(err)
+			}
 			away := old + "-away"
 			if err := os.Rename(old, away); err != nil {
 				t.Fatal(err)
@@ -215,6 +219,27 @@ func TestStorageReinstallWithDeletedBoxData(t *testing.T) {
 			next, err := cage.GetStorageLocation(s.profile)
 			if err != nil || next.Backup != original.Directory || next.HasEnvironment || next.Missing || next.Directory != replacement || !next.ReplacedMissing {
 				t.Fatalf("replacement %+v, %v", next, err)
+			}
+			idx, e := loadAIIndex(s.profile)
+			if e != nil || len(idx.Profiles) != 0 || idx.Disk != "" {
+				t.Fatalf("old AI binding after replacement: %+v %v", idx, e)
+			}
+			backups, _ := filepath.Glob(filepath.Join(s.profile, "client-profiles-backup-*.json"))
+			if len(backups) != 1 {
+				t.Fatal("missing previous index")
+			}
+			data, e := os.ReadFile(backups[0])
+			var archived aiIndex
+			if e != nil || json.Unmarshal(data, &archived) != nil || archived.Disk != aiA || archived.find(aiB) == nil {
+				t.Fatal("old profile not preserved")
+			}
+			for _, provider := range []string{"codex", "antigravity", "grok"} {
+				if e = idx.apply("", aiMutation{Revision: &idx.Revision, Provider: provider, Label: "new"}, ""); e != nil {
+					t.Fatal(e)
+				}
+			}
+			if e = s.reserveAIDisk(&idx); e != nil || !idx.Binding || idx.Disk == aiA {
+				t.Fatal("new disk could not be reserved", e)
 			}
 			after := initializationRequest(s, "", true)
 			var state initializationView

@@ -46,12 +46,14 @@ test("binary files retain their names and bytes, and only the original input rec
 
 test("cancel during a stream refuses the rest and never assigns partial files", async (t) => {
   const f = await fixture(t);
+  await f.manager.receive(f.id, "first.txt", Readable.from(["first"]));
   async function* chunks() {
     yield Buffer.from("partial");
     f.manager.cancel(f.id);
     yield Buffer.from("discarded");
   }
   await assert.rejects(f.manager.receive(f.id, "video.mp4", chunks()), /取消/);
+  await assert.rejects(stat(join(f.directory, f.id)), { code: "ENOENT" });
   await assert.rejects(f.manager.finish(f.id), /关闭/);
   assert.deepEqual(f.calls, []);
 });

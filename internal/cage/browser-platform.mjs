@@ -1,16 +1,18 @@
 // One Chromium process and persistent user data directory per platform account.
 // A page keeps its owner across redirects, popups and external identity providers.
-import { lstat, mkdir, realpath } from "node:fs/promises";
+import { lstat, mkdir, realpath, readdir, rm } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { join, resolve } from "node:path";
 
 const platforms = new Set(["claude", "codex", "antigravity", "grok"]);
 
-async function profileDirectory(path) {
-  await mkdir(path, {recursive:true, mode:0o700});
+async function profileDirectory(path, create = true) {
+  if (create) await mkdir(path, {recursive:true, mode:0o700});
   const info = await lstat(path);
   if (!info.isDirectory() || info.isSymbolicLink() || await realpath(path) !== resolve(path) ||
       (process.getuid && (info.uid !== process.getuid() || (info.mode & 0o077))))
     throw new Error("Invalid platform browser directory");
+  return info;
 }
 
 export class PlatformBrowsers {
@@ -23,6 +25,7 @@ export class PlatformBrowsers {
     this.targets = new Map();
     this.downloads = new Map();
     this.sequence = 0;
+    this.tickets = new Map();
   }
 
   // The agent serializes new-tab requests. Retire a process before reopening
@@ -34,6 +37,7 @@ export class PlatformBrowsers {
     // Keep unassigned directories intact. Never give an existing cookie jar to
     // a newly registered account, even when it is the platform's first user.
     const key = browserProfile ? platform + "-" + browserProfile : platform;
+    this.tickets.delete(key);
     let user = this.users.get(key);
     if (user?.closing || user?.pipe.dead) {
       await user.pipe.closed;
@@ -120,6 +124,46 @@ export class PlatformBrowsers {
     // Storage methods have no target or session. They must go to the
     // selected pipe even when Chromium omits the default context ID.
     return (method,params,session) => session ? cdp(method,params,session) : user.pipe.send(method,params);
+  }
+
+  // Serialized with newTab by the agent. Only enumerate existing managed
+  // directories. A launch invalidates the confirmation, even after closing.
+  async inventory() {
+    try { await profileDirectory(this.directory,false); }
+    catch (e) { if (e.code==="ENOENT") return []; throw e; }
+    const users = [];
+    this.tickets.clear();
+    for (const entry of await readdir(this.directory,{withFileTypes:true})) {
+      const key=entry.name;
+      const parts=/^([a-z]+)(?:-([a-f0-9]{24}))?$/.exec(key);
+      if (!parts || !platforms.has(parts[1]) || !entry.isDirectory()) continue;
+      const info=await profileDirectory(join(this.directory,key),false);
+      const running=this.users.has(key);
+      const ticket=running ? undefined : randomUUID();
+      if (ticket) this.tickets.set(key,{ticket,dev:info.dev,ino:info.ino,until:Date.now()+60000});
+      users.push({platform:parts[1],browserProfile:parts[2],running,ticket});
+    }
+    return users;
+  }
+
+  async forget(platform,profile,ticket) {
+    if (!platforms.has(platform) || (profile!==undefined && (typeof profile!=="string" || !/^[a-f0-9]{24}$/.test(profile))))
+      throw new Error("Invalid browser profile");
+    const key=profile ? platform+"-"+profile : platform;
+    const previous=this.tickets.get(key);
+    if (!previous || ticket!==previous.ticket || previous.until<Date.now() || this.users.has(key))
+      throw new Error("浏览器用户状态已变化，请刷新后重试");
+    this.tickets.delete(key);
+    await profileDirectory(this.directory,false);
+    const dir=join(this.directory,key);
+    const info=await profileDirectory(dir,false);
+    if (info.dev!==previous.dev || info.ino!==previous.ino || this.users.has(key))
+      throw new Error("浏览器资料已变化，请重新检查");
+    // A lock can also indicate an orphaned process outside the controller.
+    try { await lstat(join(dir,"SingletonLock")); throw new Error("请先关闭此浏览器用户"); }
+    catch (e) { if (e.code!=="ENOENT") throw e; }
+    await rm(dir,{recursive:true});
+    return {ok:true};
   }
 
   async shutdown() {

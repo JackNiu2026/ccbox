@@ -73,6 +73,7 @@ func (s *Server) registerAIClients(mux *discoverableMux) {
 		"POST /api/ai-clients/{provider}/maintenance": s.aiMaintenance,
 		"POST /api/ai-clients/{provider}/open":        s.aiOpen,
 		"GET /api/ai-profiles":                        s.aiProfiles,
+		"POST /api/ai-browser-users":                  s.manageBrowserUsers,
 		"POST /api/ai-profiles":                       s.aiProfiles,
 		"POST /api/ai-profiles/{id}/actions":          s.aiProfiles,
 		"GET /api/ai-sessions/{sid}/{action}":         s.aiDisplay,
@@ -103,6 +104,45 @@ func (s *Server) registerAIClients(mux *discoverableMux) {
 			handle(w, r)
 		})
 	}
+}
+
+// Use the local desktop boundary even when the corresponding client was
+// uninstalled. The guest alone issues and consumes short-lived cleanup tickets.
+func (s *Server) manageBrowserUsers(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Mode           string `json:"mode"`
+		Platform       string `json:"platform,omitempty"`
+		BrowserProfile string `json:"browserProfile,omitempty"`
+		Ticket         string `json:"ticket,omitempty"`
+	}
+	if !readJSON(w, r, &input) {
+		return
+	}
+	if input.Mode != "list" && (input.Mode != "forget" || (!aiProvider(input.Platform) && input.Platform != "claude") ||
+		(input.BrowserProfile != "" && !aiID.MatchString(input.BrowserProfile)) || len(input.Ticket) != 36) {
+		http.Error(w, "浏览器资料操作无效", 400)
+		return
+	}
+	if !s.op.TryLock() {
+		http.Error(w, "请等待当前操作完成", 409)
+		return
+	}
+	defer s.op.Unlock()
+	s.mu.Lock()
+	ready, token := s.ready, s.credentials.Token
+	s.mu.Unlock()
+	if !ready {
+		http.Error(w, "请先启动 CCBox 环境", 409)
+		return
+	}
+	data, _ := json.Marshal(input)
+	reply, err := s.guestAPI(r.Context(), token, http.MethodPost, "/platform-users", data)
+	if err != nil {
+		http.Error(w, err.Error(), 409)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(reply)
 }
 
 var errAIProbe = errors.New("无法核实客户端和会话状态，请检查客机组件或稍后重试")

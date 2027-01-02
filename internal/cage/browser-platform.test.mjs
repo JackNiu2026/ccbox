@@ -5,6 +5,30 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PlatformBrowsers } from "./browser-platform.mjs";
 
+test("user inventory only permits confirms of closed profiles and invalidates stale entries",async t=>{
+  const {browser,runs}=await fixture(t);
+  const a="a".repeat(24),b="b".repeat(24);
+  await browser.open("codex",a);
+  await browser.open("codex",b);
+  await writeFile(join(runs[1].data,"retained"),"ok");
+  const active = await browser.inventory();
+  assert.equal(active.length,2);
+  assert.ok(active.every(item=>item.running && !item.ticket));
+  await assert.rejects(browser.forget("codex",a,""));
+  await runs[0].close();
+  const old=(await browser.inventory()).find(u=>u.browserProfile===a);
+  assert.ok(old.ticket);
+  await browser.open("codex",a);
+  await runs[2].close();
+  await assert.rejects(browser.forget("codex",a,old.ticket));
+  const closed=(await browser.inventory()).find(u=>u.browserProfile===a);
+  await assert.rejects(browser.forget("codex","../",closed.ticket));
+  await browser.forget("codex",a,closed.ticket);
+  await assert.rejects(browser.forget("codex",a,closed.ticket));
+  assert.deepEqual((await browser.inventory()).map(u=>u.browserProfile),[b]);
+  assert.equal(await readFile(join(runs[1].data,"retained"),"utf8"),"ok");
+});
+
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(),"platform-browser-"));
   t.after(() => rm(directory,{recursive:true,force:true}));
