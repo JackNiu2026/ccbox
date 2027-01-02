@@ -19,6 +19,7 @@ const { browser, page, errors, state } = await createWorkbench({
   beforeNavigate:async (page,state) => {
     state.account.guest_system = "debian-13";
     Object.assign(state.status,{guest_system:"debian-13",vm_running:true,ready:true,safety:readySafety()});
+    await page.route("**/api/claude-desktop",route => route.fulfill({json:{installed:true,running:false}}));
     await page.route("**/api/claude-accounts*", route => {
       if (route.request().method()==="GET") claudeReads++; else usageRequests++;
       return route.fulfill({json:{accounts:[],detection_status:claudeReads>1?"ready":"offline"}});
@@ -128,7 +129,6 @@ try {
   assert.equal(writes.length,0);
   await click("展开 Antigravity",sidebar);
   assert.match(await sidebar.locator('[data-client="antigravity"] .client-launch').getAttribute("title"),/账号管理/);
-  clients[1].installed = false;
   await click("打开 Antigravity 客户端",sidebar);
   await page.getByRole("button",{name:"添加账号",exact:true}).waitFor();
   await click("工作台",sidebar);
@@ -154,11 +154,10 @@ try {
   await page.getByLabel("资料别名").fill("Another");
   await click("保存");
   await page.getByRole("article",{name:"Another"}).waitFor();
-  await click("检查安装包");
-  await click("安装");
+  await click("检查更新");
+  await click("更新应用");
   await click("取消",page.getByRole("dialog"));
   assert.equal(writes.at(-1).body.action,"check");
-  clients[1].installed = true;
   clients[1].plan = undefined;
   index.profiles.push({id:"privacy",provider:"antigravity",label:"private@example.test"});
   await page.evaluate(()=>window.dispatchEvent(new CustomEvent("ccbox-privacy",{detail:true})));

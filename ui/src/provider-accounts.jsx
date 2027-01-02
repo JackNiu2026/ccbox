@@ -57,56 +57,79 @@ function Profile({ ai, row, profile }) {
 
 function ClientSection({ ai, row }) {
   const [adding, setAdding] = useState(false);
-  const { installed, plan, session } = row;
+  const { plan, session } = row;
   const previous = !session && row.provider === ai.reopen?.provider && row.profiles.find(p=>p.id===ai.reopen.previous && !p.archived);
-  const maintain = (action, label) => <button className={action === "install" ? "primary" : undefined}
-    disabled={(!ai.online && !["check-remove","remove"].includes(action)) || ai.busy || Boolean(session)} onClick={() => ai.maintain(row, action)}>
+  const maintain = (action, label) => <button disabled={(!ai.online && !["check-remove","remove"].includes(action)) || ai.busy || Boolean(session)} onClick={() => ai.maintain(row, action)}>
     {tr(label)}
   </button>;
   return <section className="provider-client" aria-label={row.name}>
     <div className="provider-actions">
       <h2>{row.name}</h2>
-      <small>{installed ? row.version || tr("已安装") : tr("未安装")}</small>
-      {session && !row.unavailable && <button disabled={ai.busy} onClick={() => ai.stop(row)}>{tr("停止应用")}</button>}
+      <small>{row.version || tr("已安装")}</small>
+      {session && <button disabled={ai.busy} onClick={() => ai.stop(row)}>{tr("停止应用")}</button>}
       <span className="desktop-toolbar-spacer" />
-      {ai.index && !adding && !row.external && !row.unavailable && !ai.disabled && <button disabled={ai.busy} onClick={() => setAdding(true)}>
+      {ai.index && !adding && <button disabled={ai.busy} onClick={() => setAdding(true)}>
         <Plus size={15} />{tr("添加账号")}</button>}
     </div>
-    {row.unavailable ? <p role="status">{tr("暂时无法核实此应用，请稍后刷新。")}</p> : ai.disabled ? null : row.external ? <p>{tr("检测到自行安装的应用，CCBox 不接管此安装。")}</p> : <>
-      <p>{tr("登录资料保存在客机。打开资料后在应用内登录并查看用量。默认选择仅影响下次启动。")}</p>
-      {row.provider === "grok" && <p>{tr("Grok Build 使用官方 cursor 软件包。已有的外部安装不能由 CCBox 接管。")}</p>}
-      {row.provider === "antigravity" && <p>{tr("官方 Remote 取决于账号资格和网络。兼容性尚未验证，请在应用内管理和撤销配对。")}</p>}
-      <div className="provider-actions">
-        {row.pending && <p role="status">{tr("上次安装未完成，核实并修复后才能使用。")}</p>}
-        {previous && !row.pending && <button disabled={ai.busy || !ai.online} onClick={()=>ai.open(row,previous)}>{tr("重新打开原资料")}</button>}
-        {installed && !row.pending && maintain("check-remove","检查卸载范围")}
-        {maintain("check", installed ? "检查更新" : "检查安装包")}
-        {plan?.id && (plan.removeOnly ? maintain("remove","卸载应用") : installed ? <>
-          {plan.canUpdate !== false && maintain("update", "更新应用")}
-          {!plan.canUpdate && maintain("repair", "修复应用")}
-        </> : maintain("install", "安装"))}
-      </div>
-      {session && <p>{tr("维护前请先停止应用。")}</p>}
-      {plan?.id && <p>{plan.version} · {plan.summary}</p>}
-      {adding && ai.index && <AliasForm ai={ai} row={row} close={() => setAdding(false)} />}
-    </>}
-    {!ai.disabled && !row.unavailable && row.profiles.map(profile => <Profile key={profile.id} ai={ai} row={row} profile={profile} />)}
+    <p>{tr("登录资料保存在客机。打开资料后在应用内登录并查看用量。默认选择仅影响下次启动。")}</p>
+    {row.provider === "grok" && <p>{tr("Grok Build 使用官方 cursor 软件包。已有的外部安装不能由 CCBox 接管。")}</p>}
+    {row.provider === "antigravity" && <p>{tr("官方 Remote 取决于账号资格和网络。兼容性尚未验证，请在应用内管理和撤销配对。")}</p>}
+    <div className="provider-actions">
+      {previous && <button disabled={ai.busy || !ai.online} onClick={()=>ai.open(row,previous)}>{tr("重新打开原资料")}</button>}
+      {maintain("check-remove","检查卸载范围")}
+      {maintain("check", "检查更新")}
+      {plan?.id && (plan.removeOnly ? maintain("remove","卸载应用") : <>
+        {plan.canUpdate !== false && maintain("update", "更新应用")}
+        {!plan.canUpdate && maintain("repair", "修复应用")}
+      </>)}
+    </div>
+    {session && <p>{tr("维护前请先停止应用。")}</p>}
+    {plan?.id && <p>{plan.version} · {plan.summary}</p>}
+    {adding && ai.index && <AliasForm ai={ai} row={row} close={() => setAdding(false)} />}
+    {row.profiles.map(profile => <Profile key={profile.id} ai={ai} row={row} profile={profile} />)}
   </section>;
 }
 
-export default function ProviderAccounts({ ai, refreshClaude, onWeb, onDesktop, children }) {
-  const show = provider => ai.filter === "all" || ai.filter === provider;
+export default function ProviderAccounts({ ai, library, view, onPlatforms, refreshClaude, onWeb, onDesktop, children }) {
+  const {rows, claude, filter} = view;
+  const show = provider => filter === "all" || filter === provider;
+  const loading = ai.probing || (library.available && !library.unsupported && !library.desktop);
+  const unavailable = library.desktop?.unavailable || ai.rows.some(row => row.unavailable);
+  const refresh = () => {
+    library.refresh();
+    void ai.refresh();
+    if (claude) void refreshClaude();
+  };
+  const refreshButton = <button className="icon-button" aria-label={tr("刷新")} disabled={ai.busy} onClick={refresh}>
+    <RefreshCw size={16}/></button>;
+  const error = ai.error && <p className="error-message" role="alert">{ai.error}</p>;
+  if (!claude && !rows.length) {
+    const reason = !library.available ? "请先启动 CCBox 环境" : loading ? "正在读取…" :
+      unavailable || ai.error ? "暂时无法核实此应用，请稍后刷新。" : "尚未安装平台，请先在平台管理中下载客户端。";
+    return <section className="provider-accounts">
+      <p role="status">{tr(reason)}</p>
+      {error}
+      <div className="provider-actions">
+        <button className="primary" onClick={onPlatforms}>{tr("前往平台管理")}</button>
+        {library.available && refreshButton}
+      </div>
+    </section>;
+  }
+  if (!ai.enabled && !ai.probing && claude) return <>
+    {ai.error && <div>{error}{refreshButton}</div>}
+    {children}
+  </>;
   return <div className="provider-accounts">
     <div className="provider-actions provider-filters" role="group" aria-label={tr("筛选平台")}>
-      {[["all", tr("全部")], ["claude", "Claude"], ...ai.rows.map(row => [row.provider,row.name])].map(([id,name]) =>
-        <button key={id} aria-pressed={ai.filter === id} onClick={() => ai.setFilter(id)}>{name}</button>)}
-      <button className="icon-button" aria-label={tr("刷新")} disabled={ai.busy} onClick={() => { void ai.refresh(); void refreshClaude(); }}><RefreshCw size={16}/></button>
+      {[["all", tr("全部")], ...(claude ? [["claude", "Claude"]] : []), ...rows.map(row => [row.provider,row.name])].map(([id,name]) =>
+        <button key={id} aria-pressed={filter === id} onClick={() => ai.setFilter(id)}>{name}</button>)}
+      {refreshButton}
     </div>
-    {ai.error && <p className="error-message" role="alert">{ai.error}</p>}
+    {error}
     {!ai.online && <p role="status">{tr("等待网络检测通过")}</p>}
     {ai.busy && <p role="status">{ai.job?.running ? ai.job.message : tr("处理中")}</p>}
-    {ai.rows.filter(row => show(row.provider)).map(row => <ClientSection key={row.provider} row={row} ai={ai} />)}
-    {show("claude") && <>
+    {rows.filter(row => show(row.provider)).map(row => <ClientSection key={row.provider} row={row} ai={ai} />)}
+    {claude && show("claude") && <>
       <h2>Claude Code</h2>
       {children}
       <div className="provider-actions">

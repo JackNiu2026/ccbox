@@ -30,7 +30,7 @@ for (const [platform, system] of [["darwin", "macos"], ["win32", "windows-11"], 
   try {
     const nav = page.getByRole("navigation", { name: "主导航" });
     const entry = nav.getByRole("button", { name: "账号管理", exact: true });
-    const accountPage = page.getByRole("main", { name: "Claude 账号管理", exact: true });
+    const accountPage = page.getByRole("main", { name: "账号管理", exact: true });
     const sidebar = page.getByRole("complementary", { name: "工作台侧栏" });
     const openAccounts = async () => {
       await entry.click();

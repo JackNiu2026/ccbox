@@ -91,7 +91,7 @@ try {
   const baseline = await layout();
   const original = await sidebar.elementHandle();
   for (const [name, title] of [
-    ["线路", "线路管理"], ["账号管理", "Claude 账号管理"],
+    ["线路", "线路管理"], ["账号管理", "账号管理"],
     ["连接工具", "连接工具"],
     ["设置", "设置"], ["线路", "线路管理"], ["工作台", "CCBox 环境已就绪"],
   ]) {

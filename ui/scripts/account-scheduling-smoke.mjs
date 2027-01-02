@@ -3,7 +3,7 @@ import {mkdir} from "node:fs/promises";
 import {fileURLToPath} from "node:url";
 import {createWorkbench} from "./workbench-fixture.mjs";
 
-const out=new URL("../../docs/test-reports/2026-11-08-account-scheduling/",import.meta.url);
+const out=new URL("../../_output/ui-smoke/account-scheduling/",import.meta.url);
 await mkdir(out,{recursive:true});
 const scheduling={mode:"balanced",switch_policy:"ask"};
 let profiles=[{id:"a",label:"账号 A",email:"a@example.invalid",status:"ready",enabled:true},{id:"b",label:"账号 B",email:"b@example.invalid",status:"ready",enabled:true}];
@@ -18,7 +18,7 @@ const account=(route,body)=>{
   }
   return route.fulfill({json:{session,source_id:"12345678-1234-4321-aaaa-123456789abd",switch_policy:session.switch_policy,supported:true,candidates:[{id:"b",label:"账号 B"}]}});
 };
-const fixture=await createWorkbench();
+const fixture=await createWorkbench({sidebarPlatforms:["claude"]});
 const {browser,page,state,errors}=fixture;
 try{
   await page.route("**/api/claude-accounts*",async route=>{

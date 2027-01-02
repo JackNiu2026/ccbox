@@ -93,7 +93,6 @@ export function usePlatformLibrary({status, system, active, available, confirm, 
     const options = {signal:AbortSignal.timeout(15000)};
     const request = mac ? api("/macos/claude/window", {action:"status"}, "POST", {}, options)
       : api("/claude-desktop", undefined, "GET", {}, options);
-    setDesktop(null);
     request.then(info => {
       if (!live) return;
       if (typeof info?.installed !== "boolean" || info.error) return setDesktop({unavailable:true});
@@ -165,7 +164,13 @@ export function PlatformManager({ai, library}) {
       else if (row.external) message = tr("检测到自行安装的应用，CCBox 不接管此安装。");
       else if (row.pending) {
         message = tr("上次安装未完成，核实并修复后才能使用。");
-        action = <button disabled={busy} onClick={() => ai.manage(id)}>{tr("修复应用")}</button>;
+        const disabled = busy || !ai.online || Boolean(row.session);
+        action = <>
+          <button disabled={disabled} onClick={() => ai.maintain(row,"check")}>{tr(plan ? "重新检查" : "检查安装包")}</button>
+          {plan && <button className="primary" disabled={disabled}
+            onClick={() => ai.maintain(row,!row.installed ? "install" : plan.canUpdate ? "update" : "repair")}>
+            {tr(!row.installed ? "下载并安装" : plan.canUpdate ? "更新应用" : "修复应用")}</button>}
+        </>;
       } else if (row.installed) {
         message = [tr("已安装"), row.version, added && tr("已添加到侧栏")].filter(Boolean).join(" · ");
         action = <button disabled={busy} onClick={() => library.select(id,!added)}>

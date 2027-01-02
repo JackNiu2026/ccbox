@@ -1,6 +1,22 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { visiblePlatforms, platformStorageKey, webPlatform, platformLinks, clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
+import { accountPlatforms, visiblePlatforms, platformStorageKey, webPlatform, platformLinks, clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
+
+test("account filters require installed apps, independently of sidebar pins and saved profiles", () => {
+  const codex = {provider:"codex",installed:true};
+  const ai = {enabled:true,filter:"grok",rows:[codex,
+    {provider:"grok",installed:false,profiles:[{id:"old"}]},
+    {provider:"antigravity",installed:true,pending:true}]};
+  const library = {available:true,selected:["claude","grok"],desktop:{installed:false}};
+  assert.deepEqual(accountPlatforms(ai,library),{rows:[codex],claude:false,filter:"all"});
+  assert.deepEqual(accountPlatforms({...ai,filter:"codex"},library).filter,"codex");
+  for (const state of [{unavailable:true},{external:true},{pending:true},{installed:false}])
+    assert.deepEqual(accountPlatforms({...ai,rows:[{...codex,...state}]},library).rows,[]);
+  assert.deepEqual(accountPlatforms({...ai,disabled:true},library).rows,[]);
+  assert.equal(accountPlatforms(ai,{...library,desktop:null}).claude,false);
+  assert.equal(accountPlatforms(ai,{...library,selected:[],desktop:{installed:true}}).claude,true);
+  assert.equal(accountPlatforms(ai,{...library,selected:[],available:false}).claude,false);
+});
 
 test("platform preferences follow the environment identity, not a shared project or disk mount", () => {
   const status = {environment_identity_directory:"a",environment_directory:"disk-a"};

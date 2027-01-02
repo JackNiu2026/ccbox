@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
 // Drives the shared workbench with an isolated account registry. No real credentials or VM.
-const { browser, page, state, errors } = await createWorkbench();
+const { browser, page, state, errors } = await createWorkbench({ sidebarPlatforms:["claude"] });
 const profiles = [];
 const starts = [];
 let assignedProfile = 0;
@@ -21,9 +21,9 @@ const joins = [];
 const now = Math.floor(Date.now() / 1000);
 const openAccounts = async () => {
   await page.getByRole("button", { name: "账号管理", exact: true }).click();
-  await page.getByRole("main", { name: "Claude 账号管理", exact: true }).waitFor();
+  await page.getByRole("main", { name: "账号管理", exact: true }).waitFor();
   assert.ok(await page.getByRole("navigation", { name: "主导航" }).isVisible());
-  assert.equal(await page.getByRole("dialog", { name: "Claude 账号管理", exact: true }).count(), 0);
+  assert.equal(await page.getByRole("dialog", { name: "账号管理", exact: true }).count(), 0);
 };
 
 async function checkLongAccountList() {
@@ -41,7 +41,7 @@ async function checkLongAccountList() {
   const last = list.getByRole("article", { name: "测试账号 " + total, exact: true });
   await last.waitFor({ state: "attached" });
   assert.equal(await list.getByRole("article").count(), total);
-  const header = page.getByRole("heading", { name: "Claude 账号管理", exact: true });
+  const header = page.getByRole("heading", { name: "账号管理", exact: true });
   const add = page.getByRole("button", { name: "登录新账号", exact: true });
   const headerY = (await header.boundingBox()).y;
   const addY = (await add.boundingBox()).y;
@@ -99,7 +99,12 @@ async function checkLocalCountdown() {
   const seconds = +frozen / 1000;
   profiles[0].quota = { observed_at: seconds, five_hour: { used_percentage: 28, observed_at: seconds - 900, resets_at: seconds + 5 },
     seven_day: { used_percentage: 64, observed_at: seconds, resets_at: seconds + 7200 } };
-  await openAccounts();
+  // The platform check and initial quota request are asynchronous, even with a frozen clock.
+  await Promise.all([
+    page.waitForResponse(res => res.url().endsWith("/api/claude-accounts") &&
+      res.request().method() === "POST" && res.request().postDataJSON()?.action === "usage_panel"),
+    openAccounts(),
+  ]);
   const row = page.getByRole("article", { name: "工作", exact: true });
   await row.getByText("5秒后", { exact: true }).waitFor();
   await row.getByText("最近更新 刚刚", { exact: true }).waitFor();
@@ -186,6 +191,7 @@ async function checkUsagePanel() {
   await back.click();
 }
 try {
+  await page.route("**/api/claude-desktop", route => route.fulfill({json:{installed:true,running:false}}));
   await page.route("**/api/claude-accounts*", async (route) => {
     accountRequests++;
     const body = route.request().postDataJSON();
@@ -428,8 +434,7 @@ try {
   await openAccounts();
   await relogin.click({modifiers:["Shift"]});
   await savedDialog.getByRole("button", {name:"使用独立浏览器"}).click({timeout:5000});
-  // A collapsed project previews only five rows.
-  await page.getByRole("button", {name:"展开显示",exact:true}).click({timeout:5000});
+  // The active terminal remains visible beyond the five-row preview.
   await page.getByRole("tab", {name:"终端 7 · 工作",exact:true,selected:true}).waitFor({timeout:5000});
   assert.deepEqual(starts.at(-1), {workspace:state.settings.workspace,kind:"claude-login",claude_account_id:"one",account_browser:true});
   await plus.click();

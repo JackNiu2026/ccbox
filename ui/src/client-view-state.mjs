@@ -21,6 +21,19 @@ export function visiblePlatforms(selected, rows, desktop) {
   });
 }
 
+// Removing a shortcut does not uninstall the application or remove its accounts.
+export function accountPlatforms(ai, library) {
+  const rows = ai.enabled && !ai.disabled && library.available
+    ? ai.rows.filter(row => row.installed === true && !row.external && !row.pending && !row.unavailable)
+    : [];
+  const claude = !library.unsupported && (library.available
+    ? library.desktop?.installed === true
+    : library.selected.includes("claude"));
+  const filter = (claude && ai.filter === "claude") || rows.some(row => row.provider === ai.filter)
+    ? ai.filter : "all";
+  return {rows, claude, filter};
+}
+
 export function webPlatform(tab) {
   if (tab?.kind !== "web" || tab.incognito || tab.login) return;
   try {

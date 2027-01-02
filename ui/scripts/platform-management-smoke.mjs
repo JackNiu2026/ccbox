@@ -13,13 +13,14 @@ const { page, browser, errors, state } = await createWorkbench({
   beforeNavigate:async (page,state) => {
     state.account.guest_system = "debian-13";
     Object.assign(state.status,{guest_system:"debian-13",vm_running:true,ready:true,safety:readySafety()});
+    await page.route("**/api/claude-accounts*", route => route.fulfill({json:{accounts:[],detection_status:"offline"}}));
     await page.route(/\/api\/(ai-.*|claude-desktop.*)/, route => {
       const req = route.request();
       const {pathname,searchParams} = new URL(req.url());
       if (req.method() === "GET") {
         const json = searchParams.has("jobId") ? state.status.job :
           pathname.endsWith("ai-clients") ? {supported:true,clients} :
-          pathname.endsWith("ai-profiles") ? {revision:1,profiles:[]} : desktop;
+          pathname.endsWith("ai-profiles") ? {revision:1,profiles:[{id:"old",provider:"antigravity",label:"Hidden archived profile",archived:true}]} : desktop;
         return route.fulfill({json});
       }
       const {action,planId} = req.postDataJSON();
@@ -29,7 +30,10 @@ const { page, browser, errors, state } = await createWorkbench({
       else if (action==="install") {
         assert.equal(planId,"checked");
         if (fail) job.error = "模拟安装失败";
-        else clients[0].installed = true;
+        else {
+          clients[0].installed = true;
+          delete clients[0].plan;
+        }
       } else {
         assert.equal(pathname,"/api/claude-desktop/install");
         job.kind = "claude-desktop-install";
@@ -52,7 +56,21 @@ try {
   await button(nav,"线路").waitFor();
   assert.equal(await groups.count(),0);
   assert.equal(await nav.locator("button").evaluateAll(nodes=>nodes.find(n=>n.textContent==="线路").nextElementSibling.textContent),"平台管理");
-  await open();
+  const accounts = () => button(nav,"账号管理").click();
+  const filters = page.locator(".provider-filters");
+  const accountPage = page.getByRole("main",{name:"账号管理",exact:true});
+  const checkPlatforms = async expected => {
+    await filters.waitFor();
+    assert.deepEqual(await filters.locator("button[aria-pressed]").allTextContents(),["全部",...expected]);
+    assert.equal(await accountPage.locator(".claude-profiles").count(),expected.includes("Claude") ? 1 : 0);
+    assert.equal(await accountPage.getByText("Hidden archived profile").count(),0);
+    assert.equal(await accountPage.getByText("未安装").count(),0);
+  };
+  await accounts();
+  await accountPage.getByText("尚未安装平台，请先在平台管理中下载客户端。",{exact:true}).waitFor();
+  if (process.env.CAGE_TEST_CAPTURE) await page.screenshot({path:process.env.CAGE_TEST_CAPTURE+"/accounts-empty.png"});
+  assert.equal(await accountPage.locator(".provider-client,.claude-profiles,.provider-filters").count(),0);
+  await button(accountPage,"前往平台管理").click();
   await button(row("Grok Build"),"下载").waitFor();
   await button(row("Claude"),"下载").waitFor();
   assert.equal(await page.locator(".platform-manager article img").count(),4);
@@ -77,6 +95,21 @@ try {
   await button(codex,"下载并安装").click();
   await confirm("安装");
   await button(page,"展开 Codex").waitFor();
+  await accounts();
+  await checkPlatforms(["Codex","Grok Build"]);
+  clients[1].pending=true;
+  await button(filters,"刷新").click();
+  await button(filters,"Grok Build").waitFor({state:"detached"});
+  await checkPlatforms(["Codex"]);
+  if (process.env.CAGE_TEST_CAPTURE) {
+    await page.mouse.move(800,400);
+    await page.getByText("模拟安装失败",{exact:true}).waitFor({state:"hidden"});
+    await page.screenshot({path:process.env.CAGE_TEST_CAPTURE+"/accounts-codex.png"});
+  }
+  assert.equal(await accountPage.getByText(/Claude/).count(),0);
+  await open();
+  await button(row("Grok Build"),"检查安装包").waitFor();
+  clients[1].pending=false;
   await button(row("Claude"),"下载").click();
   await confirm("取消");
   assert.equal(await groups.count(),1);
@@ -102,7 +135,15 @@ try {
   await page.reload();
   await button(page,"展开 Codex").waitFor();
   assert.equal(await groups.count(),2);
+  await accounts();
+  await button(filters,"Claude").waitFor();
+  await checkPlatforms(["Claude","Codex","Grok Build"]);
+  await button(filters,"Codex").click();
   clients[0].installed=false;
+  await button(filters,"刷新").click();
+  await button(filters,"Codex").waitFor({state:"detached"});
+  assert.equal(await button(filters,"全部").getAttribute("aria-pressed"),"true");
+  await checkPlatforms(["Claude","Grok Build"]);
   await open();
   await button(page,"展开 Codex").waitFor({state:"detached"});
   state.status.vm_running=false;
@@ -116,6 +157,9 @@ try {
   await page.reload();
   await button(nav,"平台管理").waitFor();
   assert.equal(await groups.count(),0);
+  await accounts();
+  await button(accountPage,"前往平台管理").waitFor();
+  assert.equal(await accountPage.locator(".provider-client,.claude-profiles,.provider-filters").count(),0);
   assert.deepEqual(errors,[]);
   console.log("Platform opt-in, install verification, cancellation, failure, persistence and isolation passed");
 } finally { await browser.close(); }

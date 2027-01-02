@@ -42,7 +42,7 @@ import { ClaudeDesktop } from "./claude-desktop";
 import { ClaudeAccountsPanel, useClaudeAccounts } from "./claude-accounts";
 import { PlatformManager, usePlatformLibrary } from "./platform-management";
 import { accountsPage, sessionPage, useAIClients } from "./ai-clients";
-import { clientScope, webPlatform } from "./client-view-state.mjs";
+import { accountPlatforms, clientScope, webPlatform } from "./client-view-state.mjs";
 import { AccountProvider, AccountGate, useAccount } from "./account";
 import { BrowserHeader, BrowserTabRail, TerminalHeader, ExpandSidebar, ExpandPane } from "./pane-headers";
 import { useDownloadNotifications, useDesktopFiles } from "./browser-downloads";
@@ -413,7 +413,7 @@ function App({ firstLaunch, established = false }) {
   const scope = !firstLaunch && !homeInstall && !storageRecovery && status?.vm_running && !connectionError
     ? localClientScope : "";
   const library = usePlatformLibrary({
-    status, system, active: managementPage === "platforms",
+    status, system, active: managementPage === "platforms" || managementPage === accountsPage,
     available: running && !homeInstall && !storageRecovery && !connectionError,
     confirm, notify,
   });
@@ -1745,14 +1745,15 @@ function App({ firstLaunch, established = false }) {
   const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError || firstLaunch?.disconnected), activate: guestSystem?.activate };
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
-  const titles = { platforms: "平台管理", shares: "共享文件", connections: "连接工具", "claude-accounts": ai.enabled ? "账号管理" : "Claude 账号管理", store: "产品订购" };
+  const titles = { platforms: "平台管理", shares: "共享文件", connections: "连接工具", "claude-accounts": "账号管理", store: "产品订购" };
   const openWebClient = (id, url) => {
     const tab = tabs.find(t => t.id === active && webPlatform(t) === id) || tabs.find(t => webPlatform(t) === id);
     return tab ? select(tab.id) : openBrowserPage(url, false);
   };
   const openClaudeWeb = () => openWebClient("claude", "https://claude.ai/");
-  const claudeAccounts = managementPage === accountsPage && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
-    running={status.vm_running} environmentBusy={busy || storageRecovery} summaryOnly={(ai.enabled || ai.probing) && ai.filter === "all"}
+  const accountView = managementPage === accountsPage && accountPlatforms(ai, library);
+  const claudeAccounts = accountView?.claude && <ClaudeAccountsPanel store={claudeProfiles} tabs={tabs} onConfirm={confirm}
+    running={status.vm_running} environmentBusy={busy || storageRecovery} summaryOnly={(ai.enabled || ai.probing) && accountView.filter === "all"}
     login={(id, saved) => createTerminal(workspace, "claude-login", id, undefined, false, saved)} />;
   const storeAvailable = Boolean(status.local_vm_storage && !isRemoteClient() && system !== "windows-remote" && !storageRecovery);
   const openStore = storeAvailable ? fromSidebar(() => setManagementPage("store")) : undefined;
@@ -1929,13 +1930,11 @@ function App({ firstLaunch, established = false }) {
                     if (nativeGuest && !await confirm({ title: "更新环境组件？", body: "更新会重新连接浏览器和显示组件，请先保存工作。设备身份、公钥和个人数据保留。", confirm: "更新组件" })) return;
                     await action(nativeGuest ? "/environment/update" : "/tailscale/install", {});
                   }} />}
-                {managementPage === accountsPage && (ai.enabled
-                  ? <React.Suspense fallback={<LoaderCircle className="spin" />}>
-                      <ProviderAccounts refreshClaude={claudeProfiles.load} ai={ai} onWeb={browserAvailable && openClaudeWeb}
-                        onDesktop={desktopAvailable && openClaudeDesktop}>{claudeAccounts}</ProviderAccounts>
-                    </React.Suspense>
-                  : <>{ai.error && <p role="alert">{ai.error} <button onClick={ai.refresh}>{tr("重试")}</button></p>}
-                    {ai.reason && <p role="status">{ai.reason}</p>}{claudeAccounts}</>)}
+                {accountView && <React.Suspense fallback={<LoaderCircle className="spin" />}>
+                  <ProviderAccounts ai={ai} library={library} view={accountView} refreshClaude={claudeProfiles.load}
+                    onPlatforms={() => setManagementPage("platforms")} onWeb={browserAvailable && openClaudeWeb}
+                    onDesktop={desktopAvailable && openClaudeDesktop}>{claudeAccounts}</ProviderAccounts>
+                </React.Suspense>}
               </div>
             </main>
           )}

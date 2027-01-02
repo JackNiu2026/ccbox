@@ -50,6 +50,7 @@ try {
 
 const requests = [];
 const {page,browser,errors}=await createWorkbench({
+  sidebarPlatforms:["claude"],
   clientContext:{mode:"local",connection_id:"local",client_platform:"linux",server_platform:"linux",connection:{state:"disconnected"}},
   nativeRequest:async r=>{
     if(r.action!=="appUpdate") return null;
