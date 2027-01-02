@@ -14,7 +14,7 @@
 
 CCBox 將 Claude 網頁版、Claude 桌面版和 Claude Code 放在同一個工作台。你可以為工作環境單獨選擇網路線路，控制它能存取的本機檔案，並在啟動時查看檢查結果。
 
-> **1.4.0 已發布** · 請依作業系統和處理器下載安裝程式。首次建立預設環境需要連網。
+> **1.4.1 已發布** · 請依作業系統和處理器下載安裝程式。首次建立預設環境需要連網。
 
 ## 工作台預覽
 
@@ -39,22 +39,22 @@ CCBox 將 Claude 網頁版、Claude 桌面版和 Claude Code 放在同一個工�
 
 ## 選擇安裝套件
 
-首次建立預設環境時，精靈會下載並驗證 Debian 13 映像檔，進入工作台設定線路後再安裝所需軟體。Linux 安裝程式使用獨立簽章。
+安裝程式已內建 Debian 13 基礎映像檔。首次在工作台設定線路後，仍需連網安裝工具。Linux 安裝程式使用獨立簽章。
 
 試用、登入、啟用和線上服務都需要網路連線。CCBox 不提供代理線路、Claude 帳號、訂閱或作業系統授權。
 
 ## 下載與安裝
 
-**CCBox 1.4.0** · [下載中心](https://ccbox.org/installers/) · [版本說明](https://ccbox.org/releases/#v1.4.0)
+**CCBox 1.4.1** · [下載中心](https://ccbox.org/installers/) · [版本說明](https://ccbox.org/releases/#v1.4.1)
 
 | 主機平台 | 安裝程式 | 系統需求 |
 | --- | --- | --- |
-| Windows x64 | [EXE](https://ccbox.org/downloads/1.4.0/lite/CCBox-1.4.0-windows-amd64-setup.exe) | Windows 10 22H2 / 11 |
-| Mac · Apple Silicon | [DMG](https://ccbox.org/downloads/1.4.0/lite/CCBox-1.4.0-macos-arm64.dmg) | macOS 14+ |
-| Mac · Intel | [DMG](https://ccbox.org/downloads/1.4.0/lite/CCBox-1.4.0-macos-amd64.dmg) | macOS 14+ · VT-x |
-| Linux x86_64 | [DEB](https://ccbox.org/downloads/1.4.0/lite/CCBox-1.4.0-linux-amd64.deb) | Debian 12 / Ubuntu 22.04 / 24.04 · KVM |
+| Windows x64 | [EXE](https://ccbox.org/downloads/1.4.1/lite/CCBox-1.4.1-windows-amd64-setup.exe) | Windows 10 22H2 / 11 |
+| Mac · Apple Silicon | [DMG](https://ccbox.org/downloads/1.4.1/lite/CCBox-1.4.1-macos-arm64.dmg) | macOS 14+ |
+| Mac · Intel | [DMG](https://ccbox.org/downloads/1.4.1/lite/CCBox-1.4.1-macos-amd64.dmg) | macOS 14+ · VT-x |
+| Linux x86_64 | [DEB](https://ccbox.org/downloads/1.4.1/lite/CCBox-1.4.1-linux-amd64.deb) | Debian 12 / Ubuntu 22.04 / 24.04 · KVM |
 
-[SHA-256](https://ccbox.org/downloads/1.4.0/lite/SHA256SUMS)
+[SHA-256](https://ccbox.org/downloads/1.4.1/lite/SHA256SUMS)
 
 下載後請依檔名核對 SHA-256，簽章驗證方法見[安裝指南](docs/guide/installation.md)。Windows 和 Linux 暫不支援 ARM64 主機。
 
@@ -64,11 +64,11 @@ CCBox 將 Claude 網頁版、Claude 桌面版和 Claude Code 放在同一個工�
 
 ### 1. 確認系統和儲存位置
 
-在精靈中選擇儲存目錄，映像檔驗證完成後進入工作台。應用程式和環境資料可以放在不同的磁碟上。[安裝與首次啟動](docs/guide/installation.md)
+在工作台確認儲存目錄，點選「開始安裝」驗證內建映像檔。應用程式和環境資料可以放在不同的磁碟上。[安裝與首次啟動](docs/guide/installation.md)
 
 ### 2. 在工作台選擇線路
 
-開啟「線路」，匯入訂閱、本機設定或手動新增節點。測速後選取要使用的節點，回到首頁核對出口資訊。[網路與代理](docs/guide/network.md)
+在工作台匯入 IP 訂閱、本機設定或手動新增節點。測速後選取節點，點選「下一步」。日後可在「線路」調整。[網路與代理](docs/guide/network.md)
 
 ### 3. 啟動環境並開啟 Claude
 

@@ -1,36 +1,40 @@
 {
-  "version": "1.4.0",
+  "version": "1.4.1",
   "packages": {
     "Windows": {
       "lite": {
-        "path": "lite/CCBox-1.4.0-windows-amd64-setup.exe",
-        "size": 301489952,
-        "sha256": "775be24559ff3f6204160c122e0abf7966c5a5a2684fe9233dfc63ad3f16609a",
-        "unsigned": false
+        "path": "lite/CCBox-1.4.1-windows-amd64-setup.exe",
+        "size": 641940872,
+        "sha256": "2154e7f6a34a0db70ce7b7246eff9f437e79aa4a1df8b5f2a71526c36af07187",
+        "unsigned": false,
+        "bundled": true
       }
     },
     "macOS": {
       "lite": {
-        "path": "lite/CCBox-1.4.0-macos-arm64.dmg",
-        "size": 190719525,
-        "sha256": "a18113a06d4cd040dcb5605ad0418882f09854d4c82bf2d745df671b530c2935",
-        "unsigned": false
+        "path": "lite/CCBox-1.4.1-macos-arm64.dmg",
+        "size": 523477763,
+        "sha256": "f59c6cead249f7288dc140e1c472882f4c9edd535b253c2a57a2c90ffa127e04",
+        "unsigned": false,
+        "bundled": true
       }
     },
     "macOS Intel": {
       "lite": {
-        "path": "lite/CCBox-1.4.0-macos-amd64.dmg",
-        "size": 415635896,
-        "sha256": "e904a103a0f884ac74393bad1b07eb0e57a968baa9b8d4524c2aea30e8e27a5e",
-        "unsigned": false
+        "path": "lite/CCBox-1.4.1-macos-amd64.dmg",
+        "size": 752944787,
+        "sha256": "645a8ca631dcb6adaef05d6a4e6c0d8a06fecb811b6eb796a124604121ea3a0f",
+        "unsigned": false,
+        "bundled": true
       }
     },
     "Linux": {
       "lite": {
-        "path": "lite/CCBox-1.4.0-linux-amd64.deb",
-        "size": 121583122,
-        "sha256": "4f7f2ca952f3f38026c2b246a7deb7de5de74c24fdaf5979dd876de717eb5fb8",
-        "unsigned": false
+        "path": "lite/CCBox-1.4.1-linux-amd64.deb",
+        "size": 443493624,
+        "sha256": "88b06f585ff05df82cba8b693c42e43a695db11fc68aa3a7b335db485422267d",
+        "unsigned": false,
+        "bundled": true
       }
     }
   }

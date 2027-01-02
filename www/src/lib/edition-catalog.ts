@@ -20,6 +20,8 @@ export function unsignedLabel(machine: string, locale: keyof typeof unsignedMacL
 }
 
 export interface Media {
+  bundled: boolean;
+  version: string;
   path: string;
   size: number;
   sha256: string;

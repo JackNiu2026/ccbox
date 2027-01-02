@@ -8,7 +8,7 @@ const zh = {
   missing: "暂不可用",
   original: "下载 CCBox",
   originalTag: "安装包",
-  install: "首次安装需联网下载系统镜像。升级保留已有环境。",
+  install: "内置 Debian 13 镜像，安装工具需联网。升级保留已有环境。",
   copy: "复制校验值",
   copied: "已复制",
   stories: [
@@ -30,7 +30,7 @@ export const homeStory: Record<CCBoxLocale, typeof zh> = {
     missing: "暫不可用",
     original: "下載 CCBox",
     originalTag: "安裝程式",
-    install: "首次安裝需連網下載系統映像檔。升級保留現有環境。",
+    install: "內建 Debian 13 映像檔，安裝工具需連網。升級保留現有環境。",
     copy: "複製校驗值",
     copied: "已複製",
     stories: [
@@ -50,7 +50,7 @@ export const homeStory: Record<CCBoxLocale, typeof zh> = {
     missing: "Not available yet",
     original: "Download CCBox",
     originalTag: "Installer",
-    install: "New installs download the system image. Upgrades keep your workspace.",
+    install: "Debian 13 is included. Tools need internet access. Upgrades keep your workspace.",
     copy: "Copy hash",
     copied: "Copied",
     stories: [

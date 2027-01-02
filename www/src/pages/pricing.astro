@@ -10,6 +10,7 @@ import type {CCBoxLocale} from '../i18n/languages';
 import {languages} from '../i18n/languages';
 import {pathFor} from '../lib/home';
 import {plans} from '../lib/purchase';
+import {downloadVersion} from '../lib/search';
 
 interface Props { locale?: CCBoxLocale }
 const {locale='zh'} = Astro.props;
@@ -21,21 +22,21 @@ const copy = {
     term:'天', daily:'约 ¥', unit:'天', recommended:'推荐',
     uses:['适合短期项目','适合日常使用','适合长期使用'],
     save:'比购买三次 30 天节省 ¥'+savings, fee:'价格仅含 CCBox 服务费，Claude 账号和网络线路需自备。',
-    status:'在 CCBox 1.4.0 的「产品订购」中查看可购方案', help:'已有激活码？查看兑换说明',
+    status:`在 CCBox ${downloadVersion} 的「产品订购」中查看可购方案`, help:'已有激活码？查看兑换说明',
   },
   'zh-TW':{
     title:'CCBox 服務價格', accent:'服務價格', intro:'三種方案功能相同，依使用天數選擇即可。',
     term:'天', daily:'約 ¥', unit:'天', recommended:'推薦',
     uses:['適合短期專案','適合日常使用','適合長期使用'],
     save:'比購買三次 30 天節省 ¥'+savings, fee:'價格僅含 CCBox 服務費，Claude 帳號與網路線路需自備。',
-    status:'在 CCBox 1.4.0 的「產品訂購」中查看可購買的方案', help:'已有啟用碼？查看兌換說明（簡中）',
+    status:`在 CCBox ${downloadVersion} 的「產品訂購」中查看可購買的方案`, help:'已有啟用碼？查看兌換說明（簡中）',
   },
   en:{
     title:'CCBox pricing', accent:'pricing', intro:'The same features on every plan. Choose how long you need them.',
     term:'days', daily:'≈ ¥', unit:'day', recommended:'Recommended',
     uses:['Short projects','Everyday use','Long-term use'],
     save:'Save ¥'+savings+' vs. three 30-day plans', fee:'Prices in CNY cover CCBox only. Bring your own Claude account and network connection.',
-    status:'Open Product Ordering in CCBox 1.4.0 to see available plans', help:'Redeem an existing code (Chinese)',
+    status:`Open Product Ordering in CCBox ${downloadVersion} to see available plans`, help:'Redeem an existing code (Chinese)',
   },
 }[locale];
 const prices=plans.map(p=>p.days+' '+copy.term+' ¥'+p.yuan).join(' · ');

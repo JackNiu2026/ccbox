@@ -43,7 +43,9 @@ const versions = [editions, previousEditionCatalog(published)].flatMap(catalog =
     <p class="purchase">{plans.map(row=><span>{row.days} 天 ¥{row.yuan}</span>)}<a href={base+'pricing/'} data-purchase>价格</a></p>
     {versions.map(({ version, date, packages, latest }) => <section data-version={version}>
       <h2>CCBox {version} · {latest ? '推荐版本' : '上一版本'}{date && <time datetime={date}>{date}</time>}</h2>
-      {latest && <p>首次创建默认环境时需联网下载 Debian 13 镜像。升级会保留已有环境。</p>}
+      <p>{packages.every(({ media }) => media.bundled)
+        ? '安装包已内置 Debian 13 基础镜像。首次安装请在工作台配置线路，联网安装工具。'
+        : '首次创建默认环境时需联网下载 Debian 13 镜像。'}</p>
       <div class="installers">
         {packages.map(({ platform, media }) => (
           <article data-machine={platform.name} data-edition="lite" data-previous={!latest || undefined}>
