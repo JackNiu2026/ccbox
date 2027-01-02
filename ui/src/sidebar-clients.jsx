@@ -32,7 +32,7 @@ function Launcher({ kind, name, label, hint, active, disabled, running, starting
   </div>;
 }
 
-export function SidebarClients({ ai, localClients, webReady, onWeb, page, busy, ready, running, desktop, code, fromSidebar, tabs, active, onSelect }) {
+export function SidebarClients({ platforms, ai, localClients, webReady, onWeb, page, busy, ready, running, desktop, code, fromSidebar, tabs, active, onSelect }) {
   const [expanded, setExpanded] = useState(() => {
     try { return sessionStorage.getItem("ccbox:sidebar-platform") || ""; } catch { return ""; }
   });
@@ -99,8 +99,10 @@ export function SidebarClients({ ai, localClients, webReady, onWeb, page, busy, 
         </>}
       </Launcher>;
   };
+  const links = platformLinks.filter(link => platforms.includes(link.id));
+  if (!links.length) return null;
   return <div className="sidebar-clients" role="group" aria-label={tr("客户端")}>
-    {platformLinks.map(({id, name, url}) => {
+    {links.map(({id, name, url}) => {
       const row = ai.rows.find(client => client.provider === id);
       const selected = webActive === id || (id === "claude" ? desktop.active || current : row?.session && page === sessionPage(row));
       const open = id === expanded;

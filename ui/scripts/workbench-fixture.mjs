@@ -1,4 +1,6 @@
 // Isolated browser fixture. No request from this page reaches the running CCBox service.
+import { platformStorageKey } from "../src/client-view-state.mjs";
+import { clientStorageKey } from "../src/client-context.mjs";
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { defaultAppearance, presets } from "../src/appearance-state.mjs";
@@ -23,6 +25,7 @@ export async function createWorkbench({
   clientRequest,
   cliRequest,
   beforeNavigate,
+  sidebarPlatforms = [],
   launchOptions = {},
   startupFailure = false,
   waitForReady = true,
@@ -398,6 +401,13 @@ export async function createWorkbench({
     return route.fulfill({ json: result });
   });
   if (beforeNavigate) await beforeNavigate(page, state);
+  if (sidebarPlatforms.length) {
+    const system = state.status.guest_system || state.account.guest_system;
+    const key = clientStorageKey(platformStorageKey(state.status,system),clientContext);
+    await page.addInitScript(({key,ids}) => {
+      if (localStorage.getItem(key) === null) localStorage.setItem(key,JSON.stringify(ids));
+    }, {key,ids:sidebarPlatforms});
+  }
   await page.goto(url || process.env.CAGE_UI_URL || "http://127.0.0.1:5198");
   if (waitForReady && !startupFailure && !state.status.vm_running && clientContext.mode !== "none") await page.getByRole("heading", { name: state.initialization.required ? state.initialization.started ? "安装并检查客机环境" : "准备启动 CCBox" : "先启动 CCBox 环境" }).waitFor();
   return { browser, context, page, state, errors };

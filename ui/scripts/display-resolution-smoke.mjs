@@ -6,6 +6,7 @@ import { startDisplay } from "./rfb-wire-fixture.mjs";
 
 const display = await startDisplay(process.env.CAGE_UI_URL || "http://127.0.0.1:5198", { frameInterval: 1000 });
 const { browser, page, state, errors } = await createWorkbench({
+  sidebarPlatforms: ["claude"],
   mockWebSockets: false, url: display.url, viewport: { width: 1100, height: 800 },
 });
 page.setDefaultTimeout(10000);

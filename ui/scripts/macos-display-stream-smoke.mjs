@@ -5,6 +5,7 @@ let requests = 0, images = 0, closed = 0;
 const actions = [];
 const status = { installed: true, running: true, screen: true, input: true, persistent: true };
 const { page, browser, errors } = await createWorkbench({
+  sidebarPlatforms: ["claude"],
   async beforeNavigate(page, state) {
     state.account.guest_system = "macos";
     state.status.vm_running = state.status.ready = true;

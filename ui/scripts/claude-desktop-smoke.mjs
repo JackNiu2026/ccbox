@@ -7,7 +7,7 @@ const output = new URL(
   import.meta.url,
 );
 await fs.mkdir(output, { recursive: true });
-const { browser, page, state, errors } = await createWorkbench();
+const { browser, page, state, errors } = await createWorkbench({ sidebarPlatforms: ["claude"] });
 await page.addInitScript(() => {
   window.EventSource = class extends EventTarget {
     constructor() { super(); window.desktopBrowserEvents = this; }

@@ -5,6 +5,7 @@ import { startDisplay } from "./rfb-wire-fixture.mjs";
 const display = await startDisplay(process.env.CAGE_UI_URL || "http://127.0.0.1:5198", { sharedClipboard: true });
 let context = "a".repeat(32);
 const { browser, page, errors } = await createWorkbench({
+  sidebarPlatforms: ["claude"],
   mockWebSockets: false, url: display.url,
   nativeRequest: request => {
     if (request.action === "clipboardRevision") return 1;

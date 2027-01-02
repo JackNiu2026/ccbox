@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
 const { browser, page, state, errors } = await createWorkbench({
+  sidebarPlatforms: ["claude"],
   beforeNavigate: async (page) => page.addInitScript(() => {
     const timeout = window.setTimeout.bind(window);
     const interval = window.setInterval.bind(window);

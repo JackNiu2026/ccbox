@@ -4,6 +4,7 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 const frames = new Map(), clicks = [];
 let fixed = false;
 const { page, browser, errors } = await createWorkbench({
+  sidebarPlatforms: ["claude"],
   viewport: {width:1280, height:882}, deviceScaleFactor:2,
   async beforeNavigate(page, state) {
     state.account.guest_system = "macos";

@@ -48,7 +48,14 @@ try {
     });
   });
   await page.goto(config.url);
-  await page.getByRole("button", { name: "展开 Claude", exact: true }).click();
+  const manage = page.getByRole("button", { name: "平台管理", exact: true });
+  await manage.waitFor();
+  const expandClaude = page.getByRole("button", { name: "展开 Claude", exact: true });
+  if (!await expandClaude.isVisible()) {
+    await manage.click();
+    await page.getByRole("article", {name:"Claude"}).getByRole("button",{name:"添加到侧栏"}).click();
+  }
+  await expandClaude.click();
   await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   const canvas = page
     .locator('section[aria-label="Claude Desktop"] canvas:visible')

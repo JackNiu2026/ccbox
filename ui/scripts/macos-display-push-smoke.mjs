@@ -14,6 +14,7 @@ function frame(sequence, revision, geometry = "geometry-1") {
   activeSocket.send(Buffer.concat([size, header, image]));
 }
 const { page, browser, errors } = await createWorkbench({
+  sidebarPlatforms: ["claude"],
   async beforeNavigate(page, state) {
     state.account.guest_system = "macos";
     state.status.vm_running = state.status.ready = true;

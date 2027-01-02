@@ -12,6 +12,7 @@ const desktop=process.env.CCBOX_TEST_INLINE_DESKTOP==="1";
 const engine=process.env.CCBOX_TEST_LIBRETRANSLATE;
 if (engine) assert.match(engine,/^http:\/\/127\.0\.0\.1:\d+$/);
 const {browser,page,errors}=await createWorkbench({
+  sidebarPlatforms: ["claude"],
   url:display.url,mockWebSockets:false,viewport:{width:1264,height:810},
   clientContext:{mode:"local",connection_id:"b".repeat(64),client_platform:"windows",server_platform:"windows",connection:{state:"connected"}},
   async beforeNavigate(page,state) {

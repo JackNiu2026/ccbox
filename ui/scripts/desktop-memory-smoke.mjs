@@ -5,7 +5,7 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 
 const output = new URL("../../_output/ui-smoke/desktop-memory/", import.meta.url);
 await fs.mkdir(output, { recursive: true });
-const { browser, page, state, errors } = await createWorkbench();
+const { browser, page, state, errors } = await createWorkbench({ sidebarPlatforms: ["claude"] });
 let unavailable = true;
 const desktop = { installed: true, running: false, failed: true, failure_reason: "oom-kill", version: "4.4212.0" };
 await page.route("**/api/claude-desktop**", async route => {

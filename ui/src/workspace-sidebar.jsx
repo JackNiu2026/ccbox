@@ -5,6 +5,7 @@ import {
   FolderLock,
   Globe2,
   Home,
+  LayoutGrid,
   Route,
   Network,
   PanelLeftClose,
@@ -48,7 +49,7 @@ export function WorkspaceSidebar({
     "aria-current": page === id ? "page" : undefined,
     onClick: () => onPage(id),
   });
-  const browserActive = !page && !desktopOpen && !home && tabs.some(tab => tab.id === active && tab.kind !== "terminal" && !webPlatform(tab));
+  const browserActive = !page && !desktopOpen && !home && tabs.some(tab => tab.id === active && tab.kind !== "terminal" && !clients.platforms.includes(webPlatform(tab)));
   return (
     <aside className="workspace-sidebar" aria-label={tr("工作台侧栏")} hidden={page === "settings"}>
       <div className="sidebar-top">
@@ -73,6 +74,8 @@ export function WorkspaceSidebar({
           <Home size={17} />{tr("工作台")}</button>
         <button {...nav("lines")}>
           <Route size={17} />{tr("线路")}</button>
+        <button {...nav("platforms")}>
+          <LayoutGrid size={17} />{tr("平台管理")}</button>
         <button {...nav("claude-accounts")}>
           <UsersRound size={17} />{tr("账号管理")}</button>
         {storeAvailable && <button {...nav("store")}><Store size={17} />{tr("产品订购")}</button>}

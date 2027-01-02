@@ -6,6 +6,7 @@ const capture = process.env.CAGE_TEST_CAPTURE;
 if (capture) await mkdir(capture, { recursive: true });
 for (const [platform, system] of [["darwin", "macos"], ["win32", "windows-11"], ["linux", "debian-13"]]) {
   const { page, state, browser, errors } = await createWorkbench({
+    sidebarPlatforms: ["claude"],
     clientContext: { mode: "local", connection_id: "local", client_platform: platform,
       server_platform: platform, connection: { state: "disconnected" } },
     beforeNavigate: async (page, state) => {

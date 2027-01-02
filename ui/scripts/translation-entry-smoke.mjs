@@ -8,6 +8,7 @@ let updates = 0, connected = false, fixture, reads = 0;
 let releaseBrowser;
 const browserReady = new Promise(resolve => { releaseBrowser = resolve; });
 const { browser, page, errors } = await createWorkbench({
+  sidebarPlatforms: ["claude"],
   url: display.url, mockWebSockets: false, viewport: {width: 1264, height: 810},
   clientContext: { mode: "local", connection_id: "b".repeat(64), client_platform: "windows", server_platform: "windows", connection: {state:"connected"} },
   async beforeNavigate(page, state) {

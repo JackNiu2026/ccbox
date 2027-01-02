@@ -6,7 +6,7 @@ import { readySafety, createWorkbench, chooseInline } from './workbench-fixture.
 const engine = process.env.CAGE_TEST_BROWSER || 'chromium';
 const output = new URL(`../../docs/test-reports/2026-11-07-browser-close/${engine}/`, import.meta.url);
 await mkdir(output, { recursive: true });
-const { browser, page, state, errors } = await createWorkbench();
+const { browser, page, state, errors } = await createWorkbench({ sidebarPlatforms: ["claude"] });
 page.setDefaultTimeout(10000);
 const checks = [];
 const close = page.getByRole('button', { name: '关闭浏览器', exact: true });
@@ -58,6 +58,7 @@ try {
   assert.equal(await page.locator('.browser-lane').count(), 0);
   checks.push('top-right X works by keyboard and with tab search expanded; returns to home; tabs retained; late focus does not reopen browser');
 
+  await page.getByRole("button", { name:"终端与会话", exact:true }).click();
   await page.getByRole('tab', { name: '工作终端一', exact: true }).click();
   await page.locator('.terminal-lane:not([hidden])').waitFor();
   await open.click();
@@ -107,9 +108,17 @@ try {
 
   await open.click();
   await page.getByRole('button', { name: '浏览器菜单', exact: true }).click();
-  await page.getByRole('menuitem', { name: '设置', exact: true }).click();
+  // Mirror the tab event for each settings change, including section changes.
+  const selectSettings = async button => {
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith("/api/browser/settings") && response.request().method() === "POST"),
+      button.click(),
+    ]);
+    await send();
+  };
+  await selectSettings(page.getByRole('menuitem', { name: '设置', exact: true }));
   const settings = page.getByRole('region', { name: '浏览器设置', exact: true });
-  await settings.getByRole('navigation', { name: '浏览器设置分类' }).getByRole('button', { name: '外观', exact: true }).click();
+  await selectSettings(settings.getByRole('navigation', { name: '浏览器设置分类' }).getByRole('button', { name: '外观', exact: true }));
   await chooseInline(page.getByRole('combobox', { name: '标签栏布局' }), 'vertical');
   await page.getByRole('button', { name: '关闭 设置', exact: true }).click();
   await page.setViewportSize({ width: 820, height: 558 });

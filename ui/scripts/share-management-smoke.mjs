@@ -9,6 +9,7 @@ const files = [root, assets, docs, inbox].map((path, i) => ({
   path, mode: ["write", "read", "write", "read"][i], project: i !== 3,
 }));
 const { browser, page, state, errors } = await createWorkbench({
+  sidebarPlatforms: ["claude"],
   waitForReady: false,
   beforeNavigate: async (page, state) => {
     await page.addInitScript(() => localStorage.setItem("ccbox-browser-assist", "true"));

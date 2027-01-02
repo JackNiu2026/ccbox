@@ -40,6 +40,7 @@ import { MacOSAppWindow } from "./macos-claude-window";
 import { ProjectRecovery } from "./project-recovery";
 import { ClaudeDesktop } from "./claude-desktop";
 import { ClaudeAccountsPanel, useClaudeAccounts } from "./claude-accounts";
+import { PlatformManager, usePlatformLibrary } from "./platform-management";
 import { accountsPage, sessionPage, useAIClients } from "./ai-clients";
 import { clientScope, webPlatform } from "./client-view-state.mjs";
 import { AccountProvider, AccountGate, useAccount } from "./account";
@@ -411,7 +412,13 @@ function App({ firstLaunch, established = false }) {
   const localClientScope = clientScope(getClientContext(), system, nativeAvailable());
   const scope = !firstLaunch && !homeInstall && !storageRecovery && status?.vm_running && !connectionError
     ? localClientScope : "";
-  const ai = useAIClients({ scope, job: status?.job, visible: windowVisible, online: status?.ready && network.mode === "open",
+  const library = usePlatformLibrary({
+    status, system, active: managementPage === "platforms",
+    available: running && !homeInstall && !storageRecovery && !connectionError,
+    confirm, notify,
+  });
+  const ai = useAIClients({ scope: scope && JSON.stringify([scope, library.key]), onMaintenance: library.track,
+    onClientStatus: library.reconcile, job: status?.job, visible: windowVisible, online: status?.ready && network.mode === "open",
     page: managementPage, navigation: JSON.stringify([active,home,desktopOpen,desktopInstance,settingsOpen,managementPage,safetyOpen]), blocked:Boolean(dialog || !windowVisible), navigate: setManagementPage, confirm, notify });
   const activeClient = ai.rows.find(row => row.session && sessionPage(row) === managementPage);
   const openSettings = async (section = "keyboard") => {
@@ -1738,7 +1745,7 @@ function App({ firstLaunch, established = false }) {
   const connectionOptions = { firstLaunch: Boolean(firstLaunch), setupProxy, disconnected: Boolean(connectionError || firstLaunch?.disconnected), activate: guestSystem?.activate };
   const connection = connectionView(status, connectionOptions);
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
-  const titles = { shares: "共享文件", connections: "连接工具", "claude-accounts": ai.enabled ? "账号管理" : "Claude 账号管理", store: "产品订购" };
+  const titles = { platforms: "平台管理", shares: "共享文件", connections: "连接工具", "claude-accounts": ai.enabled ? "账号管理" : "Claude 账号管理", store: "产品订购" };
   const openWebClient = (id, url) => {
     const tab = tabs.find(t => t.id === active && webPlatform(t) === id) || tabs.find(t => webPlatform(t) === id);
     return tab ? select(tab.id) : openBrowserPage(url, false);
@@ -1810,7 +1817,7 @@ function App({ firstLaunch, established = false }) {
             storeAvailable={storeAvailable}
             page={page}
             clients={{
-              ai, fromSidebar, localClients: Boolean(localClientScope),
+              ai, platforms: library.visible(ai.rows), fromSidebar, localClients: Boolean(localClientScope),
               desktop: {
                 active: !page && desktopOpen, instances: localDesktopInstances, slot: desktopInstance,
                 available: system !== "windows-remote", info: desktopInfo,
@@ -1894,6 +1901,7 @@ function App({ firstLaunch, established = false }) {
                 expandSidebar={sidebarButton()} onBack={() => setManagementPage("")}
                 disabled={sshActive && ssh.busy} />
               <div className="management-content">
+                {managementPage === "platforms" && <PlatformManager library={library} ai={ai} />}
                 {managementPage === "store" && storeAvailable && <ServiceCenter licenseRevision={licenseRevision} onLicense={openRedemption} onConfirm={confirm} />}
                 {managementPage === "shares" && sharePermissions && <FileShares status={status} groups={groups}
                   disabled={busy || Boolean(connectionError)} dialogOpen={Boolean(projectDialog)}

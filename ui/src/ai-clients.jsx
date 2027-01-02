@@ -10,7 +10,7 @@ const actionNames = { install: "安装", update: "更新应用", repair: "修复
 
 // The existing workbench status stream owns the job lifecycle. Never resubmit
 // a mutation to recover from a lost status update or a connection change.
-export function useAIClients({ scope, job, visible, online, page, navigation, blocked, navigate, confirm, notify }) {
+export function useAIClients({ scope, job, visible, online, page, navigation, blocked, navigate, confirm, notify, onMaintenance, onClientStatus }) {
   const [catalog, setCatalog] = useState(null);
   const [index, setIndex] = useState(null);
   const [error, setError] = useState("");
@@ -22,6 +22,8 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
   const currentPage = useRef(page);
   const currentNavigation = useRef(navigate);
   const currentScope = useRef(scope);
+  const clientStatus = useRef(onClientStatus);
+  useLayoutEffect(() => { clientStatus.current = onClientStatus; }, [onClientStatus]);
   const focusAfterOpen = useRef(null);
   const [hide,setHide] = useState(() => {
     try {return localStorage.getItem("ccbox:hide-emails")==="true";} catch {return false;}
@@ -58,6 +60,7 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
         setError("");
         return [];
       }
+      if (Array.isArray(next.clients)) next.clients.forEach(row => clientStatus.current?.(row));
       const profiles = await get("/ai-profiles");
       if (generation !== revision.current) return [];
       if (!Array.isArray(profiles?.profiles) || !Number.isSafeInteger(profiles.revision))
@@ -103,7 +106,7 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
   useEffect(() => {
     if (!scope || !visible || saving || pending || job?.running) return;
     void refresh();
-  }, [scope, visible, refresh, saving, pending, job?.running, page === accountsPage]);
+  }, [scope, visible, refresh, saving, pending, job?.running, page === accountsPage, page === "platforms"]);
   useEffect(() => {
     if (!visible || !installedSession || busy) return;
     const timer = setInterval(refresh, 15000);
@@ -130,6 +133,7 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
       setPending(null);
       if (result === "failed" && latestJob.current?.id !== pending.id && j?.error) notice.current(j.error);
       if (result === "lost" || result === "timeout") notice.current(tr("任务状态已变化，请检查客户端。"));
+      if (pending.maintenance) pending.maintenance(result);
       if (pending.open && result === "complete") focusAfterOpen.current = pending.open;
       if (pending.open?.previous && result !== "complete") setReopen(pending.open);
     }
@@ -142,7 +146,7 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
     navigate(accountsPage);
   };
 
-  const mutate = async (path, body, { open, profile = false } = {}) => {
+  const mutate = async (path, body, { open, provider, profile = false } = {}) => {
     if (busy || lock.current || !scope || currentScope.current !== scope) return false;
     lock.current = true;
     revision.current++;
@@ -153,7 +157,8 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
       if (profile) setIndex(result);
       else {
         if (!result?.id) throw new Error(tr("任务状态已变化，请检查客户端。"));
-        setPending({ id: result.id, previous: job?.id, accepted: Date.now(), open });
+        const maintenance = provider && onMaintenance(provider, body.action, result.id);
+        setPending({ id: result.id, previous: job?.id, accepted: Date.now(), open, maintenance });
       }
       return true;
     } catch (e) {
@@ -245,7 +250,8 @@ export function useAIClients({ scope, job, visible, online, page, navigation, bl
       })) return;
       body.planId = row.plan.id;
     }
-    await mutate("/ai-clients/" + row.provider + "/maintenance", body);
+    const provider = ["install","remove"].includes(action) ? row.provider : undefined;
+    await mutate("/ai-clients/" + row.provider + "/maintenance", body, {provider});
   };
 
   return { rows, reopen, hide, disabled:catalog?.disabled, filter, setFilter, manage, error, index, online, busy, refresh, change, open, stop, maintain,

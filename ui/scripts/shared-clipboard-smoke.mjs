@@ -8,6 +8,7 @@ const display = await startDisplay(process.env.CAGE_UI_URL || "http://127.0.0.1:
 let revision = 1, clipboard = { text: "initial host text" };
 const writes = [];
 const { browser, page, state, errors } = await createWorkbench({
+  sidebarPlatforms: ["claude"],
   mockWebSockets: false, url: display.url,
   nativeRequest: request => {
     if (request.action === "clipboardWrite") { clipboard = { text: request.text }; revision++; return true; }
@@ -30,6 +31,8 @@ try {
   await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
   await page.getByText("正在连接画面",{ exact:true }).waitFor({ state:"hidden" });
   await page.waitForFunction(() => window.cageSharedClipboardActive === true);
+  assert.equal(display.stats.clipboardUpdates.at(-1).text,"","connection must not share an existing clipboard");
+  await page.evaluate(() => window.cageSyncClipboard());
   assert.equal(display.stats.clipboardUpdates.at(-1).text,"initial host text");
 
   for (const content of [{ text:"Claude 消息🙂\n保留换行" },{ png:"fixture-png" },{ files:"10000000-2222-4333-8444-123456789abc" }]) {
@@ -76,8 +79,11 @@ try {
   const connections = display.stats.clipboardConnections;
   display.disconnectClipboard();
   clipboard = { text:"copy during disconnection" }; revision++;
-  await waitFor(() => display.stats.clipboardConnections > connections && display.stats.clipboardUpdates.at(-1).text === "copy during disconnection");
+  await waitFor(() => display.stats.clipboardConnections > connections);
   await page.waitForFunction(() => window.cageSharedClipboardActive === true);
+  assert.equal(display.stats.clipboardUpdates.at(-1).text,"","reconnecting must reset the clipboard baseline");
+  await page.evaluate(() => window.cageSyncClipboard());
+  assert.equal(display.stats.clipboardUpdates.at(-1).text,"copy during disconnection");
   assert.deepEqual(errors,[]);
   console.log("PASS: Desktop text/image/files copy, terminal OSC 52 to shared guest clipboard, no echo, native paste, background sharing and reconnect.");
 } finally { await browser.close(); await display.close(); }

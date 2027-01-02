@@ -1,6 +1,25 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { webPlatform, platformLinks, clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
+import { visiblePlatforms, platformStorageKey, webPlatform, platformLinks, clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
+
+test("platform preferences follow the environment identity, not a shared project or disk mount", () => {
+  const status = {environment_identity_directory:"a",environment_directory:"disk-a"};
+  const key = platformStorageKey(status, "debian-13");
+  assert.equal(platformStorageKey({...status,environment_directory:"disk-b",workspace:"other"}, "debian-13"),key);
+  assert.notEqual(platformStorageKey({...status,environment_identity_directory:"b"}, "debian-13"),key);
+  assert.notEqual(platformStorageKey(status,"windows-11"),key);
+  assert.notEqual(platformStorageKey({environment_directory:"a"}),platformStorageKey({environment_directory:"b"}));
+});
+
+test("only opted-in platforms appear and a missing application is distinct from a failed probe", () => {
+  const selected = ["grok","claude","codex","unknown"];
+  const rows = [{provider:"codex",installed:true},{provider:"grok",installed:false}];
+  assert.deepEqual(visiblePlatforms([],rows,{installed:true}),[]);
+  assert.deepEqual(visiblePlatforms(selected,rows,{installed:true}),["claude","codex"]);
+  assert.deepEqual(visiblePlatforms(selected,rows,{installed:false}),["codex"]);
+  assert.deepEqual(visiblePlatforms(selected,[],null),["claude","codex","grok"]);
+  assert.deepEqual(visiblePlatforms(selected,[{provider:"codex",pending:true},{provider:"grok",external:true}],{unavailable:true}),["claude"]);
+});
 
 test("platform shortcuts only reuse ordinary tabs at their exact HTTPS origin and path", () => {
   assert.deepEqual(platformLinks.map(link => link.id), ["antigravity","claude","codex","grok"]);

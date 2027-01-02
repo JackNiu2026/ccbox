@@ -138,7 +138,7 @@ try {
   await overview.getByText("洛杉矶 01").waitFor();
   await overview.getByText("128 ms").first().waitFor();
   await overview.getByText(ip, { exact: true }).waitFor();
-  assert.equal(await launchers.locator(".cc-launcher-art").count(), 4);
+  assert.equal(await launchers.count(), 0);
   assert.equal(lookups, 1);
   await shot("home-auto-query");
   await overview.getByRole("button", { name: /出口 IP 203/ }).click();
@@ -189,7 +189,7 @@ try {
   await quality.getByText("12").waitFor();
   assert.deepEqual(await quality.locator(".ip-traits > span").allTextContents(), ["原生", "住宅"]);
   assert.doesNotMatch(await quality.innerText(), /IPPure/);
-  assert.equal(await launchers.locator(".cc-launcher-art").count(), 4);
+  assert.equal(await launchers.count(), 0);
   await fits();
   await shot("home-compact");
   const previousJob = state.status.job;

@@ -1,3 +1,4 @@
+import { platformStorageKey } from "../src/client-view-state.mjs";
 import assert from "node:assert/strict";
 import { createWorkbench } from "./workbench-fixture.mjs";
 
@@ -33,6 +34,9 @@ await page.route("**/api/claude-desktop**", async route => {
 try {
   state.status.vm_running = state.status.ready = true;
   state.status.guest_system = "debian-13";
+  for (const system of ["debian-13","windows-11"]) {
+    await page.evaluate(key => localStorage.setItem(key,'["claude"]'), platformStorageKey(state.status,system));
+  }
   const initialCheck = page.waitForResponse("**/api/claude-desktop/update-check");
   await page.reload();
   await initialCheck;

@@ -326,13 +326,13 @@ try{
  await checkHomeScrolling(p);
  await p.setViewportSize({width:1280,height:850});
  Object.assign(lite.state.status,{ready:true,vm_running:true,job:{id:"install-3",kind:"start",running:false}});
- await apps.waitFor();
+ await p.locator(".connection-tools-link").waitFor();
+ assert.equal(await apps.count(),0);
  assert.equal(await card.count(),0);
  Object.assign(lite.state.status,{ready:false,vm_running:false,job:{id:"stop",kind:"stop",running:false}});
  await p.reload();
- await apps.waitFor();
- await apps.getByRole("button",{name:"展开 Claude",exact:true}).click();
- assert.equal(await apps.locator(".client-launch:disabled").count(),3);
+ await p.getByRole("button",{name:"平台管理",exact:true}).waitFor();
+ assert.equal(await apps.count(),0);
  assert.equal(await card.count(),0);
  assert.deepEqual(lite.errors,[]);
  console.log("PASS bundled setup stays in workbench and advances to network automatically, with no premature guest boot");

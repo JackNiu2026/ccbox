@@ -3,8 +3,8 @@ import { createWorkbench, readySafety } from "./workbench-fixture.mjs";
 
 const clients = [
   {provider:"codex", installed:true, session:{id:"sessionA",profileId:"a"}},
-  {provider:"antigravity", installed:false},
-  {provider:"grok", installed:false},
+  {provider:"antigravity", installed:true},
+  {provider:"grok", installed:true},
 ];
 const index = {revision:1, profiles:[
   {id:"a",provider:"codex",label:"Team"},
@@ -14,6 +14,7 @@ const writes = [];
 let claudeReads = 0;
 let usageRequests = 0;
 const { browser, page, errors, state } = await createWorkbench({
+  sidebarPlatforms: ["claude","codex","antigravity","grok"],
   viewport:{width:1024,height:640},
   beforeNavigate:async (page,state) => {
     state.account.guest_system = "debian-13";
@@ -126,7 +127,8 @@ try {
   await click("收起 Claude Desktop",sidebar);
   assert.equal(writes.length,0);
   await click("展开 Antigravity",sidebar);
-  assert.match(await sidebar.locator('[data-client="antigravity"] .client-launch').getAttribute("title"),/安装/);
+  assert.match(await sidebar.locator('[data-client="antigravity"] .client-launch').getAttribute("title"),/账号管理/);
+  clients[1].installed = false;
   await click("打开 Antigravity 客户端",sidebar);
   await page.getByRole("button",{name:"添加账号",exact:true}).waitFor();
   await click("工作台",sidebar);

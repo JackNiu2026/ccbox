@@ -7,6 +7,20 @@ export const platformLinks = [
   { id:"grok", name:"Grok", url:"https://grok.com/" },
 ];
 
+export function platformStorageKey(status, system) {
+  const directory = status?.environment_identity_directory || status?.environment_directory;
+  return "ccbox:platforms:" + JSON.stringify([system || "", directory || ""]);
+}
+
+export function visiblePlatforms(selected, rows, desktop) {
+  // A stopped guest or a failed probe cannot establish that an app was removed.
+  return platformLinks.map(link => link.id).filter(id => {
+    if (!selected.includes(id)) return false;
+    const row = id === "claude" ? desktop : rows.find(r => r.provider === id);
+    return !row || row.unavailable || Boolean(!row.pending && !row.external && row.installed);
+  });
+}
+
 export function webPlatform(tab) {
   if (tab?.kind !== "web" || tab.incognito || tab.login) return;
   try {

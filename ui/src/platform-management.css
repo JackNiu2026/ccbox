@@ -1,0 +1,20 @@
+.platform-manager header, .platform-manager article, .platform-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.platform-manager header { justify-content: space-between; padding-bottom: 18px; }
+.platform-manager article {
+  border-top: 1px solid var(--line);
+  padding-block: 20px;
+  flex-wrap: wrap;
+}
+.platform-manager article:last-child { padding-bottom: 0; }
+.platform-manager .cc-launcher-art { width: 34px; height: 34px; object-fit: contain; }
+.platform-manager h2 { margin: 0 0 4px; font-size: 16px; }
+.platform-manager p { margin: 0; color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; }
+.platform-manager > p { margin-bottom: 16px; color: var(--ink); }
+.platform-detail { flex: 1 1 180px; min-width: 0; }
+.platform-detail p { font-size: 13px; }
+.platform-actions { margin-inline-start: auto; flex-wrap: wrap; gap: 8px; }
+.platform-manager button { white-space: nowrap; }

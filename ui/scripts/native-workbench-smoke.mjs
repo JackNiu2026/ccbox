@@ -5,6 +5,7 @@ import { createWorkbench } from "./workbench-fixture.mjs";
 let baseline;
 for (const system of ["debian-13", "windows-11", "macos"]) {
   const fixture = await createWorkbench({
+    sidebarPlatforms: ["claude"],
     beforeNavigate: async (page, state) => {
       state.account.guest_system = system;
       state.status.guest_system = system;

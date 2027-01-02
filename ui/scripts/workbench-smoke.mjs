@@ -5,7 +5,7 @@ import { smokeCaptureDirectory } from "./smoke-captures.mjs";
 import { createWorkbench, chooseInline } from "./workbench-fixture.mjs";
 
 const output = await smokeCaptureDirectory("workbench");
-const { browser, page, state, errors } = await createWorkbench();
+const { browser, page, state, errors } = await createWorkbench({ sidebarPlatforms: ["claude"] });
 const checks = [];
 const shot = (name) =>
   page.screenshot({ path: join(output, name + ".png"), animations: "disabled" });
