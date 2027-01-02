@@ -92,20 +92,44 @@ func TestAIArchiveCollisionAndPurgeRestart(t *testing.T) {
 
 func TestAIProfilePrepareMissingAndForeignDisk(t *testing.T) {
 	shell := aiTestShell(t)
-	root := filepath.ToSlash(t.TempDir())
-	run := func(fresh, disk string) error {
-		cmd := exec.Command(shell, "--norc", "--noprofile", "-s")
-		cmd.Stdin = strings.NewReader("HOME='" + root + "'; HOME=$(cd \"$HOME\" && pwd -P); provider=codex; profile=" + aiA + "; fresh=" + fresh + "; disk=" + disk + "; bind=" + fresh + "\n" + aiPrepareScript)
-		return cmd.Run()
+	root := t.TempDir()
+	// The production script runs on Linux. BSD realpath lacks GNU -e.
+	// Resolve an existing directory physically on both test hosts.
+	const setup = `set -eu
+HOME=$(pwd -P)
+if [[ $4 == portable ]] || ! realpath -e "$HOME" >/dev/null 2>&1; then
+    realpath() { test "$1" = -e && test -d "$2" && (cd -P -- "$2" && pwd -P); }
+fi
+provider=codex
+profile=$1
+fresh=$2
+disk=$3
+bind=$fresh
+`
+	run := func(fresh, disk, resolver string) error {
+		cmd := exec.Command(shell, "--norc", "--noprofile", "-s", "--", aiA, fresh, disk, resolver)
+		cmd.Dir = root
+		cmd.Stdin = strings.NewReader(setup + aiPrepareScript)
+		output, err := cmd.CombinedOutput()
+		if err != nil && len(output) > 0 {
+			t.Logf("prepare: %s", output)
+		}
+		return err
 	}
-	if run("true", aiB) != nil || run("false", aiB) != nil || run("false", aiS) == nil {
-		t.Fatal("disk binding")
+	if err := run("true", aiB, "native"); err != nil {
+		t.Fatal("initial binding", err)
+	}
+	if err := run("false", aiB, "portable"); err != nil {
+		t.Fatal("reopen bound profile", err)
+	}
+	if run("false", aiS, "portable") == nil {
+		t.Fatal("foreign disk accepted")
 	}
 	base := filepath.Join(root, ".local", "share", "ccbox", "ai", "codex", aiA)
 	if err := os.Rename(base, base+".missing"); err != nil {
 		t.Fatal(err)
 	}
-	if run("false", aiB) == nil {
+	if run("false", aiB, "native") == nil {
 		t.Fatal("recreated initialized directory")
 	}
 	if _, err := os.Stat(base); !os.IsNotExist(err) {
