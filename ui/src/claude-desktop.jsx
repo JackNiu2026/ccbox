@@ -42,7 +42,7 @@ const confirmStop = confirm => confirm({
   confirm: "关闭应用",
 });
 
-export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zoom, setZoom, onConfirm, onStop, onUpdate, updateVersion, busy, refresh, refreshLabel, sidebarCollapsed, onExpand, children, automatic = false, deviceCheck = true, translation }) {
+export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zoom, setZoom, onConfirm, onStop, onInstall, onUpdate, updateVersion, busy, refresh, refreshLabel, sidebarCollapsed, onExpand, children, automatic = false, deviceCheck = true, translation }) {
   const [hidden, setHidden] = useState(() => {
     try { return localStorage.getItem("cage-desktop-toolbar-hidden") === "true"; }
     catch { return false; }
@@ -86,6 +86,10 @@ export function DesktopToolbar({ desktop, platform, title = "Claude Desktop", zo
           <span className="desktop-version">
             {desktop?.version ? `v${desktop.version}` : platform}
           </span>
+          {onInstall && <button type="button" className="desktop-update-button primary"
+            disabled={busy} title={tr("下载并安装 Claude Desktop")} onClick={onInstall}>
+            <Download size={15} aria-hidden="true" />{tr("下载")}
+          </button>}
           {updateButton}
         </span>
         <span className="desktop-toolbar-spacer" />
@@ -154,6 +158,7 @@ function ClaudeDesktopSession({
   localInstances,
   onInstanceChange,
   onDesktopInfo,
+  onDesktopVerified,
   openedDefault,
 }) {
   const [closedChooser, setClosedChooser] = useState("");
@@ -173,6 +178,8 @@ function ClaudeDesktopSession({
   const statusRevision = useRef(0);
   const ownJob = status.job?.kind?.startsWith("claude-desktop-");
   const busy = submitting || Boolean(status.job?.running) || Boolean(jobID);
+  const canInstall = !slot && !automatic && available && status.vm_running &&
+    desktop?.installed === false && !desktop.running && !statusError;
   const canUpdate = !slot && desktop?.installed && !automatic;
   const updateVersion = useDesktopUpdate(desktop?.version,
     Boolean(canUpdate && available && screenVisible && status.ready && status.vm_running && !busy));
@@ -183,6 +190,7 @@ function ClaudeDesktopSession({
     try {
       const value = await request;
       if (!valid() || revision !== statusRevision.current) return null;
+      if (!slot) onDesktopVerified?.({provider:"claude", installed:value?.installed});
       setDesktop(value);
       setStatusError("");
       return value;
@@ -194,7 +202,7 @@ function ClaudeDesktopSession({
     }
   };
   const run = async (action) => {
-    if (!available) return;
+    if (!available || submitting) return;
     statusRevision.current++;
     statusRequest.current = null;
     setSubmitting(true);
@@ -231,13 +239,15 @@ function ClaudeDesktopSession({
   useEffect(() => {
     if (!jobID || status.job?.id !== jobID || status.job.running) return;
     setJobID("");
+    if (status.job.canceled) return;
     if (status.job.error) {
       setError(status.job.error);
       return;
     }
     if (["claude-desktop-install", "claude-desktop-update"].includes(status.job.kind)) run("start");
     else refresh();
-  }, [status.job]);
+  }, [status.job, jobID]);
+  const installDesktop = canInstall ? () => run("install") : undefined;
   const stopAction = useRef(null);
   stopAction.current = async () => {
     if (busy || !desktop?.running || !await confirmStop(onConfirm)) return;
@@ -276,6 +286,7 @@ function ClaudeDesktopSession({
       />}
       <DesktopToolbar desktop={desktop} platform={automatic ? "Windows" : "Linux"} zoom={zoom} setZoom={setZoom} automatic={automatic}
         translation={desktop?.running && <TranslationShortcut />}
+        onInstall={installDesktop}
         onUpdate={canUpdate ? updateDesktop : undefined} updateVersion={updateVersion}
         deviceCheck={!slot}
         onConfirm={onConfirm} onStop={() => run("stop")} busy={busy || !available} refresh={() => refresh()} sidebarCollapsed={sidebarCollapsed} onExpand={onExpand}>
@@ -336,17 +347,18 @@ function ClaudeDesktopSession({
             <p>
               {slot ? tr("此实例使用独立的登录资料和应用设置。") : "Chat 和 Code 共用一个官方应用。在 CCBox 内安装、登录并使用，项目文件来自已打开的文件夹。"}
             </p>
-            {!slot && !desktop?.installed && (
+            {canInstall && (
               <p>
                 首次使用时从 Anthropic 官方源下载，不增加 CCBox 默认安装包体积。
               </p>
             )}
             <div className="desktop-actions">
-              {desktop && (!slot || desktop.installed) && (
+              {automatic && desktop?.installed === false && <p>{tr("请先在当前系统中安装 Claude Desktop。")}</p>}
+              {(desktop?.installed || canInstall) && (
                 <button
                   className="primary"
                   disabled={busy || !status.vm_running}
-                  onClick={() => run(desktop.installed ? "start" : "install")}
+                  onClick={desktop.installed ? () => run("start") : installDesktop}
                 >
                   {desktop.installed ? (
                     <Monitor size={16} />
@@ -365,11 +377,11 @@ function ClaudeDesktopSession({
                   更新 / 修复安装
                 </button>
               )}
-              {!desktop && (
+              {(!desktop || statusError) && (
                 <button
                   className="quiet-button"
                   disabled={busy}
-                  onClick={refresh}
+                  onClick={() => refresh()}
                 >
                   重新读取状态
                 </button>

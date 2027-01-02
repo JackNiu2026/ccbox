@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { fileURLToPath } from "node:url";
+import { platformStorageKey } from "../src/client-view-state.mjs";
 import { readySafety, createWorkbench } from "./workbench-fixture.mjs";
 const output = new URL(
   "../../_output/ui-smoke/claude-desktop/",
   import.meta.url,
 );
 await fs.mkdir(output, { recursive: true });
-const { browser, page, state, errors } = await createWorkbench({ sidebarPlatforms: ["claude"] });
+const { browser, page, state, errors } = await createWorkbench();
 await page.addInitScript(() => {
   window.EventSource = class extends EventTarget {
     constructor() { super(); window.desktopBrowserEvents = this; }
@@ -59,7 +60,17 @@ try {
   );
   await page.getByRole("button", { name: "工作台", exact: true }).click();
   await page.getByRole("button", { name: "打开 Claude 桌面版", exact: true }).click();
+  const desktopToolbar = page.locator(".claude-desktop-toolbar");
+  const topDownload = desktopToolbar.getByRole("button", {name:"下载",exact:true});
+  await topDownload.waitFor({timeout:5000});
   await page.getByRole("button", { name: "下载并安装", exact: true }).waitFor();
+  for (const width of [820,1280]) {
+    await page.setViewportSize({ width, height: 720 });
+    const platform = await desktopToolbar.locator(".desktop-version").boundingBox();
+    const download = await topDownload.boundingBox();
+    assert.ok(download.x >= platform.x+platform.width && download.x+download.width <= width);
+    assert.ok(Math.abs(download.y+download.height/2-platform.y-platform.height/2)<=2);
+  }
   assert.deepEqual(
     actions,
     [],
@@ -68,17 +79,21 @@ try {
   await page.screenshot({
     path: fileURLToPath(new URL("desktop-install.png", output)),
   });
-  await page.getByRole("button", { name: "下载并安装", exact: true }).click();
+  await topDownload.click();
   await page
     .getByRole("alert")
     .filter({ hasText: "安装源暂时不可用" })
     .waitFor();
+  const preference = platformStorageKey(state.status,state.account.guest_system);
+  const installed = () => page.evaluate(key => JSON.parse(localStorage.getItem(key) || "[]").includes("claude"),preference);
   assert.equal(desktop.installed, false);
+  assert.equal(await installed(),false,"a failed install must not enable offline account management");
   failInstall = false;
   await page.getByRole("button", { name: "下载并安装", exact: true }).click();
   await page.getByRole("button", { name: "关闭应用", exact: true }).waitFor();
   assert.deepEqual(actions, ["install", "install", "start"]);
-  const desktopToolbar = page.locator(".claude-desktop-toolbar");
+  assert.equal(await topDownload.count(),0);
+  assert.equal(await installed(),true,"the default Desktop must be verified before enabling offline accounts");
   const sendBrowserState = (focus) => page.evaluate((snapshot) => {
     window.desktopBrowserEvents.onmessage({ data: JSON.stringify(snapshot) });
   }, { tabs: state.tabs, active: state.active, focus });

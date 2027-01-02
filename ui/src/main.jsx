@@ -1945,6 +1945,7 @@ function App({ firstLaunch, established = false }) {
               onStatus={notify} onFallback={(text, message) => setTransfer({ text, message })} visible={!settingsOpen && !managementPage} onConfirm={confirm}
               sidebarCollapsed={sidebarCollapsed} onExpand={() => persist("cage-sidebar-collapsed", false, setSidebarCollapsed)} />}
             {!storageRecovery && desktopOpen && !macGuest && <ClaudeDesktop
+              onDesktopVerified={library.reconcile}
               onDesktopInfo={setDesktopInfo} instance={desktopInstance} onInstanceChange={setDesktopInstance}
               localInstances={localDesktopInstances}
               uploads={desktopFiles.uploads}

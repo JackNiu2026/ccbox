@@ -71,8 +71,11 @@ export function usePlatformLibrary({status, system, active, available, confirm, 
   // Only a fresh, authoritative read can retire an old shortcut. During
   // installation the previous catalog may still say the app is missing.
   const reconcile = row => {
-    if (row && !row.pending && !row.unavailable && row.installed === false && selection.current.includes(row.provider))
-      select(row.provider,false);
+    if (!row || row.pending || row.unavailable || typeof row.installed !== "boolean") return;
+    const recorded = selection.current.includes(row.provider);
+    // The default Desktop can also be installed from its own toolbar.
+    if (row.provider === "claude" && row.installed && !recorded) select("claude",true);
+    else if (recorded && !row.installed) select(row.provider,false);
   };
   const clearJob = () => {
     try { sessionStorage.removeItem(key + ":job"); } catch { /* In-memory only. */ }
