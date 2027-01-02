@@ -27,14 +27,16 @@ test("platform preferences follow the environment identity, not a shared project
   assert.notEqual(platformStorageKey({environment_directory:"a"}),platformStorageKey({environment_directory:"b"}));
 });
 
-test("only opted-in platforms appear and a missing application is distinct from a failed probe", () => {
+test("Claude is the only default shortcut and can be explicitly hidden without an installation", () => {
   const selected = ["grok","claude","codex","unknown"];
   const rows = [{provider:"codex",installed:true},{provider:"grok",installed:false}];
-  assert.deepEqual(visiblePlatforms([],rows,{installed:true}),[]);
-  assert.deepEqual(visiblePlatforms(selected,rows,{installed:true}),["claude","codex"]);
-  assert.deepEqual(visiblePlatforms(selected,rows,{installed:false}),["codex"]);
-  assert.deepEqual(visiblePlatforms(selected,[],null),["claude","codex","grok"]);
-  assert.deepEqual(visiblePlatforms(selected,[{provider:"codex",pending:true},{provider:"grok",external:true}],{unavailable:true}),["claude"]);
+  assert.deepEqual(visiblePlatforms([],[]),["claude"]);
+  assert.deepEqual(visiblePlatforms([],rows),["claude"]);
+  assert.deepEqual(visiblePlatforms([],rows,true),[]);
+  assert.deepEqual(visiblePlatforms(["codex"],rows),["claude","codex"]);
+  assert.deepEqual(visiblePlatforms(selected,rows,true),["codex"]);
+  assert.deepEqual(visiblePlatforms(selected,[]),["claude","codex","grok"]);
+  assert.deepEqual(visiblePlatforms(selected,[{provider:"codex",pending:true},{provider:"grok",external:true}]),["claude"]);
 });
 
 test("platform shortcuts only reuse ordinary tabs at their exact HTTPS origin and path", () => {

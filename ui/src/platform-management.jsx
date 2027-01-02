@@ -27,6 +27,7 @@ function readSelection(key) {
 export function usePlatformLibrary({status, system, active, available, confirm, notify}) {
   const key = clientStorageKey(platformStorageKey(status, system));
   const [selected, setSelected] = useState([]);
+  const [claudeHidden, setClaudeHidden] = useState(false);
   const [desktop, setDesktop] = useState(null);
   const [revision, refresh] = React.useReducer(value => value + 1, 0);
   const [install, setInstall] = useState(null);
@@ -38,6 +39,8 @@ export function usePlatformLibrary({status, system, active, available, confirm, 
   const canInstall = !mac && !system?.startsWith("windows");
   useLayoutEffect(() => {
     current.current = key;
+    try { setClaudeHidden(localStorage.getItem(key + ":hide-claude") === "true"); }
+    catch { setClaudeHidden(false); }
     selection.current = readSelection(key);
     setSelected(selection.current);
     setDesktop(null);
@@ -52,6 +55,16 @@ export function usePlatformLibrary({status, system, active, available, confirm, 
     selection.current = next;
     setSelected(next);
     try { localStorage.setItem(key, JSON.stringify(next)); }
+    catch { notify(tr("无法保存侧栏设置，本次选择仅在当前窗口生效。")); }
+  };
+
+  // The default shortcut is independent of the last confirmed installation
+  // used by offline account management.
+  const toggleShortcut = (id, enabled) => {
+    if (id !== "claude") return select(id,enabled);
+    if (current.current !== key) return;
+    setClaudeHidden(!enabled);
+    try { localStorage.setItem(key + ":hide-claude", String(!enabled)); }
     catch { notify(tr("无法保存侧栏设置，本次选择仅在当前窗口生效。")); }
   };
 
@@ -106,8 +119,10 @@ export function usePlatformLibrary({status, system, active, available, confirm, 
     if (!install?.id) return;
     if (finished) {
       if (checkInstall && !desktop) return;
-      if (!job.error && !job.canceled && (!checkInstall || desktop.installed))
+      if (!job.error && !job.canceled && (!checkInstall || desktop.installed)) {
         select(install.provider, install.action === "install");
+        if (checkInstall) toggleShortcut("claude",true);
+      }
       clearJob();
     } else if (job?.id !== install.previous && job?.id !== install.id) {
       clearJob();
@@ -135,15 +150,16 @@ export function usePlatformLibrary({status, system, active, available, confirm, 
       notify(e.message);
     }
   };
-  const visible = rows => visiblePlatforms(selected, rows, desktop);
-  return {key, desktop, reconcile, track, unsupported, canInstall, available, select, selected, visible, download, refresh, installing:Boolean(install)};
+  const visible = rows => visiblePlatforms(selected, rows, claudeHidden);
+  return {key, desktop, reconcile, track, unsupported, canInstall, available, toggleShortcut, selected, visible, download, refresh, installing:Boolean(install)};
 }
 
 export function PlatformManager({ai, library}) {
   const busy = ai.busy || library.installing;
+  const shortcuts = library.visible(ai.rows);
   return <section className="platform-manager">
     <header>
-      <p>{tr("下载并安装后，平台将显示在左侧栏。移除入口会保留应用和账号资料。")}</p>
+      <p>{tr("Claude 默认显示在侧栏，其他平台安装后显示。移除入口会保留应用和账号资料。")}</p>
       <button disabled={!library.available || busy} onClick={() => { library.refresh(); void ai.refresh(); }}>
         <RefreshCw size={15}/>{tr("刷新")}</button>
     </header>
@@ -153,7 +169,9 @@ export function PlatformManager({ai, library}) {
       const claude = id === "claude";
       const row = claude ? library.desktop : ai.rows.find(item => item.provider === id);
       const label = providerNames[id] || name;
-      const added = library.selected.includes(id);
+      const added = shortcuts.includes(id);
+      const shortcutButton = <button disabled={busy} onClick={() => library.toggleShortcut(id,!added)}>
+        {tr(added ? "从侧栏移除" : "添加到侧栏")}</button>;
       const plan = row?.plan?.id && !row.plan.removeOnly && row.plan;
       let message, action;
       if (!library.available) message = tr("等待环境就绪");
@@ -173,8 +191,7 @@ export function PlatformManager({ai, library}) {
         </>;
       } else if (row.installed) {
         message = [tr("已安装"), row.version, added && tr("已添加到侧栏")].filter(Boolean).join(" · ");
-        action = <button disabled={busy} onClick={() => library.select(id,!added)}>
-          {tr(added ? "从侧栏移除" : "添加到侧栏")}</button>;
+        action = shortcutButton;
       } else if (claude && !library.canInstall) message = tr("请先在当前系统中安装 Claude Desktop。");
       else {
         message = plan ? [plan.version,plan.summary].filter(Boolean).join(" · ") : tr("未安装");
@@ -186,8 +203,8 @@ export function PlatformManager({ai, library}) {
             <Download size={15}/>{tr(plan ? "下载并安装" : "下载")}</button>
         </>;
       }
-      if (added && !action && (!row || row.unavailable || !library.available))
-        action = <button disabled={busy} onClick={() => library.select(id,false)}>{tr("从侧栏移除")}</button>;
+      if (claude && !row?.installed) action = <>{shortcutButton}{action}</>;
+      else if (added && !action && (!row || row.unavailable || !library.available)) action = shortcutButton;
       return <article key={id} aria-label={label}>
         <LauncherArt kind={id}/>
         <div className="platform-detail"><h2>{label}</h2><p>{message}</p></div>

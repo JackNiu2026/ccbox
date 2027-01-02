@@ -6,7 +6,7 @@
   "下载并安装 Claude Desktop？": "Download and install Claude Desktop?",
   "将在当前环境安装 Claude Desktop，安装成功后自动添加到侧栏。": "Claude Desktop will be installed in this environment and added to the sidebar when ready.",
   "下载并安装": "Download and install",
-  "下载并安装后，平台将显示在左侧栏。移除入口会保留应用和账号资料。": "Platforms appear in the sidebar after installation. Removing a shortcut keeps the app and account data.",
+  "Claude 默认显示在侧栏，其他平台安装后显示。移除入口会保留应用和账号资料。": "Claude appears in the sidebar by default. Other platforms appear after installation. Removing a shortcut keeps the app and account data.",
   "请先启动 CCBox 环境": "Start the CCBox environment first",
   "请先连接线路，再下载客户端。": "Connect to a route before downloading apps.",
   "已添加到侧栏": "In sidebar",

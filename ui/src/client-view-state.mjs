@@ -12,11 +12,13 @@ export function platformStorageKey(status, system) {
   return "ccbox:platforms:" + JSON.stringify([system || "", directory || ""]);
 }
 
-export function visiblePlatforms(selected, rows, desktop) {
+export function visiblePlatforms(selected, rows, claudeHidden = false) {
   // A stopped guest or a failed probe cannot establish that an app was removed.
   return platformLinks.map(link => link.id).filter(id => {
+    // Claude also provides web and CLI shortcuts before Desktop is installed.
+    if (id === "claude") return !claudeHidden;
     if (!selected.includes(id)) return false;
-    const row = id === "claude" ? desktop : rows.find(r => r.provider === id);
+    const row = rows.find(r => r.provider === id);
     return !row || row.unavailable || Boolean(!row.pending && !row.external && row.installed);
   });
 }
