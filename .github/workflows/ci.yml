@@ -105,7 +105,8 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/profile-qa" --no-audit --no-fund --ignore-scripts playwright@1.56.1
           export CAGE_PLAYWRIGHT_MODULE="$RUNNER_TEMP/profile-qa/node_modules/playwright"
-          export CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          CAGE_TEST_BROWSER_PATH="$(command -v google-chrome)"
+          export CAGE_TEST_BROWSER_PATH
           export CCBOX_QA_TMP="$GITHUB_WORKSPACE/tmp/profile-qa"
           mkdir -p "$CCBOX_QA_TMP"
           node ui/scripts/platform-regression.mjs
