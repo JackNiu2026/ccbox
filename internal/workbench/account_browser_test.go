@@ -135,3 +135,39 @@ func TestAccountBrowserLockEndsGuestSignIn(t *testing.T) {
 		t.Fatal("login retained after local lock")
 	}
 }
+func TestAccountBrowserRuntimeUsesLiveProof(t *testing.T) {
+	s, _ := grantedToolUpdateServer(t)
+	id := strings.Repeat("b", 24)
+	if err := s.saveClaudeAccounts(claudeAccountList{Accounts: []claudeAccount{{ID: id, Source: "managed", Email: "saved@example.org"}}}); err != nil {
+		t.Fatal(err)
+	}
+	s.credentials.Token = "fixture-token"
+	s.guestManifest = &cage.GuestManifest{Protocol: 1, AppVersion: "1.4.1", Revision: "93bace504515850077064504ff504fafed51900583effb3e3830ac7d7d3507ae"}
+	selection := claudeSelection{ID: id, GuestID: id}
+	for _, proof := range []string{"", "wrong", cage.RequiredGuestManifest().Revision} {
+		guest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/health" {
+				_ = json.NewEncoder(w).Encode(map[string]any{"ready": true, "browserRuntime": proof})
+				return
+			}
+			if proof != cage.RequiredGuestManifest().Revision {
+				t.Error("login attempted with stale controller")
+			}
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		}))
+		s.browserControl = localBrowserClient(t, s.lifetimeContext(), guest)
+		_, done, err := s.reserveAccountBrowser(context.Background(), selection)
+		if done != nil {
+			done()
+		}
+		s.browserControl.close()
+		guest.Close()
+		if proof == cage.RequiredGuestManifest().Revision {
+			if err != nil {
+				t.Fatal(err)
+			}
+		} else if !errors.Is(err, errGuestUpdateRequired) {
+			t.Fatal(err)
+		}
+	}
+}

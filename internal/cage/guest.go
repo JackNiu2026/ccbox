@@ -536,6 +536,33 @@ func (m GuestManifest) Current() bool {
 	return !m.Updating && m.Protocol == required.Protocol && m.Revision == required.Revision
 }
 
+// Only revisions with the same browser launcher and supporting libraries
+// can load the bundled controller without replacing installed guest files.
+var browserRuntimeSources = map[string][]string{
+	"1.4.1": {prior141, sidebar141, inline141},
+	"1.5.0": {inline141, platform150, account150},
+}
+
+const (
+	account150  = "6cacbd4d5617f5339e8abd42d97310c79bacb6975056071506eb60f91845b863"
+	platform150 = "aeeb564e0df565e783afeb989112ce9d1e450caff43025d0a20a87939737c1b2"
+	inline141   = "93bace504515850077064504ff504fafed51900583effb3e3830ac7d7d3507ae"
+	prior141    = "c3c1fd30b11bb1a10dc33b4279ec6d2befd9fa46363bead63235d0d656435858"
+	sidebar141  = "7e7cc872da7369c79cfc0075dc8311808cc33a4e2b97232c4de53cb74d622013"
+)
+
+func (m GuestManifest) SupportsBrowserRuntime() bool {
+	if m.Updating || m.Protocol != 1 {
+		return false
+	}
+	for _, revision := range browserRuntimeSources[m.AppVersion] {
+		if m.Revision == revision {
+			return true
+		}
+	}
+	return false
+}
+
 // These published guests use compatible helpers and tool prerequisites.
 // Never install their replacements implicitly when attaching.
 func (m GuestManifest) CanUpdateTools() bool {
@@ -546,16 +573,9 @@ func (m GuestManifest) CanUpdateTools() bool {
 	// ccbox-v1.4.0-build.2 and build.3 predate the optional /claude-reply
 	// endpoint. Existing connections and tool prerequisites are unchanged.
 	const unified140 = "bf2b3f1a71be93e518d6fe8b51d3a45d01c9208c0655782c00a2bb86f32c6421"
-	// Existing 1.4.1 guests can load the bundled adapter on normal startup.
-	const account150 = "6cacbd4d5617f5339e8abd42d97310c79bacb6975056071506eb60f91845b863"
-	const platform150 = "aeeb564e0df565e783afeb989112ce9d1e450caff43025d0a20a87939737c1b2"
-	const inline141 = "93bace504515850077064504ff504fafed51900583effb3e3830ac7d7d3507ae"
-	const prior141 = "c3c1fd30b11bb1a10dc33b4279ec6d2befd9fa46363bead63235d0d656435858"
-	const sidebar141 = "7e7cc872da7369c79cfc0075dc8311808cc33a4e2b97232c4de53cb74d622013"
 	// The 1.5.0 builds through 39f9b28 still used the 1.4.1 browser agent.
 	return m.Current() || (!m.Updating && m.Protocol == 1 &&
-		((m.AppVersion == "1.5.0" && (m.Revision == inline141 || m.Revision == platform150 || m.Revision == account150)) ||
-			(m.AppVersion == "1.4.1" && (m.Revision == prior141 || m.Revision == sidebar141 || m.Revision == inline141)) ||
+		(m.SupportsBrowserRuntime() ||
 			(m.AppVersion == "1.3.0" && m.Revision == shipped130) ||
 			(m.AppVersion == "1.3.1" && m.Revision == shipped131) ||
 			(m.AppVersion == "1.4.0" && (m.Revision == shipped140 || m.Revision == liteGPU140 || m.Revision == unified140))))

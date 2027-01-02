@@ -79,6 +79,12 @@ test("public desktop packages default to bundled setup, with updates kept separa
   }
 });
 
+test("signing inputs cannot trigger a Windows or Linux signature", () => {
+  const flow = read(".github/workflows/release-platforms.yml");
+  assert.ok(flow.includes("unsigned_preview: ${{ inputs.unsigned_preview || inputs.signing_inputs_only }}"));
+  assert.ok(flow.split("  sign-linux:")[1].split("runs-on:")[0].includes("!inputs.signing_inputs_only"));
+});
+
 test("Linux signing stays mandatory and website assembly rejects offline packages", () => {
   const release = read(".github/workflows/release-platforms.yml");
   assert.match(release, /if: .*needs.linux.result == 'success'/);

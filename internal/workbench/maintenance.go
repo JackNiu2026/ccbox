@@ -243,7 +243,7 @@ func resumeWithTranslation(resume string) string {
 	// Optional, local-only adapter. Do not interrupt an existing browser or
 	// make a failed plugin load prevent a normal start.
 	const plugin = `if ! systemctl is-active --quiet cage-browser.service; then
-  sudo -n python3 -I - || echo 'CCBox: inline adapter unavailable' >&2
+  sudo -n python3 -I - || echo 'CCBox: bundled browser runtime unavailable, using installed components' >&2
 fi
 `
 	const fallback = `drop=/run/systemd/system/cage-browser.service.d/ccbox-translation.conf

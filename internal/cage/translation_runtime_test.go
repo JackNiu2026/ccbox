@@ -1,6 +1,7 @@
 package cage
 
 import (
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -40,6 +41,23 @@ assert adapt(expected, plugin) == expected
 	// Keep the large bundle off the Windows command line.
 	cmd := exec.Command(python, "-IB", "-")
 	cmd.Stdin = strings.NewReader(script)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+}
+
+func TestBrowserRuntimeSync(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Skip("requires Python")
+	}
+	data, err := os.ReadFile("browser-runtime-test.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.Replace(BrowserTranslationRuntime(), "\nprepare({", "\nplugin = dict({", 1)
+	cmd := exec.Command(python, "-IB", "-")
+	cmd.Stdin = strings.NewReader(script + "\n" + string(data))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}

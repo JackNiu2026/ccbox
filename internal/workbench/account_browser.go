@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/sylvinus/agent-vm/internal/cage"
 )
 
 var (
@@ -20,6 +22,19 @@ var (
 func (s *Server) accountBrowserRoute(ctx context.Context) bool {
 	cfg, err := loadConfig(s.configPath)
 	return err == nil && cfg.RequireManagedProxy(s.profile) == nil && s.phoneSurfaceNetwork(ctx)
+}
+
+// Only the live authenticated browser can attest its temporary runtime.
+func (s *Server) liveBrowserRuntime(ctx context.Context, manifest *cage.GuestManifest, token string) bool {
+	if manifest == nil || !manifest.SupportsBrowserRuntime() || token == "" || s.macosGuest != nil || s.windowsGuest != nil {
+		return false
+	}
+	var health struct {
+		Ready    bool   `json:"ready"`
+		Revision string `json:"browserRuntime"`
+	}
+	b, err := s.guestAPI(ctx, token, "GET", "/health", nil)
+	return err == nil && json.Unmarshal(b, &health) == nil && health.Ready && health.Revision == cage.RequiredGuestManifest().Revision
 }
 
 // Caller owns s.op until the terminal has been published or the reservation
@@ -46,14 +61,14 @@ func (s *Server) reserveAccountBrowser(ctx context.Context, selection claudeSele
 		return "", nil, errAccountBrowserIdentity
 	}
 	s.mu.Lock()
-	current := s.guestManifest != nil && s.guestManifest.Current()
+	manifest := s.guestManifest
 	token := s.credentials.Token
 	s.mu.Unlock()
-	if !current {
-		return "", nil, errGuestUpdateRequired
-	}
 	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
 	defer cancel()
+	if manifest == nil || (!manifest.Current() && !s.liveBrowserRuntime(ctx, manifest, token)) {
+		return "", nil, errGuestUpdateRequired
+	}
 	if !s.accountBrowserRoute(ctx) {
 		return "", nil, errAccountBrowserRoute
 	}

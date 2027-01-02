@@ -563,6 +563,7 @@
   "暂时无法刷新 Claude 账号。": "Claude accounts could not be refreshed.",
   "正在读取 Claude 账号…": "Loading Claude accounts…",
   "创建 Claude 终端": "Create Claude terminal",
+  "浏览器已同步，其他组件可选更新": "Browser synced, other component updates optional",
   "有可用更新": "Update available",
   "通过已应用的代理测试 Debian 软件源域名解析。": "Test Debian package repository DNS through the applied proxy.",
   "备用加密 DNS（每行一个，最多 4 个）": "Fallback encrypted DNS (one per line, up to 4)",

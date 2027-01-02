@@ -24,6 +24,10 @@ on:
         description: Include the unsigned Mac ZIPs as manual previews
         type: boolean
         default: false
+      signing_inputs_only:
+        description: Prepare unsigned desktop signing inputs only, without calling any signer
+        type: boolean
+        default: false
       unsigned_preview:
         description: Build Windows without signing. Mac builds normally produce external-signing ZIPs.
         type: boolean
@@ -86,7 +90,7 @@ jobs:
     with:
       ref: ${{ inputs.ref }}
       release: true
-      unsigned_preview: ${{ inputs.unsigned_preview }}
+      unsigned_preview: ${{ inputs.unsigned_preview || inputs.signing_inputs_only }}
       offline_media: ${{ !inputs.update_only && 'lite' || '' }}
       artifact_name: release-windows
   linux:
@@ -100,7 +104,7 @@ jobs:
       artifact_name: candidate-linux
   sign-linux:
     needs: linux
-    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && needs.linux.result == 'success'
+    if: github.repository == 'JackNiu2026/ccbox' && github.ref == 'refs/heads/main' && github.event_name == 'workflow_dispatch' && !inputs.signing_inputs_only && needs.linux.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     environment: linux-signing
@@ -172,7 +176,7 @@ jobs:
       architecture: amd64
   android:
     needs: validate
-    if: inputs.platform == 'all' || inputs.platform == 'android'
+    if: (!inputs.signing_inputs_only) && (inputs.platform == 'all' || inputs.platform == 'android')
     uses: ./.github/workflows/mobile-build.yml
     secrets: inherit
     with:

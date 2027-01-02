@@ -63,6 +63,7 @@ func (s *Server) environmentVersions(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	s.mu.Lock()
 	generation := s.guestUpdateGeneration
+	browserToken := s.credentials.Token
 	s.mu.Unlock()
 	running := s.vmRunning()
 	components := componentVersions{Status: "stopped", Required: cage.RequiredGuestManifest()}
@@ -107,6 +108,9 @@ CAGE_VERSIONS`)
 				components.Status = "update_required"
 				if snapshot.Manifest != nil && snapshot.Manifest.CanAttach() {
 					components.Status = "update_available"
+					if s.liveBrowserRuntime(ctx, snapshot.Manifest, browserToken) {
+						components.Status = "browser_synced"
+					}
 				}
 			}
 			if snapshot.Manifest != nil && snapshot.Manifest.Updating {

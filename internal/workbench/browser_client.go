@@ -117,7 +117,7 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 		}
 		_ = json.Unmarshal(data, &result)
 		if (path == "/platform-users" || path == "/platform-new" || path == "/platform-account-new") && (result.Error == "Unknown browser action" || result.Error == "Tab no longer exists" || response.StatusCode == http.StatusNotFound) {
-			return nil, errors.New("当前环境尚不支持独立平台浏览器，请在设置中更新环境组件后重试。")
+			return nil, errors.New("当前浏览器缺少独立用户功能。请先保存工作，完整停止并重新启动环境以自动同步。仍失败时请在设置中更新环境组件。")
 		}
 		if path == "/claude-reply" {
 			switch result.Error {
