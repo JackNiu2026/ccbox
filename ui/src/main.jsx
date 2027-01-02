@@ -42,7 +42,7 @@ import { ClaudeDesktop } from "./claude-desktop";
 import { ClaudeAccountsPanel, useClaudeAccounts } from "./claude-accounts";
 import { PlatformManager, usePlatformLibrary } from "./platform-management";
 import { accountsPage, sessionPage, useAIClients } from "./ai-clients";
-import { accountPlatforms, clientScope, webPlatform } from "./client-view-state.mjs";
+import { accountPlatforms, clientScope, browserUserTabs, platformForURL, webPlatform } from "./client-view-state.mjs";
 import { AccountProvider, AccountGate, useAccount } from "./account";
 import { BrowserHeader, BrowserTabRail, TerminalHeader, ExpandSidebar, ExpandPane } from "./pane-headers";
 import { useDownloadNotifications, useDesktopFiles } from "./browser-downloads";
@@ -459,7 +459,7 @@ function App({ firstLaunch, established = false }) {
     }
     setDesktopOpen(false);
     setHome(false);
-    if (tab?.kind === "browser-settings") setLayout({ active: id });
+    if (tab?.kind === "browser-settings" || (dualBrowser && tab?.kind === "web" && tab.platform !== current?.platform)) setLayout({ active: id });
     else setActive(id);
     if (!tab?.incognito) rememberActiveTab(id);
     if (tab?.kind === "terminal") {
@@ -555,6 +555,7 @@ function App({ firstLaunch, established = false }) {
   const openBrowserPage = async (
     url = browserHome,
     incognito = Boolean(current?.incognito),
+    platform,
   ) => {
     if (!browserAvailable) {
       notify("此 Windows 云端环境的浏览器尚未接通。当前可使用隔离 PowerShell 终端。");
@@ -562,7 +563,7 @@ function App({ firstLaunch, established = false }) {
     }
     setTailnetLogin(null);
     browserDismissed.current = false;
-    const result = await action("/browser/new", { url, incognito });
+    const result = await action("/browser/new", { url, incognito, platform });
     if (result) {
       setManagementPage("");
       setDesktopOpen(false);
@@ -575,17 +576,22 @@ function App({ firstLaunch, established = false }) {
               {
                 id: result.id,
                 incognito,
+                platform,
                 kind: "web",
                 url,
                 title: "新标签页",
               },
             ],
       );
-      setActive(result.id);
+      if (platform !== current?.platform) setLayout({active:result.id});
+      else setActive(result.id);
     }
     return result;
   };
-  const newPage = () => openBrowserPage();
+  const newPage = () => {
+    const tab = liveBrowser || current;
+    return openBrowserPage(browserHome, Boolean(tab?.incognito), webPlatform(tab));
+  };
   const showBrowserResult = result => {
     if (!result?.id) return;
     browserDismissed.current = false;
@@ -606,18 +612,15 @@ function App({ firstLaunch, established = false }) {
   };
   const openSettingsPageResult = result => result.id ? showBrowserResult(result) : openBrowserPage(result.url, false);
   const openBrowser = async () => {
-    const tab =
-      tabs.find(
-        (t) => t.id === lastBrowserTab.current && t.kind !== "terminal",
-      ) ||
-      tabs.find((t) => t.id === browser.active && t.kind !== "terminal") ||
-      tabs.find((t) => t.kind !== "terminal");
-    if (!tab) return newPage();
+    const regular = browserUserTabs(tabs);
+    const tab = regular.find(t => t.id === lastBrowserTab.current) ||
+      regular.find(t => t.id === browser.active) || regular[0];
+    if (!tab) return openBrowserPage(browserHome, false);
     await select(tab.id);
     // A restored Chromium session can contain only its startup placeholder.
     // Resolve it on explicit open, never on a background popup or login.
     if (tab.kind === "web" && tab.url === "about:blank" && !tab.incognito && !tab.login &&
-        !tabs.some(t => t.id !== tab.id && t.kind !== "terminal") &&
+        regular.length === 1 &&
         network.mode === "open" && browserHome !== "about:blank") {
       await navigate(tab.id, browserHome);
     }
@@ -806,11 +809,12 @@ function App({ firstLaunch, established = false }) {
       const group = displayTabs.filter((item) =>
         tab.kind === "terminal"
           ? item.kind === "terminal" && item.workspace === tab.workspace
-          : item.kind !== "terminal",
+          : item.kind !== "terminal" && item.platform === tab.platform,
       );
       const at = group.findIndex((item) => item.id === tab.id);
       const next = group[at + 1] || group[at - 1];
       if (next) await select(next.id);
+      else if (tab.kind !== "terminal") closeBrowser();
       else setActive("");
     }
   };
@@ -822,6 +826,12 @@ function App({ firstLaunch, established = false }) {
       if (network.mode !== "open" && !isGuestLocalURL(url)) {
         setSafetyOpen(true);
         notify("请先完成关键检查，再访问外部网站。");
+        return;
+      }
+      const source = tabs.find(t => t.id === id);
+      const destination = platformForURL(url);
+      if (source && !source.incognito && !source.login && destination && destination !== source.platform) {
+        await openBrowserPage(url, false, destination);
         return;
       }
       await action("/browser/navigate", { id, url });
@@ -1217,7 +1227,7 @@ function App({ firstLaunch, established = false }) {
     };
   }, [status?.ready, browserAvailable]);
   useEffect(() => {
-    if (current && current.kind !== "terminal")
+    if (current && current.kind !== "terminal" && !current.platform)
       lastBrowserTab.current = current.id;
     document.title =
       (current?.title && current.title !== "新标签页"
@@ -1530,7 +1540,7 @@ function App({ firstLaunch, established = false }) {
   const displayTabs = orderedTabs(tabs, metadata).map((tab) =>
     tab.claude_account_id || tab.terminalKind === "claude-login" ? { ...tab,
       claudeLabel: terminalAccountName(tab), claudeAccountNumber: claudeNumbers.get(tab.claude_account_id) } : tab);
-  const browserTabs = displayTabs.filter((tab) => tab.kind !== "terminal");
+  const browserTabs = browserUserTabs(displayTabs, liveBrowser || current);
   const switchTabs =
     terminal && !showHome
       ? displayTabs.filter(
@@ -1663,8 +1673,8 @@ function App({ firstLaunch, established = false }) {
     back={tab.kind !== "browser-settings" && (browser.split?.history?.[tab.id]?.back ?? (tab.id === browser.active && browser.back))}
     forward={tab.kind !== "browser-settings" && (browser.split?.history?.[tab.id]?.forward ?? (tab.id === browser.active && browser.forward))}
     action={action} onSelect={select} onClose={closeTab} onRename={renameTab} onPin={pinTab} onReorder={reorder}
-    onNew={newPage} onNavigate={address => navigate(tab.id, address)} onOpen={openBrowserPage}
-    onNewPrivate={() => openBrowserPage(undefined, true)} onNewRegular={() => openBrowserPage(undefined, false)}
+    onNew={newPage} onNavigate={address => navigate(tab.id, address)} onOpen={url => openBrowserPage(url, Boolean(tab.incognito), tab.incognito ? undefined : platformForURL(url) || webPlatform(tab))}
+    onNewPrivate={() => openBrowserPage(undefined, true)} onNewRegular={() => openBrowserPage(browserHome, false, webPlatform(tab))}
     onSettings={openBrowserSettings}
     onReload={() => tab.kind === "browser-settings" ? setBrowserSettingsRevision(value => value + 1) : action("/browser/reload", { id: tab.id })}
     onCloseBrowser={!dualBrowser || tab.id === rightId ? closeBrowser : undefined}
@@ -1747,8 +1757,10 @@ function App({ firstLaunch, established = false }) {
   const page = settingsOpen ? settingsSection === "lines" ? "lines" : "settings" : managementPage;
   const titles = { platforms: "平台管理", shares: "共享文件", connections: "连接工具", "claude-accounts": "账号管理", store: "产品订购" };
   const openWebClient = (id, url) => {
-    const tab = tabs.find(t => t.id === active && webPlatform(t) === id) || tabs.find(t => webPlatform(t) === id);
-    return tab ? select(tab.id) : openBrowserPage(url, false);
+    const owned = tabs.filter(t => webPlatform(t) === id);
+    const tab = owned.find(t => t.id === active && platformForURL(t.url) === id) ||
+      owned.find(t => platformForURL(t.url) === id) || owned.find(t => t.id === active) || owned[0];
+    return tab ? select(tab.id) : openBrowserPage(url, false, id);
   };
   const openClaudeWeb = () => openWebClient("claude", "https://claude.ai/");
   const accountView = managementPage === accountsPage && accountPlatforms(ai, library);

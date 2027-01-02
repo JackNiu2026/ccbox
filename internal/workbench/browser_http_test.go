@@ -12,6 +12,45 @@ import (
 	"time"
 )
 
+func TestPlatformBrowserRoute(t *testing.T) {
+	s := testServer(t)
+	s.ready, s.credentials.Token = true, "guest-token"
+	var calls atomic.Int64
+	guest := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		if r.URL.Path != "/platform-new" || r.Header.Get("Authorization") != "Bearer guest-token" {
+			t.Errorf("unexpected browser route: %s", r.URL.Path)
+		}
+		body, _ := io.ReadAll(r.Body)
+		if !strings.Contains(string(body), `"platform":"codex"`) {
+			t.Error("lost platform")
+		}
+		if calls.Load() == 1 {
+			io.WriteString(w, `{"id":"tab","platform":"codex"}`)
+			return
+		}
+		http.Error(w, `{"error":"Unknown browser action"}`, 400)
+	}))
+	defer guest.Close()
+	s.browserControl = localBrowserClient(t, s.lifetimeContext(), guest)
+	defer s.browserControl.close()
+	input := browserInput{Platform: "codex", URL: "https://chatgpt.com/codex"}
+	if _, err := s.browserAction(t.Context(), "new", &input); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.browserAction(t.Context(), "new", &input); err == nil || !strings.Contains(err.Error(), "更新") {
+		t.Fatalf("old guest: %v", err)
+	}
+	for _, in := range []browserInput{{Platform: "../../other"}, {Platform: "codex", Incognito: true}} {
+		if _, err := s.browserAction(t.Context(), "new", &in); err == nil {
+			t.Fatal("invalid platform accepted")
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatal("unexpected fallback to shared profile")
+	}
+}
+
 func TestBrowserEventsShutdownDrainsIdleAndBlockedStreams(t *testing.T) {
 	for _, slowReader := range []bool{false, true} {
 		t.Run(fmt.Sprint("slow-reader=", slowReader), func(t *testing.T) {

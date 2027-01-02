@@ -15,6 +15,11 @@ test("closing a navigated popup returns focus to its original live tab", () => {
   assert.equal(browserTargets.rememberOpener({ targetId: "new" }, previous).openerId, undefined);
 });
 
+test("closing a platform tab prefers the same browser user", () => {
+  const targets = new Map([["default",{targetId:"default"}],["a",{targetId:"a",platform:"codex"}]]);
+  assert.equal(browserTargets.targetAfterClose(targets,{targetId:"b",openerId:"default",platform:"codex"}),"a");
+});
+
 function fixture() {
   const windows = new Map([[1, { windowState: "fullscreen", left: 0, top: 0, width: 1200, height: 800 }]]);
   const targets = new Map([["one", 1], ["two", 1]]);

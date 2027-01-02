@@ -29,7 +29,7 @@ export function historyAddress(value) {
 }
 
 export function ordinaryHistoryTab(tab, context) {
-  return context !== null && tab?.type === "page" && !tab.login && !tab.incognito &&
+  return context !== null && tab?.type === "page" && !tab.login && !tab.incognito && !tab.platform &&
     (!tab.kind || tab.kind === "web") && (tab.browserContextId || "") === context;
 }
 

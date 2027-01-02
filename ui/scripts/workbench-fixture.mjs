@@ -375,6 +375,7 @@ export async function createWorkbench({
           kind: path.endsWith("editor") ? "editor" : "web",
           workspace: path.endsWith("editor") ? workspace : undefined,
           title: path.endsWith("editor") ? "文件编辑器" : "新标签页",
+          platform: body?.platform,
           url: body?.url || state.settings.browser_home_url,
         };
         state.tabs.push(tab);

@@ -38,8 +38,18 @@ export function accountPlatforms(ai, library) {
 
 export function webPlatform(tab) {
   if (tab?.kind !== "web" || tab.incognito || tab.login) return;
+  return platformLinks.find(link => link.id === tab.platform)?.id;
+}
+
+export function browserUserTabs(tabs, current) {
+  return tabs.filter(tab => tab.kind !== "terminal" && tab.platform === current?.platform);
+}
+
+// Addresses may choose a destination for a new tab, but never prove who
+// owns an existing tab. In particular, OAuth changes the visible hostname.
+export function platformForURL(address) {
   try {
-    const { origin, pathname } = new URL(tab.url);
+    const { origin, pathname } = new URL(address);
     return platformLinks.find(link => {
       const target = new URL(link.url);
       return origin === target.origin && (target.pathname === "/" || pathname === target.pathname ||

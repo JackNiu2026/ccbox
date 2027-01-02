@@ -85,7 +85,7 @@ func (b *browserResponseBody) Close() error {
 func (c *browserClient) request(ctx context.Context, token, method, path string, body []byte) ([]byte, error) {
 	timeout := 5 * time.Second
 	switch path {
-	case "/new", "/login-open":
+	case "/new", "/login-open", "/platform-new":
 		timeout = 25 * time.Second
 	case "/audit", "/paste-image", "/tailnet":
 		timeout = 20 * time.Second
@@ -116,6 +116,9 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			Error string `json:"error"`
 		}
 		_ = json.Unmarshal(data, &result)
+		if path == "/platform-new" && (result.Error == "Unknown browser action" || result.Error == "Tab no longer exists" || response.StatusCode == http.StatusNotFound) {
+			return nil, errors.New("当前环境尚不支持独立平台浏览器，请在设置中更新环境组件后重试。")
+		}
 		if path == "/claude-reply" {
 			switch result.Error {
 			case "Unknown browser action":
@@ -127,19 +130,19 @@ func (c *browserClient) request(ctx context.Context, token, method, path string,
 			}
 		}
 		known := map[string]string{
-			"Tab no longer exists": "标签页已关闭。请重新打开网页后再操作。",
-			"Browser is starting":  "浏览器仍在启动。请等待启动完成后再操作。",
-			"Input target changed": "接收内容的页面已切换。请回到原页面并重新点击输入框。",
-			"Image target changed": "接收图片的页面已切换。请回到原页面并重新点击输入框。",
-			"Copy target changed":  "要复制内容的页面已切换。请回到原页面重新复制。",
-			"Image too large":      "图片超过允许大小。请缩小图片后重新粘贴。",
-			"Invalid PNG":          "图片不是有效的 PNG 文件。请重新复制或导出图片。",
-			"诊断时区无效": "诊断时区无效。请重新应用时区设置后再试。",
-			"浏览器配置诊断未完成": "浏览器配置诊断未完成。请重新检测，或重启环境后再试。",
-			"诊断页面无法连接": "浏览器诊断页面无法连接。请重新检测，或重启环境后再试。",
-			"诊断页面尚未就绪": "浏览器诊断页面尚未就绪。请重新检测，或重启环境后再试。",
-			"浏览器诊断未完成": "浏览器诊断未完成。请重新检测，或重启环境后再试。",
-			"Failed to open new tab - no browser is open": "浏览器当前没有打开的窗口。请打开普通标签页或更新环境组件后再试。",
+			"Tab no longer exists":                                       "标签页已关闭。请重新打开网页后再操作。",
+			"Browser is starting":                                        "浏览器仍在启动。请等待启动完成后再操作。",
+			"Input target changed":                                       "接收内容的页面已切换。请回到原页面并重新点击输入框。",
+			"Image target changed":                                       "接收图片的页面已切换。请回到原页面并重新点击输入框。",
+			"Copy target changed":                                        "要复制内容的页面已切换。请回到原页面重新复制。",
+			"Image too large":                                            "图片超过允许大小。请缩小图片后重新粘贴。",
+			"Invalid PNG":                                                "图片不是有效的 PNG 文件。请重新复制或导出图片。",
+			"诊断时区无效":                                                     "诊断时区无效。请重新应用时区设置后再试。",
+			"浏览器配置诊断未完成":                                                 "浏览器配置诊断未完成。请重新检测，或重启环境后再试。",
+			"诊断页面无法连接":                                                   "浏览器诊断页面无法连接。请重新检测，或重启环境后再试。",
+			"诊断页面尚未就绪":                                                   "浏览器诊断页面尚未就绪。请重新检测，或重启环境后再试。",
+			"浏览器诊断未完成":                                                   "浏览器诊断未完成。请重新检测，或重启环境后再试。",
+			"Failed to open new tab - no browser is open":                "浏览器当前没有打开的窗口。请打开普通标签页或更新环境组件后再试。",
 			"Only HTTP(S) URLs without credentials are accepted":         "网址中包含账号或密码。请使用不带登录凭据的 http 或 https 网址。",
 			"Only HTTP(S) URLs and supported browser pages are accepted": "不支持这个网址类型。请使用 http 或 https 网址。",
 			"Unknown browser action":                                     "浏览器组件不支持这次操作。请更新环境组件后再试。",

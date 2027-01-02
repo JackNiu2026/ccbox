@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Archive, ArrowLeft, ArrowRight, ChevronRight, FolderOpen,
   Globe2, Cookie, History, Settings, Puzzle, ScanEye, Maximize2, MoreHorizontal, PanelLeftOpen, Plus, RefreshCw, X } from "lucide-react";
+import { platformLinks, webPlatform } from "./client-view-state.mjs";
+import { LauncherArt } from "./launcher-art";
 import { WorkspaceTabs } from "./workspace-tabs";
 import { BrowserFavorites } from "./browser-favorites";
 import { BrowserDownloads } from "./browser-downloads";
@@ -90,7 +92,8 @@ export function BrowserHeader({ tab, tabs, metadata, ready, busy, focused, compa
   const [cookiesOpen, setCookiesOpen] = useState(false);
   const [historyTab, setHistoryTab] = useState("");
   const toolsTrigger = useRef(), toolsMenu = useRef();
-  const historyEnabled = localHistory && ready && !tab.incognito && !tab.login && tab.kind === "web";
+  const platform = platformLinks.find(link => link.id === webPlatform(tab));
+  const historyEnabled = !platform && localHistory && ready && !tab.incognito && !tab.login && tab.kind === "web";
   useEffect(() => { setToolsOpen(false); setCookiesOpen(false); setHistoryTab(""); }, [tab.id, historyEnabled]);
   useEffect(() => {
     if (!toolsOpen) return;
@@ -184,6 +187,9 @@ export function BrowserHeader({ tab, tabs, metadata, ready, busy, focused, compa
           <RefreshCw size={15} />
         </button>
       </div>
+      {platform && <span className="browser-user" title={tr("{0} 独立浏览器用户", platform.name)}>
+        <LauncherArt kind={platform.id}/><bdi>{platform.name}</bdi>
+      </span>}
       <BrowserAddressBar key={tab.id} tab={tab} ready={ready} historyEnabled={historyEnabled} onNavigate={onNavigate} />
       <TranslationShortcut tab={tab} />
       <BrowserFavorites current={tab} shortcuts={focused} ready={ready && !busy} onOpen={onOpen} />

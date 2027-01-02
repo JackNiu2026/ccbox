@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync, constants }
 import { open } from "node:fs/promises";
 import http from "node:http";
 import { auditBrowser } from "./browser-audit.mjs";
+import { PlatformBrowsers } from "./browser-platform.mjs";
 import { AccountWindows } from "./browser-account.mjs";
 import { LoginBrowser } from "./browser-login.mjs";
 import { PrivateBrowser } from "./browser-private.mjs";
@@ -43,7 +44,7 @@ try {
 } catch {}
 function rememberSelection() {
   const tab = targets.get(activeId);
-  if (tab && !tab.login && !tab.incognito)
+  if (tab && !tab.login && !tab.incognito && !tab.platform)
     try {
       writeFileSync(selectionFile, JSON.stringify({ url: tab.url }), {
         mode: 0o600,
@@ -118,6 +119,15 @@ const accountWindows = new AccountWindows({
   },
 });
 let AccountPipe;
+const platformBrowsers = new PlatformBrowsers({
+  directory: "/home/cage-browser/platform-profiles", downloadPath, event: browserEvent,
+  launch: data => new AccountPipe(browserBinary, [
+    ...flags.filter(arg => !arg.startsWith("--user-data-dir=") && !arg.startsWith("--load-extension=") &&
+      arg !== "--restore-last-session" && arg !== "about:blank"),
+    "--disable-sync", "--disable-background-mode", "--user-data-dir=" + data, "about:blank",
+  ]),
+});
+const cdp = platformBrowsers.route(sharedCDP);
 const loginBrowser = new LoginBrowser(cdp, { accounts: accountWindows });
 const privateBrowser = new PrivateBrowser(cdp, downloadPath);
 const browserExtensions = new BrowserExtensions({ directory: "/home/cage-browser", cdp, control: splitController, protectedID: extensionId });
@@ -210,7 +220,7 @@ const uploadDirectory = snapBrowser ? "/home/cage-browser/snap/chromium/common/u
 rmSync(uploadDirectory, { recursive: true, force: true });
 const uploadSessions = new Map();
 const uploads = new UploadManager({ directory: uploadDirectory, cdp, changed: () => broadcastState() });
-function cdp(method, params = {}, sessionId, timeout = 4500) {
+function sharedCDP(method, params = {}, sessionId, timeout = 4500) {
   return new Promise((resolve, reject) => {
     const id = ++sequence;
     const timer = setTimeout(() => {
@@ -300,87 +310,90 @@ chrome.stdio[4].on("data", (chunk) => {
         : call.resolve(event.result);
       continue;
     }
-    const p = event.params || {};
-    browserClipboard.event(event);
-    if (event.sessionId === splitSession && event.method === "Runtime.bindingCalled" &&
-        p.name === "cageFaviconChanged") refreshFavicon(p.payload);
-    if (event.sessionId === splitSession && event.method === "Runtime.bindingCalled" &&
-        p.name === "cagePaneActivated" && splitView &&
-        [splitView.left, splitView.right].includes(p.payload) && p.payload !== activeId) {
-      activeId = p.payload;
-      rememberSelection();
-      broadcastState(true);
-    }
-    if (event.sessionId === splitSession && event.method === "Runtime.bindingCalled" &&
-        p.name === "cagePaneSeparated" && splitView && [splitView.left, splitView.right].includes(p.payload)) {
-      splitView = null;
-      broadcastState();
-    }
-    if (splitView && ["Page.frameResized", "Page.frameNavigated", "Page.navigatedWithinDocument"].includes(event.method))
-      scheduleSplitMeasure();
-    if (
-      event.method === "Target.targetCreated" ||
-      event.method === "Target.targetInfoChanged"
-    ) {
-      const t = p.targetInfo;
-      if (auditCreations.size) deferredTargetInfo.set(t.targetId, t);
-      else updateTargetInfo(t);
-    }
-    if (event.method === "Target.targetDestroyed") {
-      auditExclusions.delete(p.targetId);
-      deferredTargetInfo.delete(p.targetId);
-      inspectors.delete(p.targetId);
-      if (p.targetId === splitTarget) {
-        splitTarget = null; splitSession = null;
-        if (!shuttingDown) void mutate(async () => {
-          await cdp("Extensions.loadUnpacked", { path: splitDirectory });
-          await splitController();
-        }).catch(() => {});
-      }
-      closingTargets.get(p.targetId)?.();
-      if (!targets.has(p.targetId)) continue;
-      const closed = targets.get(p.targetId);
-      targets.delete(p.targetId);
-      browserClipboard.detachTab(p.targetId);
-      favicons.delete(p.targetId);
-      documents.delete(p.targetId);
-      faviconRequests.delete(p.targetId);
-      if (splitView && [splitView.left, splitView.right].includes(p.targetId)) splitView = null;
-      uploads.cancelTab(p.targetId);
-      for (const [sid, tab] of uploadSessions) if (tab === p.targetId) uploadSessions.delete(sid);
-      sessions.get(p.targetId)?.then(sid => browserWheel.forget(sid), () => {});
-      sessions.delete(p.targetId);
-      if (closed.login && accountWindows.forTab(p.targetId)) void loginBrowser.close(closed.browserContextId).catch(() => {});
-      if (closed.incognito) void mutate(() => privateBrowser.prune()).catch(() => {});
-      if (activeId === p.targetId) {
-        activeId = targetAfterClose(targets, closed);
-        if (activeId) void activate(activeId).catch(() => {});
-      }
-      broadcastState();
-    }
-    if (event.method === "Browser.downloadWillBegin")
-      downloads.begin(p.guid, p.suggestedFilename);
-    if (event.method === "Browser.downloadProgress") downloads.progress(p);
-    const uploadTab = uploadSessions.get(event.sessionId);
-    if (uploadTab && event.method === "Page.frameNavigated" && !p.frame?.parentId) {
-      if (ready) history.visit(targets.get(uploadTab), p.frame, historyContext);
-      documents.set(uploadTab, p.frame.loaderId);
-      favicons.delete(uploadTab);
-      faviconRequests.delete(uploadTab);
-      broadcastState();
-    }
-    if (uploadTab && event.method === "Page.loadEventFired") refreshFavicon(uploadTab);
-    if (uploadTab === activeId && (
-      event.method === "Page.loadEventFired" ||
-      event.method === "Page.navigatedWithinDocument" ||
-      (event.method === "Page.frameNavigated" && !p.frame?.parentId)
-    )) void refreshNavigation();
-    if (uploadTab && event.method === "Page.fileChooserOpened")
-      void uploads.opened(uploadTab, event.sessionId, p).catch(() => {});
-    if (uploadTab && event.method === "Page.frameNavigated" && !p.frame?.parentId)
-      uploads.cancelTab(uploadTab);
+    browserEvent(event);
   }
 });
+function browserEvent(event) {
+  const p = event.params || {};
+  browserClipboard.event(event);
+  if (event.sessionId === splitSession && event.method === "Runtime.bindingCalled" &&
+      p.name === "cageFaviconChanged") refreshFavicon(p.payload);
+  if (event.sessionId === splitSession && event.method === "Runtime.bindingCalled" &&
+      p.name === "cagePaneActivated" && splitView &&
+      [splitView.left, splitView.right].includes(p.payload) && p.payload !== activeId) {
+    activeId = p.payload;
+    rememberSelection();
+    broadcastState(true);
+  }
+  if (event.sessionId === splitSession && event.method === "Runtime.bindingCalled" &&
+      p.name === "cagePaneSeparated" && splitView && [splitView.left, splitView.right].includes(p.payload)) {
+    splitView = null;
+    broadcastState();
+  }
+  if (splitView && ["Page.frameResized", "Page.frameNavigated", "Page.navigatedWithinDocument"].includes(event.method))
+    scheduleSplitMeasure();
+  if (
+    event.method === "Target.targetCreated" ||
+    event.method === "Target.targetInfoChanged"
+  ) {
+    const t = p.targetInfo;
+    if (auditCreations.size) deferredTargetInfo.set(t.targetId, t);
+    else updateTargetInfo(t);
+  }
+  if (event.method === "Target.targetDestroyed") {
+    auditExclusions.delete(p.targetId);
+    deferredTargetInfo.delete(p.targetId);
+    inspectors.delete(p.targetId);
+    if (p.targetId === splitTarget) {
+      splitTarget = null; splitSession = null;
+      if (!shuttingDown) void mutate(async () => {
+        await cdp("Extensions.loadUnpacked", { path: splitDirectory });
+        await splitController();
+      }).catch(() => {});
+    }
+    closingTargets.get(p.targetId)?.();
+    if (!targets.has(p.targetId)) return;
+    const closed = targets.get(p.targetId);
+    targets.delete(p.targetId);
+    browserClipboard.detachTab(p.targetId);
+    favicons.delete(p.targetId);
+    documents.delete(p.targetId);
+    faviconRequests.delete(p.targetId);
+    if (splitView && [splitView.left, splitView.right].includes(p.targetId)) splitView = null;
+    uploads.cancelTab(p.targetId);
+    for (const [sid, tab] of uploadSessions) if (tab === p.targetId) uploadSessions.delete(sid);
+    sessions.get(p.targetId)?.then(sid => browserWheel.forget(sid), () => {});
+    sessions.delete(p.targetId);
+    if (closed.login && accountWindows.forTab(p.targetId)) void loginBrowser.close(closed.browserContextId).catch(() => {});
+    if (closed.incognito) void mutate(() => privateBrowser.prune()).catch(() => {});
+    if (activeId === p.targetId) {
+      activeId = targetAfterClose(targets, closed);
+      if (activeId) void activate(activeId).catch(() => {});
+    }
+    broadcastState();
+  }
+  if (event.method === "Browser.downloadWillBegin")
+    downloads.begin(p.guid, p.suggestedFilename);
+  if (event.method === "Browser.downloadProgress") downloads.progress(p);
+  const uploadTab = uploadSessions.get(event.sessionId);
+  if (uploadTab && event.method === "Page.frameNavigated" && !p.frame?.parentId) {
+    if (ready) history.visit(targets.get(uploadTab), p.frame, historyContext);
+    documents.set(uploadTab, p.frame.loaderId);
+    favicons.delete(uploadTab);
+    faviconRequests.delete(uploadTab);
+    broadcastState();
+  }
+  if (uploadTab && event.method === "Page.loadEventFired") refreshFavicon(uploadTab);
+  if (uploadTab === activeId && (
+    event.method === "Page.loadEventFired" ||
+    event.method === "Page.navigatedWithinDocument" ||
+    (event.method === "Page.frameNavigated" && !p.frame?.parentId)
+  )) void refreshNavigation();
+  if (uploadTab && event.method === "Page.fileChooserOpened")
+    void uploads.opened(uploadTab, event.sessionId, p).catch(() => {});
+  if (uploadTab && event.method === "Page.frameNavigated" && !p.frame?.parentId)
+    uploads.cancelTab(uploadTab);
+}
 chrome.on("exit", () => {
   ready = false;
   for (const p of pending.values()) {
@@ -495,7 +508,7 @@ async function openSplitController() {
 }
 
 function refreshFavicon(id) {
-  if (!targets.has(id) || !splitSession) return;
+  if (!targets.has(id) || targets.get(id).platform || !splitSession) return;
   const request = {};
   faviconRequests.set(id, request);
   void cdp("Runtime.evaluate", {
@@ -516,6 +529,8 @@ function refreshFavicon(id) {
 async function setSplit({ left, right, id }) {
   if (left && (!targets.has(left) || !targets.has(right) || left === right ||
       ![left, right].includes(id))) throw new Error("Invalid split tabs");
+  if (left && (targets.get(left).platform || targets.get(right).platform))
+    throw new Error("不同浏览会话不能分屏");
   if (left && targets.get(left).browserContextId !== targets.get(right).browserContextId)
     throw new Error("不同浏览会话不能分屏");
   if (left && (targets.get(left).incognito || targets.get(right).incognito))
@@ -564,7 +579,7 @@ function checkedURL(value) {
   if (value === settingsURL || value.startsWith(settingsURL + "#")) return value;
   throw new Error("Only HTTP(S) URLs and supported browser pages are accepted");
 }
-async function newTab(url = homeURL, incognito = false) {
+async function newTab(url = homeURL, incognito = false, platform) {
   const address = checkedURL(url);
   if (incognito) {
     const result = await privateBrowser.open("about:blank", async tab => {
@@ -574,16 +589,16 @@ async function newTab(url = homeURL, incognito = false) {
     await cdp("Page.navigate", { url: address }, await session(result.id));
     return result;
   }
-  const { targetId } = await cdp("Target.createTarget", {
+  const targetId = platform ? await platformBrowsers.open(platform) : (await cdp("Target.createTarget", {
     url: "about:blank",
     background: false,
-  }, undefined, 12000);
+  }, undefined, 12000)).targetId;
   // The response and discovery event may arrive in either order.
   if (!targets.has(targetId))
-    targets.set(targetId, { targetId, type: "page", url: "about:blank", title: "" });
+    targets.set(targetId, { targetId, platform, type: "page", url: "about:blank", title: "" });
   await activate(targetId, true);
   await cdp("Page.navigate", { url: address }, await session(targetId));
-  return { id: targetId };
+  return { id: targetId, platform };
 }
 async function browserSettings(section = "general") {
   if (!["general", "appearance", "privacy", "extensions", "about"].includes(section)) throw new Error("设置分类无效");
@@ -707,6 +722,7 @@ function publicState() {
     uploads: uploads.snapshot(),
     tabs: [...targets.values()].map((t) => ({
       id: t.targetId,
+      platform: t.platform,
       incognito: Boolean(t.incognito),
       login: Boolean(t.login),
       title: displayTitle(t),
@@ -1020,6 +1036,14 @@ const server = http.createServer(async (req, res) => {
       }
       if (req.url === "/resize")
         return resizeDisplay(input.width, input.height, input.scale);
+      if (req.url === "/platform-new") {
+        if (!input.platform || input.incognito || !/^https?:\/\//i.test(input.url) && input.url !== "about:blank")
+          throw new Error("Invalid browser platform");
+        AccountPipe ??= (await import("./browser-phone.mjs")).BrowserPipe;
+        openingTab = true;
+        try { return await newTab(input.url, false, input.platform); }
+        finally { openingTab = false; }
+      }
       if (req.url === "/new") {
         openingTab = true;
         try {
@@ -1043,7 +1067,7 @@ const server = http.createServer(async (req, res) => {
         throw new Error("账号授权页面仅支持切换与关闭");
       }
       switch (req.url) {
-        case "/cookies": return browserCookies(cdp, session, { ...targets.get(id), url: publicURL(targets.get(id)) }, input);
+        case "/cookies": return browserCookies(platformBrowsers.cookies(id, cdp), session, { ...targets.get(id), url: publicURL(targets.get(id)) }, input);
         case "/copy-context": {
           if (!/^[a-f0-9]{32}$/.test(input.context || "") || id !== activeId)
             throw new Error("Copy target changed");
@@ -1178,6 +1202,7 @@ process.on("SIGTERM", () => {
   server.close();
   void phoneBrowser?.dispose();
   void accountWindows.shutdown();
+  void platformBrowsers.shutdown();
   cdp("Browser.close").catch(() => {});
   setTimeout(() => process.exit(0), 2000).unref();
 });

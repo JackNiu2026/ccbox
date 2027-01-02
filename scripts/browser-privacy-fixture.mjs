@@ -13,7 +13,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 export async function createPrivacyController({ preferences, headless = true } = {}) {
   const browserPath = process.env.CAGE_PRIVACY_BROWSER_PATH || process.env.CAGE_TEST_BROWSER_PATH;
   assert.ok(browserPath, 'Set CAGE_PRIVACY_BROWSER_PATH or CAGE_TEST_BROWSER_PATH to Chromium');
-  const directory = await realpath(await mkdtemp(join(tmpdir(), 'cage-browser-privacy-')));
+  const directory = await realpath(await mkdtemp(join(process.env.CCBOX_QA_TMP || tmpdir(), 'cage-browser-privacy-')));
   if (preferences) {
     await mkdir(join(directory, 'profile/Default'), { recursive: true });
     await writeFile(join(directory, 'profile/Default/Preferences'), JSON.stringify(preferences));
@@ -83,6 +83,7 @@ export async function createPrivacyController({ preferences, headless = true } =
     const adapted = source.replaceAll('/home/cage-browser', portable)
       .replace('/etc/claude-cage/browser-control.json', portable + '/control.json')
       .replace('/usr/local/lib/cage-split', portable + '/extension')
+      .replace('new AccountPipe(browserBinary, [', `new AccountPipe(${JSON.stringify(browserPath)}, ["--use-mock-keychain", "--password-store=basic",`)
       .replace('spawn(browserBinary, flags', `spawn(${JSON.stringify(browserPath)}, [...flags, "--use-mock-keychain", "--password-store=basic"]`)
       .replace('"--start-fullscreen",', headless ? '"--headless=new", "--disable-background-networking",' : '"--start-fullscreen", "--disable-background-networking",')
       .replace('server.listen(18500, "127.0.0.1");', 'server.listen(0,"127.0.0.1",()=>console.log("PORT="+server.address().port));')

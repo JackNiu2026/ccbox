@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { accountPlatforms, visiblePlatforms, platformStorageKey, webPlatform, platformLinks, clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
+import { platformForURL, browserUserTabs, accountPlatforms, visiblePlatforms, platformStorageKey, webPlatform, platformLinks, clientRows, clientScope, openRequest, displayPaths, jobResult, startLogin } from "./client-view-state.mjs";
 
 test("account filters require installed apps, independently of sidebar pins and saved profiles", () => {
   const codex = {provider:"codex",installed:true};
@@ -39,17 +39,23 @@ test("Claude is the only default shortcut and can be explicitly hidden without a
   assert.deepEqual(visiblePlatforms(selected,[{provider:"codex",pending:true},{provider:"grok",external:true}]),["claude"]);
 });
 
-test("platform shortcuts only reuse ordinary tabs at their exact HTTPS origin and path", () => {
+test("platform shortcuts follow browser ownership through OAuth without adopting ordinary tabs", () => {
   assert.deepEqual(platformLinks.map(link => link.id), ["antigravity","claude","codex","grok"]);
+  const ordinary = {kind:"web",url:"https://claude.ai/"};
+  const tabs = [ordinary, ...platformLinks.map(({id})=>({kind:"web",platform:id,url:"https://accounts.google.com/"}))];
+  assert.equal(webPlatform(ordinary), undefined);
+  assert.deepEqual(browserUserTabs(tabs,ordinary),[ordinary]);
   for (const {id, url} of platformLinks) {
-    const tab = { kind:"web", url:url+"?source=app" };
+    const tab = tabs.find(t => t.platform === id);
+    assert.equal(platformForURL(url + "?source=app"), id);
     assert.equal(webPlatform(tab), id);
-    for (const change of [{incognito:true},{login:true},{kind:"editor"},{url:url.replace("https:", "http:")}])
+    assert.deepEqual(browserUserTabs(tabs,tab), [tab]);
+    for (const change of [{incognito:true},{login:true},{kind:"editor"},{platform:"../../unknown"}])
       assert.equal(webPlatform({...tab,...change}), undefined);
   }
-  for (const url of ["https://chatgpt.com/codex2","https://grok.com.example.org", "https://antigravity.google.com/", "invalid"])
-    assert.equal(webPlatform({kind:"web",url}), undefined);
-  assert.equal(webPlatform({kind:"web",url:"https://chatgpt.com/codex/tasks/abc"}), "codex");
+  for (const url of ["https://chatgpt.com/codex2","https://grok.com.example.org","https://antigravity.google.com/", "invalid"])
+    assert.equal(platformForURL(url), undefined);
+  assert.equal(platformForURL("https://chatgpt.com/codex/tasks/abc"), "codex");
 });
 
 test("canceled and stalled jobs do not focus a client",()=>{

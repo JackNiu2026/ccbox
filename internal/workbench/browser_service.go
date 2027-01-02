@@ -21,6 +21,7 @@ var (
 type browserInputError struct{ error }
 
 type browserInput struct {
+	Platform       string  `json:"platform,omitempty"`
 	Incognito      bool    `json:"incognito,omitempty"`
 	Enabled        *bool   `json:"enabled,omitempty"`
 	CookieKey      string  `json:"cookieKey,omitempty"`
@@ -154,6 +155,22 @@ func (s *Server) browserAction(ctx context.Context, action string, input *browse
 			s.mu.Lock()
 			input.URL = browserHomeURL(s.preferences)
 			s.mu.Unlock()
+		}
+		if input.Platform != "" {
+			if action != "new" || input.Incognito {
+				return nil, browserInputError{errors.New("平台浏览器请求无效")}
+			}
+			switch input.Platform {
+			case "claude", "codex", "antigravity", "grok":
+			default:
+				return nil, browserInputError{errors.New("不支持的浏览器用户")}
+			}
+			if s.macosGuest != nil || s.windowsGuest != nil {
+				return nil, browserInputError{errors.New("当前客机不支持独立平台浏览器，请切换至 Linux 环境")}
+			}
+			// An older agent ignores unknown fields on /new. Use a distinct
+			// endpoint so it can never silently open a shared browser profile.
+			action = "platform-new"
 		}
 		if action == "editor" || action == "editor-restart" {
 			if !s.op.TryLock() {

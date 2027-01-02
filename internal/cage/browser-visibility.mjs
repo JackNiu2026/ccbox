@@ -9,7 +9,8 @@ export function rememberOpener(target, previous) {
 export function targetAfterClose(targets, closed) {
   const opener = targets.get(closed?.openerId);
   if (opener && opener.targetId !== closed.targetId &&
-      opener.browserContextId === closed.browserContextId) return opener.targetId;
+      opener.platform === closed.platform && opener.browserContextId === closed.browserContextId) return opener.targetId;
+  for (const tab of targets.values()) if (tab.platform === closed?.platform) return tab.targetId;
   return targets.keys().next().value || "";
 }
 

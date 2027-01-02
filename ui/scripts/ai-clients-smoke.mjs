@@ -85,7 +85,12 @@ try {
     await click("工作台",sidebar);
     await click("打开 "+name+" 网页版",sidebar);
     await sidebar.locator('.web-launch[aria-current="page"]').waitFor();
-    assert.equal(state.requests.filter(req=>req.path==="/browser/new" && req.body.url===url).length,1);
+    const opened = state.requests.filter(req=>req.path==="/browser/new" && req.body.url===url);
+    assert.equal(opened.length,1);
+    assert.equal(opened[0].body.platform, name.toLowerCase());
+    assert.equal(opened[0].body.incognito, false);
+    await page.locator(".browser-user").filter({hasText:name}).waitFor();
+    assert.equal(await page.locator(".browser-tabs [role=tab]").count(), 1);
     await click("工作台",sidebar);
     await click("收起 "+name,sidebar);
   }

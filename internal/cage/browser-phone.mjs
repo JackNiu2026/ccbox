@@ -55,7 +55,7 @@ export class BrowserPipe {
       if (data.length) buffered.push(data);
     });
   }
-  async send(method, params = {}, sessionId) {
+  async send(method, params = {}, sessionId, timeoutOverride) {
     if (this.dead) throw phoneError(410, "远程浏览器已关闭");
     const id = ++this.sequence;
     let timer;
@@ -64,7 +64,7 @@ export class BrowserPipe {
         // The first CDP command includes macOS Chrome's cold process startup.
         let timeout = method === "Page.navigate" || method === "Page.navigateToHistoryEntry" ? 12000 : 4500;
         if (method === "Target.getTargets" && process.platform === "darwin") timeout = 75000;
-        timer = setTimeout(() => reject(new Error("远程浏览器操作超时")), timeout);
+        timer = setTimeout(() => reject(new Error("远程浏览器操作超时")), timeoutOverride ?? timeout);
         this.calls.set(id, { resolve, reject });
         this.process.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0");
       });
